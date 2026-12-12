@@ -539,20 +539,32 @@ const FREEZE = `(() => {
     constructor(...a) { super(...(a.length ? a : [at])); }
     static now() { return at; }
   };
-  let seed = 42;
-  Math.random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  // One value, not a sequence: a page React renders twice before showing must pick the same order as one rendered once.
+  Math.random = () => 0.5;
   let now = 0, frames = 0, queue = [];
   performance.now = () => now;
   const raf = window.requestAnimationFrame.bind(window);
   let next = 0;
+  // Frames wait until the script says the page is loaded (__frames): a ring that is already on screen must not spend
+  // the 90 frames (and take random numbers) while a lazy page is still loading.
+  let held = true;
+  const tick = () => { const run = queue; queue = []; frames++; now += 1000 / 60; for (const [, f] of run) f(now); };
+  window.__frames = () => {
+    if (held) { held = false; if (queue.length) raf(tick); }
+    return frames >= 90 || !queue.length;
+  };
   window.requestAnimationFrame = (cb) => {
     if (frames >= 90) return 0;
     const id = ++next;
     queue.push([id, cb]);
-    if (queue.length === 1) raf(() => { const run = queue; queue = []; frames++; now += 1000 / 60; for (const [, f] of run) f(now); });
+    if (!held && queue.length === 1) raf(tick);
     return id;
   };
   window.cancelAnimationFrame = (id) => { queue = queue.filter(([i]) => i !== id); };
+  // A state shown after some seconds (the "no link" badge, ConnBadge) must not depend on how fast the machine is:
+  // a long timer never fires, the picture is always the state before it.
+  const later = window.setTimeout.bind(window);
+  window.setTimeout = (fn, ms, ...args) => (ms >= 2500 ? 0 : later(fn, ms, ...args));
 })();`;
 const SETTLE = `(() => {
   const style = document.createElement("style");
@@ -564,7 +576,17 @@ const SETTLE = `(() => {
   }
 })()`;
 
-async function shoot(name, [size, query, click]) {
+// Chrome now and then does not come up on a busy machine: one more try with a fresh profile.
+async function shoot(name, spec) {
+  try {
+    return await shootOnce(name, spec);
+  } catch (e) {
+    if (!e.message.includes("CDP target did not appear")) throw e;
+    return shootOnce(name, spec);
+  }
+}
+
+async function shootOnce(name, [size, query, click]) {
   const profile = mkdtempSync(join(tmpdir(), "decka-voiceshots-"));
   const flags = stable ? ["--hide-scrollbars", "--force-color-profile=srgb", "--disable-gpu", "--disable-lcd-antialiasing", "--font-render-hinting=none"] : [];
   // Port 0: Chrome picks a free one and writes it into its profile, so parallel jobs cannot collide.
@@ -629,7 +651,14 @@ async function shoot(name, [size, query, click]) {
     // A blank page must never become a baseline.
     if (!drawn) throw new Error("the page stayed empty for 15 s");
     await sleep(query.includes("theme=glass") ? 2200 : 1500);
-    if (stable) await loaded();
+    if (stable) {
+      await loaded();
+      let done = false;
+      for (let i = 0; i < 200 && !done; i++) {
+        done = (await send("Runtime.evaluate", { expression: "window.__frames()", returnByValue: true })).result.value;
+        if (!done) await sleep(50);
+      }
+    }
     const scheme = new URLSearchParams(query).get("scheme");
     if (scheme) {
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
