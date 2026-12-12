@@ -1228,9 +1228,9 @@
   },
   {
     "say": "browser öffnen",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },

@@ -1336,6 +1336,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["ejecutar","{v:open} ejecutar","ventana ejecutar","diálogo ejecutar","win r","{v:open} la ventana ejecutar"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["emojis","{v:open} los emojis","panel de emojis","emoticonos","inserta un emoji","{v:show} los emojis"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["historial del portapapeles","{v:open} el portapapeles","{v:show} el portapapeles","historial de copiado","qué hay en el portapapeles","portapapeles"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open} el navegador","{v:open} navegador","{v:open} mi navegador","{v:open} el navegador web"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["{v:open} descargas","carpeta de descargas","{v:open} la carpeta de descargas","mis descargas","{v:show} mis descargas"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["{v:open} documentos","carpeta de documentos","{v:open} la carpeta de documentos","mis documentos","{v:show} mis documentos"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["carpeta del escritorio","{v:open} la carpeta del escritorio","archivos del escritorio","escritorio en el explorador","{v:show} la carpeta del escritorio","{v:open} carpeta escritorio"]},

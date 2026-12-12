@@ -240,6 +240,8 @@
   { "say": "айсана, история буфера", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "История буфера обмена!", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "Что в буфере.", "tool": "open_system", "args": { "target": "clipboard_history" } },
+  { "say": "aisana, открой браузер", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "Запусти браузер!", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "айсана, открой загрузки", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Мои загрузки!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Папка скачанное.", "tool": "open_system", "args": { "target": "downloads" } },

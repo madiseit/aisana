@@ -1245,6 +1245,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["ファイル名を指定して実行","実行ダイアログ","実行を{v:open}","実行ウィンドウ","ウィンドウズアール","実行ボックス"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["絵文字","絵文字を{v:open}","絵文字パネル","顔文字","絵文字を{v:turn_on}","絵文字を表示"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["クリップボードの履歴","クリップボードを{v:open}","クリップボードを表示","コピー履歴","クリップボード","クリップボード履歴"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["ブラウザを{v:open}","ブラウザ{v:open}","ブラウザ","ブラウザーを{v:open}"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["ダウンロードを{v:open}","ダウンロードフォルダー","ダウンロードフォルダーを{v:open}","自分のダウンロード","ダウンロードフォルダ","ダウンロードフォルダを{v:open}"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["ドキュメントを{v:open}","ドキュメントフォルダー","ドキュメントフォルダーを{v:open}","マイドキュメント","ドキュメントフォルダ","ドキュメントフォルダを{v:open}"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["デスクトップフォルダー","デスクトップフォルダーを{v:open}","デスクトップのファイル","エクスプローラーでデスクトップ","デスクトップフォルダ","デスクトップフォルダを{v:open}"]},

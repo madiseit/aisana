@@ -1937,9 +1937,9 @@
   },
   {
     "say": "открой браузер",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },
@@ -1961,9 +1961,9 @@
   },
   {
     "say": "включи браузер",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },
@@ -1985,17 +1985,17 @@
   },
   {
     "say": "открыть браузер",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },
   {
     "say": "отк рой браузер",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },

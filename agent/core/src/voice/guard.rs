@@ -325,11 +325,9 @@ mod tests {
         assert_eq!(named("minimize all windows", &ctx, &table).map(|c| c.tool), Some("show_desktop".to_string()));
     }
 
-    /// T56.1: the owner's phrases are understood as written, by a template or by the desktop phrases. "Open the browser"
-    /// has no command in any language (docs/BLOCKERS.md), it stays with the model.
+    /// T56.1: the owner's 60 phrases are understood as written, by a template or by the desktop phrases.
     #[test]
     fn the_owners_phrases_need_no_model() {
-        const NO_COMMAND: [&str; 3] = ["открой браузер", "браузерді аш", "open the browser"];
         let all: serde_json::Value = serde_json::from_str(include_str!("../../../../tools/voice-eval/record/phrases.json")).unwrap();
         let now = crate::assistant::Local::now();
         let call = |lang: &str, say: &str| {
@@ -348,8 +346,14 @@ mod tests {
         };
         for lang in ["ru", "kk", "en"] {
             for say in all[lang].as_array().unwrap().iter().map(|s| s.as_str().unwrap()) {
-                assert_eq!(call(lang, say).is_none(), NO_COMMAND.contains(&say), "{lang}: {say}");
+                assert!(call(lang, say).is_some(), "{lang}: {say}");
             }
+        }
+        for (lang, say) in [("ru", "открой браузер"), ("kk", "браузерді аш"), ("en", "open the browser")] {
+            assert_eq!(call(lang, say), Some(("open_system".to_string(), json!({ "target": "browser" }))), "{lang}: {say}");
+        }
+        for (lang, say) in [("ru", "открой YouTube"), ("kk", "YouTube аш"), ("en", "open YouTube")] {
+            assert_eq!(call(lang, say).map(|c| c.0), Some("open_site".to_string()), "{lang}: {say}");
         }
         // The same command as the phrase of another language that was understood before.
         assert_eq!(call("ru", "открой настройки"), call("kk", "параметрлерді аш"));

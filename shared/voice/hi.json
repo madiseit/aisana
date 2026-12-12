@@ -1308,6 +1308,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["रन डायलॉग","रन {v:open}","रन विंडो","विन आर","रन बॉक्स","रन डायलॉग {v:open}"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["इमोजी","इमोजी {v:open}","इमोजी पैनल","इमोजी डालो","इमोजी {v:show}","स्माइली"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["क्लिपबोर्ड हिस्ट्री","क्लिपबोर्ड {v:open}","क्लिपबोर्ड {v:show}","कॉपी हिस्ट्री","क्लिपबोर्ड में क्या है","क्लिपबोर्ड"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["ब्राउज़र {v:open}","ब्राउज़र","वेब ब्राउज़र {v:open}","मेरा ब्राउज़र {v:open}"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["डाउनलोड {v:open}","डाउनलोड फ़ोल्डर","डाउनलोड फ़ोल्डर {v:open}","मेरे डाउनलोड","मेरे डाउनलोड {v:show}","डाउनलोड्स {v:open}"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["डॉक्यूमेंट्स {v:open}","डॉक्यूमेंट्स फ़ोल्डर","डॉक्यूमेंट्स फ़ोल्डर {v:open}","मेरे डॉक्यूमेंट्स","मेरे डॉक्यूमेंट्स {v:show}","दस्तावेज़ फ़ोल्डर"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["डेस्कटॉप फ़ोल्डर","डेस्कटॉप फ़ोल्डर {v:open}","डेस्कटॉप की फ़ाइलें","एक्सप्लोरर में डेस्कटॉप","डेस्कटॉप फ़ोल्डर {v:show}","डेस्कटॉप का फ़ोल्डर"]},

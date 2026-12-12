@@ -1202,9 +1202,9 @@
   },
   {
     "say": "打开浏览器",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },
@@ -1218,9 +1218,9 @@
   },
   {
     "say": "开一下谷歌浏览器",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },

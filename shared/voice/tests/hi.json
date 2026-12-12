@@ -240,6 +240,8 @@
   { "say": "aisana, क्लिपबोर्ड हिस्ट्री", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "कॉपी हिस्ट्री!", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "क्लिपबोर्ड.", "tool": "open_system", "args": { "target": "clipboard_history" } },
+  { "say": "aisana, ब्राउज़र खोलो", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "ब्राउज़र.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, डाउनलोड खोलो", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "मेरे डाउनलोड!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "डाउनलोड्स खोलो.", "tool": "open_system", "args": { "target": "downloads" } },

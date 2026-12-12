@@ -351,6 +351,8 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
         Quick::OpenSystem(t) => match qk::open_of(t) {
             Open::Uri(uri) => launch(crate::installed::explorer(), Some(vec![uri.to_string()]), false),
             Open::System32(file) => launch(system32(file)?, None, false),
+            // The exe of the http association, without an address: nothing of the phrase goes to it.
+            Open::DefaultBrowser => launch(winops::default_browser().ok_or("No web browser is set on this PC")?, None, false),
             Open::Folder(f) => launch(crate::installed::explorer(), Some(vec![qk::folder_path(f).ok_or("That folder is not on this PC")?]), false),
             Open::Keys(keys) => hotkey(keys),
             Open::Terminal => match qk::terminal_alias() {

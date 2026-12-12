@@ -1262,6 +1262,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["ausführen","ausführen öffnen","{v:open} ausführen","dialog ausführen","win r","ausführen fenster"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["emoji","emojis öffnen","emoji leiste","emoji panel","ein emoji einfügen","{v:show} emojis"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["zwischenablage verlauf","verlauf der zwischenablage","{v:open} die zwischenablage","zwischenablage anzeigen","{v:show} die zwischenablage","zwischenablage öffnen"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open} den browser","{v:open} browser","browser {v:open}","{v:open} meinen browser","{v:open} den webbrowser"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["downloads öffnen","downloadordner","{v:open} den downloadordner","meine downloads","{v:show} meine downloads","ordner downloads"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["dokumente öffnen","dokumentenordner","{v:open} die dokumente","meine dokumente","{v:show} meine dokumente","ordner dokumente"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["desktop ordner","{v:open} den desktop ordner","desktop ordner öffnen","dateien auf dem desktop","desktop im explorer","{v:show} den desktop ordner"]},

@@ -1265,6 +1265,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["{v:open} نافذة تشغيل","نافذة تشغيل","مربع تشغيل","وين آر","{v:open} مربع التشغيل","نافذة التشغيل","{v:open} تشغيل"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["الإيموجي","{v:open} الإيموجي","لوحة الإيموجي","الوجوه التعبيرية","أدخل إيموجي","{v:show} الإيموجي"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["سجل الحافظة","{v:open} الحافظة","{v:show} الحافظة","سجل النسخ","ماذا في الحافظة","الحافظة"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open} المتصفح","المتصفح","{v:open} متصفح الويب","{v:open} متصفحي"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["{v:open} التنزيلات","مجلد التنزيلات","{v:open} مجلد التنزيلات","تنزيلاتي","{v:show} تنزيلاتي","مجلد التحميلات"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["{v:open} المستندات","مجلد المستندات","{v:open} مجلد المستندات","مستنداتي","{v:show} مستنداتي","ملفاتي النصية"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["مجلد سطح المكتب","{v:open} مجلد سطح المكتب","ملفات سطح المكتب","سطح المكتب في المستكشف","{v:show} مجلد سطح المكتب","مجلد سطح المكتب في المستكشف"]},

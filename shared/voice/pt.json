@@ -1275,6 +1275,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["executar","{v:open} o executar","janela executar","caixa executar","win r","{v:open} a janela executar"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["emojis","{v:open} os emojis","painel de emojis","carinhas","insere um emoji","{v:show} os emojis"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["histórico da área de transferência","{v:open} a área de transferência","{v:show} a área de transferência","histórico de cópias","o que tem na área de transferência","área de transferência"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open} o navegador","{v:open} navegador","{v:open} meu navegador","{v:open} o navegador web"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["{v:open} downloads","pasta de downloads","{v:open} a pasta de downloads","meus downloads","{v:show} meus downloads"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["{v:open} documentos","pasta de documentos","{v:open} a pasta de documentos","meus documentos","{v:show} meus documentos"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["pasta da área de trabalho","{v:open} a pasta da área de trabalho","arquivos da área de trabalho","área de trabalho no explorador","{v:show} a pasta da área de trabalho","{v:open} pasta da área de trabalho"]},

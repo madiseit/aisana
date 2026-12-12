@@ -174,9 +174,9 @@
   },
   {
     "say": "启动谷歌浏览器我要查个网页",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Google Chrome"
+      "target": "browser"
     },
     "kind": "positive"
   },

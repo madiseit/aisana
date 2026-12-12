@@ -159,6 +159,10 @@ pub fn type_text(text: &str) -> Result<(), String> {
 
 #[cfg(not(windows))]
 mod other {
+    pub fn default_browser() -> Option<String> {
+        None
+    }
+
     const NO: &str = "unsupported platform";
     pub fn switch_app(_: &str, _: &str) -> Result<(), String> {
         Err(NO.into())
@@ -180,7 +184,7 @@ mod other {
     }
 }
 #[cfg(not(windows))]
-pub use other::{close_app, move_to_other_monitor, switch_app, type_text, which_monitor, window_op};
+pub use other::{close_app, default_browser, move_to_other_monitor, switch_app, type_text, which_monitor, window_op};
 
 #[cfg(windows)]
 mod win {

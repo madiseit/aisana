@@ -66,7 +66,7 @@ named!(
         Explorer = "explorer", Calculator = "calculator", TaskManager = "task_manager", Notepad = "notepad", Paint = "paint",
         Terminal = "terminal", Snipping = "snipping", Magnifier = "magnifier", Clock = "clock", Calendar = "calendar",
         Photos = "photos", Camera = "camera", RunDialog = "run_dialog", EmojiPanel = "emoji_panel",
-        ClipboardHistory = "clipboard_history",
+        ClipboardHistory = "clipboard_history", Browser = "browser",
         Downloads = "downloads", Documents = "documents", Desktop = "desktop", Pictures = "pictures",
         Screenshots = "screenshots", RecycleBin = "recycle_bin",
         // M52 (12.5b).
@@ -270,6 +270,8 @@ pub enum Open {
     Keys(&'static [&'static str]),
     /// Windows Terminal when it is there, else PowerShell of `System32`.
     Terminal,
+    /// The program of the web association, started without an address.
+    DefaultBrowser,
 }
 
 pub fn open_of(t: SysTarget) -> Open {
@@ -302,6 +304,7 @@ pub fn open_of(t: SysTarget) -> Open {
         T::RunDialog => Open::Keys(&["win", "r"]),
         T::EmojiPanel => Open::Keys(&["win", "period"]),
         T::ClipboardHistory => Open::Keys(&["win", "v"]),
+        T::Browser => Open::DefaultBrowser,
         T::Downloads => Open::Folder(Folder::Downloads),
         T::Documents => Open::Folder(Folder::Documents),
         T::Desktop => Open::Folder(Folder::Desktop),
@@ -590,7 +593,7 @@ mod tests {
         for t in SysTarget::ALL {
             assert_eq!(SysTarget::parse(t.name()), Some(*t));
         }
-        assert_eq!((EditKey::ALL.len(), BrowserOp::ALL.len(), SysTarget::ALL.len(), PageKey::ALL.len(), Talk::ALL.len()), (31, 17, 44, 4, 4));
+        assert_eq!((EditKey::ALL.len(), BrowserOp::ALL.len(), SysTarget::ALL.len(), PageKey::ALL.len(), Talk::ALL.len()), (31, 17, 45, 4, 4));
         assert_eq!(EditKey::parse("format_disk"), None);
     }
 
@@ -624,6 +627,7 @@ mod tests {
     fn each_target_opens_from_the_table() {
         assert_eq!(open_of(SysTarget::Sound), Open::Uri("ms-settings:sound"));
         assert_eq!(open_of(SysTarget::Calculator), Open::System32("calc.exe"));
+        assert_eq!(open_of(SysTarget::Browser), Open::DefaultBrowser);
         assert_eq!(open_of(SysTarget::Downloads), Open::Folder(Folder::Downloads));
         assert_eq!(open_of(SysTarget::EmojiPanel), Open::Keys(&["win", "period"]));
         for t in SysTarget::ALL {
@@ -631,7 +635,7 @@ mod tests {
                 Open::Uri(u) => assert!(u.starts_with("ms-") || u.ends_with(':') || u.starts_with("shell:"), "{t:?}: {u}"),
                 Open::System32(f) => assert!(f.ends_with(".exe") && !f.contains(['\\', '/']), "{t:?}"),
                 Open::Keys(k) => assert!(k.iter().all(|n| valid(n)), "{t:?}"),
-                Open::Folder(_) | Open::Terminal => {}
+                Open::Folder(_) | Open::Terminal | Open::DefaultBrowser => {}
             }
         }
     }

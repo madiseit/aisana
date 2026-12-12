@@ -92,6 +92,7 @@
     {"tool":"app_play","args":{"name":"Spotify"},"patterns":["spotify да музыка {v:play}","spotify де музыка {v:play}","spotify ішінде музыка {v:play}","спотифайда музыка {v:play}"]},
     {"tool":"app_play","args":{"name":"Spotify"},"patterns":["spotify да {query} {v:play}","spotify де {query} {v:play}","спотифайда {query} {v:play}"]},
     {"tool":"youtube_play","patterns":["ютубтан {query} {v:play}","youtube тен {query} {v:play}","youtube тан {query} {v:play}","ютубтан {query} тауып {v:play}"]},
+    {"tool":"open_site","args":{"domain":"youtube.com"},"patterns":["youtube {v:open}","youtube ты {v:open}","youtube сайтын {v:open}","ютуб {v:open}","ютубты {v:open}","ютуб сайтын {v:open}"]},
     {
       "tool": "volume",
       "args": {
@@ -1309,6 +1310,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["орындау терезесі","орындауды {v:open}","орындау","вин р","орындау диалогы","орындау терезесін {v:open}"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["эмодзи","эмодзиді {v:open}","эмодзи панелі","смайликтер","смайлик {v:set}","смайликтерді {v:open}"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["буфер тарихы","алмасу буферінің тарихы","алмасу буферін {v:open}","буфер журналы","буферді {v:show}","буферде не бар"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["браузерді {v:open}","браузер {v:open}","браузерді {v:turn_on}","интернет браузерді {v:open}","браузер керек"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["жүктеулерді {v:open}","жүктеулер қалтасы","жүктеулер қалтасын {v:open}","менің жүктеулерім","жүктеулерді {v:show}","жүктелгендер қалтасы"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["құжаттарды {v:open}","құжаттар қалтасы","құжаттар қалтасын {v:open}","менің құжаттарым","құжаттарды {v:show}","құжаттар {v:open}"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["жұмыс үстелі қалтасы","жұмыс үстелі қалтасын {v:open}","жұмыс үстеліндегі файлдар","жұмыс үстелі қалтасын {v:show}","сілтеуіште жұмыс үстелі","жұмыс үстелінің қалтасы"]},

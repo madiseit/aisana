@@ -1489,6 +1489,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["run dialog","{v:open} run","{v:open} the run dialog","win r","run window","{v:open} run box"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["emoji panel","{v:open} emoji","{v:open} the emoji panel","emoji keyboard","insert an emoji","{v:show} emojis"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["clipboard history","{v:open} clipboard history","{v:show} clipboard history","{v:open} the clipboard","{v:show} the clipboard","clipboard panel"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open} the browser","{v:open} browser","{v:open} a browser","{v:open} my browser","{v:open} the web browser"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["{v:open} downloads","downloads folder","{v:open} the downloads folder","{v:show} my downloads","my downloads","{v:open} downloads folder"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["{v:open} documents","documents folder","{v:open} the documents folder","my documents","{v:show} my documents","{v:open} documents folder"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["desktop folder","{v:open} the desktop folder","{v:open} desktop folder","{v:show} the desktop folder","desktop in explorer","files on the desktop"]},

@@ -1244,6 +1244,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["运行对话框","{v:open}运行","运行窗口","win加r","{v:open}运行窗口","运行命令框"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["表情符号","{v:open}表情","表情面板","表情包面板","插入表情","{v:show}表情符号"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["剪贴板历史","{v:open}剪贴板","{v:show}剪贴板","剪贴板记录","剪贴板里有什么","剪贴板"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open}浏览器","浏览器","{v:open} 浏览器","{v:open}网页浏览器"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["{v:open}载","下载文件夹","{v:open}载文件夹","我的下载","{v:show}我的下载","下载目录"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["{v:open}文档","文档文件夹","{v:open}文档文件夹","我的文档","{v:show}我的文档","文档目录"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["桌面文件夹","{v:open}桌面文件夹","桌面上的文件","资源管理器里的桌面","{v:show}桌面文件夹","桌面目录"]},

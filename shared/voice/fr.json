@@ -1249,6 +1249,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["exécuter","{v:open} exécuter","fenêtre exécuter","boîte de dialogue exécuter","win r","{v:open} la fenêtre exécuter"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["emoji","{v:open} les emojis","panneau des emojis","émoticônes","insère un emoji","{v:show} les emojis"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["historique du presse-papiers","{v:open} le presse-papiers","{v:show} le presse-papiers","presse-papiers","qu'y a-t-il dans le presse-papiers"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open} le navigateur","{v:open} navigateur","{v:open} mon navigateur","{v:open} le navigateur web"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["{v:open} les téléchargements","dossier téléchargements","{v:open} le dossier téléchargements","mes téléchargements","{v:show} mes téléchargements","{v:open} téléchargements"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["{v:open} les documents","dossier documents","{v:open} le dossier documents","mes documents","{v:show} mes documents","{v:open} documents"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["dossier du bureau","{v:open} le dossier du bureau","fichiers du bureau","bureau dans l'explorateur","{v:show} le dossier du bureau","{v:open} le dossier bureau"]},

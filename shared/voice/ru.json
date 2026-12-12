@@ -1569,6 +1569,7 @@
     {"tool":"open_system","args":{"target":"run_dialog"},"patterns":["окно выполнить","{v:open} выполнить","выполнить","вин р","диалог выполнить","{v:open} окно выполнить"]},
     {"tool":"open_system","args":{"target":"emoji_panel"},"patterns":["эмодзи","{v:open} эмодзи","панель эмодзи","смайлики","вставь смайлик","{v:open} смайлики"]},
     {"tool":"open_system","args":{"target":"clipboard_history"},"patterns":["история буфера","журнал буфера обмена","{v:open} буфер обмена","история буфера обмена","{v:show} буфер обмена","что в буфере"]},
+    {"tool":"open_system","args":{"target":"browser"},"patterns":["{v:open} браузер","браузер","{v:turn_on} браузер","{v:open} интернет браузер","{v:open} браузер по умолчанию"]},
     {"tool":"open_system","args":{"target":"downloads"},"patterns":["{v:open} загрузки","папка загрузки","{v:open} папку загрузки","мои загрузки","{v:show} загрузки","папка скачанное"]},
     {"tool":"open_system","args":{"target":"documents"},"patterns":["{v:open} документы","папка документы","{v:open} папку документы","мои документы","{v:show} документы"]},
     {"tool":"open_system","args":{"target":"desktop"},"patterns":["папка рабочего стола","{v:open} папку рабочий стол","{v:open} папку рабочего стола","файлы рабочего стола","рабочий стол в проводнике","{v:show} папку рабочего стола"]},
