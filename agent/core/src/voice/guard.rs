@@ -325,6 +325,42 @@ mod tests {
         assert_eq!(named("minimize all windows", &ctx, &table).map(|c| c.tool), Some("show_desktop".to_string()));
     }
 
+    /// T56.1: the owner's phrases are understood as written, by a template or by the desktop phrases. "Open the browser"
+    /// has no command in any language (docs/BLOCKERS.md), it stays with the model.
+    #[test]
+    fn the_owners_phrases_need_no_model() {
+        const NO_COMMAND: [&str; 3] = ["открой браузер", "браузерді аш", "open the browser"];
+        let all: serde_json::Value = serde_json::from_str(include_str!("../../../../tools/voice-eval/record/phrases.json")).unwrap();
+        let now = crate::assistant::Local::now();
+        let call = |lang: &str, say: &str| {
+            let table = Table::parse(table_text(lang)).unwrap();
+            // A PC with the usual programs; a command for a program it does not have goes to the model.
+            let ctx = crate::voice::intent_eval::eval_context(lang);
+            let raw = match table.matches(say) {
+                crate::voice::matcher::Match::Hit(i) => Some(RawCall { tool: i.tool, args: serde_json::Value::Object(i.args) }),
+                _ => named(say, &ctx, &table),
+            }?;
+            if matches!(crate::voice::tools::validate(&raw, &ctx), crate::voice::tools::Resolved::Reject(_)) {
+                return None;
+            }
+            let args = raw.args.as_object().map(|m| crate::voice::tools::normalize(&raw.tool, m, &now))?;
+            Some((raw.tool, serde_json::Value::Object(args)))
+        };
+        for lang in ["ru", "kk", "en"] {
+            for say in all[lang].as_array().unwrap().iter().map(|s| s.as_str().unwrap()) {
+                assert_eq!(call(lang, say).is_none(), NO_COMMAND.contains(&say), "{lang}: {say}");
+            }
+        }
+        // The same command as the phrase of another language that was understood before.
+        assert_eq!(call("ru", "открой настройки"), call("kk", "параметрлерді аш"));
+        assert_eq!(call("kk", "кідіртіп қой"), call("en", "pause"));
+        let remind = call("kk", "екі минуттан кейін су ішуді еске сал").unwrap();
+        assert_eq!((remind.0.as_str(), &remind.1["text"], &remind.1["inMinutes"]), ("remind", &json!("су ішуді"), &json!(2)));
+        for (lang, say) in [("ru", "покажи рабочий стол"), ("kk", "жұмыс үстелін көрсет"), ("en", "show the desktop")] {
+            assert_eq!(call(lang, say).map(|c| c.0), Some("show_desktop".to_string()), "{lang}: {say}");
+        }
+    }
+
     /// T36.1: the clock, the date and the desktop need no model, with or without an action of the user.
     #[test]
     fn the_time_the_date_and_the_desktop_need_no_model() {

@@ -2161,9 +2161,9 @@
   },
   {
     "say": "айсана открой настройки",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Settings"
+      "target": "settings"
     },
     "kind": "positive"
   },
