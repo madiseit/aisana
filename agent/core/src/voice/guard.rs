@@ -355,6 +355,8 @@ mod tests {
         for (lang, say) in [("ru", "открой YouTube"), ("kk", "YouTube аш"), ("en", "open YouTube")] {
             assert_eq!(call(lang, say).map(|c| c.0), Some("open_site".to_string()), "{lang}: {say}");
         }
+        // T56.4: heard on the owner's recording: the infinitive instead of the imperative.
+        assert_eq!(call("ru", "Напомнить через 2 минуты выпить воды."), call("ru", "напомни через две минуты выпить воды"));
         // The same command as the phrase of another language that was understood before.
         assert_eq!(call("ru", "открой настройки"), call("kk", "параметрлерді аш"));
         assert_eq!(call("kk", "кідіртіп қой"), call("en", "pause"));
