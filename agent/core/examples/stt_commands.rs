@@ -152,15 +152,19 @@ struct Row {
 
 type Rows = BTreeMap<String, Row>;
 
+/// The command of a phrase without the model, as the agent reads it (pipeline.rs `understand`): a template, else the
+/// names and the desktop phrases.
+fn read(table: &Table, ctx: &decka_core::voice::tools::Context, text: &str) -> Option<RawCall> {
+    match table.matches(text) {
+        Match::Hit(i) => Some(RawCall { tool: i.tool, args: Value::Object(i.args) }),
+        Match::None => decka_core::voice::guard::named(text, ctx, table),
+        Match::Ambiguous(_) => None,
+    }
+}
+
 /// What the table makes of `text`, checked and normalised as the agent does; whether it is the expected command.
 fn understood(table: &Table, ctx: &decka_core::voice::tools::Context, text: &str, item: &Value) -> (bool, Option<String>) {
-    let got = match table.matches(text) {
-        Match::Hit(i) => {
-            let raw = RawCall { tool: i.tool, args: Value::Object(i.args) };
-            (!matches!(validate(&raw, ctx), Resolved::Reject(_))).then_some(raw)
-        }
-        _ => None,
-    };
+    let got = read(table, ctx, text).filter(|raw| !matches!(validate(raw, ctx), Resolved::Reject(_)));
     let got = got.map(|mut c| {
         if let Value::Object(m) = &c.args {
             c.args = Value::Object(decka_core::voice::tools::normalize(&c.tool, m, &decka_core::assistant::Local::now()));
@@ -194,9 +198,9 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
         // T56.1: a phrase without "tool" (the owner's recordings) expects what the table makes of the written words.
         let mut item = item.clone();
         if item["tool"].is_null() {
-            if let Match::Hit(i) = table.matches(said) {
-                item["tool"] = Value::String(i.tool);
-                item["args"] = Value::Object(i.args);
+            if let Some(raw) = read(table, &ctx, said) {
+                item["tool"] = Value::String(raw.tool);
+                item["args"] = raw.args;
             }
         }
         let item = &item;
