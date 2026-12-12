@@ -1173,3 +1173,14 @@ DATA_MODEL описывает только `profile` в настройках г�
 - Версии sherpa-onnx 2.0.3 для Parakeet v3 хватает (и для подсказки словами). Крейта sherpa-onnx в проекте нет: `stt_sherpa.rs` сам вызывает C API закреплённой библиотеки.
 - Лицензии: whisper ggml — MIT; Parakeet TDT 0.6B v3 — CC-BY-4.0 (NVIDIA, экспорт sherpa-onnx); stt_kk_ru_fastconformer_hybrid_large — CC-BY-4.0 (NVIDIA, ONNX OpenVoiceOS); Omnilingual ASR — Apache-2.0 (Meta); FLEURS — CC-BY-4.0 (Google).
 - Не мерялись: казахские дообучения whisper (large, нужна конвертация; у части нет ясной лицензии), Vosk kz (формат Kaldi), модели CC-BY-NC.
+
+### 2026-12-12 · T56.1: замер на записях владельца не сделан — записей на ПК нет
+
+**Факт.** `%LOCALAPPDATA%\Aisana\voice-eval\owner` пуста, файлов записей нет нигде (искал в профиле пользователя, `C:\DEV\IQON`, `D:\`). Таблицы «модель × ru/kk/en» по голосу владельца и разбора «ослышалась модель» нет.
+
+**Сделано.**
+- Модели и наборы перенесены в `C:\DEV\IQON\voice-eval-data` (вне git), пути в списках переписаны; `bench.mjs` из новой папки дал те же числа (Parakeet, Parakeet + слова, kk-ru FastConformer).
+- Таблица фраз на написанных 60 фразах (`stt_commands --text`, без распознавания): ru 17/20, kk 16/20, en 18/20. Не понимает: «открой браузер», «открой настройки», «покажи рабочий стол»; «кідіртіп қой», «екі минуттан кейін су ішуді еске сал», «браузерді аш», «жұмыс үстелін көрсет»; «open the browser», «show the desktop». Это правится в правилах, не моделью.
+- kk-ru FastConformer: подсказку словами скачанная модель не поддерживает — это CTC, sherpa-onnx принимает hotwords только у transducer (`modified_beam_search`). Исходная модель NVIDIA гибридная; есть ли готовый ONNX с transducer-частью — не проверено.
+
+**Нужно от владельца:** `node tools/voice-eval/record/record.mjs` (60 фраз), затем `node tools/voice-eval/bench.mjs --work C:\DEV\IQON\voice-eval-data --owner --set owner --only whisper-small,whisper-turbo,parakeet,parakeet+words,kk-ru-fastconformer`.
