@@ -9,6 +9,10 @@
 //!   cargo run --release -p decka-core --example stt_commands -- --whisper <whisper-server.exe> --model <ggml .bin>
 //!       --list <list.json> [--verbose]
 //!   cargo run -p decka-core --example stt_commands -- --list <list.json> --text   (the table on the written phrase)
+//!
+//! T56.1: `--dump <heard.jsonl>` also writes what was heard; `--heard <heard.jsonl>` scores such a file (made by
+//! `stt_sherpa`) without any recognition; `--print-prompt <lang>` prints the words of the prompt; `--collapse
+//! <heard.jsonl>` prints the file with the repeats removed as in a dictation.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -33,10 +37,12 @@ fn args_match(expected: &Value, actual: &Value) -> bool {
     })
 }
 
-/// A PCM16 WAV of any rate as 16 kHz mono PCM16 bytes, what the recording of the agent hands to the recognition.
+/// A PCM16 or float32 WAV (FLEURS is float) of any rate as 16 kHz mono PCM16 bytes, what the recording of the agent
+/// hands to the recognition.
 fn pcm16k(path: &std::path::Path) -> Vec<u8> {
     let buf = std::fs::read(path).expect("wav");
     let (mut at, mut rate, mut channels, mut data) = (12usize, 16_000u32, 1u16, &buf[0..0]);
+    let mut bits = 16u16;
     while at + 8 <= buf.len() {
         let size = u32::from_le_bytes(buf[at + 4..at + 8].try_into().unwrap()) as usize;
         let body = &buf[at + 8..(at + 8 + size).min(buf.len())];
@@ -44,16 +50,21 @@ fn pcm16k(path: &std::path::Path) -> Vec<u8> {
             b"fmt " => {
                 channels = u16::from_le_bytes([body[2], body[3]]);
                 rate = u32::from_le_bytes(body[4..8].try_into().unwrap());
+                bits = u16::from_le_bytes([body[14], body[15]]);
             }
             b"data" => data = body,
             _ => {}
         }
         at += 8 + size + (size & 1);
     }
-    let frames = data.len() / (2 * channels as usize);
-    let mono: Vec<f64> = (0..frames)
-        .map(|i| (0..channels as usize).map(|c| i16::from_le_bytes([data[(i * channels as usize + c) * 2], data[(i * channels as usize + c) * 2 + 1]]) as f64).sum::<f64>() / channels as f64)
-        .collect();
+    // Samples on the scale of PCM16 whatever the file holds.
+    let samples: Vec<f64> = match bits {
+        16 => data.as_chunks::<2>().0.iter().map(|b| f64::from(i16::from_le_bytes([b[0], b[1]]))).collect(),
+        32 => data.as_chunks::<4>().0.iter().map(|b| f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]])) * 32768.0).collect(),
+        other => panic!("{}: {other}-bit wav", path.display()),
+    };
+    let mono: Vec<f64> = samples.chunks_exact(channels as usize).map(|f| f.iter().sum::<f64>() / f64::from(channels)).collect();
+    let frames = mono.len();
     let n = frames * 16_000 / rate as usize;
     let mut out = Vec::with_capacity(n * 2);
     for i in 0..n {
@@ -73,9 +84,34 @@ async fn main() {
     // `--text`: the table reads the written phrase instead of the recognised one: the ceiling of the table path, the
     // share any recognition can reach on this list (some phrases of the eval list are for the model, not the table).
     let text_only = args.iter().any(|a| a == "--text");
+    if let Some(lang) = get("--print-prompt") {
+        println!("{}", Table::parse(table_text(&lang)).expect("the phrase table parses").stt_prompt());
+        return;
+    }
+    // `--collapse <heard.jsonl>`: prints the lines with `heard` cleaned as a dictation of the agent is (`host.rs`).
+    if let Some(file) = get("--collapse") {
+        for line in std::fs::read_to_string(file).expect("--collapse <heard.jsonl>").lines() {
+            let mut v: Value = serde_json::from_str(line).expect("a line of the heard file");
+            v["heard"] = Value::String(decka_core::voice::transcript::collapse_repeats(v["heard"].as_str().unwrap_or_default()));
+            println!("{v}");
+        }
+        return;
+    }
     let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(get("--list").expect("--list <list.json>")).expect("list")).expect("list parses");
+    if let Some(file) = get("--heard") {
+        let lines = std::fs::read_to_string(file).expect("--heard <heard.jsonl>");
+        let heard: BTreeMap<String, (String, f64)> = lines
+            .lines()
+            .map(|l| {
+                let v: Value = serde_json::from_str(l).expect("a line of the heard file");
+                (v["wav"].as_str().unwrap_or_default().into(), (v["heard"].as_str().unwrap_or_default().into(), v["ms"].as_f64().unwrap_or(0.0)))
+            })
+            .collect();
+        print_rows(score(&list, verbose, None, Some(&heard)).await);
+        return;
+    }
     if text_only {
-        let rows = score(&list, verbose, None).await;
+        let rows = score(&list, verbose, None, None).await;
         println!("written text, no recognition");
         print_rows(rows);
         return;
@@ -97,7 +133,7 @@ async fn main() {
     let t = Instant::now();
     sup.ensure_stt().await.expect("the recognition starts");
     let load = t.elapsed();
-    let rows = score(&list, verbose, Some(&sup)).await;
+    let rows = score(&list, verbose, Some(&sup), None).await;
     let size = std::fs::metadata(&model).map_or(0, |m| m.len());
     println!("model {} ({:.0} MB), loaded in {:.2} s", model.file_name().unwrap().to_string_lossy(), size as f64 / 1e6, load.as_secs_f64());
     print_rows(rows);
@@ -138,7 +174,9 @@ fn understood(table: &Table, ctx: &decka_core::voice::tools::Context, text: &str
 
 /// Every phrase of the list through the recognition (`sup`) or as written (`None`), then the table. The heard text goes
 /// through `collapse_command` first, as in the agent (`host.rs`): whisper may say a short command two or more times.
-async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>) -> Rows {
+async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written: Option<&BTreeMap<String, (String, f64)>>) -> Rows {
+    let dump = std::env::args().skip_while(|a| a != "--dump").nth(1);
+    let mut dumped = String::new();
     let mut tables: BTreeMap<String, (Table, String)> = BTreeMap::new();
     let mut rows = Rows::new();
     for item in list {
@@ -153,18 +191,39 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>) -> Rows 
             ctx.ha = vec![("light.bedroom".into(), "Свет в спальне".into()), ("light.kitchen".into(), "Свет на кухне".into())];
         }
         let said = item["say"].as_str().unwrap_or_default();
+        // T56.1: a phrase without "tool" (the owner's recordings) expects what the table makes of the written words.
+        let mut item = item.clone();
+        if item["tool"].is_null() {
+            if let Match::Hit(i) = table.matches(said) {
+                item["tool"] = Value::String(i.tool);
+                item["args"] = Value::Object(i.args);
+            }
+        }
+        let item = &item;
         let (in_ceiling, _) = understood(table, &ctx, said, item);
         let t = Instant::now();
+        let mut given = None;
         let heard = match sup {
             Some(sup) => {
                 let pcm = pcm16k(std::path::Path::new(item["wav"].as_str().expect("wav")));
                 let prompt = (!std::env::args().any(|a| a == "--no-prompt")).then_some(prompt.as_str());
                 let raw = sup.transcribe_prompted(&pcm, &lang, prompt).await.unwrap_or_default();
+                if dump.is_some() {
+                    let line = serde_json::json!({ "lang": lang, "wav": item["wav"], "heard": raw.trim(), "ms": t.elapsed().as_secs_f64() * 1000.0 });
+                    dumped.push_str(&format!("{line}\n"));
+                }
                 decka_core::voice::transcript::collapse_command(&raw)
             }
-            None => said.to_string(),
+            None => match written {
+                Some(map) => {
+                    let (raw, ms) = map.get(item["wav"].as_str().unwrap_or_default()).expect("every file of the list was heard");
+                    given = Some(Duration::from_secs_f64(ms / 1000.0));
+                    decka_core::voice::transcript::collapse_command(raw)
+                }
+                None => said.to_string(),
+            },
         };
-        let took = t.elapsed();
+        let took = given.unwrap_or_else(|| t.elapsed());
         let (ok, got) = understood(table, &ctx, &heard, item);
         if show_all() {
             println!("[{lang}] {}{} | {said:?} -> {heard:?} | {}", if ok { "ok" } else { "MISS" }, if in_ceiling { "" } else { " (not a table phrase)" }, got.as_deref().unwrap_or("-"));
@@ -177,6 +236,9 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>) -> Rows 
         row.correct += u32::from(ok);
         row.correct_of_ceiling += u32::from(ok && in_ceiling);
         row.time += took;
+    }
+    if let Some(path) = dump {
+        std::fs::write(path, dumped).expect("--dump <file>");
     }
     rows
 }
