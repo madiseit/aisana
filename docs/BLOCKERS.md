@@ -1184,3 +1184,13 @@ DATA_MODEL описывает только `profile` в настройках г�
 - kk-ru FastConformer: подсказку словами скачанная модель не поддерживает — это CTC, sherpa-onnx принимает hotwords только у transducer (`modified_beam_search`). Исходная модель NVIDIA гибридная; есть ли готовый ONNX с transducer-частью — не проверено.
 
 **Нужно от владельца:** `node tools/voice-eval/record/record.mjs` (60 фраз), затем `node tools/voice-eval/bench.mjs --work C:\DEV\IQON\voice-eval-data --owner --set owner --only whisper-small,whisper-turbo,parakeet,parakeet+words,kk-ru-fastconformer`.
+
+### 2026-12-12 · T56.1: правила фраз, «открой браузер», подсказка словами для kk-ru
+
+**Поправка к записи выше.** «Покажи рабочий стол», «жұмыс үстелін көрсет», «show the desktop» агент понимал и раньше (`desktop_phrases`, `guard::named`); их не видел `stt_commands`, он теперь читает фразу как агент.
+
+**Без действия: «открой браузер», «браузерді аш», «open the browser».** Команды «открыть браузер по умолчанию» в таблицах нет ни на одном языке (`browser` — клавиши внутри открытого браузера, `open_system` браузера не знает). Фразы идут в модель (набор ждёт `open_app` Google Chrome). Новое действие не придумано. Решение архитектора: добавить цель «браузер по умолчанию» или оставить модели. Письменным текстом сейчас 57/60.
+
+**Заметки.** Казахские числительные 2–9 и десятки читаются; «бір» (ещё и «какой-то») и «он» (русское «он») не добавлены: таблица чисел одна на все языки. «YouTube аш» (kk) ведёт в `open_app`, а «открой YouTube» / «open YouTube» — в `open_site`; не менял.
+
+**kk-ru с подсказкой словами: готового transducer-экспорта нет** (поиск: Hugging Face, релиз `asr-models` k2-fsa; ничего не скачивалось). Есть только CTC: OpenVoiceOS (ONNX int8 126 МБ, fp32 437 МБ), TilQazyna, GGUF cstr. Оригинал `nvidia/stt_kk_ru_fastconformer_hybrid_large` — `.nemo` 438 МБ, CC-BY-4.0, гибридный (transducer + CTC): экспорт encoder/decoder/joiner возможен своей конвертацией через NeMo (Python), не проверялось.
