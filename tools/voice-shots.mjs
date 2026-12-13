@@ -477,6 +477,17 @@ const SHOTS = {
   "t48f-home-1280-en-dark": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=en&scheme=dark&go=home"],
   "t48f-home-900-light": [{ w: 900, h: 800, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=home"],
   "t48f-home-900-dark": [{ w: 900, h: 800, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=home"],
+  // §11.4 Window styles (Graphite & Classic baselines for Home 1280, Island, Tray; Moon is the default above).
+  ...Object.fromEntries(["graphite", "classic"].flatMap((st) => [
+    [`s11-${st}-home-dark`, [{ w: 1280, h: 860, scale: 1 }, `scene=settings&theme=studio&lang=ru&scheme=dark&style=${st}&go=home`]],
+    [`s11-${st}-home-light`, [{ w: 1280, h: 860, scale: 1 }, `scene=settings&theme=studio&lang=ru&scheme=light&style=${st}&go=home`]],
+    [`s11-${st}-isl-listen-dark`, [{ w: 560, h: 240, scale: 2 }, `scene=island&mode=expanded&state=listening&solo=1&lang=ru&theme=dark&style=${st}`]],
+    [`s11-${st}-isl-listen-light`, [{ w: 560, h: 240, scale: 2 }, `scene=island&mode=expanded&state=listening&solo=1&lang=ru&theme=light&style=${st}`]],
+    [`s11-${st}-isl-reply-dark`, [{ w: 560, h: 240, scale: 2 }, `scene=island&mode=expanded&state=done&reply=1&lang=ru&theme=dark&style=${st}`]],
+    [`s11-${st}-isl-reply-light`, [{ w: 560, h: 240, scale: 2 }, `scene=island&mode=expanded&state=done&reply=1&lang=ru&theme=light&style=${st}`]],
+    [`s11-${st}-tray-dark`, [{ w: 344, h: 444, scale: 2 }, `scene=service&screen=tray&lang=ru&theme=dark&style=${st}`]],
+    [`s11-${st}-tray-light`, [{ w: 344, h: 444, scale: 2 }, `scene=service&screen=tray&lang=ru&theme=light&style=${st}`]],
+  ])),
   "t48f-about-light": [{ w: 1100, h: 760, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=about"],
   "t48f-about-dark": [{ w: 1100, h: 760, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=about"],
   "t48f-wizard-light": [{ w: 1100, h: 820, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&wizard=0"],
@@ -528,7 +539,7 @@ const only = process.env.ONLY?.split(",");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The screens kept as baselines: the settings pages and the island in both schemes, the phone, its themes and the M31 screens.
-const BASELINE = /^(a2-|m31-|m32-|m33-|m49-|t44b-|t47b-|t48b-|t48f-|t48r-|t48w-|t50-|t51-|editor-|theme-|phone-)/;
+const BASELINE = /^(a2-|m31-|m32-|m33-|m49-|s11-|t44b-|t47b-|t48b-|t48f-|t48r-|t48w-|t50-|t51-|editor-|theme-|phone-)/;
 
 // Two runs must give the same picture: a fixed clock and random numbers, and animation frames that stop
 // after a second and a half of virtual time.
