@@ -49,6 +49,7 @@ pub mod wake_engine;
 pub mod wake_host;
 pub mod chain;
 pub mod savebutton;
+pub mod stt_engine;
 pub mod sttprompt;
 pub mod followup;
 pub mod play;

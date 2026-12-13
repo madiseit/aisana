@@ -2061,20 +2061,23 @@ impl Inner {
         crate::tray_text::agent_language(self.agent.layout().display.language.as_deref())
     }
 
-    /// M51: the main language of speech (the language of the interface unless chosen) and the second one, if any.
-    fn speech_langs(&self) -> (String, Option<String>) {
-        let langs = self.service.settings().speech_langs;
-        let main = langs.first().cloned().unwrap_or_else(|| self.language().to_string());
-        (main.clone(), langs.get(1).filter(|l| **l != main).cloned())
+    /// M51, M56: the main language of speech (the language of the interface unless chosen) and the others, if any.
+    fn speech_langs(&self) -> (String, Vec<String>) {
+        let mut langs = self.service.settings().speech_langs;
+        if langs.is_empty() {
+            return (self.language().to_string(), Vec::new());
+        }
+        let main = langs.remove(0);
+        langs.retain(|l| *l != main);
+        (main, langs)
     }
 
     /// M51: the language of the phrase of this request: the one it was recognised in, while it is one of the languages
     /// of speech; else the main one.
     fn speech_language(&self) -> String {
-        let (main, extra) = self.speech_langs();
-        self.speech_lang.lock().unwrap().clone().filter(|l| *l == main || extra.as_ref() == Some(l)).unwrap_or(main)
+        let (main, others) = self.speech_langs();
+        self.speech_lang.lock().unwrap().clone().filter(|l| *l == main || others.contains(l)).unwrap_or(main)
     }
-
     fn table(&self, lang: &str) -> Arc<Table> {
         let mut tables = self.tables.lock().unwrap();
         tables
@@ -2096,18 +2099,19 @@ impl Inner {
         self.stt_prompt.lock().unwrap().get(&parts)
     }
 
-    /// M51: the prompt of a speaker of two languages: the command words of both tables in turn, within the same length.
-    fn command_prompt_two(&self, main: &str, extra: &str) -> String {
+    /// M51: the prompt of a speaker of several languages: the command words of their tables in turn, within the same
+    /// length.
+    fn command_prompt_many(&self, main: &str, others: &[String]) -> String {
         let (apps, labels) = self.programs_and_captions();
+        let all = |l: &str| l == main || others.iter().any(|o| o == l);
         let parts = super::sttprompt::Parts {
-            commands: super::matcher::joined_prompt(&self.table(main).stt_prompt(), &self.table(extra).stt_prompt()),
+            commands: others.iter().fold(self.table(main).stt_prompt(), |words, l| super::matcher::joined_prompt(&words, &self.table(l).stt_prompt())),
             apps,
             labels,
-            meant: self.service.settings().profile.map(|p| p.corrections.into_iter().filter(|c| c.lang == main || c.lang == extra).map(|c| c.meant).collect()).unwrap_or_default(),
+            meant: self.service.settings().profile.map(|p| p.corrections.into_iter().filter(|c| all(&c.lang)).map(|c| c.meant).collect()).unwrap_or_default(),
         };
         self.stt_prompt.lock().unwrap().get(&parts)
     }
-
     /// The names of the programs of this PC, those with a button first, and the captions of the buttons.
     fn programs_and_captions(&self) -> (Vec<String>, Vec<String>) {
         let (actions, layout) = (self.agent.actions(), self.agent.layout());
@@ -2513,19 +2517,12 @@ impl CheckPorts for HostCheck {
     }
 }
 
-/// M51 (DATA_MODEL.md 12.4b): the language a phrase is understood in: the one whisper found when its table knows the
-/// phrase, else the other language of speech when that table knows it, else the one found (for the model).
-fn pick_language(heard: &str, found: &str, other: Option<&str>, table: impl Fn(&str) -> Option<Arc<Table>>) -> String {
+/// M51 (DATA_MODEL.md 12.4b): the language a phrase is understood in: the one it was recognised in when its table
+/// knows the phrase, else the first other language of speech whose table knows it, else the one found (for the model).
+fn pick_language(heard: &str, found: &str, others: &[String], table: impl Fn(&str) -> Option<Arc<Table>>) -> String {
     let knows = |l: &str| table(l).is_some_and(|t| matches!(t.matches(heard), super::matcher::Match::Hit(_)));
-    if knows(found) {
-        return found.to_string();
-    }
-    match other {
-        Some(o) if knows(o) => o.to_string(),
-        _ => found.to_string(),
-    }
+    std::iter::once(found).chain(others.iter().map(String::as_str).filter(|o| *o != found)).find(|l| knows(l)).unwrap_or(found).to_string()
 }
-
 impl Ports for Inner {
     fn env(&self) -> (Arc<Table>, Context) {
         // M51: the table of the language the phrase was understood in.
@@ -2556,23 +2553,21 @@ impl Ports for Inner {
     fn transcribe(&self, pcm: Vec<u8>) -> BoxFut<Result<String, String>> {
         let (sup, driver) = (self.service.supervisor().clone(), self.driver().clone());
         // M51 (DATA_MODEL.md 12.4b): the languages of speech; a dictation is in the main one.
-        let (main, extra) = self.speech_langs();
+        let (main, others) = self.speech_langs();
         let lang = main.clone();
         // A dictation spells the words of the dictionary and, in `clean` mode, goes through the model (13.1).
         let dictating = self.dictating();
         let settings = self.dictation.lock().unwrap().clone();
         // T32.H.2: a command is recognised with the words of frequent commands to expect (of both languages, M51).
-        let words = match &extra {
-            Some(x) => self.command_prompt_two(&main, x),
-            None => self.command_prompt(&main),
-        };
-        let (main_table, extra_table) = (self.table(&main), extra.as_ref().map(|x| self.table(x)));
+        let words = if others.is_empty() { self.command_prompt(&main) } else { self.command_prompt_many(&main, &others) };
+        let main_table = self.table(&main);
+        let tables: Vec<(String, Arc<Table>)> = std::iter::once(&main).chain(&others).map(|l| (l.clone(), self.table(l))).collect();
         let chosen = self.speech_lang.clone();
         // M51: the journal keeps the recording only while it is on.
         let (phrases, keep) = (self.phrases.clone(), self.service.settings().keep_phrases);
         // T48.3b: only the first recording of a request of the wake word begins with the name (not the answer to a question).
         let named = self.named.lock().unwrap().take().filter(|(id, _)| driver.state().id.as_ref() == Some(id)).map(|(_, len)| len);
-        let forms: Vec<String> = main_table.wake_forms().iter().chain(extra_table.iter().flat_map(|t| t.wake_forms())).cloned().collect();
+        let forms: Vec<String> = main_table.wake_forms().iter().chain(tables.iter().skip(1).flat_map(|t| t.1.wake_forms())).cloned().collect();
         let journal = keep.then(|| super::phrases::dir(self.agent.config_dir()));
         // M47 (T47.2): what this voice is steadily heard as is put right (a command only, never a dictation).
         let corrections = self.service.settings().profile.map(|p| p.corrections).unwrap_or_default();
@@ -2591,9 +2586,11 @@ impl Ports for Inner {
             let reason = |e: String| sup.failure_of(Server::Stt).map_or(e, |f| super::pipeline::failure_msg(f.reason).to_string());
             // T29.2: a phrase that the recognition repeats is kept once.
             if !dictating {
-                let (heard, found) = sup.transcribe_two(&pcm, &main, extra.as_deref(), Some(&words)).await.map_err(reason)?;
-                let heard = super::transcript::collapse_command(&heard);
-                let echo = super::transcript::echoes_prompt(&heard, &words);
+                let said = sup.transcribe_among(&pcm, &main, &others, Some(&words)).await.map_err(reason)?;
+                let found = said.language;
+                let heard = super::transcript::collapse_command(&said.text);
+                // T56.3: a recognition that is told no words cannot say them back.
+                let echo = said.prompted && super::transcript::echoes_prompt(&heard, &words);
                 let heard = match named {
                     Some(_) => match super::namecheck::strip(&heard, &forms).filter(|_| !echo) {
                         Some(command) => command,
@@ -2603,9 +2600,9 @@ impl Ports for Inner {
                     None => heard,
                 };
                 // M51: the fast path tries the table of the language found first, then the other one.
-                let of = |l: &str| if l == main { Some(main_table.clone()) } else { extra_table.clone() };
-                let other = if found == main { extra.clone() } else { Some(main.clone()) };
-                let spoken = pick_language(&heard, &found, other.as_deref(), of);
+                let of = |l: &str| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone());
+                let languages: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
+                let spoken = pick_language(&heard, &found, &languages, of);
                 *chosen.lock().unwrap() = Some(spoken.clone());
                 let fixed = super::training::apply(&corrections, &spoken, &heard);
                 phrases.heard(super::phrases::Pending {
@@ -3428,11 +3425,11 @@ mod tests {
             "en" => Some(en.clone()),
             _ => None,
         };
-        assert_eq!(pick_language("open notepad", "en", Some("ru"), of), "en");
-        assert_eq!(pick_language("open notepad", "ru", Some("en"), of), "en");
-        assert_eq!(pick_language("открой блокнот", "ru", Some("en"), of), "ru");
-        assert_eq!(pick_language("как дела у тебя сегодня утром", "ru", Some("en"), of), "ru");
-        assert_eq!(pick_language("open notepad", "ru", None, of), "ru");
+        assert_eq!(pick_language("open notepad", "en", &["ru".to_string()], of), "en");
+        assert_eq!(pick_language("open notepad", "ru", &["en".to_string()], of), "en");
+        assert_eq!(pick_language("открой блокнот", "ru", &["en".to_string()], of), "ru");
+        assert_eq!(pick_language("как дела у тебя сегодня утром", "ru", &["en".to_string()], of), "ru");
+        assert_eq!(pick_language("open notepad", "ru", &[], of), "ru");
         // The prompt of the two: words of both tables, no longer than the prompt of one.
         let two = super::super::matcher::joined_prompt(&ru.stt_prompt(), &en.stt_prompt());
         assert!(two.contains("Открой") && two.contains("Open"), "{two}");
@@ -3590,7 +3587,7 @@ mod tests {
         }
 
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
-        sup.configure(Some(SupervisorConfig { llama_exe: "llama-server.exe".into(), llama_model: "m".into(), mmproj: None, ngl: 0, whisper_exe: "w.exe".into(), whisper_model: "w".into(), unload_after_ms: IDLE_MS, whisper_gpu: false, commands_only: false, no_card: false }));
+        sup.configure(Some(SupervisorConfig { llama_exe: "llama-server.exe".into(), llama_model: "m".into(), mmproj: None, ngl: 0, whisper_exe: "w.exe".into(), whisper_model: "w".into(), unload_after_ms: IDLE_MS, whisper_gpu: false, commands_only: false, no_card: false, sherpa: None }));
         let script = Script::install(&sup, vec![Behaviour::Ready(Duration::from_secs(3))]);
         sup.set_limits(Duration::from_secs(20), Duration::from_secs(60));
         let ports = Arc::new(Waiting { sup, driver: OnceLock::new(), states: Mutex::default(), ran: Mutex::default() });
@@ -3725,6 +3722,7 @@ mod tests {
                 layers: Arc::new(crate::ai::service::NoLayerMemory),
                 emit: Arc::new(|_| {}),
                 screen_help: Arc::new(|| false),
+                language: Arc::new(|| "en".into()),
             },
         )
         .unwrap();

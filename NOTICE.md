@@ -24,6 +24,15 @@ ull` when its source is absent |
 
 Voice control ideas inspired by Nixi (heynixi); no code copied. llama.cpp and whisper.cpp (MIT), Qwen3.5 (Apache-2.0), Whisper models (MIT) are downloaded at the user's request.
 
+## Speech recognition of Russian and Kazakh (downloaded when ru or kk is a language of speech)
+
+| Part | Name | License | SHA-256 |
+|---|---|---|---|
+| Model | [stt_kk_ru_fastconformer_hybrid_large](https://huggingface.co/nvidia/stt_kk_ru_fastconformer_hybrid_large) by NVIDIA; ONNX int8 CTC export by [OpenVoiceOS](https://huggingface.co/OpenVoiceOS/stt_kk_ru_fastconformer_hybrid_large_onnx), revision `489c2d5b`, `model.int8.onnx` | CC-BY-4.0 | `1d0ca50eee342d8ebfecd39e3ca60c7fd8ea650f0bf860d773d860683e56a1ec` |
+| | `vocab.txt` | CC-BY-4.0 | `d296e1a77da9cfd3934dff6bd496b4e5f03850c18a9c528ada96fc749b2b3599` |
+
+The hash is that of the published file; after it is checked, four metadata entries that sherpa-onnx needs are appended on the PC. It runs with the sherpa-onnx runtime of the wake word (below).
+
 ## Wake word (downloaded when the user turns it on)
 
 | Part | Name | License | SHA-256 |

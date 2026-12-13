@@ -12,7 +12,7 @@ use super::download::{extract_archive, Downloader, ManifestEntry};
 use super::failure::{Failure, Reason, Server};
 use super::gpu;
 use super::hardware::{detect_hardware, HardwareInfo};
-use super::supervisor::{SupState, Supervisor, SupervisorConfig};
+use super::supervisor::{SherpaStt, SupState, Supervisor, SupervisorConfig, SHERPA_LANGS};
 use crate::model::GpuLayers;
 
 /// With less memory than this the 4B model is a poor fit: the settings offer the light 2B one (T28.1).
@@ -95,6 +95,8 @@ pub struct VoiceStatus {
     pub accurate_stt: bool,
     /// T47.3: this PC can carry it (the recognition on a video card with enough memory).
     pub accurate_stt_ok: bool,
+    /// M56: bytes still to download for the languages of speech while voice control works with earlier files.
+    pub speech_update_bytes: Option<u64>,
     /// M54: "Lighter" in "Voice -> Mode": `stt-base` instead of `stt-small` in `commands`.
     pub lighter_stt: bool,
     /// M49 (DATA_MODEL.md 12.2 "Weak PC"): no 4 GB video card and less than 16 GB of RAM.
@@ -213,7 +215,7 @@ pub struct VoiceSettings {
     /// T54.6 (DATA_MODEL.md 13.1 "Удержание клавиши"): `hotkeyHold`: holding `hotkey` talks, releasing it ends
     /// the recording; a release before `hold::HOLD_TAP_MS` is the usual press. Off by default.
     pub hotkey_hold: bool,
-    /// M51 (DATA_MODEL.md 12.4b): `speechLangs`: the main language of speech, then at most one more.
+    /// M51, M56 (DATA_MODEL.md 12.4b): `speechLangs`: the main language of speech, then at most two more.
     pub speech_langs: Vec<String>,
     /// M51: `keepPhrases`: the phrase journal of this PC, off by default.
     pub keep_phrases: bool,
@@ -279,6 +281,9 @@ impl VoiceSettings {
         }
     }
 }
+
+/// M56: the most languages of speech at once.
+pub const MAX_SPEECH_LANGS: usize = 3;
 
 /// M51: the languages Decka understands by voice.
 pub const SPEECH_LANGS: [&str; 11] = ["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "kk"];
@@ -383,16 +388,28 @@ fn url_file_name(url: &str) -> String {
 }
 
 fn is_archive(e: &ManifestEntry) -> bool {
-    e.kind == "runtime"
+    e.kind == "runtime" || e.id == SHERPA_RUNTIME
 }
+
+/// T56.3: the files of the recognition of ru and kk: the sherpa-onnx runtime of the wake word (shared with it), the
+/// model and its symbols.
+const SHERPA_RUNTIME: &str = "wake-runtime";
+const SHERPA_FILES: [(&str, &str); 2] = [("stt-kkru", "model.int8.onnx"), ("stt-kkru-tokens", "tokens.txt")];
 
 /// Where a finished entry lives: a runtime folder or a model file.
 fn target_of(root: &Path, e: &ManifestEntry) -> PathBuf {
-    if e.kind == "vision" {
+    let short = || e.sha256[..8.min(e.sha256.len())].to_ascii_lowercase();
+    if let Some((_, name)) = SHERPA_FILES.iter().find(|f| f.0 == e.id) {
+        // Upstream names them `model.int8.onnx` and `vocab.txt`: they get a folder of their own.
+        root.join("models").join("stt-kkru").join(name)
+    } else if e.id == SHERPA_RUNTIME {
+        // Where the wake word keeps it (`wake::Files`).
+        root.join("wake").join(format!("runtime-{}", short()))
+    } else if e.kind == "vision" {
         // Both projectors are called `mmproj-F16.gguf` upstream: the id keeps them apart.
         root.join("models").join(format!("{}-{}", e.id, url_file_name(&e.url)))
     } else if is_archive(e) {
-        root.join("runtime").join(format!("{}-{}", e.id, e.sha256[..8.min(e.sha256.len())].to_ascii_lowercase()))
+        root.join("runtime").join(format!("{}-{}", e.id, short()))
     } else {
         root.join("models").join(url_file_name(&e.url))
     }
@@ -400,18 +417,25 @@ fn target_of(root: &Path, e: &ManifestEntry) -> PathBuf {
 
 fn is_present(root: &Path, e: &ManifestEntry) -> bool {
     let t = target_of(root, e);
-    if is_archive(e) {
+    if e.id == SHERPA_RUNTIME {
+        t.join(crate::voice::wake::RUNTIME_DONE).is_file()
+    } else if is_archive(e) {
         t.is_dir()
     } else {
-        std::fs::metadata(&t).map(|m| m.len() == e.size).unwrap_or(false)
+        // T56 step 2: the model of ru and kk is longer than published by the metadata appended to it.
+        let added = if e.id == SHERPA_FILES[0].0 { crate::voice::stt_engine::metadata_suffix(&crate::voice::stt_engine::KKRU_METADATA).len() as u64 } else { 0 };
+        std::fs::metadata(&t).map(|m| m.len() == e.size + added).unwrap_or(false)
     }
 }
 
 /// Where a file of the manifest is downloaded to; an archive is unpacked from there into `target_of`.
 fn download_file(root: &Path, e: &ManifestEntry) -> PathBuf {
-    root.join(if is_archive(e) { "downloads" } else { "models" }).join(url_file_name(&e.url))
+    if is_archive(e) {
+        root.join("downloads").join(url_file_name(&e.url))
+    } else {
+        target_of(root, e)
+    }
 }
-
 /// T38.4: how many bytes of a file of the manifest are still to come: none when it is there, its size less what the
 /// partial download holds otherwise.
 fn left_of(root: &Path, e: &ManifestEntry) -> u64 {
@@ -500,6 +524,7 @@ struct Inner {
     layers: Arc<dyn LayerMemory>,
     emit: Emit,
     screen_help: ScreenHelp,
+    language: Arc<dyn Fn() -> String + Send + Sync>,
     state: Mutex<State>,
     /// The percent of a running download of the Screen help package, `IDLE` when none runs.
     vision_percent: AtomicU8,
@@ -543,6 +568,8 @@ pub struct VoiceDeps {
     pub emit: Emit,
     /// Whether Screen help is switched on (`config.voice.context.enabled`): only then the model server loads the projector.
     pub screen_help: ScreenHelp,
+    /// The language of the interface: the language of speech while none is chosen.
+    pub language: Arc<dyn Fn() -> String + Send + Sync>,
 }
 
 /// Asks whether Screen help is switched on.
@@ -569,6 +596,7 @@ impl VoiceService {
                 layers: deps.layers,
                 emit: deps.emit,
                 screen_help: deps.screen_help,
+                language: deps.language,
                 vision_percent: AtomicU8::new(IDLE),
                 state: Mutex::new(State { settings, download: None, last_error: None, hotkey_error: None }),
             }),
@@ -668,11 +696,59 @@ impl VoiceService {
         self.inner.state.lock().unwrap().settings.mic.clone()
     }
 
-    /// The files of the chosen settings, the model among them (always four, in the order of `plan_with`).
-    fn files(&self) -> Vec<&ManifestEntry> {
-        plan_with(&self.inner.manifest, self.model(), self.whisper_gpu(), self.stt_id())
+    /// T56: the languages of speech: the chosen ones, else the language of the interface.
+    pub fn speech_langs(&self) -> Vec<String> {
+        let chosen = self.inner.state.lock().unwrap().settings.speech_langs.clone();
+        if chosen.is_empty() {
+            vec![(self.inner.language)()]
+        } else {
+            chosen
+        }
     }
 
+    fn entry(&self, id: &str) -> Option<&ManifestEntry> {
+        self.inner.manifest.iter().find(|e| e.id == id)
+    }
+
+    /// T56.3 (DATA_MODEL.md 12.2): the files of the recognition of ru and kk, when a language of speech needs them.
+    fn sherpa_entries(&self) -> Option<[&ManifestEntry; 3]> {
+        self.speech_langs().iter().any(|l| SHERPA_LANGS.contains(&l.as_str())).then_some(())?;
+        Some([self.entry(SHERPA_RUNTIME)?, self.entry(SHERPA_FILES[0].0)?, self.entry(SHERPA_FILES[1].0)?])
+    }
+
+    /// T56.3: the whisper model the languages of speech need; `None` when sherpa-onnx hears them all. English alone
+    /// is heard by the small model in both modes (the lighter one by choice); any other language as before M56.
+    fn whisper_id(&self) -> Option<&'static str> {
+        let sherpa = self.sherpa_entries().is_some();
+        let others: Vec<String> = self.speech_langs().into_iter().filter(|l| !(sherpa && SHERPA_LANGS.contains(&l.as_str()))).collect();
+        if others.is_empty() {
+            return None;
+        }
+        if others.iter().all(|l| l == "en") {
+            let lighter = self.commands_only() && self.inner.state.lock().unwrap().settings.lighter_stt;
+            if let Some(id) = [if lighter { "stt-base" } else { "stt-small" }, "stt-small"].into_iter().find(|id| self.entry(id).is_some()) {
+                return Some(id);
+            }
+        }
+        Some(self.stt_id())
+    }
+
+    /// The files of the chosen settings, in the order of `plan_with`, then those of ru and kk.
+    fn files(&self) -> Vec<&ManifestEntry> {
+        let whisper = self.whisper_id();
+        let mut files = plan_with(&self.inner.manifest, self.model(), self.whisper_gpu(), whisper.unwrap_or_default());
+        if whisper.is_none() {
+            files.retain(|e| !e.id.starts_with("whisper-runtime"));
+        }
+        files.extend(self.sherpa_entries().into_iter().flatten());
+        files
+    }
+
+    /// Whether the list of the manifest names everything `files` asks for.
+    fn listed(&self) -> bool {
+        let expected = 2 + if self.whisper_id().is_some() { 2 } else { 0 } + if self.sherpa_entries().is_some() { 3 } else { 0 };
+        self.files().len() == expected
+    }
     /// T54.1: the mode `commands`: the model is neither downloaded nor started (a downloaded one stays on the disk).
     pub fn commands_only(&self) -> bool {
         self.mode() == VoiceMode::Commands
@@ -733,8 +809,43 @@ impl VoiceService {
         }
     }
 
+    /// Everything the settings ask for is on the disk.
+    fn complete(&self) -> bool {
+        self.listed() && self.needed().iter().all(|e| is_present(&self.inner.root, e))
+    }
+
+    fn there(&self, id: &str) -> Option<&ManifestEntry> {
+        self.entry(id).filter(|e| is_present(&self.inner.root, e))
+    }
+
+    /// The speech models that can be used now: the wanted ones, else what is on the disk already. An update that
+    /// wants other models must not turn voice control off before they are downloaded.
+    fn speech_on_disk(&self) -> (Option<(&ManifestEntry, &ManifestEntry)>, Option<[&ManifestEntry; 3]>) {
+        let sherpa = self.sherpa_entries().filter(|s| s.iter().all(|e| is_present(&self.inner.root, e)));
+        let runtime = [self.whisper_gpu().then_some("whisper-runtime-cuda"), Some("whisper-runtime"), Some("whisper-runtime-cuda")].into_iter().flatten().find_map(|id| self.there(id));
+        let wanted = self.whisper_id();
+        // Nothing of whisper is wanted and sherpa-onnx is there: whisper stays away.
+        let whisper = if wanted.is_none() && sherpa.is_some() {
+            None
+        } else {
+            let model = [wanted, Some(self.stt_id()), Some("stt-small"), Some("stt"), Some("stt-base")].into_iter().flatten().find_map(|id| self.there(id));
+            runtime.zip(model)
+        };
+        (whisper, sherpa)
+    }
+
+    /// The model of the AI and its runtime are there, or not needed.
+    fn llm_on_disk(&self) -> bool {
+        self.files().iter().filter(|e| e.id == "llama-runtime" || e.kind == "llm").filter(|e| !(self.commands_only() && e.kind == "llm")).all(|e| is_present(&self.inner.root, e))
+    }
+
+    /// Voice control works: with the wanted files, or with those that were there.
     fn installed(&self) -> bool {
-        self.files().len() == 4 && self.needed().iter().all(|e| is_present(&self.inner.root, e))
+        if self.complete() {
+            return true;
+        }
+        let (whisper, sherpa) = self.speech_on_disk();
+        self.llm_on_disk() && (whisper.is_some() || sherpa.is_some())
     }
 
     /// Points the supervisor at the installed files (or at nothing).
@@ -749,13 +860,26 @@ impl VoiceService {
         }
         let files = self.files();
         let root = &self.inner.root;
-        let llama_exe = find_file(&target_of(root, files[0]), "llama-server.exe")?;
-        let whisper_exe = find_file(&target_of(root, files[1]), "whisper-server.exe")?;
+        let llama_exe = find_file(&target_of(root, files.iter().find(|e| e.id == "llama-runtime")?), "llama-server.exe")?;
         let unload_after_ms = self.quiet_ms();
-        let llama_model = target_of(root, files[2]);
+        let llama_model = target_of(root, files.iter().find(|e| e.kind == "llm")?);
         // About 0.8 GB of memory: loaded only while Screen help is switched on (T29.P2).
         let mmproj = self.vision_entry().filter(|e| (self.inner.screen_help)() && is_present(root, e)).map(|e| target_of(root, e));
-        let whisper_gpu = files[1].id == "whisper-runtime-cuda";
+        let (whisper, sherpa) = self.speech_on_disk();
+        let whisper_gpu = whisper.is_some_and(|w| w.0.id == "whisper-runtime-cuda");
+        let (whisper_exe, whisper_model) = match whisper {
+            Some((runtime, model)) => (find_file(&target_of(root, runtime), "whisper-server.exe")?, target_of(root, model)),
+            None => Default::default(),
+        };
+        let sherpa = match sherpa {
+            Some([runtime, model, tokens]) => Some(SherpaStt {
+                exe: std::env::current_exe().ok()?,
+                library: find_file(&target_of(root, runtime), "sherpa-onnx-c-api.dll")?,
+                model: target_of(root, model),
+                tokens: target_of(root, tokens),
+            }),
+            None => None,
+        };
         let ngl = self.gpu_layers(&llama_model, mmproj.as_deref(), whisper_gpu);
         Some(SupervisorConfig {
             llama_exe,
@@ -763,14 +887,14 @@ impl VoiceService {
             mmproj,
             ngl,
             whisper_exe,
-            whisper_model: target_of(root, files[3]),
+            whisper_model,
             unload_after_ms,
             whisper_gpu,
             commands_only: self.commands_only(),
             no_card: self.hardware().integrated(),
+            sherpa,
         })
     }
-
     /// `-ngl` for this model on this card: what was remembered after a failed start, else the share that fits (T28.1).
     /// M49: built-in graphics gets nothing, the model runs on the processor.
     fn gpu_layers(&self, model: &Path, mmproj: Option<&Path>, whisper_gpu: bool) -> u32 {
@@ -961,6 +1085,8 @@ impl VoiceService {
         let installed = self.installed();
         let sup = self.inner.supervisor.state();
         let total: u64 = self.needed().iter().map(|e| e.size).sum();
+        // T56: voice control works with earlier files while the recognition of the chosen languages is not there.
+        let update = (installed && !self.complete()).then(|| self.needed().iter().map(|e| left_of(&self.inner.root, e)).sum::<u64>()).filter(|left| *left > 0);
         let remaining = if installed { total } else { self.needed().iter().map(|e| left_of(&self.inner.root, e)).sum() };
         let (weak_pc, commands_only) = (hw.weak(), self.commands_only());
         let light_stt = self.light_stt();
@@ -995,6 +1121,7 @@ impl VoiceService {
             auto_light_stt: light_stt && !st.settings.light_stt_chosen && !st.settings.light_stt,
             accurate_stt,
             accurate_stt_ok,
+            speech_update_bytes: update,
             lighter_stt: st.settings.lighter_stt,
             weak_pc,
             smart_answers: !commands_only,
@@ -1051,7 +1178,7 @@ impl VoiceService {
     /// `Turn on voice control` / `Retry`: downloads what is missing, then the servers can start on the first request.
     pub fn enable(&self) -> VoiceStatus {
         // Installed and the servers gave up: this is the manual Retry.
-        if self.installed() {
+        if self.complete() {
             self.inner.state.lock().unwrap().last_error = None;
             let sup = self.inner.supervisor.clone();
             self.handle.spawn(async move { sup.retry().await });
@@ -1083,7 +1210,7 @@ impl VoiceService {
     async fn run_download(&self, cancel: Arc<AtomicBool>) {
         let files: Vec<ManifestEntry> = self.files().into_iter().cloned().collect();
         let needed: Vec<ManifestEntry> = self.needed().into_iter().cloned().collect();
-        let result = if files.len() != 4 {
+        let result = if !self.listed() {
             Err("The voice package list is incomplete".to_string())
         } else {
             self.download_all(&needed, &cancel).await
@@ -1139,6 +1266,17 @@ impl VoiceService {
                     .map_err(|err| err.to_string())?
                     .map_err(|err| err.to_string())?;
                 let _ = std::fs::remove_file(&dest);
+                if e.id == SHERPA_RUNTIME {
+                    std::fs::write(target_of(&self.inner.root, e).join(crate::voice::wake::RUNTIME_DONE), b"").map_err(|err| err.to_string())?;
+                }
+            }
+            if e.id == SHERPA_FILES[0].0 {
+                // The downloader checked the published bytes: now the metadata sherpa-onnx needs.
+                let (model, size) = (dest.clone(), e.size);
+                tokio::task::spawn_blocking(move || crate::voice::stt_engine::complete_model(&model, size))
+                    .await
+                    .map_err(|err| err.to_string())?
+                    .map_err(|err| err.to_string())?;
             }
             finished += e.size;
         }
@@ -1148,7 +1286,7 @@ impl VoiceService {
     /// A model switch downloads the other model, then deletes the previous one (12.2).
     fn drop_other_models(&self, keep: &[ManifestEntry]) {
         // One model of each kind at a time: every other model file goes.
-        for e in self.inner.manifest.iter().filter(|e| (e.kind == "llm" || e.kind == "stt") && !keep.iter().any(|k| k.id == e.id)) {
+        for e in self.inner.manifest.iter().filter(|e| (e.kind == "llm" || e.kind == "stt" || e.kind == "stt-sherpa") && !keep.iter().any(|k| k.id == e.id)) {
             let _ = std::fs::remove_file(target_of(&self.inner.root, e));
         }
     }
@@ -1197,7 +1335,8 @@ impl VoiceService {
         let mut switch_model = false;
         let light_before = self.light_stt();
         let only_before = self.commands_only();
-        let stt_before = self.stt_id();
+        let speech_before = (self.whisper_id(), self.sherpa_entries().is_some());
+        let had_voice = self.installed();
         // T54.2: in `commands` "More accurate" is the usual model (turbo) on the processor, possible on any PC.
         if args.accurate_stt == Some(true) && !self.accurate_ok() && !self.commands_only() && args.mode != Some(VoiceMode::Commands) {
             return Err(format!("The accurate recognition needs the recognition on a video card with {} GB of memory", Self::ACCURATE_STT_VRAM_GB));
@@ -1289,8 +1428,8 @@ impl VoiceService {
                     clean.push(l);
                 }
             }
-            if clean.len() > 2 {
-                return Err("At most two languages of speech".into());
+            if clean.len() > MAX_SPEECH_LANGS {
+                return Err("At most three languages of speech".into());
             }
             self.inner.state.lock().unwrap().settings.speech_langs = clean;
         }
@@ -1306,7 +1445,7 @@ impl VoiceService {
         if let Some(keep) = args.keep_phrases {
             self.inner.state.lock().unwrap().settings.keep_phrases = keep;
         }
-        switch_model |= self.stt_id() != stt_before || self.commands_only() != only_before;
+        switch_model |= (self.whisper_id(), self.sherpa_entries().is_some()) != speech_before || self.commands_only() != only_before;
         self.save_settings();
         let unload_after_ms = self.quiet_ms();
         self.inner.supervisor.set_unload_after(unload_after_ms);
@@ -1317,7 +1456,7 @@ impl VoiceService {
                 sup.stop().await; // unload the old model before the next start
                 me.configure_supervisor();
                 // Already installed with another model: fetch the new one (and drop the old one afterwards).
-                if me.inner.state.lock().unwrap().last_error.is_none() && !me.installed() && me.was_installed_before_switch() {
+                if me.inner.state.lock().unwrap().last_error.is_none() && had_voice && !me.complete() {
                     me.enable();
                 } else {
                     me.emit();
@@ -1328,12 +1467,6 @@ impl VoiceService {
         Ok(self.status())
     }
 
-    /// True when the runtimes and one of the two models are there, i.e. the user had voice control turned on and now
-    /// switched the other one.
-    fn was_installed_before_switch(&self) -> bool {
-        let files = self.files();
-        files.len() == 4 && [0usize, 1].iter().all(|i| is_present(&self.inner.root, files[*i])) && [2usize, 3].iter().any(|i| is_present(&self.inner.root, files[*i]))
-    }
 }
 
 #[cfg(test)]
@@ -1648,6 +1781,7 @@ mod tests {
                 layers,
                 emit: Arc::new(move |s| sink.lock().unwrap().push(s)),
                 screen_help: Arc::new(|| false),
+                language: Arc::new(|| "de".into()),
             },
         )
         .unwrap();
@@ -1669,9 +1803,9 @@ mod tests {
         assert!(json["hardware"].get("ramGb").is_some() && json.get("downloadGb").is_some() && json.get("phoneButton").is_some());
     }
 
-    /// M51: the languages of speech are one or two of the 11, the main one first; the phrase journal is off until asked.
+    /// M51, M56: the languages of speech are up to three of the 11, the main one first; the phrase journal is off until asked.
     #[tokio::test]
-    async fn the_languages_of_speech_are_one_or_two_known_ones_and_the_journal_is_off() {
+    async fn the_languages_of_speech_are_up_to_three_known_ones_and_the_journal_is_off() {
         let dir = tempfile::tempdir().unwrap();
         let (svc, _) = service(dir.path(), hw(Some(8.0), 16.0));
         let s = svc.status();
@@ -1679,10 +1813,94 @@ mod tests {
         let s = svc.set(VoiceSetArgs { speech_langs: Some(vec!["RU".into(), "en".into(), "ru".into()]), keep_phrases: Some(true), ..Default::default() }).unwrap();
         assert_eq!((s.speech_langs, s.keep_phrases), (vec!["ru".to_string(), "en".to_string()], true));
         assert!(svc.set(VoiceSetArgs { speech_langs: Some(vec!["xx".into()]), ..Default::default() }).is_err());
-        assert!(svc.set(VoiceSetArgs { speech_langs: Some(vec!["ru".into(), "en".into(), "de".into()]), ..Default::default() }).is_err());
+        assert!(svc.set(VoiceSetArgs { speech_langs: Some(["ru", "en", "de", "fr"].map(String::from).to_vec()), ..Default::default() }).is_err());
         assert_eq!(svc.settings().speech_langs, ["ru", "en"]);
         let json = serde_json::to_value(svc.status()).unwrap();
         assert_eq!((json["speechLangs"].clone(), json["keepPhrases"].clone()), (serde_json::json!(["ru", "en"]), serde_json::json!(true)));
+    }
+
+    /// The manifest of the tests with the files of M56.
+    fn manifest_m56() -> Vec<ManifestEntry> {
+        let mut m = manifest();
+        m.push(entry("stt-small", "stt", "http://127.0.0.1:1/ggml-small-q5_1.bin", b"gg"));
+        m.push(entry("wake-runtime", "wake", "http://127.0.0.1:1/sherpa.tar.bz2", b"r"));
+        m.push(entry("stt-kkru", "stt-sherpa", "http://127.0.0.1:1/model.int8.onnx", b"kkru"));
+        m.push(entry("stt-kkru-tokens", "stt-sherpa", "http://127.0.0.1:1/vocab.txt", b"tk"));
+        m
+    }
+
+    /// Puts an entry of the manifest where the service looks for it.
+    fn put(svc: &VoiceService, id: &str) {
+        let e = svc.entry(id).expect("listed").clone();
+        let target = target_of(&svc.inner.root, &e);
+        let program = match id {
+            "llama-runtime" => Some("llama-server.exe"),
+            "whisper-runtime" => Some("whisper-server.exe"),
+            "wake-runtime" => Some("sherpa-onnx-c-api.dll"),
+            _ => None,
+        };
+        if let Some(program) = program {
+            std::fs::create_dir_all(&target).unwrap();
+            std::fs::write(target.join(program), b"x").unwrap();
+            if id == "wake-runtime" {
+                std::fs::write(target.join(crate::voice::wake::RUNTIME_DONE), b"").unwrap();
+            }
+        } else {
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::write(&target, vec![0u8; e.size as usize]).unwrap();
+            if id == "stt-kkru" {
+                crate::voice::stt_engine::complete_model(&target, e.size).unwrap();
+            }
+        }
+    }
+
+    fn speaks(svc: &VoiceService, langs: &[&str]) -> Vec<String> {
+        svc.inner.state.lock().unwrap().settings.speech_langs = langs.iter().map(|l| l.to_string()).collect();
+        svc.files().iter().map(|e| e.id.clone()).filter(|id| !id.starts_with("ll")).collect()
+    }
+
+    /// M56 (DATA_MODEL.md 12.2): the files follow the languages of speech.
+    #[tokio::test]
+    async fn the_recognition_files_follow_the_languages_of_speech() {
+        let dir = tempfile::tempdir().unwrap();
+        let (svc, _) = service_of(dir.path(), hw(None, 16.0), Arc::new(Kept::default()), manifest_m56());
+        let kkru = ["wake-runtime", "stt-kkru", "stt-kkru-tokens"];
+        for mode in [VoiceMode::Ai, VoiceMode::Commands] {
+            svc.inner.state.lock().unwrap().settings.mode = Some(mode);
+            assert_eq!(speaks(&svc, &["ru"]), kkru);
+            assert_eq!(speaks(&svc, &["kk", "ru"]), kkru);
+            assert_eq!(speaks(&svc, &["en"]), ["whisper-runtime", "stt-small"]);
+            assert_eq!(speaks(&svc, &["ru", "en"]), [&["whisper-runtime", "stt-small"][..], &kkru].concat());
+        }
+        svc.inner.state.lock().unwrap().settings.mode = Some(VoiceMode::Ai);
+        svc.inner.state.lock().unwrap().settings.light_stt_chosen = true;
+        assert_eq!(speaks(&svc, &["de"]), ["whisper-runtime", "stt"], "the larger model in `ai`, as before");
+        assert_eq!(speaks(&svc, &["en", "de", "ru"]), [&["whisper-runtime", "stt"][..], &kkru].concat());
+        assert!(svc.listed());
+    }
+
+    /// M56: a PC that had voice control keeps it while the recognition of its language is not downloaded yet; once
+    /// it is, whisper is not used any more. The model of ru and kk counts with its metadata appended.
+    #[tokio::test]
+    async fn an_update_keeps_the_old_recognition_until_the_new_one_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let (svc, _) = service_of(dir.path(), hw(None, 16.0), Arc::new(Kept::default()), manifest_m56());
+        svc.inner.state.lock().unwrap().settings.mode = Some(VoiceMode::Commands);
+        speaks(&svc, &["ru"]);
+        for id in ["llama-runtime", "whisper-runtime", "stt-small"] {
+            put(&svc, id);
+        }
+        assert!(svc.installed() && !svc.complete());
+        assert_eq!(svc.status().speech_update_bytes, Some(1 + 4 + 2));
+        let cfg = svc.supervisor_config().expect("the old recognition works");
+        assert!(cfg.sherpa.is_none() && cfg.whisper_model.ends_with("ggml-small-q5_1.bin"));
+        for id in ["wake-runtime", "stt-kkru", "stt-kkru-tokens"] {
+            put(&svc, id);
+        }
+        assert!(svc.complete());
+        assert_eq!(svc.status().speech_update_bytes, None);
+        let cfg = svc.supervisor_config().expect("ready");
+        assert!(cfg.whisper_model.as_os_str().is_empty() && cfg.sherpa.is_some_and(|s| s.model.ends_with("model.int8.onnx")));
     }
 
     /// M49: a weak PC is commands only: the model is not in the download; "Smart answers" brings it back. A strong PC

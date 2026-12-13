@@ -235,6 +235,57 @@ pub struct SupervisorConfig {
     pub commands_only: bool,
     /// M49: built-in graphics only: the model uses no device (`-dev none`).
     pub no_card: bool,
+    /// T56.3: the recognition of ru and kk, when its files are there. `whisper_model` is empty when no language of
+    /// speech needs whisper.
+    pub sherpa: Option<SherpaStt>,
+}
+
+/// T56.3: what the worker of `voice::stt_engine` is started with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SherpaStt {
+    /// The agent itself (`--stt-worker`).
+    pub exe: PathBuf,
+    pub library: PathBuf,
+    pub model: PathBuf,
+    pub tokens: PathBuf,
+}
+
+/// The languages `stt-kkru` hears (DATA_MODEL.md 12.2).
+pub const SHERPA_LANGS: [&str; 2] = ["ru", "kk"];
+
+impl SupervisorConfig {
+    fn whisper_present(&self) -> bool {
+        !self.whisper_model.as_os_str().is_empty()
+    }
+
+    /// Whether a phrase of this language goes to sherpa-onnx.
+    fn sherpa_for(&self, language: &str) -> bool {
+        self.sherpa.is_some() && (SHERPA_LANGS.contains(&language) || !self.whisper_present())
+    }
+}
+
+/// T56.3: a recognised phrase, the language it was recognised in and whether it was told words to expect.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recognised {
+    pub text: String,
+    pub language: String,
+    pub prompted: bool,
+}
+
+/// The first second of speech of 16 kHz mono PCM16, from a little before the first sound: what the language is told by.
+pub fn first_second(pcm: &[u8]) -> &[u8] {
+    const FRAME: usize = 640; // 20 ms
+    const SECOND: usize = 32_000;
+    let loud = |frame: &[u8]| frame.as_chunks::<2>().0.iter().map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])).powi(2)).sum::<f64>() / (FRAME / 2) as f64 > 330.0 * 330.0;
+    let from = pcm.as_chunks::<FRAME>().0.iter().position(|f| loud(f)).map_or(0, |i| (i * FRAME).saturating_sub(5 * FRAME));
+    &pcm[from..pcm.len().min(from + SECOND)]
+}
+
+/// The most probable of `among` in a `detect_language` answer of whisper.
+pub fn parse_detection(body: &str, among: &[&str]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let chances = v.get("language_probabilities")?.as_object()?;
+    among.iter().filter_map(|l| Some((*l, chances.get(*l)?.as_f64()?))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(l, _)| l.to_string())
 }
 
 /// One attempt with `ngl` layers; if it fails and layers were on the card, one more entirely on the processor (T28.1).
@@ -346,6 +397,10 @@ struct Inner {
     cfg: Mutex<Option<SupervisorConfig>>,
     llm: Slot,
     stt: Slot,
+    /// T56.3: which recognition the slot of speech holds (or starts next): sherpa-onnx or whisper.
+    stt_sherpa: AtomicBool,
+    /// Held over a recognition: the model is not changed under a request.
+    stt_turn: AsyncMutex<()>,
     state: watch::Sender<SupState>,
     on_cpu_fallback: Mutex<Option<CpuFallbackHook>>,
     t0: Instant,
@@ -385,6 +440,8 @@ impl Supervisor {
                 cfg: Mutex::new(None),
                 llm: Slot::default(),
                 stt: Slot::default(),
+                stt_sherpa: AtomicBool::new(false),
+                stt_turn: AsyncMutex::new(()),
                 state: watch::channel(SupState::Idle).0,
                 on_cpu_fallback: Mutex::new(None),
                 t0: Instant::now(),
@@ -470,7 +527,7 @@ impl Supervisor {
         let (llm_changed, stt_changed) = {
             let mut current = self.inner.cfg.lock().unwrap();
             let llm = |c: &SupervisorConfig| (c.llama_exe.clone(), c.llama_model.clone(), c.mmproj.clone(), c.ngl, c.commands_only, c.no_card);
-            let stt = |c: &SupervisorConfig| (c.whisper_exe.clone(), c.whisper_model.clone(), c.whisper_gpu);
+            let stt = |c: &SupervisorConfig| (c.whisper_exe.clone(), c.whisper_model.clone(), c.whisper_gpu, c.sherpa.clone());
             let changed = (current.as_ref().map(llm) != cfg.as_ref().map(llm), current.as_ref().map(stt) != cfg.as_ref().map(stt));
             *current = cfg;
             changed
@@ -500,7 +557,11 @@ impl Supervisor {
     /// While a server starts: the seconds that are probably left (at least 1).
     pub fn loading_eta_sec(&self) -> Option<u32> {
         let cfg = self.inner.cfg.lock().unwrap().clone()?;
-        [(&self.inner.llm, &cfg.llama_model), (&self.inner.stt, &cfg.whisper_model)]
+        let speech = match &cfg.sherpa {
+            Some(s) if self.inner.stt_sherpa.load(Ordering::SeqCst) => &s.model,
+            _ => &cfg.whisper_model,
+        };
+        [(&self.inner.llm, &cfg.llama_model), (&self.inner.stt, speech)]
             .into_iter()
             .filter(|(slot, _)| slot.starting.load(Ordering::SeqCst))
             .filter_map(|(slot, model)| {
@@ -543,9 +604,29 @@ impl Supervisor {
 
     /// The recognition server (port, whether it runs on the card), started on the first call. It does not need the model.
     pub async fn ensure_stt(&self) -> Result<(u16, bool), Failure> {
+        // T56.3: with languages of two models whisper is first: it tells which language was spoken.
+        let sherpa = self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| !c.whisper_present() && c.sherpa.is_some());
+        let _turn = self.inner.stt_turn.lock().await;
+        self.stt_of(sherpa).await
+    }
+
+    /// The wanted recognition, the other one unloaded first: never two in memory. The caller holds `stt_turn`.
+    async fn stt_of(&self, sherpa: bool) -> Result<(u16, bool), Failure> {
+        if self.inner.stt_sherpa.load(Ordering::SeqCst) != sherpa {
+            Self::unload(&self.inner.stt).await;
+            self.inner.stt_sherpa.store(sherpa, Ordering::SeqCst);
+            // The failure was of the other model.
+            *self.inner.stt.failure.lock().unwrap() = None;
+            self.inner.stt.crashes.lock().unwrap().clear();
+        }
         let (port, _) = self.ensure(Server::Stt).await?;
-        let gpu = self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.whisper_gpu);
+        let gpu = !sherpa && self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.whisper_gpu);
         Ok((port, gpu))
+    }
+
+    /// Whether a phrase of this language is heard by sherpa-onnx.
+    pub fn sherpa_for(&self, language: &str) -> bool {
+        self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.sherpa_for(language))
     }
 
     /// M49: the model is not used on this PC (a weak PC without "Smart answers").
@@ -637,6 +718,11 @@ impl Supervisor {
                     self.note_card_start(&cfg.llama_model, card.as_ref());
                 }
                 Ok(running)
+            }
+            Server::Stt if cfg.sherpa.is_some() && self.inner.stt_sherpa.load(Ordering::SeqCst) => {
+                let s = cfg.sherpa.as_ref().expect("checked");
+                let args = crate::voice::stt_engine::WorkerArgs { library: s.library.clone(), model: s.model.clone(), tokens: s.tokens.clone(), port, threads: physical_cores().min(4) as i32 };
+                self.start_server(&Spec { server, exe: s.exe.clone(), args: args.to_args(), port, health: "/" }).await
             }
             Server::Stt => {
                 let spec = Spec { server, exe: cfg.whisper_exe.clone(), args: whisper_args(&cfg.whisper_model, port, physical_cores()), port, health: "/" };
@@ -1053,37 +1139,49 @@ impl Supervisor {
         self.recognise(pcm, language, None, Some(Duration::from_secs(300))).await
     }
 
-    /// M51 (DATA_MODEL.md 12.4b): a phrase of a speaker of two languages: `language=auto`; a language found that is
-    /// not one of the two, or found with a probability under one half, is recognised again in the main language.
-    /// Returns the text and the language it was recognised in. One language: as `transcribe_prompted`.
-    pub async fn transcribe_two(&self, pcm: &[u8], main: &str, extra: Option<&str>, prompt: Option<&str>) -> Result<(String, String), String> {
-        let Some(extra) = extra.filter(|e| *e != main) else {
-            return Ok((self.transcribe_prompted(pcm, main, prompt).await?, main.to_string()));
-        };
-        let body = self.recognise_raw(pcm, "auto", prompt, None).await?;
-        let (text, found, probability) = parse_whisper_detected(&body)?;
-        match found {
-            Some(lang) if (lang == main || lang == extra) && probability.is_none_or(|p| p >= 0.5) => Ok((text, lang)),
-            _ => Ok((self.transcribe_prompted(pcm, main, prompt).await?, main.to_string())),
+    /// M51, T56.3 (DATA_MODEL.md 12.2, 12.4b): a phrase of a speaker of up to three languages. One recognition for all
+    /// of them: whisper finds the language itself (one that is not among them, or found with a probability under one
+    /// half, is recognised again in the main one); sherpa-onnx needs none. Two recognitions: whisper tells the language
+    /// by the first second of speech, then the model of that language is loaded.
+    pub async fn transcribe_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>) -> Result<Recognised, String> {
+        let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
+        let sherpa = all.iter().filter(|l| self.sherpa_for(l)).count();
+        let said = |text: String, language: &str| Recognised { text, language: language.to_string(), prompted: prompt.is_some() && !self.sherpa_for(language) };
+        if sherpa == all.len() || all.len() == 1 {
+            return Ok(said(self.transcribe_prompted(pcm, main, prompt).await?, main));
         }
+        if sherpa == 0 {
+            let body = self.recognise_raw(pcm, "auto", prompt, None).await?;
+            let (text, found, probability) = parse_whisper_detected(&body)?;
+            return match found {
+                Some(lang) if all.contains(&lang.as_str()) && probability.is_none_or(|p| p >= 0.5) => Ok(said(text, &lang)),
+                _ => Ok(said(self.transcribe_prompted(pcm, main, prompt).await?, main)),
+            };
+        }
+        let language = self.detect(first_second(pcm), &all).await?.unwrap_or_else(|| main.to_string());
+        Ok(said(self.transcribe_prompted(pcm, &language, prompt).await?, &language))
     }
 
-    async fn recognise(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>) -> Result<String, String> {
-        parse_whisper_response(&self.recognise_raw(pcm, language, prompt, limit).await?)
-    }
-
-    async fn recognise_raw(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>) -> Result<String, String> {
-        // The log has the line of the server (`Slot::fail`); the screens get the phrase of the reason.
-        let (port, gpu) = self.ensure_stt().await.map_err(|f| crate::voice::pipeline::failure_msg(f.reason).to_string())?;
+    /// Which of `among` whisper finds the most probable.
+    async fn detect(&self, pcm: &[u8], among: &[&str]) -> Result<Option<String>, String> {
+        let _turn = self.inner.stt_turn.lock().await;
+        let (port, gpu) = self.stt_of(false).await.map_err(|f| crate::voice::pipeline::failure_msg(f.reason).to_string())?;
         let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         let wav = crate::voice::audio::encode_wav_pcm16(&samples, 16_000);
         let boundary = format!("decka{}", new_key());
-        let body = whisper_multipart_prompted(&boundary, &wav, language, audio_ctx(samples.len() as f64 / 16_000.0), prompt);
-        let client = reqwest::Client::builder().timeout(limit.unwrap_or_else(|| stt_timeout(gpu, samples.len() as f64 / 16_000.0))).build().map_err(|e| e.to_string())?;
-        let url = format!("http://127.0.0.1:{port}/inference");
+        let mut body = whisper_multipart(&boundary, &wav, "auto", audio_ctx(samples.len() as f64 / 16_000.0));
+        body.truncate(body.len() - boundary.len() - 6);
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"detect_language\"\r\n\r\ntrue\r\n--{boundary}--\r\n").as_bytes());
+        let answer = self.post(port, Some(&boundary), body, stt_timeout(gpu, 1.0)).await?;
+        Ok(parse_detection(&answer, among))
+    }
+
+    async fn post(&self, port: u16, boundary: Option<&str>, body: Vec<u8>, limit: Duration) -> Result<String, String> {
+        let client = reqwest::Client::builder().timeout(limit).build().map_err(|e| e.to_string())?;
+        let kind = boundary.map_or_else(|| "audio/wav".to_string(), |b| format!("multipart/form-data; boundary={b}"));
         let answer = client
-            .post(url)
-            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+            .post(format!("http://127.0.0.1:{port}/inference"))
+            .header("Content-Type", kind)
             .body(body)
             .send()
             .await
@@ -1095,8 +1193,27 @@ impl Supervisor {
         self.touch();
         Ok(text)
     }
-}
 
+    async fn recognise(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>) -> Result<String, String> {
+        parse_whisper_response(&self.recognise_raw(pcm, language, prompt, limit).await?)
+    }
+
+    async fn recognise_raw(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>) -> Result<String, String> {
+        let sherpa = self.sherpa_for(language);
+        let _turn = self.inner.stt_turn.lock().await;
+        // The log has the line of the server (`Slot::fail`); the screens get the phrase of the reason.
+        let (port, gpu) = self.stt_of(sherpa).await.map_err(|f| crate::voice::pipeline::failure_msg(f.reason).to_string())?;
+        let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let wav = crate::voice::audio::encode_wav_pcm16(&samples, 16_000);
+        let limit = limit.unwrap_or_else(|| stt_timeout(gpu, samples.len() as f64 / 16_000.0));
+        if sherpa {
+            return self.post(port, None, wav, limit).await;
+        }
+        let boundary = format!("decka{}", new_key());
+        let body = whisper_multipart_prompted(&boundary, &wav, language, audio_ctx(samples.len() as f64 / 16_000.0), prompt);
+        self.post(port, Some(&boundary), body, limit).await
+    }
+}
 #[cfg(test)]
 impl Supervisor {
     pub(crate) fn set_limits(&self, ready: Duration, gap: Duration) {
@@ -1532,7 +1649,23 @@ mod tests {
             whisper_gpu: false,
             commands_only: false,
             no_card: false,
+            sherpa: None,
         }
+    }
+
+    /// T56.3: the language is told by the first second of speech, and only among the languages of speech.
+    #[test]
+    fn the_language_is_told_by_the_first_second_among_the_languages_of_speech() {
+        let quiet = vec![0u8; 32_000];
+        let loud: Vec<u8> = std::iter::repeat_n(4000i16.to_le_bytes(), 48_000).flatten().collect();
+        let pcm = [quiet.clone(), loud].concat();
+        let second = first_second(&pcm);
+        assert_eq!(second.len(), 32_000);
+        assert!(second.as_ptr() as usize - pcm.as_ptr() as usize >= 28_000, "the silence before it is left out");
+        assert_eq!(first_second(&quiet[..1000]).len(), 1000);
+        let answer = r#"{"detected_language":"ukrainian","language_probabilities":{"uk":0.6,"ru":0.3,"en":0.05}}"#;
+        assert_eq!(parse_detection(answer, &["en", "ru"]).as_deref(), Some("ru"));
+        assert_eq!(parse_detection(answer, &["de", "fr"]), None);
     }
 
     /// M49: in commands-only mode the model is refused without a start and without a failure; the recognition starts.

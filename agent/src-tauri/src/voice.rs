@@ -40,10 +40,12 @@ pub fn setup(app: &AppHandle, agent: &Agent) {
     let host_cell: Arc<OnceLock<Host>> = Arc::new(OnceLock::new());
     let cell = host_cell.clone();
     let screen_help = agent.clone();
+    let language = agent.clone();
     // T32.H.4: helpers an earlier run left behind (a killed or hung agent) are ended before new ones start.
     decka_core::children::sweep(&default_root());
     let deps = VoiceDeps {
         screen_help: Arc::new(move || screen_help.voice_context_enabled()),
+        language: Arc::new(move || decka_core::tray_text::agent_language(language.layout().display.language.as_deref()).to_string()),
         root: default_root(),
         settings_path: agent.config_dir().join("voice.json"),
         manifest: load_manifest(app),

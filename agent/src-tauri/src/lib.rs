@@ -47,6 +47,10 @@ pub fn run() {
     if let Some(voice) = decka_core::voice::piper_engine::VoiceFiles::parse(&args) {
         std::process::exit(decka_core::voice::piper_engine::run_worker(&voice));
     }
+    // T56.3: and the recognition of ru and kk.
+    if let Some(stt) = decka_core::voice::stt_engine::WorkerArgs::parse(&args) {
+        std::process::exit(decka_core::voice::stt_engine::run_worker(&stt));
+    }
     decka_core::logging::init_file_logging(&decka_core::paths::config_dir(None));
 
     let mut builder = tauri::Builder::default();

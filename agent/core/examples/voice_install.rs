@@ -34,6 +34,7 @@ async fn main() {
             layers: Arc::new(decka_core::ai::service::NoLayerMemory),
             emit: Arc::new(|_| {}),
             screen_help: Arc::new(|| false),
+            language: Arc::new(|| "en".into()),
         },
     )
     .expect("service");

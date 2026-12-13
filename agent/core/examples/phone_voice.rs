@@ -60,6 +60,7 @@ async fn main() {
                 }
             }),
             screen_help: Arc::new(|| false),
+            language: Arc::new(|| "en".into()),
         },
     )
     .expect("voice control starts");

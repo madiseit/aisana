@@ -106,8 +106,24 @@
       "license": "MIT"
     },
     {
-      "id": "wake-runtime",
-      "kind": "wake",
+      "id": "stt-kkru",
+      "kind": "stt-sherpa",
+      "url": "https://huggingface.co/OpenVoiceOS/stt_kk_ru_fastconformer_hybrid_large_onnx/resolve/489c2d5b5671509737c64b44ee6b2a2b7d619558/model.int8.onnx",
+      "sha256": "1d0ca50eee342d8ebfecd39e3ca60c7fd8ea650f0bf860d773d860683e56a1ec",
+      "size": 131741244,
+      "license": "CC-BY-4.0",
+      "credit": "stt_kk_ru_fastconformer_hybrid_large by NVIDIA (CC BY 4.0), ONNX export by OpenVoiceOS"
+    },
+    {
+      "id": "stt-kkru-tokens",
+      "kind": "stt-sherpa",
+      "url": "https://huggingface.co/OpenVoiceOS/stt_kk_ru_fastconformer_hybrid_large_onnx/resolve/489c2d5b5671509737c64b44ee6b2a2b7d619558/vocab.txt",
+      "sha256": "d296e1a77da9cfd3934dff6bd496b4e5f03850c18a9c528ada96fc749b2b3599",
+      "size": 15366,
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "wake-runtime",      "kind": "wake",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-no-tts-lib.tar.bz2",
       "sha256": "06bfa330d96cba1963fc7f43df1049db785e0662724a15ff8eb8467d3086db16",
       "size": 8307815,

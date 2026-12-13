@@ -129,6 +129,7 @@ async fn main() {
         whisper_gpu: false,
         commands_only: true,
         no_card: true,
+        sherpa: None,
     }));
     let t = Instant::now();
     sup.ensure_stt().await.expect("the recognition starts");

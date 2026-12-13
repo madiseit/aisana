@@ -26,7 +26,7 @@ async fn main() {
         .await
         .expect("the agent starts");
     let manifest = parse_manifest(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/ai/manifest.json")).expect("manifest")).expect("manifest parses");
-    let deps = VoiceDeps { root: default_root(), settings_path: dir.join("voice.json"), manifest, hardware: Arc::new(DetectProbe), mics: Arc::new(decka_core::voice::mic::list_mics), downloader: Downloader::default(), layers: Arc::new(agent.clone()), emit: Arc::new(|_| {}), screen_help: Arc::new(|| false) };
+    let deps = VoiceDeps { root: default_root(), settings_path: dir.join("voice.json"), manifest, hardware: Arc::new(DetectProbe), mics: Arc::new(decka_core::voice::mic::list_mics), downloader: Downloader::default(), layers: Arc::new(agent.clone()), emit: Arc::new(|_| {}), screen_help: Arc::new(|| false), language: Arc::new(|| "en".into()) };
     let service = VoiceService::new(tokio::runtime::Handle::current(), deps).expect("voice service");
     let _host = Host::new(tokio::runtime::Handle::current(), agent.clone(), service.clone(), Arc::new(|_| {}));
     let events = Arc::new(Mutex::new(Vec::new()));
