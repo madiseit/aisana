@@ -7,6 +7,8 @@ use super::endpoint::{Decision, Endpointer, LevelSmoother, Verdict};
 
 /// One chunk is 100 ms of audio, as on the phone (PROTOCOL.md 3).
 const CHUNK_MS: u32 = 100;
+/// The level for the face "Ring" is read more often than the chunks of the endpoint: 20 times a second.
+pub const LEVEL_MS: u32 = 50;
 
 /// What `Capture` hands over for every 100 ms.
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +294,10 @@ pub struct Capture {
     endpointer: Endpointer,
     smoother: LevelSmoother,
     signal: Option<super::startsound::Cleaner>,
+    /// Mono samples of the piece whose level is being read, and the levels that are ready.
+    meter: Vec<i16>,
+    meter_smoother: LevelSmoother,
+    levels: Vec<f32>,
 }
 
 impl Capture {
@@ -305,7 +311,15 @@ impl Capture {
             endpointer: Endpointer::new(),
             smoother: LevelSmoother::default(),
             signal: None,
+            meter: Vec::new(),
+            meter_smoother: LevelSmoother::default(),
+            levels: Vec::new(),
         }
+    }
+
+    /// The levels (0..1, one per `LEVEL_MS` of sound) that `feed` has read since the last call.
+    pub fn take_levels(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.levels)
     }
 
     /// `new` for a recording that is listened to as `listen` says.
@@ -321,7 +335,15 @@ impl Capture {
 
     /// Takes interleaved frames of any length; returns every complete 100 ms chunk.
     pub fn feed(&mut self, interleaved: &[i16]) -> Vec<Fed> {
-        self.pending.extend(downmix(interleaved, self.channels));
+        let mono = downmix(interleaved, self.channels);
+        let piece = (self.rate as usize * LEVEL_MS as usize / 1000).max(1);
+        self.meter.extend_from_slice(&mono);
+        while self.meter.len() >= piece {
+            let part: Vec<i16> = self.meter.drain(..piece).collect();
+            let rms = calculate_rms(&part) / 32768.0;
+            self.levels.push(self.meter_smoother.feed_for(rms, LEVEL_MS));
+        }
+        self.pending.extend(mono);
         let mut out = Vec::new();
         while self.pending.len() >= self.chunk_len {
             let chunk: Vec<i16> = self.pending.drain(..self.chunk_len).collect();
@@ -417,7 +439,8 @@ mod device {
         }
     }
 
-    type Sink = Arc<Mutex<Box<dyn FnMut(Fed) + Send>>>;
+    /// Where the chunks go, and the levels read between them.
+    type Sink = Arc<Mutex<(Box<dyn FnMut(Fed) + Send>, Box<dyn FnMut(f32) + Send>)>>;
 
     /// M49: the capture buffer the glitches asked for last; every later capture of this run starts with it.
     static CHOSEN_BUFFER_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -501,7 +524,13 @@ mod device {
         let mut silence = Silence::default();
         let mut emit = move |frames: Vec<i16>| {
             flags.blocks.fetch_add(1, Ordering::SeqCst);
-            for fed in capture.feed(&frames) {
+            let chunks = capture.feed(&frames);
+            if let Ok(mut f) = sink.lock() {
+                for level in capture.take_levels() {
+                    (f.1)(level);
+                }
+            }
+            for fed in chunks {
                 if silence.push(fed.decision.rms) {
                     flags.silent.store(true, Ordering::SeqCst);
                 }
@@ -510,7 +539,7 @@ mod device {
                     flags.ever.store(true, Ordering::SeqCst);
                 }
                 if let Ok(mut f) = sink.lock() {
-                    f(fed);
+                    (f.0)(fed);
                 }
             }
         };
@@ -537,21 +566,22 @@ mod device {
         on_error: impl Fn(String) + Send + Sync + 'static,
         on_device: impl Fn(String) + Send + 'static,
     ) -> Result<Mic, String> {
-        start_as(Listen::default(), wanted, log, on_chunk, on_error, on_device)
+        start_as(Listen::default(), wanted, log, on_chunk, |_| {}, on_error, on_device)
     }
 
-    /// `start` for a recording that is listened to as `listen` says.
+    /// `start` for a recording that is listened to as `listen` says; `on_level` gets the level every `LEVEL_MS`.
     pub fn start_as(
         listen: Listen,
         wanted: Option<String>,
         log: bool,
         on_chunk: impl FnMut(Fed) + Send + 'static,
+        on_level: impl FnMut(f32) + Send + 'static,
         on_error: impl Fn(String) + Send + Sync + 'static,
         on_device: impl Fn(String) + Send + 'static,
     ) -> Result<Mic, String> {
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
-        let sink: Sink = Arc::new(Mutex::new(Box::new(on_chunk)));
+        let sink: Sink = Arc::new(Mutex::new((Box::new(on_chunk), Box::new(on_level))));
         let on_error: Arc<dyn Fn(String) + Send + Sync> = Arc::new(on_error);
         let join = std::thread::Builder::new()
             .name("decka-mic".into())
@@ -699,6 +729,21 @@ mod tests {
 
     fn tone(len: usize, amp: i16) -> Vec<i16> {
         (0..len).map(|i| if i % 2 == 0 { amp } else { -amp }).collect()
+    }
+
+    /// 0.82.0: the ring "Listening" gets a level 20 times a second, whatever the pieces of the device are.
+    #[test]
+    fn the_level_is_read_twenty_times_a_second() {
+        for (rate, block) in [(48_000u32, 480usize), (44_100, 441), (16_000, 160)] {
+            let mut capture = Capture::new(rate, 1);
+            let mut levels = Vec::new();
+            for _ in 0..100 {
+                capture.feed(&tone(block, 3000));
+                levels.extend(capture.take_levels());
+            }
+            assert_eq!(levels.len(), 20, "one second at {rate}");
+            assert!(levels.iter().all(|l| *l > 0.4), "{levels:?}");
+        }
     }
 
     /// M49: single glitches are ignored; three within two seconds ask for 100 ms, three more for 200 ms, then no more.

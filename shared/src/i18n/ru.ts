@@ -1124,6 +1124,8 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.loading": "Загрузка моделей…",
   "voice.model_loading": "Загружаю модель…",
   "voice.downloading": "{done} из {total} ГБ",
+  "size.gb": "{n} ГБ",
+  "size.mb": "{n} МБ",
   "voice.ready": "Готово · {hotkey}",
   "voice.reply.didnt_catch": "Не расслышал",
   "voice.reply.didnt_get": "Не понял — повтори",

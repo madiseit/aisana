@@ -170,6 +170,11 @@ export default function RingFace({
     return () => obs.disconnect();
   }, []);
 
+  // A running loop reads the newest level itself: restarting it for every level (20 a second) slowed the animation down.
+  // Only a picture that stands still has to be drawn again.
+  const still = staticFrame || typeof freezeAtSec === "number" || paused || !docVisible || !inView;
+  const stillKey = still ? `${level}:${progress}` : "";
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -212,7 +217,7 @@ export default function RingFace({
 
     if (staticFrame || typeof freezeAtSec === "number") {
       const tFreeze = typeof freezeAtSec === "number" ? freezeAtSec : 0;
-      snapRingRuntime(rtRef.current, state, tFreeze, progress);
+      snapRingRuntime(rtRef.current, state, tFreeze, progress, clamp(levelSource ? levelSource() : level, 0, 1));
       drawCurrent(fit());
       return () => ro?.disconnect();
     }
@@ -248,7 +253,7 @@ export default function RingFace({
       cancelAnimationFrame(rafId);
       ro?.disconnect();
     };
-  }, [variant, theme, glow, ringDiameterPx, size, state, progress, level, paused, staticFrame, freezeAtSec, docVisible, inView, reducedMotion]);
+  }, [variant, theme, glow, ringDiameterPx, size, state, stillKey, paused, staticFrame, freezeAtSec, docVisible, inView, reducedMotion]);
 
   const canTouch = interactive ?? variant === "phone";
 

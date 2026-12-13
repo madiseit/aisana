@@ -1098,6 +1098,8 @@ export const kk: Dictionary = {
   "voice.loading": "Үлгілер жүктелуде…",
   "voice.model_loading": "Үлгі жүктелуде…",
   "voice.downloading": "{total} ГБ ішінен {done}",
+  "size.gb": "{n} ГБ",
+  "size.mb": "{n} МБ",
   "voice.ready": "Дайын · {hotkey}",
   "voice.reply.didnt_catch": "Естілмеді",
   "voice.reply.didnt_get": "Түсінбедім — қайталап көр",

@@ -51,7 +51,7 @@ describe("T37.1 the first ten minutes of a newcomer", () => {
   test("the last step does not claim that all is set while voice is off or still downloading", () => {
     setLanguage("ru");
     expect(wizard(3, voice)).toContain("Голос выключен");
-    expect(wizard(3, downloading)).toContain("Голос ещё скачивается: 1.0 из 4.1 ГБ");
+    expect(wizard(3, downloading)).toContain("Голос ещё скачивается: 1,0 из 4,1 ГБ");
     expect(wizard(3, { ...voice, state: "ready" })).toContain("Нажми Ctrl");
     for (const status of [voice, downloading]) expect(wizard(3, status)).not.toContain("Всё настроено");
   });
@@ -59,7 +59,7 @@ describe("T37.1 the first ten minutes of a newcomer", () => {
   test("the size of the download is shown rounded", () => {
     setLanguage("ru");
     const html = renderToString(createElement(VoiceSection as FunctionComponent<{ initialStatus: unknown }>, { initialStatus: voice }));
-    expect(html).toContain("4.1 ГБ");
+    expect(html).toContain("4,1 ГБ");
     expect(html).not.toContain("4.089");
   });
 });

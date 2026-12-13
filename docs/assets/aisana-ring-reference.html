@@ -741,6 +741,19 @@
           moon: 0.80          // 0 = pure uniform ring, 1 = maximum lunar optics
         },
 
+        // Listening (owner, 2026-12-13): the size stays; the voice turns the circle into a rounded square
+        // (superellipse, its corners on the same circle R), thickens the line and turns it slowly.
+        listen: {
+          nQuiet: 2,          // silence: a circle
+          nLoud: 4.5,         // loud voice
+          attackMs: 60,
+          releaseMs: 250,
+          turnSec: 12,        // one turn; no turning with reduced motion
+          thicker: 0.35,      // up to +35 % of the line
+          levelFloor: 0.04,   // microphone level (RMS x 6) heard as silence
+          levelLoud: 0.7      // and as a loud voice; loudness = sqrt of the share in between
+        },
+
         // All 10 assistant states
         states: {
           idle: {
@@ -765,7 +778,7 @@
             breathAmp: 0.048,
             breathPeriod: 1.8,
             glintSpeed: 0.9,
-            squircleMorph: 0.85,        // max morph; actual = this × live voice level
+            squircleMorph: 1.0,         // weight of the voice shape (see listen below); the size stays the same
             tiltDeg: 0,
             hopAmp: 0
           },
@@ -1155,19 +1168,14 @@
       /* =======================================================================
          5. CANVAS RENDERER (SHARED ACROSS PHONE, 44PX WIDGET, 24PX TRAY)
          ======================================================================= */
-      function computeRingRadiusAtAngle(angle, baseR, t, stateKey, morph, rotAngle, speechPulse, flinchStrength, flinchAngle) {
+      function computeRingRadiusAtAngle(angle, baseR, t, stateKey, n, rotAngle, speechPulse, flinchStrength, flinchAngle) {
         let r = baseR;
 
-        // Squircle morphing (listening state)
-        if (morph > 0.001) {
+        // Listening: superellipse of exponent n, normalised so that its corners lie on the circle R
+        if (n > CONFIG.listen.nQuiet + 0.001) {
           const a = angle - rotAngle;
-          const c = Math.cos(a);
-          const s = Math.sin(a);
-          // Superellipse approximation (n = 4) blended with circle
-          const n = 4;
-          const sq = 1 / Math.pow(Math.pow(Math.abs(c), n) + Math.pow(Math.abs(s), n), 1 / n);
-          const sqNorm = sq * 0.92;
-          r *= lerp(1, sqNorm, morph);
+          const sq = 1 / Math.pow(Math.pow(Math.abs(Math.cos(a)), n) + Math.pow(Math.abs(Math.sin(a)), n), 1 / n);
+          r *= sq / Math.pow(2, 0.5 - 1 / n);
         }
 
         // Speech-cadence organic wave
@@ -1223,9 +1231,9 @@
         const breathWave = Math.sin((t * Math.PI * 2) / targetCfg.breathPeriod);
         let breathScale = 1 + breathWave * targetCfg.breathAmp * motionScale;
 
-        // Listening: ring breathes with the voice
+        // Listening: the size does not change
         if (anim.targetKey === "listening") {
-          breathScale = 1 + (anim.voice - 0.4) * 0.07 * motionScale;
+          breathScale = 1;
         }
 
         // Speaking rhythmic cadence
@@ -1258,7 +1266,8 @@
         const R = baseR * breathScale;
 
         // Stroke width scaled to surface
-        const baseLineWidth = (isPhone ? minDim * 0.0155 : isWidget ? 2.4 : 2.1) * settings.ringThickness;
+        const listening = anim.voice * anim.squircleMorph;
+        const baseLineWidth = (1 + CONFIG.listen.thicker * listening) * (isPhone ? minDim * 0.0155 : isWidget ? 2.4 : 2.1) * settings.ringThickness;
 
         // Touch flinch strength (phone only)
         let flinchStrength = 0;
@@ -1405,8 +1414,8 @@
           lift: isLightTheme && idx < 2 ? CONFIG.meta.lightGlowLightnessLift : 0
         }));
 
-        const liveMorph = anim.squircleMorph * (0.25 + 0.75 * anim.voice);
-        const rotAngle = anim.squircleMorph > 0.01 ? t * 0.32 * motionScale : 0;
+        const shapeN = CONFIG.listen.nQuiet + (CONFIG.listen.nLoud - CONFIG.listen.nQuiet) * listening;
+        const rotAngle = anim.squircleMorph > 0.01 && !prefersReducedMotion ? (now * 0.001 / CONFIG.listen.turnSec) * Math.PI * 2 : 0;
         const glintAngle = (t * targetCfg.glintSpeed * 2.2) % (Math.PI * 2);
 
         // Ring for one state; during a transition the old and new rings cross-fade
@@ -1507,8 +1516,8 @@
                 }
               }
 
-              const r0 = computeRingRadiusAtAngle(a0, R + glitchShift, t, anim.targetKey, liveMorph, rotAngle, speechPulse, flinchStrength, anim.touchAngle);
-              const r1 = computeRingRadiusAtAngle(a1, R + glitchShift, t, anim.targetKey, liveMorph, rotAngle, speechPulse, flinchStrength, anim.touchAngle);
+              const r0 = computeRingRadiusAtAngle(a0, R + glitchShift, t, anim.targetKey, shapeN, rotAngle, speechPulse, flinchStrength, anim.touchAngle);
+              const r1 = computeRingRadiusAtAngle(a1, R + glitchShift, t, anim.targetKey, shapeN, rotAngle, speechPulse, flinchStrength, anim.touchAngle);
 
               const optics = computeLunarOpticsAtAngle(aMid, anim.moonPhase, moonAmt, isTray);
 
@@ -1696,7 +1705,10 @@
         // 0b. Simulated voice level for "listening" (replace with real mic RMS in the app)
         const tv = now * 0.001;
         const voiceRaw = 0.3 + 0.45 * Math.abs(Math.sin(tv * 5.3)) * Math.abs(Math.sin(tv * 1.9 + 0.5)) + 0.25 * Math.max(0, Math.sin(tv * 11.3));
-        anim.voice += (Math.min(1, voiceRaw) - anim.voice) * 0.12;
+        const L = CONFIG.listen;
+        const heard = Math.sqrt(clamp((Math.min(1, voiceRaw) - L.levelFloor) / (L.levelLoud - L.levelFloor), 0, 1));
+        const tau = heard > anim.voice ? L.attackMs : L.releaseMs;
+        anim.voice += (heard - anim.voice) * (1 - Math.exp(-dt / tau));
 
         // 1. State transition interpolation (~260ms)
         if (anim.transitionProgress < 1) {

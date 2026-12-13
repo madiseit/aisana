@@ -39,7 +39,7 @@ describe("M49 T49.3 UI: commands only, smart answers, quiet & silent mic", () =>
   it("formats commands-only hardware label in ru and en without 'model' word", () => {
     setLanguage("ru");
     expect(formatHardware({ gpu: "Intel UHD Graphics 630", ramGb: 8.0 }, "light", true)).toBe(
-      "Этот ПК: Intel UHD Graphics 630, 8.0 GB RAM — только команды (быстрее)",
+      "Этот ПК: Intel UHD Graphics 630, 8,0 ГБ RAM — только команды (быстрее)",
     );
     setLanguage("en");
     expect(formatHardware({ gpu: "Intel UHD Graphics 630", ramGb: 8.0 }, "light", true)).toBe(

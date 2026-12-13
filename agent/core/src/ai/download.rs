@@ -154,6 +154,7 @@ impl Downloader {
         });
         reqwest::Client::builder()
             .redirect(policy)
+            .http1_only()
             .user_agent(format!("decka-agent/{}", crate::VERSION))
             .connect_timeout(std::time::Duration::from_secs(20))
             .read_timeout(std::time::Duration::from_secs(60))

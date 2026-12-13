@@ -1091,6 +1091,8 @@ export const zh: Dictionary = {
   "voice.loading": "正在加载模型…",
   "voice.model_loading": "正在加载模型……",
   "voice.downloading": "{done} / {total} GB",
+  "size.gb": "{n} GB",
+  "size.mb": "{n} MB",
   "voice.ready": "就绪 · {hotkey}",
   "voice.reply.didnt_catch": "没听清",
   "voice.reply.didnt_get": "没听懂，请再试一次",

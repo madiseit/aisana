@@ -1,3 +1,4 @@
+import { chunkRms } from "./endpoint";
 /**
  * Audio capture and downsampling for client voice input (M21, DATA_MODEL.md §12.6, TASKS.md A4).
  *
@@ -8,6 +9,8 @@
 export const TARGET_SAMPLE_RATE = 16000;
 export const CHUNK_MS = 100;
 export const CHUNK_SAMPLES = (TARGET_SAMPLE_RATE * CHUNK_MS) / 1000; // 1600 samples per 100 ms
+/** The level for the ring is read 20 times a second. */
+export const LEVEL_MS = 50;
 
 /**
  * Resamples a Float32Array from `fromRate` to 16 kHz mono.
@@ -109,6 +112,8 @@ export interface AudioCaptureSession {
 
 export interface CaptureOptions {
   onChunk: (chunk: Int16Array) => void;
+  /** The RMS (0..1) of every `LEVEL_MS` of sound. */
+  onLevel?: (rms: number) => void;
   onError?: (err: unknown) => void;
 }
 
@@ -132,8 +137,10 @@ export async function startAudioCapture(options: CaptureOptions): Promise<AudioC
   const source = audioCtx.createMediaStreamSource(stream);
   const chunker = new AudioChunker(options.onChunk, CHUNK_SAMPLES);
 
-  // Buffer size 4096 gives ~85 ms chunks at 48 kHz
-  const bufferSize = 4096;
+  const meter = new AudioChunker((piece) => options.onLevel?.(chunkRms(piece)), (TARGET_SAMPLE_RATE * LEVEL_MS) / 1000);
+
+  // Buffer size 2048 gives ~43 ms of sound at 48 kHz: a level is never older than the next one.
+  const bufferSize = 2048;
   const processor = audioCtx.createScriptProcessor(bufferSize, 1, 1);
 
   processor.onaudioprocess = (e) => {
@@ -142,6 +149,7 @@ export async function startAudioCapture(options: CaptureOptions): Promise<AudioC
       const resampled = downsampleTo16k(input, audioCtx.sampleRate);
       const pcm16 = floatTo16BitPCM(resampled);
       chunker.push(pcm16);
+      meter.push(pcm16);
     } catch (err) {
       options.onError?.(err);
     }

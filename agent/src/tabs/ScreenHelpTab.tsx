@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type VisionPack } from "@decka/shared";
+import { sizeNumber, t, type VisionPack } from "@decka/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
@@ -13,7 +13,7 @@ export interface ScreenHelpTabProps {
 }
 
 /** `0.67 GB`: the size of the package on the disk. */
-export const packSize = (bytes: number): string => `${(bytes / 1e9).toFixed(2)} GB`;
+export const packSize = (bytes: number): string => t("size.gb", { n: sizeNumber(bytes / 1e9, 2) });
 
 const EXAMPLES = ["m29.screen_example_1", "m29.screen_example_2", "m29.screen_example_3", "m29.screen_example_4"] as const;
 

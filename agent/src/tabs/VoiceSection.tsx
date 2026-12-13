@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type IslandSettings, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@decka/shared";
+import { gbNumber, sizeNumber, t, type IslandSettings, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@decka/shared";
 import type { SavedGuide, VoiceModelTier, WorkMode } from "@decka/ui";
 import { call, onVoiceStatus } from "../ipc";
 import Button from "../ui/Button";
@@ -27,9 +27,9 @@ import Disclosure from "../ui/Disclosure";
 import Select from "../ui/Select";
 import Switch from "../ui/Switch";
 import Segmented from "../ui/Segmented";
-import { enableLabel, useDownloadEta } from "./downloadEta";
+import { downloadingText, enableLabel, useDownloadEta } from "./downloadEta";
 
-const MODEL_9B_GB = "6.4";
+const MODEL_9B_GB = 6.4;
 
 const DEFAULT_STATUS: VoiceStatus = {
   state: "off",
@@ -60,10 +60,10 @@ export function formatHardware(
 ): string {
   const parts: string[] = [];
   if (hw.gpu) {
-    if (hw.vramGb != null) parts.push(`${hw.gpu} (${Math.round(hw.vramGb)} GB)`);
+    if (hw.vramGb != null) parts.push(`${hw.gpu} (${t("size.gb", { n: sizeNumber(Math.round(hw.vramGb), 0) })})`);
     else parts.push(hw.gpu);
   }
-  parts.push(`${hw.ramGb.toFixed(1)} GB RAM`);
+  parts.push(`${t("size.gb", { n: sizeNumber(hw.ramGb, 1) })} RAM`);
   if (commandsOnly) {
     return t("voice.hw_summary_commands_only", { details: parts.join(", ") });
   }
@@ -148,7 +148,7 @@ export default function VoiceSection({
   const speech = speechLangsOf(status);
   const fixedSpeech = speech.every((l) => l === "en" || l === "ru" || l === "kk");
   const noWhisper = speech.every((l) => l === "ru" || l === "kk");
-  const sizeGb = status.downloadGb ? status.downloadGb.toFixed(1) : status.model === "light" ? "1.8" : "3.2";
+  const sizeGb = sizeNumber(status.downloadGb || (status.model === "light" ? 1.8 : 3.2), 1);
 
   useEffect(() => {
     if (initialStatus) return;
@@ -287,7 +287,7 @@ export default function VoiceSection({
           {status.speechUpdateBytes != null && (
             <div style={{ padding: "0 0 14px" }}>
               <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
-                {t("voice.speech_get", { size: (status.speechUpdateBytes / 1e9).toFixed(2) })}
+                {t("voice.speech_get", { size: gbNumber(status.speechUpdateBytes) })}
               </Button>
             </div>
           )}
@@ -314,10 +314,7 @@ export default function VoiceSection({
         <Group>
           <div style={{ padding: "14px 0" }}>
             <p>
-              {t("voice.downloading", {
-                done: status.progress ? (status.progress.done / 1e9).toFixed(1) : "0.0",
-                total: status.progress ? (status.progress.total / 1e9).toFixed(1) : sizeGb,
-              })}
+              {downloadingText(status.progress, sizeGb)}
               {eta && ` · ${eta}`}
             </p>
             <div className="progress-bar">
@@ -656,12 +653,12 @@ export default function VoiceSection({
                   });
                 }}
               >
-                {t("m27.model_9b_confirm_ok", { size: MODEL_9B_GB })}
+                {t("m27.model_9b_confirm_ok", { size: sizeNumber(MODEL_9B_GB, 1) })}
               </Button>
             </>
           }
         >
-          <p>{t("m27.model_9b_confirm_body", { size: MODEL_9B_GB })}</p>
+          <p>{t("m27.model_9b_confirm_body", { size: sizeNumber(MODEL_9B_GB, 1) })}</p>
         </Modal>
       )}
 

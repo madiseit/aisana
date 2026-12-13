@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t } from "@decka/shared";
+import { sizeNumber, t } from "@decka/shared";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Modal from "../ui/Modal";
@@ -132,7 +132,7 @@ export default function UnheardBlock({
 
   const usageText =
     info && info.files > 0
-      ? t("voice.phrases_usage", { files: info.files, mb: (info.bytes / (1024 * 1024)).toFixed(1) })
+      ? t("voice.phrases_usage", { files: info.files, mb: sizeNumber(info.bytes / (1024 * 1024), 1) })
       : null;
 
   return (

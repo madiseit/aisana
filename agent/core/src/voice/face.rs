@@ -12,6 +12,9 @@ pub const HAPPY_MS: u64 = 1_500;
 pub const ASK_MS: u64 = 1_200;
 /// The window of the PC: the level up to 20 times a second.
 pub const WINDOW_EVERY: Duration = Duration::from_millis(50);
+/// The least time between two levels for the window: under `WINDOW_EVERY`, so that a level of the microphone that comes a
+/// millisecond early is not dropped.
+pub const WINDOW_LEVEL_EVERY: Duration = Duration::from_millis(40);
 /// The phone: the level at most 10 times a second, the progress at most twice.
 pub const PHONE_LEVEL_EVERY: Duration = Duration::from_millis(100);
 pub const PHONE_PROGRESS_EVERY: Duration = Duration::from_millis(500);
@@ -250,6 +253,16 @@ mod tests {
         assert!(!due(sent, &listen(0.1), ms(t0, 1_000), PHONE_LEVEL_EVERY, PHONE_PROGRESS_EVERY), "nothing new");
         assert!(!due(sent, &listen(0.3), ms(t0, 60), PHONE_LEVEL_EVERY, PHONE_PROGRESS_EVERY));
         assert!(due(sent, &listen(0.3), ms(t0, 60), WINDOW_EVERY, WINDOW_EVERY), "the window takes 20 a second");
+        // 0.82.0: 20 levels of a second, each as early or late as a callback of the device is, all go out.
+        let (mut last, mut out) = (None, 0);
+        for i in 0..20u64 {
+            let info = listen(i as f32 / 20.0);
+            let at = ms(t0, i * 50 + if i % 2 == 0 { 6 } else { 0 });
+            if due(last, &info, at, WINDOW_LEVEL_EVERY, WINDOW_EVERY) {
+                (last, out) = (Some((info, at)), out + 1);
+            }
+        }
+        assert_eq!(out, 20);
         assert!(due(sent, &listen(0.3), ms(t0, 100), PHONE_LEVEL_EVERY, PHONE_PROGRESS_EVERY));
         assert!(due(sent, &FaceInfo::idle(), ms(t0, 1), PHONE_LEVEL_EVERY, PHONE_PROGRESS_EVERY), "a state at once");
         let work = |p: f32| FaceInfo { state: FaceState::Work, level: None, progress: Some(p) };

@@ -1041,6 +1041,8 @@ struct Inner {
     face_hook: Mutex<Option<FaceHook>>,
     /// The level of the microphone of the request that listens (bits of an `f32`).
     mic_level: Arc<AtomicU32>,
+    /// A new level of the microphone: the face does not wait for its clock.
+    level_ready: Arc<tokio::sync::Notify>,
     /// The level of the speech of Decka (the output of the PC), only read while it speaks.
     speech_meter: OnceLock<crate::audio::PeakMeter>,
     /// T29.1: the window and the element that had the focus when the request began.
@@ -1147,6 +1149,7 @@ impl Host {
             face: Mutex::new(FaceRun::new(Instant::now())),
             face_hook: Mutex::new(None),
             mic_level: Arc::default(),
+            level_ready: Arc::default(),
             speech_meter: OnceLock::new(),
             focus: FocusMemory::default(),
             download: Arc::default(),
@@ -1169,11 +1172,16 @@ impl Host {
         host.start_wake();
         // M56: a speaker of languages of both recognitions has `stt-kkru` in the memory from the start.
         host.inner.service.supervisor().keep_first_recognition();
-        // M48 (T48.4): the face follows the request 20 times a second (and at once with every change of it).
+        // M48 (T48.4): the face follows the request 20 times a second (and at once with every change of it, and with every
+        // level of the microphone).
         let weak = Arc::downgrade(&host.inner);
+        let level_ready = host.inner.level_ready.clone();
         handle.spawn(async move {
             loop {
-                tokio::time::sleep(face::WINDOW_EVERY).await;
+                tokio::select! {
+                    () = tokio::time::sleep(face::WINDOW_EVERY) => {}
+                    () = level_ready.notified() => {}
+                }
                 let Some(inner) = weak.upgrade() else { break };
                 inner.face_step(None);
             }
@@ -2040,7 +2048,7 @@ impl Inner {
             let info = run.face.info(&inputs);
             run.info = info;
             let phone = face::due(run.phone, &info, now, face::PHONE_LEVEL_EVERY, face::PHONE_PROGRESS_EVERY);
-            let window = face::due(run.window, &info, now, face::WINDOW_EVERY, face::WINDOW_EVERY);
+            let window = face::due(run.window, &info, now, face::WINDOW_LEVEL_EVERY, face::WINDOW_EVERY);
             if phone {
                 run.phone = Some((info, now));
             }
@@ -2429,7 +2437,7 @@ struct Take {
 }
 
 /// A phrase of the training from the PC microphone, until the end of speech or `max`; `on_level` gets the level of each
-/// 100 ms.
+/// 50 ms.
 #[cfg(windows)]
 fn record_training(wanted: Option<String>, listen: mic::Listen, max: Duration, on_level: impl Fn(f32) + Send + 'static) -> Result<Take, String> {
     let got = Arc::new(Mutex::new(Take::default()));
@@ -2445,11 +2453,11 @@ fn record_training(wanted: Option<String>, listen: mic::Listen, max: Duration, o
             t.rms.push(fed.decision.rms);
             t.speech = fed.decision.speech_ms >= super::endpoint::MIN_SPEECH_MS;
             drop(t);
-            on_level(fed.level);
             if fed.verdict != Verdict::Continue {
                 let _ = done.send(Ok(()));
             }
         },
+        on_level,
         move |e| {
             let _ = broke.send(Err(e));
         },
@@ -3188,7 +3196,7 @@ impl Ports for Inner {
                 // the answer to a question).
                 let after_signal = signals(&state, self.service.settings().start_sound);
                 let tuning = self.service.settings().profile.map(|p| p.tuning());
-                let mic_level = self.mic_level.clone();
+                let (mic_level, level_ready) = (self.mic_level.clone(), self.level_ready.clone());
                 let listen = mic::Listen { wait_ms: follow.as_ref().map(|f| f.window_ms), after_signal, tuning };
                 let mut waiting = follow.is_some();
                 mic::ring_clear();
@@ -3208,8 +3216,6 @@ impl Ports for Inner {
                         mic::ring_push(line);
                         feed.note_speech(fed.decision.speech_ms);
                         feed.push_audio(&fed.pcm);
-                        // M48: the face listens with the same level as the wave of the pill.
-                        mic_level.store(fed.level.to_bits(), Ordering::Relaxed);
                         // The wave of the pill follows the voice (a chunk is 100 ms, so at most 10 times a second).
                         if waiting && fed.decision.speech_ms >= super::endpoint::MIN_SPEECH_MS {
                             waiting = false;
@@ -3234,6 +3240,11 @@ impl Ports for Inner {
                             let driver = feed.clone();
                             std::thread::spawn(move || driver.handle_event(event));
                         }
+                    },
+                    // M48: the face listens to the level of the microphone, 20 times a second.
+                    move |level| {
+                        mic_level.store(level.to_bits(), Ordering::Relaxed);
+                        level_ready.notify_one();
                     },
                     move |e| fail.handle_event(Event::CaptureFailed(e)),
                     move |name| {

@@ -1,4 +1,4 @@
-import { getLanguage, LANGUAGE_NAMES, languageOrder, t, type Language, type VoiceStatus } from "@decka/shared";
+import { getLanguage, LANGUAGE_NAMES, languageOrder, sizeNumber, t, type Language, type VoiceStatus } from "@decka/shared";
 
 /** M56: the most languages of speech at once. */
 export const MAX_SPEECH_LANGS = 3;
@@ -20,8 +20,8 @@ export const SPEECH_GRADES: Partial<Record<Language, { commands: string; ai: str
 
 /** The download of the recognition of a language, GB (`shared/ai/manifest.json`); ru and kk share one. */
 export function speechSize(code: string, commands: boolean): string {
-  if (KKRU.includes(code)) return "0.14";
-  return code === "en" || commands ? "0.19" : "0.57";
+  if (KKRU.includes(code)) return sizeNumber(0.14, 2);
+  return sizeNumber(code === "en" || commands ? 0.19 : 0.57, 2);
 }
 
 /** The languages of speech in force: the chosen ones, else the language of the interface. */

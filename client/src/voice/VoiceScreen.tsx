@@ -199,7 +199,8 @@ export default function VoiceScreen({ voice, face = null, theme = "dark", record
         variant="phone"
         theme={theme}
         progress={progress}
-        level={faceLevel ?? level}
+        // The face of the PC carries the level of the microphone of the PC: silence while this phone records.
+        level={Math.max(faceLevel ?? 0, level)}
         glow={glow}
         caption={caption}
         interactive

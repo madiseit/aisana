@@ -1091,6 +1091,8 @@ export const hi: Dictionary = {
   "voice.loading": "मॉडल लोड हो रहे हैं…",
   "voice.model_loading": "मॉडल लोड हो रहा है…",
   "voice.downloading": "{total} GB में से {done}",
+  "size.gb": "{n} GB",
+  "size.mb": "{n} MB",
   "voice.ready": "तैयार · {hotkey}",
   "voice.reply.didnt_catch": "सुनाई नहीं दिया",
   "voice.reply.didnt_get": "समझ नहीं आया — फिर से कोशिश करें",
