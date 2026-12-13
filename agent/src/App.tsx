@@ -200,6 +200,8 @@ export default function App() {
 
   return (
     <div className="shell">
+      <div className="shell-bleed" aria-hidden="true" />
+      <div className="shell-noise" aria-hidden="true" />
       <Sidebar
         activePage={getActivePage(tab, section)}
         onNavigate={handleSidebarNavigate}
