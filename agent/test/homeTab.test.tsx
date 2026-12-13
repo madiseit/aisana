@@ -103,11 +103,11 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
     expect(render({ mode: "ai" })).not.toContain("Только команды");
   });
 
-  it("renders TrayMiniPanel with 44 px ring button and 2-line reply box (§10.7)", () => {
+  it("renders TrayMiniPanel with 36 px ring button and reply box (§11.3)", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(<TrayMiniPanel theme="dark" favorites={[]} />);
     expect(html).toContain("tray-ring-btn");
     expect(html).toContain("tray-reply-box");
-    expect(html).toContain("width:44px");
+    expect(html).toContain("width:36px");
   });
 });

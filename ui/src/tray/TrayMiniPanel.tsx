@@ -1,5 +1,5 @@
 import { t } from "@decka/shared";
-import { Ear, EarOff, Mic, MicOff, Music, Pause, Play, Settings, SkipBack, SkipForward, Video } from "lucide-react";
+import { Ear, EarOff, Mic, MicOff, Music, Pause, Play, Settings, SkipBack, SkipForward, Video, Volume2, VolumeX } from "lucide-react";
 import Icon from "../Icon";
 import RingFace from "../ring/RingFace";
 import { formatWorkCaption, type RingState } from "../ring/ringModel";
@@ -120,70 +120,89 @@ export default function TrayMiniPanel({
   const defaultText =
     effectiveFaceState === "work"
       ? formatWorkCaption(t("ring.state.work"), faceProgress)
-      : t("ring.idle_hint");
+      : t("tray.ask_hint");
   const shownReply = replyText ?? faceCaption ?? defaultText;
 
   return (
     <div className="tray-mini" data-tray-theme={theme}>
-      {/* DESIGN §10.7: Top row — 44 px live RingFace + 2-line reply field */}
+      {/* DESIGN §11.3: Ask/Reply field with 36 px RingFace */}
       <div className="tray-top-row">
-        <button
-          type="button"
-          className="tray-ring-btn"
-          aria-label={t("home.cta.talk")}
-          title={t("home.cta.talk")}
-          onClick={onVoiceClick}
-        >
-          <RingFace
-            state={effectiveFaceState}
-            variant="mini"
-            theme={theme}
-            size={44}
-            progress={faceProgress}
-            level={faceLevel}
-          />
-        </button>
-
         {effectiveReplyMode === "off" ? (
           <div className="tray-reply-box is-interactive">
-            <span className="tray-reply-line1 is-muted">{t("tray.voice_off")}</span>
-            <button type="button" className="tray-pill-btn" onClick={onEnableVoice}>
-              {t("tray.voice_enable")}
+            <button
+              type="button"
+              className="tray-ring-btn"
+              aria-label={t("home.cta.talk")}
+              title={t("home.cta.talk")}
+              onClick={onVoiceClick}
+            >
+              <RingFace state={effectiveFaceState} variant="mini" theme={theme} size={36} progress={faceProgress} level={faceLevel} />
             </button>
-          </div>
-        ) : effectiveReplyMode === "confirm" ? (
-          <div className="tray-reply-box is-interactive">
-            <span className="tray-reply-line1" title={shownReply}>
-              {shownReply}
-            </span>
-            <div className="tray-confirm-pills">
-              <button type="button" className="tray-pill-btn primary" onClick={() => onConfirm?.(true)}>
-                {t("voice.yes")}
-              </button>
-              <button type="button" className="tray-pill-btn" onClick={() => onConfirm?.(false)}>
-                {t("voice.no")}
+            <div className="tray-reply-inner">
+              <span className="tray-reply-line1 is-muted">{t("tray.voice_off")}</span>
+              <button type="button" className="tray-pill-btn" onClick={onEnableVoice}>
+                {t("tray.voice_enable")}
               </button>
             </div>
           </div>
+        ) : effectiveReplyMode === "confirm" ? (
+          <div className="tray-reply-box is-interactive">
+            <button
+              type="button"
+              className="tray-ring-btn"
+              aria-label={t("home.cta.talk")}
+              title={t("home.cta.talk")}
+              onClick={onVoiceClick}
+            >
+              <RingFace state={effectiveFaceState} variant="mini" theme={theme} size={36} progress={faceProgress} level={faceLevel} />
+            </button>
+            <div className="tray-reply-inner">
+              <span className="tray-reply-line1" title={shownReply}>
+                {shownReply}
+              </span>
+              <div className="tray-confirm-pills">
+                <button type="button" className="tray-pill-btn primary" onClick={() => onConfirm?.(true)}>
+                  {t("voice.yes")}
+                </button>
+                <button type="button" className="tray-pill-btn" onClick={() => onConfirm?.(false)}>
+                  {t("voice.no")}
+                </button>
+              </div>
+            </div>
+          </div>
         ) : (
-          <button
-            type="button"
-            className={`tray-reply-box is-${effectiveReplyMode}`}
-            title={shownReply}
-            onClick={onOpenIsland}
-          >
-            <span key={replyPart ?? ""} className={replyPart ? "tray-reply-clamp tray-spoken" : "tray-reply-clamp"}>{replyPart ?? shownReply}</span>
-          </button>
+          <div className={`tray-reply-box is-${effectiveReplyMode}`}>
+            <button
+              type="button"
+              className="tray-ring-btn"
+              aria-label={t("home.cta.talk")}
+              title={t("home.cta.talk")}
+              onClick={onVoiceClick}
+            >
+              <RingFace state={effectiveFaceState} variant="mini" theme={theme} size={36} progress={faceProgress} level={faceLevel} />
+            </button>
+            <button
+              type="button"
+              className="tray-reply-text-btn"
+              title={shownReply}
+              onClick={onOpenIsland}
+            >
+              <span key={replyPart ?? ""} className={replyPart ? "tray-reply-clamp tray-spoken" : "tray-reply-clamp"}>
+                {replyPart ?? shownReply}
+              </span>
+            </button>
+            {effectiveReplyMode === "idle" && <span className="tray-ask-kbd">{"Alt"} {"D"}</span>}
+          </div>
         )}
       </div>
 
-      {/* Player */}
-      <div className="tray-card tray-player">
+      {/* Player without card border */}
+      <div className="tray-player">
         {track?.art ? (
-          <img className="tray-art" src={track.art} alt="" width={40} height={40} />
+          <img className="tray-art" src={track.art} alt="" width={52} height={52} />
         ) : (
           <div className="tray-art tray-art-empty" aria-hidden="true">
-            <Music size={18} strokeWidth={1.75} />
+            <Music size={20} strokeWidth={1.75} />
           </div>
         )}
         <div className="tray-track-copy">
@@ -192,47 +211,53 @@ export default function TrayMiniPanel({
         </div>
         <div className="tray-media-btns">
           <button type="button" className="tray-icon-btn" aria-label={t("preset.prev")} onClick={() => onMedia?.("prev")}>
-            <SkipBack size={15} strokeWidth={1.75} />
+            <SkipBack size={16} strokeWidth={1.75} />
           </button>
           <button type="button" className="tray-icon-btn primary" aria-label={t("preset.play_pause")} onClick={() => onMedia?.("play_pause")}>
-            {track?.playing ? <Pause size={15} strokeWidth={1.75} /> : <Play size={15} strokeWidth={1.75} />}
+            {track?.playing ? <Pause size={16} strokeWidth={1.75} /> : <Play size={16} strokeWidth={1.75} />}
           </button>
           <button type="button" className="tray-icon-btn" aria-label={t("preset.next")} onClick={() => onMedia?.("next")}>
-            <SkipForward size={15} strokeWidth={1.75} />
+            <SkipForward size={16} strokeWidth={1.75} />
           </button>
         </div>
       </div>
+      <div className="tray-prog" aria-hidden="true">
+        <span className="tray-prog-fill" style={{ width: track?.playing ? "38%" : "0%" }} />
+      </div>
 
-      {/* Sound row: [Volume] [Mic On/Off] [Ear Wake] [Settings] */}
-      <div className="tray-card tray-audio-row">
+      {/* Volume 6 px bar + compact mic/wake/settings controls */}
+      <div className="tray-audio-row">
         <button
           type="button"
-          className="tray-vol-track"
+          className="tray-vol-mute-btn"
           aria-label={t("widget_name.volume")}
           onClick={() => onToggleMute?.()}
         >
-          <span className="tray-vol-fill" style={{ width: `${muted ? 0 : pct}%` }} />
-          <span className="tray-vol-label">{t("widget_name.volume")}</span>
-          <span className="tray-vol-pct">{pct}%</span>
+          {muted || pct === 0 ? <VolumeX size={16} strokeWidth={1.75} /> : <Volume2 size={16} strokeWidth={1.75} />}
         </button>
-        {onVolumeChange && (
-          <input
-            className="tray-vol-range"
-            type="range"
-            min={0}
-            max={100}
-            value={pct}
-            aria-label={t("widget_name.volume")}
-            onChange={(e) => onVolumeChange(Number(e.target.value))}
-          />
-        )}
+        <div className="tray-vol-track">
+          <span className="tray-vol-fill" style={{ width: `${muted ? 0 : pct}%` }} />
+          {onVolumeChange && (
+            <input
+              className="tray-vol-range"
+              type="range"
+              min={0}
+              max={100}
+              value={pct}
+              aria-label={t("widget_name.volume")}
+              onChange={(e) => onVolumeChange(Number(e.target.value))}
+            />
+          )}
+        </div>
+        <span className="tray-vol-pct">{pct}</span>
         <button
           type="button"
-          className={`tray-mic-btn${micMuted ? " is-muted" : " is-live"}`}
+          className={`tray-sq-btn${micMuted ? " is-muted" : ""}`}
+          aria-label={micMuted ? t("tray.mic_off") : t("tray.mic_on")}
+          title={micMuted ? t("tray.mic_off") : t("tray.mic_on")}
           onClick={() => onToggleMic?.()}
         >
           {micMuted ? <MicOff size={15} strokeWidth={1.75} /> : <Mic size={15} strokeWidth={1.75} />}
-          <span>{micMuted ? t("tray.mic_off") : t("tray.mic_on")}</span>
         </button>
         <button
           type="button"
@@ -241,7 +266,7 @@ export default function TrayMiniPanel({
           title={wakeEnabled ? t("tray.wake_on") : t("tray.wake_off")}
           onClick={() => onToggleWake?.()}
         >
-          {wakeEnabled ? <Ear size={16} strokeWidth={1.75} /> : <EarOff size={16} strokeWidth={1.75} />}
+          {wakeEnabled ? <Ear size={15} strokeWidth={1.75} /> : <EarOff size={15} strokeWidth={1.75} />}
         </button>
         <button
           type="button"
@@ -250,12 +275,14 @@ export default function TrayMiniPanel({
           title={t("m32.tray_open_settings")}
           onClick={() => onOpenSettings?.()}
         >
-          <Settings size={16} strokeWidth={1.75} />
+          <Settings size={15} strokeWidth={1.75} />
         </button>
       </div>
 
-      {/* 6 Favorite Actions */}
-      <div className="tray-card tray-favs-card">
+      <div className="tray-sep" />
+
+      {/* 6 Favorite Actions (3 x N, height 68) */}
+      <div className="tray-favs-section">
         <div className="tray-sec-title">{t("m32.tray_favorites")}</div>
         <div className="tray-favs-grid">
           {shownFavs.map((act) => (
@@ -265,15 +292,15 @@ export default function TrayMiniPanel({
               className={`tray-fav-btn${act.active ? " active" : ""}`}
               onClick={() => onFavorite?.(act.id)}
             >
-              <Icon icon={act.icon} size={16} />
+              <Icon icon={act.icon} size={19} />
               <span className="tray-fav-label">{act.label}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Calendar */}
-      <div className="tray-card tray-cal-card">
+      {/* Calendar row */}
+      <div className="tray-cal-row">
         {nextEvent ? (
           <>
             <div className="tray-cal-meta">

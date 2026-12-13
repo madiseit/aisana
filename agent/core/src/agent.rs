@@ -139,6 +139,10 @@ pub struct AgentStatus {
     pub usb: UsbStatus,
     /// M11: the active app on the PC (exe name), `None` when unknown or the collector is off.
     pub focus_app: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u64>,
     pub config_dir: String,
 }
 
@@ -3228,6 +3232,8 @@ impl Agent {
                 UsbStatus { enabled: self.config().usb.enabled, adb_found: state.adb_found, devices: state.devices, last_error: state.last_error }
             },
             focus_app: self.inner.focus_app.lock().unwrap().clone(),
+            user_name: windows_user_name(),
+            memory_mb: process_memory_mb(),
             config_dir: self.inner.config_dir.display().to_string(),
         }
     }
@@ -3427,8 +3433,25 @@ fn blank_status(config_dir: &std::path::Path) -> AgentStatus {
         clients: Vec::new(),
         usb: UsbStatus { enabled: false, adb_found: false, devices: Vec::new(), last_error: None },
         focus_app: None,
+        user_name: None,
+        memory_mb: None,
         config_dir: config_dir.display().to_string(),
     }
+}
+
+fn windows_user_name() -> Option<String> {
+    std::env::var("USERNAME")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn process_memory_mb() -> Option<u64> {
+    use sysinfo::{ProcessesToUpdate, System};
+    let pid = sysinfo::get_current_pid().ok()?;
+    let mut sys = System::new().ok()?;
+    sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    sys.process(pid).map(|p| p.memory() / (1024 * 1024))
 }
 
 fn is_private_v4(ip: &IpAddr) -> bool {

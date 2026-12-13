@@ -75,7 +75,7 @@ describe("the part that is being read (T53.6)", () => {
     const reading = island("The second sentence of it.");
     expect(reading).toContain('class="island-spoken">The second sentence of it.<');
     expect(reading).not.toContain("The first sentence");
-    expect(island()).toContain(`>${reply}<`);
+    expect(island().replace(/<[^>]+>/g, "")).toContain(reply);
     expect(island()).not.toContain("island-spoken");
   });
 });

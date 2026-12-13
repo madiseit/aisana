@@ -25,6 +25,8 @@ export interface DiagCheck {
 export interface AgentStatus {
   version: string;
   focusApp: string | null;                            // M11: the active app on the PC (Status tab)
+  userName?: string;                                  // Windows profile user name for Home greeting
+  memoryMb?: number;                                  // Current agent process RSS in MB
   listening: { bind: string; port: number } | null;   // null = port busy / server did not start
   listenError?: string;
   listenBusy?: { port: number; app?: string };         // T21.16: another program holds the port
