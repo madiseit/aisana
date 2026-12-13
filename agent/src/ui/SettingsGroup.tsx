@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import PhIcon from "./PhIcon";
 
 export interface PageHeaderProps {
@@ -11,8 +11,21 @@ export interface PageHeaderProps {
 }
 
 export function PageHeader({ icon, title, subtitle, right, className, style }: PageHeaderProps) {
+  const ref = useRef<HTMLElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    const scroller = el?.closest(".content");
+    if (!scroller) return;
+    const onScroll = () => setScrolled(scroller.scrollTop > 4);
+    onScroll();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
-    <header className={`settings-page-header${className ? ` ${className}` : ""}`} style={style}>
+    <header ref={ref} className={`settings-page-header${scrolled ? " is-scrolled" : ""}${className ? ` ${className}` : ""}`} style={style}>
       <div className="settings-page-header-main">
         {icon && (
           <div className="settings-page-header-badge">

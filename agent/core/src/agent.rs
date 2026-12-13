@@ -141,8 +141,6 @@ pub struct AgentStatus {
     pub focus_app: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub memory_mb: Option<u64>,
     pub config_dir: String,
 }
 
@@ -3233,7 +3231,6 @@ impl Agent {
             },
             focus_app: self.inner.focus_app.lock().unwrap().clone(),
             user_name: windows_user_name(),
-            memory_mb: process_memory_mb(),
             config_dir: self.inner.config_dir.display().to_string(),
         }
     }
@@ -3434,24 +3431,52 @@ fn blank_status(config_dir: &std::path::Path) -> AgentStatus {
         usb: UsbStatus { enabled: false, adb_found: false, devices: Vec::new(), last_error: None },
         focus_app: None,
         user_name: None,
-        memory_mb: None,
         config_dir: config_dir.display().to_string(),
     }
 }
 
-fn windows_user_name() -> Option<String> {
-    std::env::var("USERNAME")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+/// Returns the Windows display name only when it is non-empty and differs from the login name.
+fn resolve_display_name(display: Option<&str>, login: Option<&str>) -> Option<String> {
+    let d = display?.trim();
+    if d.is_empty() {
+        return None;
+    }
+    if let Some(l) = login.map(str::trim).filter(|s| !s.is_empty()) {
+        if d.eq_ignore_ascii_case(l) {
+            return None;
+        }
+    }
+    Some(d.to_string())
 }
 
-fn process_memory_mb() -> Option<u64> {
-    use sysinfo::{ProcessesToUpdate, System};
-    let pid = sysinfo::get_current_pid().ok()?;
-    let mut sys = System::new().ok()?;
-    sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-    sys.process(pid).map(|p| p.memory() / (1024 * 1024))
+#[cfg(windows)]
+fn windows_display_name_raw() -> Option<String> {
+    #[link(name = "secur32")]
+    unsafe extern "system" {
+        fn GetUserNameExW(name_format: i32, lp_name_buffer: *mut u16, n_size: *mut u32) -> u8;
+    }
+    const NAME_DISPLAY: i32 = 3;
+    let mut len: u32 = 256;
+    let mut buf = vec![0u16; len as usize];
+    let ok = unsafe { GetUserNameExW(NAME_DISPLAY, buf.as_mut_ptr(), &mut len) };
+    if ok == 0 || len == 0 {
+        return None;
+    }
+    let slice_len = (len as usize).min(buf.len());
+    let s = String::from_utf16_lossy(&buf[..slice_len]);
+    let trimmed = s.trim_end_matches('\0').trim();
+    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+}
+
+#[cfg(not(windows))]
+fn windows_display_name_raw() -> Option<String> {
+    None
+}
+
+fn windows_user_name() -> Option<String> {
+    let login = std::env::var("USERNAME").ok();
+    let display = windows_display_name_raw();
+    resolve_display_name(display.as_deref(), login.as_deref())
 }
 
 fn is_private_v4(ip: &IpAddr) -> bool {
@@ -3490,5 +3515,16 @@ mod tests {
         assert_eq!(test_copy_bind(v(""), v("127.0.0.1")), None);
         // Nothing but the loopback.
         assert_eq!([v("0.0.0.0"), v("192.168.1.5"), v(""), None].map(|b| test_copy_bind(v("C:/copy"), b)), [None, None, None, None]);
+    }
+
+    #[test]
+    fn display_name_returns_none_when_empty_or_equal_to_login() {
+        assert_eq!(resolve_display_name(None, Some("seitz")), None);
+        assert_eq!(resolve_display_name(Some(""), Some("seitz")), None);
+        assert_eq!(resolve_display_name(Some("   "), Some("seitz")), None);
+        assert_eq!(resolve_display_name(Some("seitz"), Some("seitz")), None);
+        assert_eq!(resolve_display_name(Some("SEITZ"), Some("seitz")), None);
+        assert_eq!(resolve_display_name(Some("Мади"), Some("seitz")).as_deref(), Some("Мади"));
+        assert_eq!(resolve_display_name(Some("Мади"), None).as_deref(), Some("Мади"));
     }
 }

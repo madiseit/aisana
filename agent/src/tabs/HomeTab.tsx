@@ -168,7 +168,7 @@ export default function HomeTab({
     const pool = groups.map((g) => {
       const ex = g.examples[Math.floor(Math.random() * g.examples.length)]!;
       const phrase = ex.key ? t(ex.key) : (activeLang === "ru" ? ex.ru : ex.en);
-      return { phrase, category: t(g.titleKey) };
+      return { phrase, category: t(`home.cat.${g.id}` as Parameters<typeof t>[0]) };
     });
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -199,7 +199,7 @@ export default function HomeTab({
 
   const firstClient = status?.clients?.[0];
   const phoneTileValue = firstClient
-    ? `${firstClient.name} · ${t("home.tile.phone_online")}`
+    ? t("home.tile.phone_online")
     : t("home.tile.phone_connect");
 
   const langName = LANGUAGE_NAMES[activeLang] ?? activeLang.toUpperCase();
@@ -216,9 +216,10 @@ export default function HomeTab({
     ? t(voice.accurateStt ? "home.tile.voice_commands_accurate" : "home.tile.voice_commands_light")
     : voice?.model
     ? `${langName} · ${modelName}`
-    : t(`home.state.${mode === "ready" ? "ready" : mode === "off" ? "off" : mode === "no_mic" ? "no_mic" : "no_model"}`);
+    : mode === "off"
+      ? t("tray.mic_off")
+      : t(`home.state.${mode === "ready" ? "ready" : mode === "no_mic" ? "no_mic" : "no_model"}`);
 
-  const memoryValue = status?.memoryMb != null ? `${status.memoryMb} ${t("home.now.mb")}` : "—";
   const userName = status?.userName?.trim() || "";
 
   return (
@@ -318,11 +319,6 @@ export default function HomeTab({
                 {updates?.status?.available ? ` · ${t("home.tile.update")}` : ""}
               </strong>
             </button>
-            <div className="home-now-row">
-              <span className="home-now-dot none" aria-hidden="true" />
-              <span className="home-now-label">{t("home.now.memory")}</span>
-              <strong className="home-now-val">{memoryValue}</strong>
-            </div>
           </div>
         </section>
       </div>

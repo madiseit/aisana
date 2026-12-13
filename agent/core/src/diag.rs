@@ -200,7 +200,6 @@ mod tests {
             usb: crate::agent::UsbStatus { enabled: false, adb_found: false, devices: Vec::new(), last_error: None },
             focus_app: None,
             user_name: None,
-            memory_mb: None,
             config_dir: String::new(),
         }
     }
