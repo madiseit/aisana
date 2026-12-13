@@ -205,8 +205,9 @@ export default function App() {
         <section key={screen} className="setup-screen setup-center-screen">
           <div className="setup-ring-wrap">
             <RingFace
-              variant="mini"
-              size={120}
+              variant="widget"
+              size={220}
+              ringDiameterPx={104}
               theme="dark"
               state={ringState}
               progress={screen === "progress" ? pct / 100 : undefined}
