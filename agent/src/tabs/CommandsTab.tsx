@@ -4,7 +4,12 @@ import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
 import { PageHeader } from "../ui/SettingsGroup";
 import { VOICE_HELP_CATEGORIES, VOICE_HELP_TABLES } from "./VoiceHelp";
-import { buildCommandGroups, filterCommandGroups, type CommandEntry } from "./commandsModel";
+import {
+  buildCommandGroups,
+  filterCommandGroups,
+  sliceGroupCommands,
+  type CommandEntry,
+} from "./commandsModel";
 import { searchVoiceCommands } from "./voicePhrasesIpc";
 
 function HighlightText({ text, query }: { text: string; query: string }) {
@@ -93,6 +98,7 @@ export default function CommandsTab({ initialPaths }: { initialPaths?: Record<st
   const [query, setQuery] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   // The badge of a command is what the PC says about its tool (`voice_commands.path`).
   const [paths, setPaths] = useState<Record<string, "fast" | "ai">>(initialPaths ?? {});
 
@@ -119,6 +125,8 @@ export default function CommandsTab({ initialPaths }: { initialPaths?: Record<st
 
   const isSearching = query.trim().length > 0;
   const toggleRow = (id: string) => setExpandedId((prev) => (prev === id ? null : id));
+  const toggleGroup = (id: string) =>
+    setExpandedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
 
   return (
     <div className="commands-page">
@@ -161,25 +169,46 @@ export default function CommandsTab({ initialPaths }: { initialPaths?: Record<st
         <p className="muted commands-empty">{t("sidebar.nothing_found")}</p>
       ) : (
         <div className="commands-groups">
-          {visibleGroups.map((g) => (
-            <section key={g.id} className="commands-group">
-              <header className="commands-group-head">
-                <h3 className="commands-group-title">{g.title}</h3>
-                <span className="commands-group-count">{g.commands.length}</span>
-              </header>
-              <ul className="commands-list">
-                {g.commands.map((cmd) => (
-                  <CommandRow
-                    key={cmd.id}
-                    cmd={cmd}
-                    expanded={isSearching || expandedId === cmd.id}
-                    query={query}
-                    onToggle={toggleRow}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
+          {visibleGroups.map((g) => {
+            const view = sliceGroupCommands(g.commands, {
+              selectedGroupId: selectedGroup,
+              query,
+              isGroupExpanded: !!expandedGroups[g.id],
+            });
+            return (
+              <section key={g.id} className="commands-group">
+                <header className="commands-group-head">
+                  <h3 className="commands-group-title">{g.title}</h3>
+                  <span className="commands-group-count">{g.commands.length}</span>
+                </header>
+                <ul className="commands-list">
+                  {view.commands.map((cmd) => (
+                    <CommandRow
+                      key={cmd.id}
+                      cmd={cmd}
+                      expanded={isSearching || expandedId === cmd.id}
+                      query={query}
+                      onToggle={toggleRow}
+                    />
+                  ))}
+                  {view.canToggle && (
+                    <li className="commands-item commands-item-toggle">
+                      <button
+                        type="button"
+                        className="commands-group-toggle"
+                        aria-expanded={view.isExpanded}
+                        onClick={() => toggleGroup(g.id)}
+                      >
+                        {view.isExpanded
+                          ? t("commands.collapse")
+                          : t("commands.more_commands", { count: view.hiddenCount })}
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

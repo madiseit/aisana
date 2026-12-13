@@ -3791,6 +3791,25 @@ button.commands-row:hover {
   border-radius: 3px;
   padding: 0 2px;
 }
+.commands-group-toggle {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 4px;
+  display: flex;
+  align-items: center;
+  background: transparent;
+  border: 0;
+  text-align: start;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+}
+.commands-group-toggle:hover {
+  background: var(--hover);
+  border-radius: 6px;
+}
 .commands-empty {
   margin: 24px 0;
   font-size: 14px;

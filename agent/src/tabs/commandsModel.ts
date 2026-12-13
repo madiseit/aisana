@@ -111,3 +111,43 @@ export function filterCommandGroups(
     })
     .filter((g) => g.commands.length > 0);
 }
+
+export const COMMAND_GROUP_COLLAPSE_LIMIT = 8;
+
+export interface VisibleGroupCommands {
+  commands: CommandEntry[];
+  hiddenCount: number;
+  canToggle: boolean;
+  isExpanded: boolean;
+}
+
+/**
+ * Truncates long groups to the first 8 commands in "All" mode without search,
+ * returning the remaining count for the "N more commands" toggle row.
+ */
+export function sliceGroupCommands(
+  commands: CommandEntry[],
+  options: {
+    selectedGroupId: string;
+    query: string;
+    isGroupExpanded: boolean;
+  },
+): VisibleGroupCommands {
+  const canCollapse =
+    options.selectedGroupId === "all" &&
+    options.query.trim().length === 0 &&
+    commands.length > COMMAND_GROUP_COLLAPSE_LIMIT;
+
+  if (!canCollapse) {
+    return { commands, hiddenCount: 0, canToggle: false, isExpanded: false };
+  }
+  if (options.isGroupExpanded) {
+    return { commands, hiddenCount: 0, canToggle: true, isExpanded: true };
+  }
+  return {
+    commands: commands.slice(0, COMMAND_GROUP_COLLAPSE_LIMIT),
+    hiddenCount: commands.length - COMMAND_GROUP_COLLAPSE_LIMIT,
+    canToggle: true,
+    isExpanded: false,
+  };
+}

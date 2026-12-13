@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import ru from "../../../shared/voice/ru.json";
 import en from "../../../shared/voice/en.json";
 import { VOICE_HELP_CATEGORIES, type VoiceTable } from "./VoiceHelp";
-import { buildCommandGroups, filterCommandGroups, formatCommandPattern } from "./commandsModel";
+import {
+  buildCommandGroups,
+  COMMAND_GROUP_COLLAPSE_LIMIT,
+  filterCommandGroups,
+  formatCommandPattern,
+  sliceGroupCommands,
+  type CommandEntry,
+} from "./commandsModel";
 
 const SYNTHETIC_TABLE: VoiceTable = {
   lang: "ru",
@@ -86,5 +93,63 @@ describe("commandsModel (DESIGN §10.5 compact view)", () => {
       expect(allCommands.some((c) => c.variants.some((v) => v.includes("{N}")))).toBe(true);
       expect(allCommands.some((c) => c.variants.length > 1)).toBe(true);
     }
+  });
+
+  it("truncates groups > 8 in All mode without search and expands on chip, search or toggle", () => {
+    const makeList = (n: number): CommandEntry[] =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `cmd-${i}`,
+        tool: "test",
+        primary: `cmd ${i}`,
+        variants: [`cmd ${i}`],
+        isInstant: true,
+      }));
+
+    const long = makeList(12);
+    const collapsed = sliceGroupCommands(long, {
+      selectedGroupId: "all",
+      query: "",
+      isGroupExpanded: false,
+    });
+    expect(collapsed.commands).toHaveLength(COMMAND_GROUP_COLLAPSE_LIMIT);
+    expect(collapsed.hiddenCount).toBe(12 - 8);
+    expect(collapsed.canToggle).toBe(true);
+    expect(collapsed.isExpanded).toBe(false);
+
+    const expanded = sliceGroupCommands(long, {
+      selectedGroupId: "all",
+      query: "",
+      isGroupExpanded: true,
+    });
+    expect(expanded.commands).toHaveLength(12);
+    expect(expanded.hiddenCount).toBe(0);
+    expect(expanded.canToggle).toBe(true);
+    expect(expanded.isExpanded).toBe(true);
+
+    const byChip = sliceGroupCommands(long, {
+      selectedGroupId: "system",
+      query: "",
+      isGroupExpanded: false,
+    });
+    expect(byChip.commands).toHaveLength(12);
+    expect(byChip.canToggle).toBe(false);
+
+    const bySearch = sliceGroupCommands(long, {
+      selectedGroupId: "all",
+      query: "cmd",
+      isGroupExpanded: false,
+    });
+    expect(bySearch.commands).toHaveLength(12);
+    expect(bySearch.canToggle).toBe(false);
+
+    const short = makeList(8);
+    const shortView = sliceGroupCommands(short, {
+      selectedGroupId: "all",
+      query: "",
+      isGroupExpanded: false,
+    });
+    expect(shortView.commands).toHaveLength(8);
+    expect(shortView.hiddenCount).toBe(0);
+    expect(shortView.canToggle).toBe(false);
   });
 });
