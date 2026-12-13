@@ -6,7 +6,7 @@
 // (docs/TESTING.md 4) with its own folders; no key is pressed: the command goes through the test hook of the copy
 // (`DECKA_TEST_PRESS`, the file `test-press`) with a WAV instead of the microphone.
 //
-//   node tools/mem-probe.mjs --mode commands|ai --profile <folder> --wav <16 kHz mono wav> [--lang ru] [--port 19281] [--rest 40] [--stt small|base]
+//   node tools/mem-probe.mjs --mode commands|ai --profile <folder> --wav <16 kHz mono wav> [--lang ru,kk,en] [--port 19281] [--rest 40] [--stt small|base]
 //
 // The profile holds `AppData\Local\Decka\ai\` (a copy of the voice files) and gets `config\` here. Only processes of
 // the built exe (`target\release\decka-agent.exe`) and their children are measured and stopped.
@@ -20,7 +20,7 @@ export function group(p) {
   if (p.name.startsWith("msedgewebview2")) return "webview2";
   if (p.name.startsWith("whisper-server")) return "recognition";
   if (p.name.startsWith("llama-server")) return "llama-server";
-  if (p.name.startsWith("decka") || p.name.startsWith("aisana")) return p.type === "wake" ? "wake word" : p.type === "tts" ? "voice reply" : "agent";
+  if (p.name.startsWith("decka") || p.name.startsWith("aisana")) return p.type === "wake" ? "wake word" : p.type === "tts" ? "voice reply" : p.type === "stt" ? "stt-kkru" : "agent";
   return p.name.replace(/\.exe$/, "");
 }
 
@@ -90,7 +90,7 @@ async function main() {
   // The voice on in the mode asked for, the wake word on (it always runs), a hotkey nobody presses. No follow-up
   // listening: the test copy would hear its WAV again after every answer and never fall quiet.
   writeFileSync(join(config, "config.json"), JSON.stringify({ port: Number(port), bind: "127.0.0.1" }));
-  writeFileSync(join(config, "voice.json"), JSON.stringify({ mode, hotkey: ["ctrl", "alt", "shift", "f11"], keepLoaded: false, unloadAfterMin: 10, speak: false, followUpSec: 0, lighterStt: option("--stt", "small") === "base", speechLangs: [option("--lang", "ru")] }));
+  writeFileSync(join(config, "voice.json"), JSON.stringify({ mode, hotkey: ["ctrl", "alt", "shift", "f11"], keepLoaded: false, unloadAfterMin: 10, speak: false, followUpSec: 0, lighterStt: option("--stt", "small") === "base", speechLangs: option("--lang", "ru").split(",") }));
   writeFileSync(join(config, "wake.json"), JSON.stringify({ enabled: true, sensitivity: "medium" }));
   const env = {
     ...process.env,
@@ -111,7 +111,7 @@ $roots = @($all | Where-Object { $_.ExecutablePath -eq '${exe}' })
 $ids = New-Object System.Collections.Generic.HashSet[int]
 foreach ($r in $roots) { [void]$ids.Add([int]$r.ProcessId) }
 do { $n = $ids.Count; foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId)) { [void]$ids.Add([int]$p.ProcessId) } } } while ($ids.Count -gt $n)
-$all | Where-Object { $ids.Contains([int]$_.ProcessId) } | ForEach-Object { $pws = (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($_.ProcessId)" -Property WorkingSetPrivate).WorkingSetPrivate; "$($_.ProcessId);$($_.ParentProcessId);$($_.Name);$([math]::Round($_.PrivatePageCount/1MB));$([math]::Round($_.WorkingSetSize/1MB));$(if($_.CommandLine -match '--(wake|tts)-worker'){$Matches[1]});$([math]::Round($pws/1MB))" }`;
+$all | Where-Object { $ids.Contains([int]$_.ProcessId) } | ForEach-Object { $pws = (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($_.ProcessId)" -Property WorkingSetPrivate).WorkingSetPrivate; "$($_.ProcessId);$($_.ParentProcessId);$($_.Name);$([math]::Round($_.PrivatePageCount/1MB));$([math]::Round($_.WorkingSetSize/1MB));$(if($_.CommandLine -match '--(wake|tts|stt)-worker'){$Matches[1]});$([math]::Round($pws/1MB))" }`;
     return ps(script)
       .split(/\r?\n/)
       .filter(Boolean)
