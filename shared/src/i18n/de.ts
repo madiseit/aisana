@@ -1292,6 +1292,10 @@ export const de: Dictionary = {
   // ----- Polish (DESIGN.md 4.15) -----
   "look.window_theme": "Fensterdesign",
   "look.window_theme_row": "Darstellung",
+  "look.window_style": "Window style",
+  "style.moon": "Moon",
+  "style.graphite": "Graphite",
+  "style.classic": "Classic",
   "theme.system": "System",
   "theme.light": "Hell",
   "theme.dark": "Dunkel",

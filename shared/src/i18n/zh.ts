@@ -1292,6 +1292,10 @@ export const zh: Dictionary = {
   // ----- Polish (DESIGN.md 4.15) -----
   "look.window_theme": "窗口主题",
   "look.window_theme_row": "外观",
+  "look.window_style": "Window style",
+  "style.moon": "Moon",
+  "style.graphite": "Graphite",
+  "style.classic": "Classic",
   "theme.system": "系统",
   "theme.light": "浅色",
   "theme.dark": "深色",

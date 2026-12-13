@@ -1302,6 +1302,10 @@ export const en = {
   // ----- Polish (DESIGN.md 4.15) -----
   "look.window_theme": "Window theme",
   "look.window_theme_row": "Appearance",
+  "look.window_style": "Window style",
+  "style.moon": "Moon",
+  "style.graphite": "Graphite",
+  "style.classic": "Classic",
   "theme.system": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",

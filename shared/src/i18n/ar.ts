@@ -1336,6 +1336,10 @@ export const ar: Dictionary = {
   // ----- Polish (DESIGN.md 4.15) -----
   "look.window_theme": "سمة النافذة",
   "look.window_theme_row": "المظهر",
+  "look.window_style": "Window style",
+  "style.moon": "Moon",
+  "style.graphite": "Graphite",
+  "style.classic": "Classic",
   "theme.system": "النظام",
   "theme.light": "فاتح",
   "theme.dark": "داكن",

@@ -1326,6 +1326,10 @@ export const ru: Record<Base | ExtraPlural, string> = {
   // ----- Polish (DESIGN.md 4.15) -----
   "look.window_theme": "Тема окна",
   "look.window_theme_row": "Оформление",
+  "look.window_style": "Стиль окна",
+  "style.moon": "Луна",
+  "style.graphite": "Графит",
+  "style.classic": "Классика",
   "theme.system": "Системная",
   "theme.light": "Светлая",
   "theme.dark": "Тёмная",

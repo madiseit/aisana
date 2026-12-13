@@ -1292,6 +1292,10 @@ export const hi: Dictionary = {
   // ----- Polish (DESIGN.md 4.15) -----
   "look.window_theme": "विंडो थीम",
   "look.window_theme_row": "दिखावट",
+  "look.window_style": "Window style",
+  "style.moon": "Moon",
+  "style.graphite": "Graphite",
+  "style.classic": "Classic",
   "theme.system": "सिस्टम",
   "theme.light": "लाइट",
   "theme.dark": "डार्क",

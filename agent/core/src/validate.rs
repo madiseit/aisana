@@ -318,6 +318,9 @@ pub fn validate_layout(layout: &LayoutFile, actions: &ActionsFile) -> Vec<Valida
     if layout.display.window_theme.as_deref().is_some_and(|o| !matches!(o, "system" | "light" | "dark")) {
         out.push(issue("/display/windowTheme", "windowTheme must be system, light or dark"));
     }
+    if layout.display.window_style.as_deref().is_some_and(|o| !matches!(o, "moon" | "graphite" | "classic")) {
+        out.push(issue("/display/windowStyle", "windowStyle must be moon, graphite or classic"));
+    }
     let (cols, rows) = (i32::from(layout.grid.cols), i32::from(layout.grid.rows));
     if !(1..=10).contains(&layout.pages.len()) {
         out.push(issue("/pages", "pages must contain 1..10 entries"));

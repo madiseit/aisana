@@ -1292,6 +1292,10 @@ export const ja: Dictionary = {
   // ----- Polish (DESIGN.md 4.15) -----
   "look.window_theme": "ウィンドウテーマ",
   "look.window_theme_row": "外観",
+  "look.window_style": "Window style",
+  "style.moon": "Moon",
+  "style.graphite": "Graphite",
+  "style.classic": "Classic",
   "theme.system": "システム",
   "theme.light": "ライト",
   "theme.dark": "ダーク",
