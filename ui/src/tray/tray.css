@@ -50,6 +50,78 @@
   --tray-danger: #b91c1c;
 }
 
+/* DESIGN §11.4: Graphite (matte without blur) */
+[data-style="graphite"] .tray-mini,
+.tray-mini[data-style="graphite"] {
+  background: rgba(16, 16, 18, 0.96);
+  backdrop-filter: none;
+  color: #f0f0f2;
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.65);
+  --tray-field-bg: rgba(255, 255, 255, 0.04);
+  --tray-tile-bg: rgba(255, 255, 255, 0.035);
+  --tray-tile-border: rgba(255, 255, 255, 0.08);
+  --tray-border: rgba(255, 255, 255, 0.08);
+  --tray-muted: #9898a0;
+  --tray-faint: #62626a;
+  --tray-btn-bg: #f4f4f6;
+  --tray-on-accent: #0b0b0c;
+  --tray-vol-fill: #d4d4d8;
+}
+[data-style="graphite"] .tray-mini[data-tray-theme="light"],
+.tray-mini[data-style="graphite"][data-tray-theme="light"] {
+  background: rgba(255, 255, 255, 0.96);
+  color: #111114;
+  border-color: rgba(15, 23, 42, 0.10);
+  box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.15);
+  --tray-field-bg: rgba(15, 23, 42, 0.04);
+  --tray-tile-bg: rgba(15, 23, 42, 0.035);
+  --tray-tile-border: rgba(15, 23, 42, 0.08);
+  --tray-border: rgba(15, 23, 42, 0.08);
+  --tray-muted: #55555e;
+  --tray-faint: #70707a;
+  --tray-btn-bg: #111114;
+  --tray-on-accent: #ffffff;
+  --tray-vol-fill: #3f3f46;
+}
+
+/* DESIGN §11.4: Classic (§10.1 opaque panel without blur) */
+[data-style="classic"] .tray-mini,
+.tray-mini[data-style="classic"] {
+  background: #14151a;
+  backdrop-filter: none;
+  color: #e8e8ee;
+  border-color: #262a32;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  --tray-field-bg: #1d1e25;
+  --tray-tile-bg: #1d1e25;
+  --tray-tile-border: #262a32;
+  --tray-border: rgba(255, 255, 255, 0.08);
+  --tray-muted: #9ca3af;
+  --tray-faint: #6b7280;
+  --tray-accent: #49c9f4;
+  --tray-on-accent: #06202b;
+  --tray-btn-bg: #49c9f4;
+  --tray-vol-fill: #49c9f4;
+}
+[data-style="classic"] .tray-mini[data-tray-theme="light"],
+.tray-mini[data-style="classic"][data-tray-theme="light"] {
+  background: #f5f6fa;
+  color: #1a1a1f;
+  border-color: #e3e6ea;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --tray-field-bg: #ffffff;
+  --tray-tile-bg: #ffffff;
+  --tray-tile-border: #e3e6ea;
+  --tray-border: rgba(15, 23, 42, 0.08);
+  --tray-muted: #5f6672;
+  --tray-faint: #6f7682;
+  --tray-accent: #097aa4;
+  --tray-on-accent: #ffffff;
+  --tray-btn-bg: #097aa4;
+  --tray-vol-fill: #097aa4;
+}
+
 .tray-top-row {
   display: flex;
   align-items: center;

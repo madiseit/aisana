@@ -42,6 +42,72 @@
   --island-card: rgba(15, 23, 42, 0.045);
 }
 
+/* DESIGN §11.4: Graphite (matte without blur) */
+[data-style="graphite"] .island-host,
+.island-host[data-style="graphite"] {
+  --island-bg: rgba(16, 16, 18, 0.96);
+  --island-solid: #101012;
+  --island-text: #f0f0f2;
+  --island-muted: #9898a0;
+  --island-faint: #62626a;
+  --island-border: rgba(255, 255, 255, 0.09);
+  --island-divider: rgba(255, 255, 255, 0.08);
+  --island-glass-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.65);
+}
+[data-style="graphite"] .island-host[data-island-theme="light"],
+.island-host[data-style="graphite"][data-island-theme="light"] {
+  --island-bg: rgba(255, 255, 255, 0.96);
+  --island-solid: #ffffff;
+  --island-text: #111114;
+  --island-muted: #55555e;
+  --island-faint: #70707a;
+  --island-border: rgba(15, 23, 42, 0.10);
+  --island-divider: rgba(15, 23, 42, 0.08);
+  --island-glass-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.15);
+}
+[data-style="graphite"] .island-panel,
+.island-host[data-style="graphite"] .island-panel {
+  backdrop-filter: none;
+}
+[data-style="graphite"] .island-orb-slot.is-capsule::before,
+.island-host[data-style="graphite"] .island-orb-slot.is-capsule::before {
+  display: none;
+}
+
+/* DESIGN §11.4: Classic (§10.1 opaque panel without blur) */
+[data-style="classic"] .island-host,
+.island-host[data-style="classic"] {
+  --island-bg: #181b21;
+  --island-solid: #101216;
+  --island-text: #e8e8ee;
+  --island-muted: #9ca3af;
+  --island-faint: #6b7280;
+  --island-border: #262a32;
+  --island-divider: rgba(255, 255, 255, 0.08);
+  --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --island-accent: var(--accent, #49c9f4);
+}
+[data-style="classic"] .island-host[data-island-theme="light"],
+.island-host[data-style="classic"][data-island-theme="light"] {
+  --island-bg: #ffffff;
+  --island-solid: #f9fafb;
+  --island-text: #1a1a1f;
+  --island-muted: #5f6672;
+  --island-faint: #6f7682;
+  --island-border: #e3e6ea;
+  --island-divider: rgba(0, 0, 0, 0.06);
+  --island-glass-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+  --island-accent: var(--accent, #0a7da8);
+}
+[data-style="classic"] .island-panel,
+.island-host[data-style="classic"] .island-panel {
+  backdrop-filter: none;
+}
+[data-style="classic"] .island-orb-slot.is-capsule::before,
+.island-host[data-style="classic"] .island-orb-slot.is-capsule::before {
+  display: none;
+}
+
 /* T26.F.3: acrylic variant - the system draws the glass, the page only tints it; the window cut hides the shadow anyway. */
 
 [data-island-glass="acrylic"] .island-host {

@@ -10,7 +10,7 @@ describe("island panel opacity", () => {
   it("theme backgrounds use §11.2 glass gradients and backdrop-filter blur", () => {
     const base = css.split("T26.F.3: acrylic")[0] ?? "";
     const bgs = [...base.matchAll(/--island-bg:\s*([^;]+);/g)].map((m) => m[1]?.trim());
-    expect(bgs.length).toBe(2);
+    expect(bgs.length).toBe(6);
     expect(bgs[0]).toContain("linear-gradient");
     expect(bgs[1]).toContain("linear-gradient");
     expect(css).toContain("backdrop-filter: blur(28px) saturate(160%)");

@@ -45,6 +45,7 @@ export interface IslandMemoryProcess {
 export interface IslandProps {
   event: IslandEvent;
   theme?: "light" | "dark";
+  windowStyle?: "moon" | "graphite" | "classic";
   colorFrom?: string;
   colorTo?: string;
   /** Preview helper for hover state (normally handled via CSS :hover). */
@@ -379,6 +380,7 @@ function prefersReducedMotion(): boolean {
 export default function Island({
   event,
   theme = "dark",
+  windowStyle,
   colorFrom = "#22d3ee",
   colorTo = "#d946ef",
   hovered = false,
@@ -621,7 +623,7 @@ export default function Island({
     const clampedHeight = Math.max(6, Math.min(16, barHeight));
     const hasMeter = Boolean(event.playing || event.musicLevel !== undefined);
     return (
-      <div className="island-host" data-island-theme={theme}>
+      <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
         <div
           className={`island-tab-zone pos-${barPosition}`}
           style={{ height: clampedHeight + 8 }}
@@ -681,7 +683,7 @@ export default function Island({
     const playPauseLabel = lyrics?.playing ? t("island.media_pause") : t("island.media_play");
 
     return (
-      <div className="island-host" data-island-theme={theme}>
+      <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
         <div
           className={`island-panel island-compact island-notch${hasTwoLines ? " two-lines" : ""}${wraps ? " wraps" : ""}${hasSong ? " is-lyrics is-song" : ""}${hovered ? " is-hovered" : ""}`}
           style={panelWidth ? ({ "--cw": `${panelWidth}px` } as CSSProperties) : undefined}
@@ -929,7 +931,7 @@ export default function Island({
   };
 
   return (
-    <div className="island-host" data-island-theme={theme}>
+    <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
       <div
         ref={panelRef}
         className={`island-panel island-expanded ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}

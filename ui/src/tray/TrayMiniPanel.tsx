@@ -20,6 +20,7 @@ export interface TrayMiniNextEvent {
 
 export interface TrayMiniPanelProps {
   theme?: "light" | "dark";
+  windowStyle?: "moon" | "graphite" | "classic";
   track?: {
     title: string;
     artist?: string;
@@ -71,6 +72,7 @@ export interface TrayMiniPanelProps {
  */
 export default function TrayMiniPanel({
   theme = "dark",
+  windowStyle,
   track,
   volume = 0,
   muted = false,
@@ -124,7 +126,7 @@ export default function TrayMiniPanel({
   const shownReply = replyText ?? faceCaption ?? defaultText;
 
   return (
-    <div className="tray-mini" data-tray-theme={theme}>
+    <div className="tray-mini" data-tray-theme={theme} data-style={windowStyle}>
       {/* DESIGN §11.3: Ask/Reply field with 36 px RingFace */}
       <div className="tray-top-row">
         {effectiveReplyMode === "off" ? (

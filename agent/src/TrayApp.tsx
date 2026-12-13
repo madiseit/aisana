@@ -3,6 +3,8 @@ import { t, tVoice, type FaceInfo, type IslandEvent, type IslandVoiceState, type
 import { DeckEnvContext, EMPTY_DATA, TrayMiniPanel, useApplyLanguage } from "@decka/ui";
 import { applyAccent } from "./accent";
 import { call, listen, onFace } from "./ipc";
+import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
+import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
 
 const LOOK_EVERY_MS = 1000;
 /** A key that asks "sure?" waits this long for the second press. */
@@ -115,7 +117,16 @@ export default function TrayApp() {
     call("get_layout").then((l) => {
       applyAccent(l.display.accent);
       setLanguage(l.display.language);
+      applyWindowStyle(l.display.windowStyle);
     }, failed);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WINDOW_STYLE_STORAGE_KEY) applyWindowStyle(normalizeWindowStyle(e.newValue));
+      if (e.key === WINDOW_THEME_STORAGE_KEY) {
+        const v = e.newValue;
+        setTheme(v === "light" || v === "dark" ? v : (media.matches ? "light" : "dark"));
+      }
+    };
+    window.addEventListener("storage", onStorage);
     const media = window.matchMedia("(prefers-color-scheme: light)");
     const onTheme = () => setTheme(media.matches ? "light" : "dark");
     media.addEventListener("change", onTheme);
@@ -137,6 +148,7 @@ export default function TrayApp() {
       live = false;
       offFace?.();
       media.removeEventListener("change", onTheme);
+      window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", look);
       window.clearInterval(id);
     };
