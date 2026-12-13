@@ -3645,7 +3645,8 @@ button.home-now-row:hover .home-now-label {
 }
 .commands-page .settings-page-header {
   position: static;
-  margin-bottom: 4px;
+  padding: var(--sp-3) 0 var(--sp-2);
+  margin: 0 0 4px;
 }
 .commands-toolbar {
   position: sticky;
@@ -3654,20 +3655,25 @@ button.home-now-row:hover .home-now-label {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 32px 12px;
-  margin: 0 -32px 16px;
+  padding: 10px 0 12px;
+  margin: 0 0 16px;
   border-bottom: 1px solid var(--line);
-  background: var(--bg);
+  background: transparent;
 }
-:root[data-style="moon"] .commands-toolbar {
-  background: rgb(7 8 12 / 0.82);
+.commands-toolbar.is-scrolled {
+  background: rgb(246 247 250 / 0.85);
   backdrop-filter: blur(20px);
 }
-:root[data-style="moon"][data-theme="light"] .commands-toolbar {
-  background: rgb(246 247 250 / 0.85);
+[data-window-theme="dark"] .commands-toolbar.is-scrolled {
+  background: rgb(7 8 12 / 0.82);
 }
-:root[data-style="graphite"] .commands-toolbar,
-:root[data-style="classic"] .commands-toolbar {
+@media (prefers-color-scheme: dark) {
+  :root:not([data-window-theme="light"]) .commands-toolbar.is-scrolled {
+    background: rgb(7 8 12 / 0.82);
+  }
+}
+:root[data-style="graphite"] .commands-toolbar.is-scrolled,
+:root[data-style="classic"] .commands-toolbar.is-scrolled {
   background: var(--bg);
   backdrop-filter: none;
 }
@@ -3684,7 +3690,7 @@ button.home-now-row:hover .home-now-label {
   padding: 0 11px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: transparent;
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 500;

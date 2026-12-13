@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { locale, t } from "@decka/shared";
 import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
@@ -91,6 +91,24 @@ export default function CommandsTab({ initialPaths }: { initialPaths?: Record<st
   const [selectedGroup, setSelectedGroup] = useState<string>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const el = toolbarRef.current;
+    const scroller = el?.closest(".content");
+    const onScroll = () => {
+      const y = Math.max(window.scrollY, scroller ? scroller.scrollTop : 0);
+      setScrolled(y > 4);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      scroller?.removeEventListener("scroll", onScroll);
+    };
+  }, []);
   // The badge of a command is what the PC says about its tool (`voice_commands.path`).
   const [paths, setPaths] = useState<Record<string, "fast" | "ai">>(initialPaths ?? {});
 
@@ -128,7 +146,7 @@ export default function CommandsTab({ initialPaths }: { initialPaths?: Record<st
         subtitle={t("voice.what_i_can_do")}
       />
 
-      <div className="commands-toolbar">
+      <div ref={toolbarRef} className={`commands-toolbar${scrolled ? " is-scrolled" : ""}`}>
         <div className="commands-search-wrap">
           <SearchField value={query} onChange={setQuery} placeholder={t("commands.search")} />
         </div>
