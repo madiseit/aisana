@@ -22,12 +22,13 @@ const READY: VoiceStatus = {
 };
 
 describe("T51.2 Voice speech languages & UnheardBlock", () => {
-  it("renders primary and secondary speech language selectors with explanation", () => {
+  it("renders the languages of speech with grades and sizes, up to three", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(<VoiceSection initialStatus={READY} initialUnheardPhrases={[]} initialPhrasesInfo={{ on: false, files: 0, bytes: 0 }} />);
-    expect(html).toContain("Я говорю на");
-    expect(html).toContain("Второй язык чуть замедляет распознавание");
-    expect(html).toContain("Нет");
+    expect(html).toContain("На каких языках вы говорите?");
+    expect(html).toContain("Оценка B · 0.14 ГБ");
+    expect(html).toContain("распознаёт слабо");
+    expect(html.match(/role="checkbox" aria-checked="true"/g)).toHaveLength(1);
   });
 
   it("renders UnheardBlock with phrases, Teach button, keepPhrases switch, Open folder and Clear", () => {
@@ -62,7 +63,13 @@ describe("T51.2 Voice speech languages & UnheardBlock", () => {
       for (const key of [
         "voice.speech_langs_title",
         "voice.speech_langs_desc",
-        "voice.speech_lang_none",
+        "voice.speech_main",
+        "voice.speech_weak",
+        "voice.speech_grade",
+        "voice.speech_ungraded",
+        "voice.speech_size",
+        "voice.speech_get",
+        "about.models",
         "voice.unheard_title",
         "voice.unheard_empty",
         "voice.unheard_teach",

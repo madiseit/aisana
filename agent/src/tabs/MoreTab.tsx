@@ -134,6 +134,7 @@ function About({ updates }: { updates: Updates }) {
             </div>
             <p style={{ margin: "4px 0 0", fontSize: 13 }}>{t("about.text")}</p>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>{t("about.licence")}</p>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>{t("about.models")}</p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
               <Button variant="primary" disabled={checking} onClick={() => void check()}>
                 {checking ? t("about.checking") : t("about.check_now")}

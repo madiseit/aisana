@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getLanguage, LANGUAGE_NAMES, languageOrder, t, type IslandSettings, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@decka/shared";
+import { t, type IslandSettings, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@decka/shared";
 import type { SavedGuide, VoiceModelTier, WorkMode } from "@decka/ui";
 import { call, onVoiceStatus } from "../ipc";
 import Button from "../ui/Button";
@@ -9,6 +9,7 @@ import ChordField from "../editor/ChordField";
 import { formatChord } from "../editor/addButton";
 import VoiceCommands from "./VoiceCommands";
 import VoiceHelp from "./VoiceHelp";
+import SpeechLanguages, { speechLangsOf } from "./SpeechLanguages";
 import UnheardBlock from "./UnheardBlock";
 import type { PhrasesInfo, UnheardPhrase, VoiceCommandChoice } from "./voicePhrasesIpc";
 import { loadVoiceExtras, saveDuckMusic, saveIsland } from "./voiceExtras";
@@ -143,6 +144,10 @@ export default function VoiceSection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const eta = useDownloadEta(status);
+  // M56: where the languages of speech fix the model, the switches of the recognition change nothing.
+  const speech = speechLangsOf(status);
+  const fixedSpeech = speech.every((l) => l === "en" || l === "ru" || l === "kk");
+  const noWhisper = speech.every((l) => l === "ru" || l === "kk");
   const sizeGb = status.downloadGb ? status.downloadGb.toFixed(1) : status.model === "light" ? "1.8" : "3.2";
 
   useEffect(() => {
@@ -268,10 +273,23 @@ export default function VoiceSection({
               onChange={(mode) => void setConfig({ mode })}
             />
           </Row>
-          {voiceMode(status) === "commands" && (
+          {voiceMode(status) === "commands" && !noWhisper && (
             <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
               <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
             </Row>
+          )}
+        </Group>
+      )}
+      {/* M56 (T56.2): the first question of the voice setup; changed here later too. */}
+      {status.state !== "downloading" && (
+        <Group>
+          <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} />
+          {status.speechUpdateBytes != null && (
+            <div style={{ padding: "0 0 14px" }}>
+              <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
+                {t("voice.speech_get", { size: (status.speechUpdateBytes / 1e9).toFixed(2) })}
+              </Button>
+            </div>
           )}
         </Group>
       )}
@@ -402,7 +420,7 @@ export default function VoiceSection({
       )}
 
       {/* T29.P: a PC with little memory is offered the small recognition model; the choice is always here. */}
-      {status.state !== "downloading" && (
+      {status.state !== "downloading" && !fixedSpeech && (
         <Group>
           {/* T54.2: in "commands" the light model is the rule; only "More accurate" is a choice. */}
           {voiceMode(status) !== "commands" && (
@@ -458,41 +476,6 @@ export default function VoiceSection({
                 ]}
                 onChange={(mic) => void setConfig({ mic })}
               />
-            </Row>
-
-            <Row id="section-voice-speech-langs" title={t("voice.speech_langs_title")} description={t("voice.speech_langs_desc")}>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {(() => {
-                  const primary = status.speechLangs?.[0] || getLanguage();
-                  const secondary = status.speechLangs?.[1] && status.speechLangs[1] !== primary ? status.speechLangs[1] : "";
-                  const ordered = languageOrder(getLanguage());
-                  return (
-                    <>
-                      <Select
-                        aria-label={`${t("voice.speech_langs_title")} (1)`}
-                        value={primary}
-                        options={ordered.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] }))}
-                        onChange={(nextPrimary) =>
-                          void setConfig({
-                            speechLangs: secondary && secondary !== nextPrimary ? [nextPrimary, secondary] : [nextPrimary],
-                          })
-                        }
-                      />
-                      <Select
-                        aria-label={`${t("voice.speech_langs_title")} (2)`}
-                        value={secondary}
-                        options={[
-                          { value: "", label: t("voice.speech_lang_none") },
-                          ...ordered.filter((code) => code !== primary).map((code) => ({ value: code, label: LANGUAGE_NAMES[code] })),
-                        ]}
-                        onChange={(nextSecondary) =>
-                          void setConfig({ speechLangs: nextSecondary ? [primary, nextSecondary] : [primary] })
-                        }
-                      />
-                    </>
-                  );
-                })()}
-              </div>
             </Row>
 
             <Row id="section-voice-unload" title={t("voice.unload_after")} description={t("voice.unload_after_hint")}>

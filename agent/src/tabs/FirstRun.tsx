@@ -10,7 +10,8 @@ import Select from "../ui/Select";
 import PhIcon from "../ui/PhIcon";
 import { Group, PageHeader, Row } from "../ui/SettingsGroup";
 import PairingTab from "./PairingTab";
-import { formatHardware } from "./VoiceSection";
+import { formatHardware, voiceMode } from "./VoiceSection";
+import SpeechLanguages from "./SpeechLanguages";
 import { voiceErrorCopy } from "./voiceM28Types";
 import { enableLabel, useDownloadEta } from "./downloadEta";
 import { formatChord } from "../editor/addButton";
@@ -117,6 +118,15 @@ export default function FirstRun({
     }
   }
 
+  async function selectSpeech(speechLangs: string[]) {
+    setError(null);
+    try {
+      setVoice(await call("voice_set", { speechLangs }));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   async function runVoice(cmd: "voice_enable" | "voice_cancel") {
     setBusy(true);
     setError(null);
@@ -206,6 +216,9 @@ export default function FirstRun({
             {!voice && !error && <p className="muted">{t("common.loading")}</p>}
             {voice && (
             <>
+            <Group>
+              <SpeechLanguages status={voice} commands={voiceMode(voice) === "commands"} disabled={busy || voice.state === "downloading"} onChange={(langs) => void selectSpeech(langs)} />
+            </Group>
             <Group>
               <Row title={t("voice.title")} description={formatHardware(voice.hardware, voice.model)} icon="cpu" />
               {(["standard", "light"] as const).map((tier) => {

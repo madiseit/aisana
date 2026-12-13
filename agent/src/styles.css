@@ -1797,6 +1797,18 @@ textarea:focus {
   font-weight: 500;
 }
 
+/* M56: the languages of speech. */
+.speech-langs { padding: var(--sp-2) 0; }
+.speech-langs-hint { margin: 4px 0 var(--sp-2); }
+.speech-langs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-2); }
+.speech-lang { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.speech-lang:hover:not(:disabled) { background: var(--hover); }
+.speech-lang.selected { border-color: var(--accent); box-shadow: var(--glow); }
+.speech-lang:disabled { cursor: default; }
+.speech-lang:disabled:not(.selected) { opacity: 0.5; }
+.speech-lang-name { font-weight: 600; }
+.speech-lang-note { font-size: var(--font-sm); }
+
 .voice-tri-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1805,7 +1817,19 @@ textarea:focus {
   margin-top: 28px;
 }
 @container settings-page (max-width: 719px) {
-  .voice-tri-grid {
+  /* M56: the languages of speech. */
+.speech-langs { padding: var(--sp-2) 0; }
+.speech-langs-hint { margin: 4px 0 var(--sp-2); }
+.speech-langs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-2); }
+.speech-lang { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.speech-lang:hover:not(:disabled) { background: var(--hover); }
+.speech-lang.selected { border-color: var(--accent); box-shadow: var(--glow); }
+.speech-lang:disabled { cursor: default; }
+.speech-lang:disabled:not(.selected) { opacity: 0.5; }
+.speech-lang-name { font-weight: 600; }
+.speech-lang-note { font-size: var(--font-sm); }
+
+.voice-tri-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
