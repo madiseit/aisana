@@ -247,6 +247,8 @@ export const hi: Dictionary = {
   "commands.search": "वाक्य खोजो…",
   "commands.instant_hint": "तुरंत, बिना AI",
   "commands.ai_hint": "AI के साथ",
+  "commands.all_groups": "सभी",
+  "commands.more_variants": "+{count} और",
   "commands.my_phrases": "मेरे वाक्य",
   "commands.my_phrases_empty": "ट्रेनिंग के सुधार यहाँ दिखेंगे",
   "about.formerly": "पहले Decka",

@@ -247,6 +247,8 @@ export const ar: Dictionary = {
   "commands.search": "ابحث في العبارات…",
   "commands.instant_hint": "فوري، بدون ذكاء اصطناعي",
   "commands.ai_hint": "بالذكاء الاصطناعي",
+  "commands.all_groups": "الكل",
+  "commands.more_variants": "+{count} أخرى",
   "commands.my_phrases": "عباراتي",
   "commands.my_phrases_empty": "ستظهر تصحيحات التدريب هنا",
   "about.formerly": "سابقاً Decka",

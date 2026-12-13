@@ -249,6 +249,8 @@ export const en = {
   "commands.search": "Search phrases…",
   "commands.instant_hint": "Instant, no AI",
   "commands.ai_hint": "With AI",
+  "commands.all_groups": "All",
+  "commands.more_variants": "+{count} more",
   "commands.my_phrases": "My phrases",
   "commands.my_phrases_empty": "Corrections from voice training will show up here",
   "about.formerly": "Formerly Decka",

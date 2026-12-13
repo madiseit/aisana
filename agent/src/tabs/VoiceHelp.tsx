@@ -111,14 +111,19 @@ const UNIT_TO: Record<string, string> = {
   en: "miles",
 };
 
-function formatPattern(pattern: string, lang: string, verbs: Record<string, string[]> = {}): string {
+export function formatPattern(
+  pattern: string,
+  lang: string,
+  verbs: Record<string, string[]> = {},
+  numberToken = "10",
+): string {
   const calc = CALC_NAMES[lang] ?? "Calculator";
   return pattern
     .replace(/\{v:([a-z_]+)\}/g, (_, group: string) => verbs[group]?.[0] ?? "")
     .replace("{app}", calc)
     .replace("{name}", "Chrome")
     .replace("{query}", "lofi")
-    .replace("{n}", "10")
+    .replace(/\{n\}/g, numberToken)
     .replace("{letter}", "C")
     .replace("{at}", "07:30")
     .replace("{from}", UNIT_FROM[lang] ?? "km")

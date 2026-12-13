@@ -247,6 +247,8 @@ export const ja: Dictionary = {
   "commands.search": "フレーズを検索…",
   "commands.instant_hint": "即時・AIなし",
   "commands.ai_hint": "AI使用",
+  "commands.all_groups": "すべて",
+  "commands.more_variants": "他{count}件",
   "commands.my_phrases": "マイフレーズ",
   "commands.my_phrases_empty": "トレーニングの修正がここに表示されます",
   "about.formerly": "旧名 Decka",

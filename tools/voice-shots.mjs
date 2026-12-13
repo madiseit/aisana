@@ -488,6 +488,8 @@ const SHOTS = {
     [`s11-${st}-tray-dark`, [{ w: 344, h: 444, scale: 2 }, `scene=service&screen=tray&lang=ru&theme=dark&style=${st}`]],
     [`s11-${st}-tray-light`, [{ w: 344, h: 444, scale: 2 }, `scene=service&screen=tray&lang=ru&theme=light&style=${st}`]],
   ])),
+  "s11-commands-ru-dark": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=commands"],
+  "s11-commands-ru-light": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=commands"],
   "t48f-about-light": [{ w: 1100, h: 760, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=about"],
   "t48f-about-dark": [{ w: 1100, h: 760, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=about"],
   "t48f-wizard-light": [{ w: 1100, h: 820, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&wizard=0"],

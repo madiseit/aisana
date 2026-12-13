@@ -247,6 +247,8 @@ export const kk: Dictionary = {
   "commands.search": "Фразалар бойынша іздеу…",
   "commands.instant_hint": "Лезде, ЖИ-сіз",
   "commands.ai_hint": "ЖИ арқылы",
+  "commands.all_groups": "Барлығы",
+  "commands.more_variants": "тағы {count}",
   "commands.my_phrases": "Менің фразаларым",
   "commands.my_phrases_empty": "Жаттығу түзетулері осында көрінеді",
   "about.formerly": "Бұрын — Decka",

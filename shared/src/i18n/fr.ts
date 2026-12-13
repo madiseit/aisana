@@ -247,6 +247,8 @@ export const fr: Dictionary = {
   "commands.search": "Rechercher des phrases…",
   "commands.instant_hint": "Instantané, sans IA",
   "commands.ai_hint": "Avec IA",
+  "commands.all_groups": "Toutes",
+  "commands.more_variants": "+{count}",
   "commands.my_phrases": "Mes phrases",
   "commands.my_phrases_empty": "Les corrections d’entraînement apparaîtront ici",
   "about.formerly": "Anciennement Decka",

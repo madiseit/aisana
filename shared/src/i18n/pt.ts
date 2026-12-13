@@ -247,6 +247,8 @@ export const pt: Dictionary = {
   "commands.search": "Pesquisar frases…",
   "commands.instant_hint": "Instantâneo, sem IA",
   "commands.ai_hint": "Com IA",
+  "commands.all_groups": "Todas",
+  "commands.more_variants": "+{count}",
   "commands.my_phrases": "Minhas frases",
   "commands.my_phrases_empty": "Correções do treino vão aparecer aqui",
   "about.formerly": "Antes Decka",

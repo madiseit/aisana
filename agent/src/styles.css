@@ -3638,3 +3638,160 @@ button.home-now-row:hover .home-now-label {
     align-items: flex-start;
   }
 }
+
+/* DESIGN §10.5 Compact Commands directory */
+.commands-page {
+  padding: 0 32px 48px;
+}
+.commands-page .settings-page-header {
+  position: static;
+  margin-bottom: 4px;
+}
+.commands-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 32px 12px;
+  margin: 0 -32px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+:root[data-style="moon"] .commands-toolbar {
+  background: rgb(7 8 12 / 0.82);
+  backdrop-filter: blur(20px);
+}
+:root[data-style="moon"][data-theme="light"] .commands-toolbar {
+  background: rgb(246 247 250 / 0.85);
+}
+:root[data-style="graphite"] .commands-toolbar,
+:root[data-style="classic"] .commands-toolbar {
+  background: var(--bg);
+  backdrop-filter: none;
+}
+.commands-search-wrap {
+  max-width: 360px;
+}
+.commands-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.commands-chip {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.commands-chip:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.commands-chip.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.commands-groups {
+  column-width: 340px;
+  column-gap: 24px;
+}
+.commands-group {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  margin-bottom: 20px;
+}
+.commands-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.commands-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.commands-group-count {
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.commands-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.commands-item {
+  border-bottom: 1px solid var(--line);
+}
+.commands-row {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: transparent;
+  border: 0;
+  text-align: start;
+  color: var(--text);
+  font: inherit;
+}
+button.commands-row {
+  cursor: pointer;
+}
+button.commands-row:hover {
+  background: var(--hover);
+  border-radius: 6px;
+}
+.commands-primary {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text);
+  min-width: 0;
+}
+.commands-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.commands-more {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.commands-path {
+  display: inline-flex;
+  color: var(--faint);
+}
+.commands-variants {
+  padding: 0 4px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.commands-match {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.commands-empty {
+  margin: 24px 0;
+  font-size: 14px;
+}

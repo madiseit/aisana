@@ -247,6 +247,8 @@ export const zh: Dictionary = {
   "commands.search": "搜索命令…",
   "commands.instant_hint": "即时执行，无需 AI",
   "commands.ai_hint": "通过 AI",
+  "commands.all_groups": "全部",
+  "commands.more_variants": "另有 {count} 个",
   "commands.my_phrases": "我的常用语",
   "commands.my_phrases_empty": "训练中的纠正将显示在这里",
   "about.formerly": "原名 Decka",

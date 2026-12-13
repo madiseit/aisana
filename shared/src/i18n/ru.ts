@@ -251,6 +251,8 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "commands.search": "Поиск по фразам…",
   "commands.instant_hint": "Мгновенно, без ИИ",
   "commands.ai_hint": "Через ИИ",
+  "commands.all_groups": "Все",
+  "commands.more_variants": "ещё {count}",
   "commands.my_phrases": "Мои фразы",
   "commands.my_phrases_empty": "Исправления из тренировки появятся здесь",
   "about.formerly": "Раньше — Decka",
