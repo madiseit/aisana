@@ -242,6 +242,7 @@
   { "say": "Буферде не бар.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, браузерді аш", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "Браузерді ашшы!", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "Интернет браузерді аш.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, жүктеулерді аш", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Менің жүктеулерім!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Жүктелгендер қалтасы.", "tool": "open_system", "args": { "target": "downloads" } },

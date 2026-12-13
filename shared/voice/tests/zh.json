@@ -242,6 +242,7 @@
   { "say": "剪贴板.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, 打开浏览器", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "浏览器。", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "打开网页浏览器。", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, 打开下载", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "我的下载!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "下载目录.", "tool": "open_system", "args": { "target": "downloads" } },

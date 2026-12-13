@@ -242,6 +242,7 @@
   { "say": "Zwischenablage öffnen.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, öffne den browser", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "Öffne meinen Browser!", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "Öffne den Webbrowser.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, downloads öffnen", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Meine downloads!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Ordner downloads.", "tool": "open_system", "args": { "target": "downloads" } },

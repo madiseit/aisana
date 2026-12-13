@@ -242,6 +242,7 @@
   { "say": "クリップボード履歴.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, ブラウザを開いて", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "ブラウザ。", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "ブラウザーを開いて。", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, ダウンロードを開いて", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "自分のダウンロード!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "ダウンロードフォルダを開いて.", "tool": "open_system", "args": { "target": "downloads" } },

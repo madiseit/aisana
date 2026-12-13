@@ -242,6 +242,7 @@
   { "say": "Área de transferência.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, abre o navegador", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "Abre meu navegador!", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "Abre o navegador web.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, abre downloads", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Meus downloads!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Abrir downloads.", "tool": "open_system", "args": { "target": "downloads" } },

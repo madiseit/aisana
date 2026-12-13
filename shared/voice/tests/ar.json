@@ -242,6 +242,7 @@
   { "say": "الحافظة.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, افتح المتصفح", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "المتصفح.", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "افتح متصفح الويب.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, افتح التنزيلات", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "تنزيلاتي!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "مجلد التحميلات.", "tool": "open_system", "args": { "target": "downloads" } },

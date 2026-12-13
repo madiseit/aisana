@@ -242,6 +242,7 @@
   { "say": "Portapapeles.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, abre el navegador", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "Abre mi navegador!", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "Abre el navegador web.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, abre descargas", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Mis descargas!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Abrir descargas.", "tool": "open_system", "args": { "target": "downloads" } },

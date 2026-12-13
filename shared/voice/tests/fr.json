@@ -242,6 +242,7 @@
   { "say": "Affiche le presse-papiers.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, ouvre le navigateur", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "Ouvre mon navigateur!", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "Ouvre le navigateur web.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, ouvre les téléchargements", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Mes téléchargements!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Ouvrir téléchargements.", "tool": "open_system", "args": { "target": "downloads" } },
