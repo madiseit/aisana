@@ -890,9 +890,11 @@
   },
   {
     "say": "вайфайды ажыратшы",
-    "tool": "none",
-    "args": {},
-    "kind": "negative"
+    "tool": "radio",
+    "args": {
+      "op": "wifi_off"
+    },
+    "kind": "positive"
   },
   {
     "say": "себетті тазалап таста",

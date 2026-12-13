@@ -1900,7 +1900,7 @@ export const en = {
   "voice.help_cat_alarm": "Alarm & stopwatch",
   "voice.help_cat_convert": "Unit conversion",
   "voice.speech_langs_title": "Which languages do you speak?",
-  "voice.speech_langs_desc": "Up to three. The first one is the main language: dictation is in it.",
+  "voice.speech_langs_desc": "Up to three. The first one is the main language.",
   "voice.speech_main": "main",
   "voice.speech_weak": "recognised poorly",
   "voice.speech_grade": "Grade {grade}",

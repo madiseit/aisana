@@ -1889,7 +1889,7 @@ export const zh: Dictionary = {
   "voice.help_cat_alarm": "闹钟与秒表",
   "voice.help_cat_convert": "单位换算",
   "voice.speech_langs_title": "你说哪些语言？",
-  "voice.speech_langs_desc": "最多三种。第一种是主要语言：听写使用它。",
+  "voice.speech_langs_desc": "最多三种。第一种是主要语言。",
   "voice.speech_main": "主要",
   "voice.speech_weak": "识别效果较差",
   "voice.speech_grade": "评级 {grade}",

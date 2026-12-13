@@ -1889,7 +1889,7 @@ export const ja: Dictionary = {
   "voice.help_cat_alarm": "アラームとストップウォッチ",
   "voice.help_cat_convert": "単位変換",
   "voice.speech_langs_title": "どの言語を話しますか？",
-  "voice.speech_langs_desc": "3つまで。最初が主な言語で、ディクテーションに使います。",
+  "voice.speech_langs_desc": "3つまで。最初が主な言語です。",
   "voice.speech_main": "主",
   "voice.speech_weak": "認識精度が低い",
   "voice.speech_grade": "評価 {grade}",

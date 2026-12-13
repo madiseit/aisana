@@ -1228,9 +1228,9 @@
   },
   {
     "say": "افتح الحاسبه",
-    "tool": "open_app",
+    "tool": "open_system",
     "args": {
-      "name": "Calculator"
+      "target": "calculator"
     },
     "kind": "positive"
   },

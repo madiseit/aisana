@@ -1889,7 +1889,7 @@ export const es: Dictionary = {
   "voice.help_cat_alarm": "Alarma y cronómetro",
   "voice.help_cat_convert": "Unidades",
   "voice.speech_langs_title": "¿Qué idiomas hablas?",
-  "voice.speech_langs_desc": "Hasta tres. El primero es el principal: en él se dicta.",
+  "voice.speech_langs_desc": "Hasta tres. El primero es el principal.",
   "voice.speech_main": "principal",
   "voice.speech_weak": "se reconoce mal",
   "voice.speech_grade": "Nota {grade}",

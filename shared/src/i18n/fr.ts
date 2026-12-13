@@ -1889,7 +1889,7 @@ export const fr: Dictionary = {
   "voice.help_cat_alarm": "Alarme et chrono",
   "voice.help_cat_convert": "Conversions",
   "voice.speech_langs_title": "Quelles langues parlez-vous ?",
-  "voice.speech_langs_desc": "Jusqu'à trois. La première est la principale : la dictée se fait dans cette langue.",
+  "voice.speech_langs_desc": "Jusqu'à trois. La première est la principale.",
   "voice.speech_main": "principale",
   "voice.speech_weak": "mal reconnue",
   "voice.speech_grade": "Note {grade}",

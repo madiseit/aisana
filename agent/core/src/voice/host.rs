@@ -1167,6 +1167,8 @@ impl Host {
         let _ = inner.driver.set(driver);
         let host = Host { inner };
         host.start_wake();
+        // M56: a speaker of languages of both recognitions has `stt-kkru` in the memory from the start.
+        host.inner.service.supervisor().keep_first_recognition();
         // M48 (T48.4): the face follows the request 20 times a second (and at once with every change of it).
         let weak = Arc::downgrade(&host.inner);
         handle.spawn(async move {
@@ -2524,6 +2526,19 @@ impl CheckPorts for HostCheck {
 
 /// M51 (DATA_MODEL.md 12.4b): the language a phrase is understood in: the one it was recognised in when its table
 /// knows the phrase, else the first other language of speech whose table knows it, else the one found (for the model).
+/// M56: the words are a command as they stand: a template of the table, or the name of an action, a button or a
+/// program. Nothing is repaired by sound and no model is asked: this decides that the first recognition of the cascade
+/// heard enough, so it may miss, but it must not take another language for a command.
+pub fn is_command(table: &Table, ctx: &Context, text: &str) -> bool {
+    table.starts_known(text) && match table.matches(text) {
+        super::matcher::Match::Hit(i) => {
+            !matches!(super::tools::validate(&RawCall { tool: i.tool, args: serde_json::Value::Object(i.args) }, ctx), super::tools::Resolved::Reject(_)) || super::guard::named(text, ctx, table).is_some()
+        }
+        super::matcher::Match::Ambiguous(_) => true,
+        super::matcher::Match::None => super::guard::named(text, ctx, table).is_some(),
+    }
+}
+
 fn pick_language(heard: &str, found: &str, others: &[String], table: impl Fn(&str) -> Option<Arc<Table>>) -> String {
     let knows = |l: &str| table(l).is_some_and(|t| matches!(t.matches(heard), super::matcher::Match::Hit(_)));
     std::iter::once(found).chain(others.iter().map(String::as_str).filter(|o| *o != found)).find(|l| knows(l)).unwrap_or(found).to_string()
@@ -2576,6 +2591,13 @@ impl Ports for Inner {
         let journal = keep.then(|| super::phrases::dir(self.agent.config_dir()));
         // M47 (T47.2): what this voice is steadily heard as is put right (a command only, never a dictation).
         let corrections = self.service.settings().profile.map(|p| p.corrections).unwrap_or_default();
+        // M56: what the cascade needs to tell a command of each language.
+        let contexts: Vec<(String, Context)> = if others.is_empty() {
+            Vec::new()
+        } else {
+            let (actions, layout, installed, ha) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone(), self.agent.ha_voice_entities());
+            tables.iter().map(|(l, _)| (l.clone(), Context { ha: ha.clone(), ..build_context(l, &actions, &layout, &installed) })).collect()
+        };
         Box::pin(async move {
             let lang = lang.as_str();
             // Less than a tenth of a second is a key click, not speech.
@@ -2591,7 +2613,23 @@ impl Ports for Inner {
             let reason = |e: String| sup.failure_of(Server::Stt).map_or(e, |f| super::pipeline::failure_msg(f.reason).to_string());
             // T29.2: a phrase that the recognition repeats is kept once.
             if !dictating {
-                let said = sup.transcribe_among(&pcm, &main, &others, Some(&words)).await.map_err(reason)?;
+                let command = |text: &str, language: &str| {
+                    let heard = super::transcript::collapse_command(text);
+                    let heard = match named {
+                        Some(_) => super::namecheck::strip(&heard, &forms),
+                        None => Some(heard),
+                    };
+                    let found = heard.is_some_and(|heard| {
+                        let fixed = super::training::apply(&corrections, language, &heard);
+                        tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| is_command(&t.1, &c.1, &fixed))
+                    });
+                    // The second recognition may still be on its way into the memory: the request waits for it.
+                    if !found && !sup.second_is_up() {
+                        driver.handle_event(Event::ModelLoading);
+                    }
+                    found
+                };
+                let said = sup.transcribe_among(&pcm, &main, &others, Some(&words), &command).await.map_err(reason)?;
                 let found = said.language;
                 let heard = super::transcript::collapse_command(&said.text);
                 // T56.3: a recognition that is told no words cannot say them back.
@@ -2622,9 +2660,17 @@ impl Ports for Inner {
                 });
                 return Ok(fixed);
             }
-            *chosen.lock().unwrap() = Some(main.clone());
+            // M56 (DATA_MODEL.md 12.2): a dictation is in the language the whole of it is heard in.
             let prompt = dictation::whisper_prompt(&settings.dictionary);
-            let raw = sup.transcribe_prompted(&pcm, lang, prompt.as_deref()).await.map(|t| super::transcript::collapse_repeats(&t)).map_err(reason)?;
+            let (raw, found) = if others.is_empty() {
+                (sup.transcribe_prompted(&pcm, lang, prompt.as_deref()).await.map_err(reason)?, main.clone())
+            } else {
+                let said = sup.transcribe_among(&pcm, &main, &others, prompt.as_deref(), &|_, _| false).await.map_err(reason)?;
+                (said.text, said.language)
+            };
+            let lang = found.as_str();
+            let raw = super::transcript::collapse_repeats(&raw);
+            *chosen.lock().unwrap() = Some(found.clone());
             let raw = match named {
                 Some(_) => super::namecheck::strip(&raw, &forms).ok_or_else(|| rejected(&phrases, &main, raw.clone(), journal.as_deref()))?,
                 None => raw,
@@ -3358,6 +3404,20 @@ impl Ports for Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// M56: what `stt-kkru` makes of an English phrase is no command of its languages.
+    #[test]
+    fn english_heard_as_russian_or_kazakh_is_no_command() {
+        for lang in ["ru", "kk"] {
+            let table = Table::parse(table_text(lang)).unwrap();
+            let ctx = build_context(lang, &crate::config::default_actions(), &crate::config::default_layout(), &[]);
+            // The owner's "take a screenshot": the last word alone would be a command.
+            assert!(!is_command(&table, &ctx, "текк э скриншот"), "{lang}");
+        }
+        let ru = Table::parse(table_text("ru")).unwrap();
+        let ctx = build_context("ru", &crate::config::default_actions(), &crate::config::default_layout(), &[]);
+        assert!(is_command(&ru, &ctx, "сделай скриншот") && is_command(&ru, &ctx, "скриншот"));
+    }
 
     #[test]
     fn play_music_opens_the_player_only_when_there_is_none() {
