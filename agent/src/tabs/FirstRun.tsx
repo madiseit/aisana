@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type LanguageSetting, type LayoutFile, type VoiceStatus } from "@decka/shared";
+import { sizeNumber, t, type LanguageSetting, type LayoutFile, type VoiceStatus } from "@decka/shared";
 import { RingFace } from "@decka/ui";
 import { call, onVoiceStatus } from "../ipc";
 import { saveLanguage } from "../language";
@@ -13,7 +13,7 @@ import PairingTab from "./PairingTab";
 import { formatHardware, voiceMode } from "./VoiceSection";
 import SpeechLanguages from "./SpeechLanguages";
 import { voiceErrorCopy } from "./voiceM28Types";
-import { enableLabel, useDownloadEta } from "./downloadEta";
+import { downloadingText, enableLabel, useDownloadEta } from "./downloadEta";
 import { formatChord } from "../editor/addButton";
 import VoiceTrainModal from "./VoiceTrainModal";
 
@@ -141,7 +141,6 @@ export default function FirstRun({
   }
 
   const eta = useDownloadEta(voice);
-  const progress = (n: number | undefined) => ((n ?? 0) / 1e9).toFixed(1);
   // T37.1: the last step says what is true now: how to talk, that the download still runs, or that voice is off.
   const doneHint = !voice
     ? ""
@@ -149,7 +148,7 @@ export default function FirstRun({
       ? t("m37.how_to_talk", { hotkey: formatChord(voice.hotkey) })
       : voice.state === "downloading"
         ? [
-            t("m37.done_downloading", { done: progress(voice.progress?.done), total: voice.progress ? progress(voice.progress.total) : voice.downloadGb.toFixed(1) }),
+            downloadingText(voice.progress, sizeNumber(voice.downloadGb, 1), "m37.done_downloading"),
             eta,
           ].filter(Boolean).join(" ")
         : t("m37.done_voice_off");
@@ -159,7 +158,7 @@ export default function FirstRun({
     t("wizard.phone.optional"),
     t("m31.wizard_done_title"),
   ];
-  const downloadSize = voice ? voice.downloadGb.toFixed(1) : "";
+  const downloadSize = voice ? sizeNumber(voice.downloadGb, 1) : "";
   const phrases = t("voice.home_examples")
     .split("\n")
     .map((s) => s.trim())
@@ -226,7 +225,7 @@ export default function FirstRun({
                 // The size is the PC's own count for the chosen model; it depends on the video card too.
                 const description = [
                   tier === recommendedModel(voice.hardware) ? t("m31.wizard_voice_recommended") : "",
-                  selected ? `~${downloadSize} GB` : "",
+                  selected ? `~${t("size.gb", { n: downloadSize })}` : "",
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -255,10 +254,7 @@ export default function FirstRun({
                   <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
                     <RingFace state="work" variant="mini" size={40} progress={voiceRatio} />
                     <p style={{ margin: 0 }}>
-                      {t("voice.downloading", {
-                        done: voice.progress ? (voice.progress.done / 1e9).toFixed(1) : "0.0",
-                        total: voice.progress ? (voice.progress.total / 1e9).toFixed(1) : downloadSize,
-                      })}
+                      {downloadingText(voice.progress, downloadSize)}
                       {eta && ` · ${eta}`}
                     </p>
                   </div>

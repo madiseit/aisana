@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { locale, t, type VoiceStatus } from "@decka/shared";
+import { gbNumber, LANGUAGE_NAMES, sizeNumber, t, type Language, type VoiceStatus } from "@decka/shared";
 
 export interface Sample {
   done: number;
@@ -47,9 +47,18 @@ export function useDownloadEta(status: VoiceStatus | null | undefined): string {
   return text;
 }
 
+/** "0,12 из 0,19 ГБ · English": what is downloading now; `sizeGb` while the agent has not counted it yet. */
+export function downloadingText(progress: VoiceStatus["progress"], sizeGb: string, key: "voice.downloading" | "m37.done_downloading" = "voice.downloading"): string {
+  const counted = progress && progress.total > 0;
+  const total = counted ? gbNumber(progress.total) : sizeGb;
+  const done = gbNumber(progress?.done ?? 0, counted ? progress.total : 1e9);
+  const langs = progress?.langs?.map((l) => LANGUAGE_NAMES[l as Language] ?? l).join(", ");
+  return [t(key, { done, total }), langs].filter(Boolean).join(" · ");
+}
+
 /** T38.4: the button that starts the download, or goes on with it after a pause. */
 export function enableLabel(status: Pick<VoiceStatus, "remainingBytes"> | null, size: string): string {
   if (status?.remainingBytes === undefined) return t("voice.turn_on", { size });
-  const left = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.max(0.1, status.remainingBytes / 1e9));
+  const left = sizeNumber(Math.max(0.1, status.remainingBytes / 1e9), 1);
   return t("m38.continue_download", { size: left });
 }

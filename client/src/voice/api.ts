@@ -41,7 +41,7 @@ export const VOICE_FAILED_EVENT = "decka:voice:failed";
 
 const session = new VoiceSession({
   send: sendVoice,
-  startCapture: (onChunk) => startAudioCapture({ onChunk }),
+  startCapture: (onChunk, onLevel) => startAudioCapture({ onChunk, onLevel }),
   newId: () => newVoiceId(),
   setTimeout: (fn, ms) => window.setTimeout(fn, ms),
   clearTimeout: (h) => window.clearTimeout(h as number),

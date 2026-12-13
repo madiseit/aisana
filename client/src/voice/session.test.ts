@@ -1,3 +1,4 @@
+import { chunkRms } from "./endpoint";
 import { describe, expect, it } from "vitest";
 import { chunkToBase64, isMicDenied, MAX_RECORDING_MS, newVoiceId, VoiceSession, type VoiceDeps, type VoiceMsg } from "./session";
 import { pageIndexOf, parseGoto } from "./gotoMath";
@@ -11,8 +12,12 @@ function rig(opts: { online?: boolean; micFails?: boolean; extra?: Partial<Voice
   let online = opts.online ?? true;
   const deps: VoiceDeps = {
     send: (m) => (online ? (sent.push(m), true) : false),
-    startCapture: (onChunk) => {
-      feed = onChunk;
+    startCapture: (onChunk, onLevel) => {
+      // As the real capture: the sound goes on, its level is read every 50 ms.
+      feed = (c) => {
+        for (let at = 0; at + 800 <= c.length; at += 800) onLevel(chunkRms(c.subarray(at, at + 800)));
+        onChunk(c);
+      };
       if (opts.micFails) return Promise.reject(new Error("denied"));
       return new Promise((resolve) => {
         openMic = () => resolve({ stop: () => { stopped++; feed(new Int16Array([7, 8])); } });
@@ -295,6 +300,8 @@ describe("voice session: end by silence (12.6a)", () => {
     r.feed(loud());
     r.s.stop();
     expect(levels[0]).toBeGreaterThan(0.5);
+    // 0.82.0: two levels for every 100 ms, so the ring hears the voice 20 times a second.
+    expect(levels).toHaveLength(3);
     expect(levels.at(-1)).toBe(0);
   });
   it("says why nothing will come of a request: no connection, a broken microphone, a refusal of the PC (T32.H.3)", async () => {

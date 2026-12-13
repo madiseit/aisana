@@ -156,7 +156,7 @@ export const RING_STATES: Record<RingState, RingStateSpec> = {
   },
   listen: {
     hue: 190, sat: 95, lig: 68, moonPhase: 0.88,
-    breathAmp: 0.048, breathPeriod: 1.8, glintSpeed: 0.9, squircleMorph: 0.85, tiltDeg: 0, hopAmp: 0, eye: "listen",
+    breathAmp: 0.048, breathPeriod: 1.8, glintSpeed: 0.9, squircleMorph: 1.0, tiltDeg: 0, hopAmp: 0, eye: "listen",
   },
   think: {
     hue: 268, sat: 84, lig: 66, moonPhase: 0.50,
@@ -215,12 +215,47 @@ export interface RingRuntime {
   touchFlinchAtSec: number;
   touchAngle: number;
   voice: number;
+  /** Ring clock of the last smoothing step of `voice`. */
+  voiceAt: number;
   clock: number;
   progress: number;
   events: { kind: string; t0: number; ang?: number }[];
 }
 
 export const TAU = Math.PI * 2;
+/**
+ * "Listening" (DESIGN.md §9, owner 2026-12-13): the size stays, the voice turns the circle into a rounded square
+ * (superellipse, n = 2 quiet to n = 4.5 loud, its corners on the same circle R) and thickens the line.
+ */
+export const RING_LISTEN = {
+  nQuiet: 2,
+  nLoud: 4.5,
+  attackMs: 60,
+  releaseMs: 250,
+  turnSec: 12,
+  thicker: 0.35,
+  /** Microphone level (RMS x 6) heard as silence, and as a loud voice. */
+  levelFloor: 0.04,
+  levelLoud: 0.7,
+} as const;
+
+/** How loud the ring takes a microphone level to be, 0..1: ordinary speech already shows. */
+export function listenLoudness(level: number): number {
+  const { levelFloor, levelLoud } = RING_LISTEN;
+  return Math.sqrt(clamp((level - levelFloor) / (levelLoud - levelFloor), 0, 1));
+}
+
+/** One step of the attack / release smoothing of the voice. */
+export function smoothVoice(voice: number, heard: number, dtSec: number): number {
+  const tau = heard > voice ? RING_LISTEN.attackMs : RING_LISTEN.releaseMs;
+  return voice + (heard - voice) * (1 - Math.exp((-dtSec * 1000) / tau));
+}
+
+/** Radius at `angle` of the listening shape relative to R; `n` = 2 is the circle. */
+export function listenShape(angle: number, n: number): number {
+  const sq = 1 / Math.pow(Math.pow(Math.abs(Math.cos(angle)), n) + Math.pow(Math.abs(Math.sin(angle)), n), 1 / n);
+  return sq / Math.pow(2, 0.5 - 1 / n);
+}
 export const RING_ASK_GAP_ANGLE = -0.68;
 export const RING_TOUCH_LOOK_SEC = RING_CONFIG.timings.touchLookDurationMs / 1000;
 export const RING_DOUBLE_TAP_WINDOW_SEC = RING_CONFIG.timings.doubleTapWindowMs / 1000;
@@ -287,6 +322,7 @@ export function createRingRuntime(initialState: RingState = "idle", progress = 0
     touchFlinchAtSec: -10,
     touchAngle: 0,
     voice: 0.4,
+    voiceAt: 0,
     clock: 0,
     progress: clamp(progress, 0, 1),
     events: [],
@@ -313,7 +349,7 @@ export function setRingRuntimeState(rt: RingRuntime, nextState: RingState, _redu
 }
 
 /** Snap runtime straight to `state` with zero interpolation lag (used for static frames & frozen tests). */
-export function snapRingRuntime(rt: RingRuntime, state: RingState, tSec = 0, progress = 0): void {
+export function snapRingRuntime(rt: RingRuntime, state: RingState, tSec = 0, progress = 0, level = 0): void {
   const spec = RING_STATES[state];
   rt.target = state;
   rt.prev = state;
@@ -331,7 +367,8 @@ export function snapRingRuntime(rt: RingRuntime, state: RingState, tSec = 0, pro
   rt.lookT.x = 0;
   rt.lookT.y = 0;
   rt.touchFlinchAtSec = -10;
-  rt.voice = state === "listen" ? 0.85 : 0.4;
+  rt.voice = state === "listen" ? listenLoudness(level) : 0.4;
+  rt.voiceAt = tSec;
   rt.events = [];
   rt.clock = tSec;
   rt.progress = clamp(progress, 0, 1);
@@ -528,7 +565,7 @@ function computeRingRadiusAtAngle(
   angle: number,
   baseR: number,
   t: number,
-  morph: number,
+  n: number,
   rotAngle: number,
   speechPulse: number,
   flinchStrength: number,
@@ -536,14 +573,7 @@ function computeRingRadiusAtAngle(
 ): number {
   let r = baseR;
 
-  if (morph > 0.001) {
-    const a = angle - rotAngle;
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    const n = 4;
-    const sq = 1 / Math.pow(Math.pow(Math.abs(c), n) + Math.pow(Math.abs(s), n), 1 / n);
-    r *= lerp(1, sq * 0.92, morph);
-  }
+  if (n > RING_LISTEN.nQuiet + 0.001) r *= listenShape(angle - rotAngle, n);
 
   if (speechPulse > 0.001) {
     const wave = Math.sin(angle * 3 + t * 7.5) * 0.018 + Math.cos(angle * 2 - t * 5.2) * 0.014;
@@ -641,12 +671,15 @@ export function renderRingFrame(
   }
 
   const lv = clamp(level, 0, 1);
-  rt.voice += (lv - rt.voice) * 0.25;
+  const dtVoice = clamp(rt.clock - rt.voiceAt, 0, 0.1);
+  rt.voiceAt = rt.clock;
+  if (dtVoice > 0) rt.voice = smoothVoice(rt.voice, rt.target === "listen" ? listenLoudness(lv) : lv, dtVoice);
 
   const breathWave = Math.sin((t * TAU) / targetCfg.breathPeriod);
   let breathScale = 1 + breathWave * targetCfg.breathAmp * motionScale;
   if (rt.target === "listen") {
-    breathScale = 1 + (rt.voice - 0.4) * 0.07 * motionScale;
+    // The size does not change while listening: only the shape and the line follow the voice.
+    breathScale = 1;
   }
 
   let speechPulse = 0;
@@ -675,7 +708,8 @@ export function renderRingFrame(
   cy += hopOffsetY;
   const R = baseR * breathScale;
 
-  const baseLineWidth = (isPhone ? minDim * 0.0155 : isTray ? 2.1 * dpr : 2.4 * dpr) * RING_CONFIG.defaults.ringThickness;
+  const listening = rt.voice * rt.squircleMorph;
+  const baseLineWidth = (1 + RING_LISTEN.thicker * listening) * (isPhone ? minDim * 0.0155 : isTray ? 2.1 * dpr : 2.4 * dpr) * RING_CONFIG.defaults.ringThickness;
 
   let flinchStrength = 0;
   if (isPhone) {
@@ -807,8 +841,8 @@ export function renderRingFrame(
     lift: light && idx < 2 ? RING_CONFIG.meta.lightGlowLightnessLift : 0,
   }));
 
-  const liveMorph = rt.squircleMorph * (0.25 + 0.75 * rt.voice);
-  const rotAngle = rt.squircleMorph > 0.01 ? t * 0.32 * motionScale : 0;
+  const shapeN = RING_LISTEN.nQuiet + (RING_LISTEN.nLoud - RING_LISTEN.nQuiet) * listening;
+  const rotAngle = rt.squircleMorph > 0.01 && !reducedMotion ? (rt.clock / RING_LISTEN.turnSec) * TAU : 0;
   const glintAngle = (t * targetCfg.glintSpeed * 2.2) % TAU;
 
   const drawRing = (key: RingState, weight: number) => {
@@ -894,8 +928,8 @@ export function renderRingFrame(
           }
         }
 
-        const r0 = computeRingRadiusAtAngle(a0, R + glitchShift, t, liveMorph, rotAngle, speechPulse, flinchStrength, rt.touchAngle);
-        const r1 = computeRingRadiusAtAngle(a1, R + glitchShift, t, liveMorph, rotAngle, speechPulse, flinchStrength, rt.touchAngle);
+        const r0 = computeRingRadiusAtAngle(a0, R + glitchShift, t, shapeN, rotAngle, speechPulse, flinchStrength, rt.touchAngle);
+        const r1 = computeRingRadiusAtAngle(a1, R + glitchShift, t, shapeN, rotAngle, speechPulse, flinchStrength, rt.touchAngle);
         const optics = computeLunarOpticsAtAngle(aMid, rt.moonPhase, moonAmt, isTray, light);
 
         let glintBoost = 0;

@@ -1117,6 +1117,8 @@ export const en = {
   "voice.loading": "Loading models…",
   "voice.model_loading": "Loading the model…",
   "voice.downloading": "{done} of {total} GB",
+  "size.gb": "{n} GB",
+  "size.mb": "{n} MB",
   "voice.ready": "Ready · {hotkey}",
   "voice.reply.didnt_catch": "Didn't catch that",
   "voice.reply.didnt_get": "Didn't get that — try again",

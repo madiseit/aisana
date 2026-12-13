@@ -1108,6 +1108,8 @@ export const ja: Dictionary = {
   "voice.loading": "モデルを読み込み中…",
   "voice.model_loading": "モデルを読み込んでいます…",
   "voice.downloading": "{total} GB 中 {done} GB",
+  "size.gb": "{n} GB",
+  "size.mb": "{n} MB",
   "voice.ready": "準備完了 · {hotkey}",
   "voice.reply.didnt_catch": "聞き取れませんでした",
   "voice.reply.didnt_get": "理解できませんでした。もう一度お試しください",

@@ -18,6 +18,10 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ### Fixed
 - The player and the lyrics on the phone no longer run about half a second behind the PC.
+- The "Listening" ring answers to your voice on the PC and on the phone: its size stays, the circle turns into a rounded square as you speak louder.
+- Downloads of models are up to twice as fast, and the progress counts only what is being downloaded now, with its language.
+- Sizes in GB and MB are written as the language of the interface writes them.
+- With English and Russian chosen (without Kazakh), an English dictation is no longer typed in Cyrillic when the recognition is not quite sure.
 
 ## 0.81.1 — 2026-12-11
 

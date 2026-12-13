@@ -110,7 +110,7 @@ export type VoiceMode = "ai" | "commands";
 /** M21: the voice package as the settings window sees it (DATA_MODEL.md 12.7). Window event `voice-status` carries it on every change. */
 export interface VoiceStatus {
   state: "off" | "downloading" | "ready" | "loading" | "error";
-  progress?: { done: number; total: number };
+  progress?: { done: number; total: number; /** The languages of speech the download is for. */ langs?: string[] };
   hardware: { gpu?: string; vramGb?: number; ramGb: number };
   model: VoiceModelTier;
   downloadGb: number;

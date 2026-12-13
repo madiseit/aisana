@@ -292,10 +292,13 @@ fn leads(body: &str, others: &[&str], times: f64) -> Option<String> {
 
 /// M56, the cascade: `stt-kkru` heard no command of its languages, whisper (forced to the first of `whisper`) hears the
 /// same sound. The language of whisper whose text is to be used, or `None`: the words of `stt-kkru` stay. Whisper's own
-/// language is taken as for a dictation (`told_by_whisper`); a text that is a command of it needs only the smaller lead,
-/// so a Russian phrase whisper translates into an English command is not carried out.
-fn second_hearing(body: &str, whisper: &[&str], command: &dyn Fn(&str, &str) -> bool) -> Option<String> {
-    if let Some(language) = told_by_whisper(body, whisper) {
+/// language is taken when it is far ahead (`told_by_whisper`) — the wide lead is for Kazakh, so without `kazakh` among the
+/// languages of speech the likelier one wins (0.82.0: an English dictation stayed in Cyrillic; of the owner's 20 Russian
+/// recordings none was likelier English). A text that is a command of it needs only that smaller lead in any case, so a
+/// Russian phrase whisper translates into an English command is not carried out.
+fn second_hearing(body: &str, whisper: &[&str], kazakh: bool, command: &dyn Fn(&str, &str) -> bool) -> Option<String> {
+    let told = if kazakh { told_by_whisper(body, whisper) } else { leads(body, whisper, 1.0) };
+    if let Some(language) = told {
         return Some(language);
     }
     let text = parse_whisper_response(body).ok()?;
@@ -1291,7 +1294,7 @@ impl Supervisor {
             // Without the second recognition the words of the first one still count.
             Err(why) => return first.map(|t| said(t, first_language)).map_err(|_| why),
         };
-        match second_hearing(&body, &whisper, command) {
+        match second_hearing(&body, &whisper, all.contains(&"kk"), command) {
             Some(language) if language == whisper[0] => Ok(said(parse_whisper_response(&body)?, &language)),
             Some(language) => Ok(said(self.transcribe_prompted(pcm, &language, prompt).await?, &language)),
             None => Ok(said(first?, first_language)),
@@ -1849,7 +1852,12 @@ mod tests {
     fn the_second_hearing_takes_whisper_only_for_its_own_language() {
         let body = |en: f64, ru: f64, text: &str| format!(r#"{{"text":"{text}","language_probabilities":{{"en":{en},"ru":{ru}}}}}"#);
         let command = |text: &str, _: &str| text == "open calculator";
-        let taken = |b: String| second_hearing(&b, &["en"], &command);
+        let taken = |b: String| second_hearing(&b, &["en"], true, &command);
+        // Without Kazakh among the languages of speech, the likelier of English and Russian is enough.
+        let without_kazakh = |b: String| second_hearing(&b, &["en"], false, &command);
+        assert_eq!(without_kazakh(body(0.5, 0.3, "what a day")).as_deref(), Some("en"), "English dictation in an accent");
+        assert_eq!(without_kazakh(body(0.3, 0.5, "what a day")), None, "the likelier language is Russian");
+        assert_eq!(taken(body(0.5, 0.3, "what a day")), None, "with Kazakh a small lead means nothing");
         assert_eq!(taken(body(0.9, 0.05, "what a day")).as_deref(), Some("en"), "clearly English");
         assert_eq!(taken(body(0.4, 0.3, "open calculator")).as_deref(), Some("en"), "a command and the likelier language");
         assert_eq!(taken(body(0.4, 0.3, "what a day")), None, "no command and not clearly English");

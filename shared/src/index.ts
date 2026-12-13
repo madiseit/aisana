@@ -16,3 +16,4 @@ export * from "./insertSet";
 export * from "./burn";
 export * from "./island";
 export * from "./m27";
+export * from "./size";

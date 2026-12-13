@@ -1108,6 +1108,8 @@ export const pt: Dictionary = {
   "voice.loading": "Carregando modelos…",
   "voice.model_loading": "Carregando o modelo…",
   "voice.downloading": "{done} de {total} GB",
+  "size.gb": "{n} GB",
+  "size.mb": "{n} MB",
   "voice.ready": "Pronto · {hotkey}",
   "voice.reply.didnt_catch": "Não entendi",
   "voice.reply.didnt_get": "Não entendi, tente de novo",

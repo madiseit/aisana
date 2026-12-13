@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -44,9 +44,16 @@ pub enum ModelChoice {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Progress {
+    /// Bytes of what is being downloaded now: files that are on the disk already are not counted.
     pub done: u64,
     pub total: u64,
+    /// The languages of speech this download is for; empty when it is not the recognition of speech alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub langs: Vec<String>,
 }
+
+/// How often the window hears of a download.
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1195,7 +1202,7 @@ impl VoiceService {
             }
             st.last_error = None;
             let cancel = Arc::new(AtomicBool::new(false));
-            st.download = Some(Download { cancel: cancel.clone(), progress: Progress { done: 0, total: 0 }, join: None });
+            st.download = Some(Download { cancel: cancel.clone(), progress: Progress { done: 0, total: 0, langs: Vec::new() }, join: None });
             drop(st);
             let me = self.clone();
             let join = self.handle.spawn(async move { me.run_download(cancel).await });
@@ -1234,30 +1241,59 @@ impl VoiceService {
         self.emit();
     }
 
+    /// The languages of speech whose recognition `missing` is, when it is nothing but recognition of speech.
+    fn langs_of(&self, missing: &[&ManifestEntry]) -> Vec<String> {
+        let sherpa_file = |e: &ManifestEntry| e.id == SHERPA_RUNTIME || e.kind == "stt-sherpa";
+        let whisper_file = |e: &ManifestEntry| e.kind == "stt" || e.id.starts_with("whisper-runtime");
+        if missing.is_empty() || !missing.iter().all(|e| sherpa_file(e) || whisper_file(e)) {
+            return Vec::new();
+        }
+        let (sherpa, whisper) = (missing.iter().any(|e| sherpa_file(e)), missing.iter().any(|e| whisper_file(e)));
+        let by_sherpa = self.sherpa_entries().is_some();
+        self.speech_langs().into_iter().filter(|l| if by_sherpa && SHERPA_LANGS.contains(&l.as_str()) { sherpa } else { whisper }).collect()
+    }
+
+    /// The share of the file that is downloading; only the state changes here, the download is never held up.
+    fn downloaded(&self, done: u64) {
+        if let Some(d) = self.inner.state.lock().unwrap().download.as_mut() {
+            d.progress.done = done;
+        }
+    }
+
     async fn download_all(&self, files: &[ManifestEntry], cancel: &Arc<AtomicBool>) -> Result<(), String> {
-        let total: u64 = files.iter().map(|e| e.size).sum();
-        let mut finished = 0u64;
-        let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(1)));
-        for e in files {
-            if is_present(&self.inner.root, e) {
-                finished += e.size;
-                continue;
+        let missing: Vec<&ManifestEntry> = files.iter().filter(|e| !is_present(&self.inner.root, e)).collect();
+        let progress = Progress { done: 0, total: missing.iter().map(|e| e.size).sum(), langs: self.langs_of(&missing) };
+        if let Some(d) = self.inner.state.lock().unwrap().download.as_mut() {
+            d.progress = progress;
+        }
+        // The status (the microphones, the files, the window) is read beside the download, not by it: it used to be
+        // read between two pieces of the file, four times a second.
+        let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+        let me = self.clone();
+        let teller = tokio::spawn(async move {
+            loop {
+                let now = me.clone();
+                let _ = tokio::task::spawn_blocking(move || now.emit()).await;
+                tokio::select! {
+                    _ = &mut stopped => break,
+                    () = tokio::time::sleep(PROGRESS_EVERY) => {}
+                }
             }
+        });
+        let result = self.download_files(&missing, cancel).await;
+        // Waited for, so that an older picture never arrives after the last one.
+        drop(stop);
+        let _ = teller.await;
+        result
+    }
+
+    async fn download_files(&self, missing: &[&ManifestEntry], cancel: &Arc<AtomicBool>) -> Result<(), String> {
+        let mut finished = 0u64;
+        for &e in missing {
             let dest = download_file(&self.inner.root, e);
             let me = self.clone();
-            let last_emit = last_emit.clone();
             let base = finished;
-            let mut on_progress = move |done: u64| {
-                if let Some(d) = me.inner.state.lock().unwrap().download.as_mut() {
-                    d.progress = Progress { done: base + done, total };
-                }
-                let mut last = last_emit.lock().unwrap();
-                if last.elapsed() >= Duration::from_millis(250) {
-                    *last = Instant::now();
-                    drop(last);
-                    me.emit();
-                }
-            };
+            let mut on_progress = move |done: u64| me.downloaded(base + done);
             self.inner.downloader.fetch(e, &dest, cancel, &mut on_progress).await.map_err(|err| err.to_string())?;
             if is_archive(e) {
                 let (archive, target) = (dest.clone(), target_of(&self.inner.root, e));
@@ -1857,6 +1893,24 @@ mod tests {
     fn speaks(svc: &VoiceService, langs: &[&str]) -> Vec<String> {
         svc.inner.state.lock().unwrap().settings.speech_langs = langs.iter().map(|l| l.to_string()).collect();
         svc.files().iter().map(|e| e.id.clone()).filter(|id| !id.starts_with("ll")).collect()
+    }
+
+    /// 0.82.0: a download counts what it brings, not what is on the disk already, and names the languages it is for.
+    #[tokio::test]
+    async fn a_download_counts_only_what_is_missing_and_names_its_languages() {
+        let dir = tempfile::tempdir().unwrap();
+        let (svc, _) = service_of(dir.path(), hw(None, 16.0), Arc::new(Kept::default()), manifest_m56());
+        let langs = |svc: &VoiceService| {
+            let missing: Vec<ManifestEntry> = svc.files().into_iter().filter(|e| !is_present(&svc.inner.root, e)).cloned().collect();
+            (missing.iter().map(|e| e.id.clone()).collect::<Vec<_>>(), svc.langs_of(&missing.iter().collect::<Vec<_>>()))
+        };
+        speaks(&svc, &["ru", "en"]);
+        assert!(langs(&svc).1.is_empty(), "with the model too it is the whole package, not a language");
+        let rest: Vec<String> = svc.files().iter().map(|e| e.id.clone()).filter(|id| id != "stt-small").collect();
+        for id in &rest {
+            put(&svc, id);
+        }
+        assert_eq!(langs(&svc), (vec!["stt-small".to_string()], vec!["en".to_string()]));
     }
 
     /// M56 (DATA_MODEL.md 12.2): the files follow the languages of speech.

@@ -1152,6 +1152,8 @@ export const ar: Dictionary = {
   "voice.loading": "جارٍ تحميل النماذج…",
   "voice.model_loading": "جارٍ تحميل النموذج…",
   "voice.downloading": "{done} من {total} غ.ب",
+  "size.gb": "{n} غيغابايت",
+  "size.mb": "{n} ميغابايت",
   "voice.ready": "جاهز · {hotkey}",
   "voice.reply.didnt_catch": "لم أسمع ذلك",
   "voice.reply.didnt_get": "لم أفهم، حاول مرة أخرى",

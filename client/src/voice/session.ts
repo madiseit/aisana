@@ -4,6 +4,7 @@
  * Everything the session touches (the channel, the microphone, the clock, the ids) is injected, so it runs in tests.
  */
 import type { VoiceCancelMsg, VoiceChunkMsg, VoiceConfirmMsg, VoiceEndMsg, VoiceStartMsg } from "@decka/shared";
+import { LEVEL_MS } from "./capture";
 import { CHUNK_MS, chunkRms, Endpointer, LevelSmoother } from "./endpoint";
 
 const FULL_CHUNK_SAMPLES = (16_000 * CHUNK_MS) / 1000;
@@ -23,7 +24,7 @@ export type VoiceMode = "tap" | "hold";
 export interface VoiceDeps {
   /** `false` when there is no live channel. */
   send(msg: VoiceMsg): boolean;
-  startCapture(onChunk: (chunk: Int16Array) => void): Promise<{ stop: () => void }>;
+  startCapture(onChunk: (chunk: Int16Array) => void, onLevel: (rms: number) => void): Promise<{ stop: () => void }>;
   newId(): string;
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
@@ -110,7 +111,12 @@ export class VoiceSession {
     this.d.onActive?.(true);
     let capture: { stop: () => void };
     try {
-      capture = await this.d.startCapture((chunk) => this.push(cur, chunk));
+      capture = await this.d.startCapture(
+        (chunk) => this.push(cur, chunk),
+        (rms) => {
+          if (this.cur === cur) this.d.onLevel?.(cur.smoother.feed(rms, LEVEL_MS));
+        },
+      );
     } catch (e) {
       if (this.cur === cur) {
         this.cur = null;
@@ -217,10 +223,9 @@ export class VoiceSession {
       if (!this.packet(cur, sound.subarray(at, at + PACKET_SAMPLES))) return;
     }
     cur.held = sound.slice(at);
-    // Level and the end by silence follow whole chunks of 100 ms only (the flushed rest is shorter).
+    // The end by silence follows whole chunks of 100 ms only (the flushed rest is shorter).
     if (chunk.length < FULL_CHUNK_SAMPLES) return;
     const rms = chunkRms(chunk);
-    this.d.onLevel?.(cur.smoother.feed(rms));
     if (cur.mode !== "tap" || cur.decided) return;
     const verdict = cur.endpointer.feed(rms);
     if (verdict === "end") {

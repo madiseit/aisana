@@ -196,8 +196,13 @@ impl LevelSmoother {
     pub const GAIN: f32 = 6.0;
 
     pub fn feed(&mut self, rms: f32) -> f32 {
+        self.feed_for(rms, CHUNK_MS)
+    }
+
+    /// `feed` for a piece of sound of `ms`.
+    pub fn feed_for(&mut self, rms: f32, ms: u32) -> f32 {
         let raw = (rms * Self::GAIN).clamp(0.0, 1.0);
-        let decay = (-(CHUNK_MS as f32) / 150.0).exp();
+        let decay = (-(ms as f32) / 150.0).exp();
         self.level = raw.max(self.level * decay);
         self.level
     }

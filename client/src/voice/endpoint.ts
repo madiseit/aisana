@@ -64,9 +64,10 @@ export class LevelSmoother {
   static readonly GAIN = 6;
   private level = 0;
 
-  feed(rms: number): number {
+  /** `ms` is the length of the piece of sound whose level `rms` is. */
+  feed(rms: number, ms: number = CHUNK_MS): number {
     const raw = Math.max(0, Math.min(1, rms * LevelSmoother.GAIN));
-    this.level = Math.max(raw, this.level * Math.exp(-CHUNK_MS / 150));
+    this.level = Math.max(raw, this.level * Math.exp(-ms / 150));
     return this.level;
   }
 }

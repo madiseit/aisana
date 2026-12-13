@@ -20,6 +20,7 @@ import {
   snapRingRuntime,
   stepRingRuntime,
 } from "../src";
+import { listenLoudness, listenShape, RING_LISTEN, smoothVoice, TAU } from "../src/ring/ringModel";
 
 describe("T48.5 RingFace component and island/tray integration", () => {
   it("matches DESIGN §9 owner defaults and all 10 states", () => {
@@ -36,7 +37,7 @@ describe("T48.5 RingFace component and island/tray integration", () => {
     expect(RING_TRAY_STATES).toEqual(["idle", "listen", "think", "error", "muted"]);
     expect(RING_STATES.idle.hue).toBe(195);
     expect(RING_STATES.idle.moonPhase).toBe(0.36);
-    expect(RING_STATES.listen.squircleMorph).toBe(0.85);
+    expect(RING_STATES.listen.squircleMorph).toBe(1);
     expect(RING_STATES.happy.moonPhase).toBe(1.0);
     expect(RING_STATES.ask.tiltDeg).toBe(11);
     expect(RING_STATES.sleep.moonPhase).toBe(0.16);
@@ -242,5 +243,25 @@ describe("T48.5 RingFace component and island/tray integration", () => {
         expect(a.y + reach, `${state} ${css}px bottom`).toBeLessThanOrEqual(canvas.height + 0.5);
       }
     }
+  });
+});
+
+describe("Listening: the voice changes the shape, not the size (DESIGN.md §9)", () => {
+  const around = Array.from({ length: 360 }, (_, i) => (i / 360) * TAU);
+
+  it("is a circle in silence and a rounded square with its corners on the same circle when loud", () => {
+    expect(around.every((a) => Math.abs(listenShape(a, RING_LISTEN.nQuiet) - 1) < 1e-9)).toBe(true);
+    const loud = around.map((a) => listenShape(a, RING_LISTEN.nLoud));
+    expect(Math.max(...loud)).toBeCloseTo(1, 6);
+    expect(listenShape(Math.PI / 4, RING_LISTEN.nLoud)).toBeCloseTo(1, 6);
+    expect(listenShape(0, RING_LISTEN.nLoud)).toBeLessThan(0.85);
+  });
+
+  it("hears ordinary speech and follows it in 60 ms up and 250 ms down", () => {
+    expect(listenLoudness(0)).toBe(0);
+    expect(listenLoudness(0.2)).toBeGreaterThan(0.45);
+    expect(listenLoudness(1)).toBe(1);
+    expect(smoothVoice(0, 1, 0.06)).toBeCloseTo(1 - Math.exp(-1), 6);
+    expect(smoothVoice(1, 0, 0.25)).toBeCloseTo(Math.exp(-1), 6);
   });
 });
