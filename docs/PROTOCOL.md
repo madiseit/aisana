@@ -790,3 +790,8 @@ export interface FaceInfo {
 - `voice_recent(): { heard: string; result: "done" | "failed" | "not_understood" | "cancelled"; at: number }[]` (0.80.0, DESIGN §10.4) — до 5 последних запросов этого запуска, новые первыми; только память агента, на диск не пишется, после выхода пусто. Изменение — событие `voice_recent_changed` без данных.
 - `voice_commands({ query?: string }): { text: string; group: string; path: "fast" | "ai" }[]` — `group` — имя инструмента (`info`, `window`, `media`…), по разделам «Что я умею» раскладывает окно; `path` — `fast` без ИИ, `ai` через модель (0.80.0, значки DESIGN §10.5) — по одному образцу на команду из таблицы языка интерфейса, поиск по подстроке; те же данные, что у справочника «Что я умею» (T50.3).
 - `voice_phrases_info(): { on: boolean; files: number; bytes: number }`; `voice_phrases_open(): void` — папка журнала в проводнике; `voice_phrases_clear(): void` — удаляет `phrases.jsonl`, `audio\` и список «Не понял» в памяти. Переключатель — `voice_set { keepPhrases }`; при выключении окно предлагает очистку.
+
+### IPC M58: удалить скачанный язык (T58.1, 3f49806a)
+Только окно ПК (Tauri IPC), телефону не идёт.
+- `voice_speech_delete({ lang: string }): void` — `lang` только из `voice.speechLangs`. Сначала выгружает распознавание, затем удаляет файлы моделей, не нужные другим выбранным языкам (`stt-kkru` общий у ru и kk; whisper — пока его использует хоть один выбранный язык). Программы распознавания (`wake-runtime`, `whisper-runtime`) не трогает. Язык остаётся в `speechLangs`.
+- Статус голоса: поле `speechFiles: Record<lang, number>` — сколько байт освободит удаление; `0` — удалять нечего или файлы нужны другому языку (кнопка неактивна с подсказкой).
