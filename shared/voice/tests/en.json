@@ -242,7 +242,7 @@
   { "say": "Clipboard panel.", "tool": "open_system", "args": { "target": "clipboard_history" } },
   { "say": "aisana, open the browser", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "Launch my browser!", "tool": "open_system", "args": { "target": "browser" } },
-  { "say": "Aisana, open my web browser.", "tool": "open_system", "args": { "target": "browser" } },
+  { "say": "Aisana, open the web browser.", "tool": "open_system", "args": { "target": "browser" } },
   { "say": "aisana, open downloads", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Show my downloads!", "tool": "open_system", "args": { "target": "downloads" } },
   { "say": "Open downloads folder.", "tool": "open_system", "args": { "target": "downloads" } },
