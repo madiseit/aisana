@@ -535,6 +535,26 @@ fn allowed(len: usize) -> usize {
     (len / 3).min(2)
 }
 
+/// Whether `heard` is `word` with a slip at its end or with letters put in: both begin alike; either they differ in
+/// the last letter only (five letters or more), or, with `extra_letters`, `heard` holds every letter of `word` in
+/// order and one to three more.
+fn slip(heard: &str, word: &str, extra_letters: bool) -> bool {
+    let (heard, word): (Vec<char>, Vec<char>) = (heard.chars().collect(), word.chars().collect());
+    let common = heard.iter().zip(&word).take_while(|(a, b)| a == b).count();
+    if word.len() < 3 || common < 3 || heard.iter().chain(&word).any(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let ending = common >= 4 && heard.len().max(word.len()) == common + 1;
+    let mut rest = word.iter().peekable();
+    for c in &heard {
+        if rest.peek() == Some(&c) {
+            rest.next();
+        }
+    }
+    let extra = heard.len() > word.len() && heard.len() - word.len() <= 3 && rest.peek().is_none();
+    ending || extra_letters && extra
+}
+
 /// M51 (DATA_MODEL.md 12.4b): the recognition prompt of two languages: the sentences of both prompts in turn, the
 /// name of the assistant once, within the length of one prompt.
 pub fn joined_prompt(a: &str, b: &str) -> String {
@@ -922,13 +942,56 @@ impl Table {
     pub fn matches_at(&self, phrase: &str, now: &crate::assistant::Local) -> Match {
         let found = self.matches_said(phrase, now, false);
         if found != Match::None {
-            return found;
+            // T56: "открой настройке" fits "open {name}" too; only an ending is put right there ("фотошоп" is no "фото").
+            return match &found {
+                Match::Hit(i) if APP_TOOLS.contains(&i.tool.as_str()) => match self.slipped(phrase, false) {
+                    Match::None => found,
+                    written => written,
+                },
+                _ => found,
+            };
         }
         match self.fixed(phrase).map(|f| self.matches_said(&f, now, false)) {
             // What is dangerous is never done on a word put right: such a phrase goes the way of a guess, with a "yes".
             Some(Match::Hit(i)) if !is_dangerous_hit(&i.tool, &i.args) => Match::Hit(i),
-            _ => self.matches_said(phrase, now, true),
+            _ => match self.matches_said(phrase, now, true) {
+                Match::None => self.slipped(phrase, true),
+                loose => loose,
+            },
         }
+    }
+
+    /// T56 step 2a: a command said whole but with one word slightly wrong, as a recognition writes it: another last
+    /// letter ("открой настройке") or letters too many ("что естьст память"). Only a sentence of the table with no
+    /// slot, word for word apart from that one, never the first word (the verb has [`Table::near_verb`]), never a word
+    /// the table knows, never a command that is dangerous or has to be said exactly; two readings are none.
+    fn slipped(&self, phrase: &str, extra: bool) -> Match {
+        for said in self.without_fillers(phrase).iter().map(String::as_str).chain([phrase]) {
+            let toks = tokens(said);
+            if toks.len() < 2 {
+                continue;
+            }
+            let mut found: Vec<Intent> = Vec::new();
+            for c in &self.patterns {
+                let [Piece::Lit(lit)] = c.pieces.as_slice() else { continue };
+                if lit.len() != toks.len() {
+                    continue;
+                }
+                let mut wrong = lit.iter().zip(&toks).enumerate().filter(|(_, (word, heard))| word != heard);
+                let (Some((at, (word, heard))), None) = (wrong.next(), wrong.next()) else { continue };
+                let (tool, args) = &self.intents[c.intent];
+                if at == 0 || self.known.contains(heard.as_str()) || is_exact_only(tool, args) || !slip(heard, word, extra) {
+                    continue;
+                }
+                if let Some(intent) = self.intent(c.intent, &[]).filter(|i| !is_dangerous_hit(&i.tool, &i.args)) {
+                    found.push(intent);
+                }
+            }
+            if let hit @ Match::Hit(_) = self.careful(unique(found.iter().collect()), phrase) {
+                return hit;
+            }
+        }
+        Match::None
     }
 
     /// M51: the phrase as [`Table::matches_at`] understood it: put right when only that fits, else `None`.
@@ -1570,6 +1633,22 @@ mod tests {
         let i = hit(&t, "go to page media");
         assert_eq!((i.tool.as_str(), i.args["name"].as_str()), ("go_page", Some("media")));
         assert_eq!(hit(&t, "go to chrome").tool, "switch_app");
+    }
+
+    /// T56 step 2a: an ending or a few letters too many, the way a recognition writes a command.
+    #[test]
+    fn a_command_with_one_word_slightly_wrong_is_still_that_command() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        for (heard, written) in [("открой настройке", "открой настройки"), ("что естьст память", "что ест память")] {
+            assert_eq!(hit(&ru, heard), hit(&ru, written), "{heard}");
+        }
+        // Another word, a slip in two words, a slip in a word the table knows: no command by this rule.
+        for heard in ["открой настроение", "аткрой настройке", "что едят память"] {
+            assert_eq!(ru.slipped(heard, true), Match::None, "{heard}");
+        }
+        let slip = |heard, word| super::slip(heard, word, true);
+        assert!(slip("settingss", "settings") && slip("setting", "settings") && !slip("sitting", "settings") && !slip("stool", "steel"));
+        assert!(!super::slip("фотошоп", "фото", false), "a longer name of a program stays that program");
     }
 
     #[test]
