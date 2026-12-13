@@ -42,10 +42,10 @@
   --tray-muted: #525a6a;
   --tray-faint: #6c7486;
   --tray-hover: rgba(15, 23, 42, 0.06);
-  --tray-accent: #07739c;
+  --tray-accent: #05648a;
   --tray-on-accent: #ffffff;
-  --tray-btn-bg: #07739c;
-  --tray-vol-fill: #07739c;
+  --tray-btn-bg: #05648a;
+  --tray-vol-fill: #05648a;
   --tray-pp-bg: #12151c;
   --tray-pp-fg: #ffffff;
   --tray-danger: #b91c1c;

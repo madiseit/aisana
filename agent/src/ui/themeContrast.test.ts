@@ -37,7 +37,9 @@ function contrastRatio(a: [number, number, number], b: [number, number, number])
 const THEMES = {
   dark: {
     bg: parseHex("#07080c"),
+    panel: parseHex("#10131a"),
     surface: blendOver([255, 255, 255], 0.045, parseHex("#07080c")),
+    keycapBg: blendOver([255, 255, 255], 0.05, parseHex("#07080c")),
     text: parseHex("#eef1f7"),
     muted: parseHex("#9aa3b5"),
     accent: parseHex("#7fd8ff"),
@@ -46,25 +48,36 @@ const THEMES = {
   },
   light: {
     bg: parseHex("#f6f7fa"),
+    panel: parseHex("#ffffff"),
     surface: blendOver([255, 255, 255], 0.92, parseHex("#f6f7fa")),
+    keycapBg: blendOver([15, 23, 42], 0.05, parseHex("#f6f7fa")),
     text: parseHex("#12151c"),
     muted: parseHex("#525a6a"),
-    accent: parseHex("#07739c"),
+    accent: parseHex("#05648a"),
     onAccent: parseHex("#ffffff"),
-    btnPrimaryBg: parseHex("#07739c"),
+    btnPrimaryBg: parseHex("#05648a"),
   },
 };
 
 describe("DESIGN §11.2 token contrast", () => {
   for (const [name, t] of Object.entries(THEMES)) {
-    it(`${name}: text & muted >= 4.5:1 on bg and surface, on-accent >= 4.5:1 on accent`, () => {
+    it(`${name}: text & muted >= 4.5:1 on bg, surface, panel and inputs; tinted pills >= 4.5:1`, () => {
       expect(contrastRatio(t.text, t.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.muted, t.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.text, t.surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.muted, t.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.text, t.panel)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.text, t.keycapBg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.onAccent, t.btnPrimaryBg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.accent, t.bg)).toBeGreaterThanOrEqual(4.5);
+      // Tinted active pill (12% accent over bg and over surface): .chord-mod.on, .integrations-chip.active, .segmented-item.active
+      const tintedOverBg = blendOver(t.accent, 0.12, t.bg);
+      const tintedOverSurface = blendOver(t.accent, 0.12, t.surface);
+      expect(contrastRatio(t.accent, tintedOverBg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.accent, tintedOverSurface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.text, tintedOverBg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.text, tintedOverSurface)).toBeGreaterThanOrEqual(4.5);
     });
   }
 });

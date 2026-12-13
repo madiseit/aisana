@@ -28,9 +28,9 @@ export function PageHeader({ icon, title, subtitle, right, className, style }: P
     <header ref={ref} className={`settings-page-header${scrolled ? " is-scrolled" : ""}${className ? ` ${className}` : ""}`} style={style}>
       <div className="settings-page-header-main">
         {icon && (
-          <div className="settings-page-header-badge">
+          <span className="settings-page-header-icon" aria-hidden="true">
             <PhIcon name={icon} size={24} color="var(--accent)" />
-          </div>
+          </span>
         )}
         <div className="settings-page-header-text">
           <h2 className="settings-page-title">{title}</h2>
@@ -124,7 +124,9 @@ export function SettingsEmpty({
 }) {
   return (
     <div className={`settings-empty${className ? ` ${className}` : ""}`}>
-      <PhIcon name={icon} size={40} color="var(--muted)" />
+      <div className="settings-empty-icon" aria-hidden="true">
+        <PhIcon name={icon} size={40} color="var(--accent)" />
+      </div>
       <p className="settings-empty-text">{children}</p>
       {action}
     </div>
