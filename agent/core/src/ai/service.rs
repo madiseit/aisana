@@ -1,6 +1,7 @@
 //! The voice package as the settings window sees it (IPC contract in shared/src/ipc.ts): install by one button, progress,
 //! settings, removal. It owns the downloader and the supervisor; it never touches the network channel to the phone.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -120,6 +121,9 @@ pub struct VoiceStatus {
     pub hotkey_hold: bool,
     /// M51 (DATA_MODEL.md 12.4b): the main language of speech and at most one more; empty: the language of the interface.
     pub speech_langs: Vec<String>,
+    /// T58.1: the chosen languages whose recognition is on the disk, with the bytes "Delete" frees (0: another chosen
+    /// language needs the same files).
+    pub speech_files: BTreeMap<String, u64>,
     /// M51: "Keep phrases to improve recognition" (off by default).
     pub keep_phrases: bool,
     /// T48.3b: the second check of the name by the recognised text.
@@ -1099,6 +1103,7 @@ impl VoiceService {
         let light_stt = self.light_stt();
         // T54.2: in `commands` "More accurate" is turbo instead of the light model, and any PC can have it.
         let (accurate_stt, accurate_stt_ok) = if commands_only { (self.stt_id() == "stt", true) } else { (self.stt_id() == "stt-accurate", self.accurate_ok()) };
+        let speech_files = self.speech_files();
         let st = self.inner.state.lock().unwrap();
         let mut failure = None;
         let (state, progress, error) = if let Some(d) = &st.download {
@@ -1137,6 +1142,7 @@ impl VoiceService {
             stt_keep_loaded: st.settings.stt_keep_loaded.unwrap_or(!commands_only),
             hotkey_hold: st.settings.hotkey_hold,
             speech_langs: st.settings.speech_langs.clone(),
+            speech_files,
             keep_phrases: st.settings.keep_phrases,
             name_check: st.settings.name_check,
             state,
@@ -1325,6 +1331,78 @@ impl VoiceService {
         for e in self.inner.manifest.iter().filter(|e| (e.kind == "llm" || e.kind == "stt" || e.kind == "stt-sherpa") && !keep.iter().any(|k| k.id == e.id)) {
             let _ = std::fs::remove_file(target_of(&self.inner.root, e));
         }
+    }
+
+    /// T58.1: the recognition of `lang` is on the disk (any model file of its engine, whole or not).
+    fn speech_downloaded(&self, lang: &str) -> bool {
+        let sherpa = SHERPA_LANGS.contains(&lang);
+        self.inner.manifest.iter().any(|e| (if sherpa { e.kind == "stt-sherpa" } else { e.kind == "stt" }) && target_of(&self.inner.root, e).is_file())
+    }
+
+    /// T58.1: the model files deleting the recognition of `lang` removes: those of its engine (sherpa-onnx for ru and
+    /// kk, whisper for the rest) when no other chosen language uses that engine. The runtimes stay: the one of
+    /// sherpa-onnx is the wake word's too, and both are small.
+    pub fn speech_files_of(&self, lang: &str) -> Vec<&ManifestEntry> {
+        let sherpa = SHERPA_LANGS.contains(&lang);
+        if self.speech_langs().iter().any(|l| l != lang && SHERPA_LANGS.contains(&l.as_str()) == sherpa) {
+            return Vec::new();
+        }
+        self.inner
+            .manifest
+            .iter()
+            .filter(|e| if sherpa { e.kind == "stt-sherpa" } else { e.kind == "stt" })
+            .filter(|e| target_of(&self.inner.root, e).is_file())
+            .collect()
+    }
+
+    /// T58.1 (`speechFiles`): every chosen language whose recognition is on the disk, with the bytes deleting it frees;
+    /// 0: another chosen language needs the same files.
+    fn speech_files(&self) -> BTreeMap<String, u64> {
+        let size = |e: &ManifestEntry| std::fs::metadata(target_of(&self.inner.root, e)).map_or(0, |m| m.len());
+        self.speech_langs()
+            .into_iter()
+            .filter(|l| self.speech_downloaded(l))
+            .map(|l| {
+                let bytes = self.speech_files_of(&l).into_iter().map(size).sum();
+                (l, bytes)
+            })
+            .collect()
+    }
+
+    /// T58.1: "Delete" of a downloaded language: unloads the recognition, deletes the files only it needs and points
+    /// the supervisor at what is left. The language stays chosen, so the download of it is offered again.
+    pub async fn delete_speech(&self, lang: &str) -> Result<VoiceStatus, String> {
+        if self.inner.state.lock().unwrap().download.is_some() {
+            return Err("A download is running".into());
+        }
+        if !self.speech_langs().iter().any(|l| l == lang) {
+            return Err(format!("{lang} is not a language of speech"));
+        }
+        if self.inner.supervisor.speech_starting() {
+            return Err("The recognition is loading".into());
+        }
+        let files: Vec<PathBuf> = self.speech_files_of(lang).into_iter().map(|e| target_of(&self.inner.root, e)).collect();
+        if !files.is_empty() {
+            self.inner.supervisor.stop_speech().await;
+            for f in &files {
+                let mut gone = false;
+                for _ in 0..10 {
+                    if !f.exists() || std::fs::remove_file(f).is_ok() {
+                        gone = true;
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await; // the server is still releasing it
+                }
+                if !gone {
+                    self.configure_supervisor();
+                    self.emit();
+                    return Err(format!("{} is in use", f.display()));
+                }
+            }
+            self.configure_supervisor();
+        }
+        self.emit();
+        Ok(self.status())
     }
 
     /// `Cancel`: stops the download; the partial files stay for a later resume.
@@ -1911,6 +1989,39 @@ mod tests {
             put(&svc, id);
         }
         assert_eq!(langs(&svc), (vec!["stt-small".to_string()], vec!["en".to_string()]));
+    }
+
+    /// T58.1: deleting a language removes only the model files no other chosen language needs; the download offered
+    /// afterwards is for that language alone.
+    #[tokio::test]
+    async fn deleting_a_language_keeps_what_another_one_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (svc, _) = service_of(dir.path(), hw(None, 16.0), Arc::new(Kept::default()), manifest_m56());
+        let deletes = |svc: &VoiceService, lang: &str| svc.speech_files_of(lang).iter().map(|e| e.id.clone()).collect::<Vec<_>>();
+        speaks(&svc, &["ru", "en"]);
+        for id in svc.files().iter().map(|e| e.id.clone()).collect::<Vec<_>>() {
+            put(&svc, &id);
+        }
+        let kkru = ["stt-kkru", "stt-kkru-tokens"];
+        assert_eq!(deletes(&svc, "ru"), kkru);
+        assert_eq!(deletes(&svc, "en"), ["stt-small"]);
+        speaks(&svc, &["kk"]);
+        assert_eq!(deletes(&svc, "kk"), kkru);
+        speaks(&svc, &["ru", "kk"]);
+        assert!(deletes(&svc, "ru").is_empty() && deletes(&svc, "kk").is_empty(), "stt-kkru stays while the other one is chosen");
+        let files = svc.speech_files();
+        assert_eq!((files.get("ru"), files.get("kk")), (Some(&0), Some(&0)));
+
+        speaks(&svc, &["ru", "en"]);
+        assert!(svc.speech_files()["en"] > 0);
+        let status = svc.delete_speech("en").await.unwrap();
+        assert!(!target_of(dir.path(), svc.entry("stt-small").unwrap()).exists());
+        assert!(svc.there("stt-kkru").is_some() && svc.there("whisper-runtime").is_some(), "ru and the runtimes stay");
+        assert_eq!(status.speech_langs, ["ru", "en"]);
+        assert!(!status.speech_files.contains_key("en") && status.speech_update_bytes.is_some());
+        let missing: Vec<&ManifestEntry> = svc.needed().into_iter().filter(|e| !is_present(&svc.inner.root, e)).collect();
+        assert_eq!(svc.langs_of(&missing), ["en"]);
+        assert!(svc.delete_speech("de").await.is_err(), "only a chosen language");
     }
 
     /// M56 (DATA_MODEL.md 12.2): the files follow the languages of speech.

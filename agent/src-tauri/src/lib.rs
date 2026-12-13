@@ -174,6 +174,7 @@ pub fn run() {
             commands::voice_listen,
             commands::island_open_answer,
             commands::voice_remove,
+            commands::voice_speech_delete,
             commands::voice_redownload,
             commands::voice_self_check,
             commands::voice_recent,

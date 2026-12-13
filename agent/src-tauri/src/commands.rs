@@ -992,6 +992,12 @@ pub async fn voice_remove(app: AppHandle) -> Result<decka_core::ai::service::Voi
     Ok(voice(&app)?.remove().await)
 }
 
+/// T58.1: "Delete" of a downloaded language of speech. The PC decides which files go (only a chosen language's code).
+#[tauri::command]
+pub async fn voice_speech_delete(app: AppHandle, lang: String) -> Result<decka_core::ai::service::VoiceStatus, String> {
+    voice(&app)?.delete_speech(&lang).await
+}
+
 // ---- T33.1: the neural voice of the answers ----------------------------------------------------------------------
 
 type ReplyVoices = decka_core::voice::piper_host::ReplyVoiceState;

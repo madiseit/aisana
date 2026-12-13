@@ -1,4 +1,6 @@
-import { getLanguage, LANGUAGE_NAMES, languageOrder, sizeNumber, t, type Language, type VoiceStatus } from "@decka/shared";
+import { gbNumber, getLanguage, LANGUAGE_NAMES, languageOrder, sizeNumber, t, type Language, type VoiceStatus } from "@decka/shared";
+import Button from "../ui/Button";
+import PhIcon from "../ui/PhIcon";
 
 /** M56: the most languages of speech at once. */
 export const MAX_SPEECH_LANGS = 3;
@@ -28,12 +30,31 @@ export function speechSize(code: string, commands: boolean): string {
 export const speechLangsOf = (status: Pick<VoiceStatus, "speechLangs">): string[] =>
   status.speechLangs?.length ? status.speechLangs : [getLanguage()];
 
+/**
+ * T58.1: why "Delete" of a downloaded language is unavailable, or `null` when it can be pressed: the recognition is
+ * starting, or another chosen language needs the same files (ru and kk share one model, whisper serves the rest).
+ */
+export function speechDeleteBlock(code: string, status: Pick<VoiceStatus, "speechLangs" | "speechFiles" | "state">): string | null {
+  if (status.state === "loading") return t("voice.speech_delete_loading");
+  if ((status.speechFiles?.[code] ?? 0) > 0) return null;
+  const sherpa = KKRU.includes(code);
+  const other = speechLangsOf(status).find((l) => l !== code && KKRU.includes(l) === sherpa);
+  return t("voice.speech_delete_shared", { lang: other ? LANGUAGE_NAMES[other as Language] ?? other : "" });
+}
+
+/** T58.1: "Delete the recognition for English? 0,19 GB will be freed", the size as the download shows it. */
+export function speechDeleteText(code: string, bytes: number): string {
+  return t("voice.speech_delete_confirm", { lang: LANGUAGE_NAMES[code as Language] ?? code, size: gbNumber(bytes) });
+}
+
 /** M56 (T56.2): "Which languages do you speak?": up to three, the first one is the main one. */
-export default function SpeechLanguages({ status, commands, disabled, onChange }: {
-  status: Pick<VoiceStatus, "speechLangs">;
+export default function SpeechLanguages({ status, commands, disabled, onChange, onDelete }: {
+  status: Pick<VoiceStatus, "speechLangs" | "speechFiles" | "state">;
   commands: boolean;
   disabled?: boolean;
   onChange: (speechLangs: string[]) => void;
+  /** T58.1: "Delete" of a downloaded language; the window asks first. */
+  onDelete?: (code: string) => void;
 }) {
   const chosen = speechLangsOf(status);
   return (
@@ -46,9 +67,11 @@ export default function SpeechLanguages({ status, commands, disabled, onChange }
           const grade = SPEECH_GRADES[code]?.[commands ? "commands" : "ai"];
           // The last language stays chosen, a fourth one is not taken.
           const locked = disabled || (selected ? chosen.length === 1 : chosen.length >= MAX_SPEECH_LANGS);
+          const deletable = selected && onDelete && status.speechFiles?.[code] !== undefined;
+          const blocked = deletable ? speechDeleteBlock(code, status) : null;
           return (
+            <div key={code} className={`speech-lang-cell${deletable ? " has-delete" : ""}`}>
             <button
-              key={code}
               type="button"
               role="checkbox"
               aria-checked={selected}
@@ -65,6 +88,18 @@ export default function SpeechLanguages({ status, commands, disabled, onChange }
               </span>
               {grade === "C" && <span className="warn-text speech-lang-note">{t("voice.speech_weak")}</span>}
             </button>
+            {deletable && (
+              <Button
+                className="btn-icon speech-lang-delete"
+                disabled={disabled || blocked !== null}
+                aria-label={`${t("voice.speech_delete")}: ${LANGUAGE_NAMES[code]}`}
+                title={blocked ?? t("voice.speech_delete")}
+                onClick={() => onDelete(code)}
+              >
+                <PhIcon name="trash" size={16} />
+              </Button>
+            )}
+            </div>
           );
         })}
       </div>

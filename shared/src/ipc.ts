@@ -142,6 +142,7 @@ export interface VoiceStatus {
   hotkeyHold?: boolean;            // T54.6: hold the voice chord to talk, release to end the recording
   speechLangs?: string[];          // M51, M56: the main language of speech, then at most two more; empty: the interface language
   speechUpdateBytes?: number;      // M56: still to download for these languages while voice control works with earlier files
+  speechFiles?: Record<string, number>; // T58.1: chosen languages whose recognition is on the disk → bytes "Delete" frees (0: shared with another chosen one)
   keepPhrases?: boolean;           // M51: the phrase journal of this PC (off by default)
   nameCheck?: boolean;             // T48.3b: the second check of the wake word by the text (off by default)
 }
@@ -366,6 +367,7 @@ export interface IpcCommands {
   island_rect(args: { x: number; y: number; width: number; height: number }): void;                          // T26.4: the visible panel of the island; the rest of its window lets clicks through
   voice_stop(args: Record<string, never>): void;               // the stop button of the PC pill: end the recording now (12.6a)
   voice_remove(): VoiceStatus;
+  voice_speech_delete(args: { lang: string }): VoiceStatus;    // T58.1: deletes the recognition only this chosen language needs; the PC picks the files
   voice_set(args: VoiceSetArgs): VoiceStatus;                  // an invalid hotkey is an error string
   youtube_status(): YoutubeStatus;
   youtube_login_start(): { userCode: string; verificationUri: string; expiresAt: number };   // needs the client id and the secret; an error is a string
