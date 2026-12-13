@@ -10,7 +10,6 @@
   font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   background: linear-gradient(180deg, rgba(22, 25, 34, 0.72), rgba(12, 14, 20, 0.78));
   backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
   color: #eef1f7;
   border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.09);

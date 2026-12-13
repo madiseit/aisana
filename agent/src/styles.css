@@ -150,10 +150,10 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 6px 8px; text-align: start; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 600; font-size: 12px; }
 
-.shell { display: flex; height: 100vh; background: var(--bg); overflow: hidden; position: relative; }
-.shell-bleed { position: absolute; inset: 0; pointer-events: none; background: var(--bleed-bg); z-index: 0; }
+.shell { display: flex; min-height: 100vh; background: var(--bg); position: relative; }
+.shell-bleed { position: fixed; inset: 0; pointer-events: none; background: var(--bleed-bg); z-index: 0; }
 .shell-noise {
-  position: absolute;
+  position: fixed;
   inset: 0;
   pointer-events: none;
   opacity: var(--noise-opacity);
@@ -168,7 +168,7 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .tab { padding: 9px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: start; font: inherit; cursor: pointer; }
 .tab:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tab.active { background: var(--accent); color: #fff; }
-.content { flex: 1; min-width: 0; overflow: auto; background: transparent; position: relative; z-index: 1; }
+.content { flex: 1; min-width: 0; background: transparent; position: relative; z-index: 1; }
 
 /* Sidebar (DESIGN.md 11.1 / 11.2: floats on the background without its own panel) */
 .sidebar {
@@ -176,11 +176,13 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   flex-direction: column;
   width: 236px;
   min-width: 236px;
+  height: 100vh;
+  position: sticky;
+  top: 0;
   padding: 20px 14px;
   background: transparent;
   overflow-y: auto;
   overflow-x: hidden;
-  position: relative;
   z-index: 1;
   transition: width 150ms ease, min-width 150ms ease, padding 150ms ease;
   scrollbar-width: thin;
@@ -478,9 +480,6 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   margin: 0 auto;
   padding: 0 48px 60px;
   box-sizing: border-box;
-  container-type: inline-size;
-  container-name: settings-page;
-  animation: page-fade-in 120ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -495,11 +494,9 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 @keyframes page-fade-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -509,26 +506,24 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   z-index: 20;
   background: transparent;
   border-bottom: 1px solid transparent;
-  padding: var(--sp-3) 0 var(--sp-4);
-  margin-bottom: var(--sp-5);
+  padding: var(--sp-3) 48px var(--sp-4);
+  margin: 0 -48px var(--sp-5);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  transition: background-color 150ms ease, border-color 150ms ease, backdrop-filter 150ms ease;
 }
 .settings-page-header.is-scrolled {
-  background: rgba(246, 247, 250, 0.72);
+  background: rgb(246 247 250 / .85);
   backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border-bottom-color: var(--line);
 }
 [data-window-theme="dark"] .settings-page-header.is-scrolled {
-  background: rgba(7, 8, 12, 0.6);
+  background: rgb(7 8 12 / .82);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-window-theme="light"]) .settings-page-header.is-scrolled {
-    background: rgba(7, 8, 12, 0.6);
+    background: rgb(7 8 12 / .82);
   }
 }
 

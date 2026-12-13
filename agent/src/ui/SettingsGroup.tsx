@@ -17,11 +17,17 @@ export function PageHeader({ icon, title, subtitle, right, className, style }: P
   useEffect(() => {
     const el = ref.current;
     const scroller = el?.closest(".content");
-    if (!scroller) return;
-    const onScroll = () => setScrolled(scroller.scrollTop > 4);
+    const onScroll = () => {
+      const y = Math.max(window.scrollY, scroller ? scroller.scrollTop : 0);
+      setScrolled(y > 4);
+    };
     onScroll();
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      scroller?.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
   return (

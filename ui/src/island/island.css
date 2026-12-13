@@ -117,7 +117,6 @@
   box-shadow: var(--island-glass-shadow);
   color: var(--island-text);
   backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
   transition:
     width var(--dur-slow) var(--ease),
     height var(--dur-slow) var(--ease),
