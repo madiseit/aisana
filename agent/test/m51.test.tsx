@@ -26,7 +26,7 @@ describe("T51.2 Voice speech languages & UnheardBlock", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(<VoiceSection initialStatus={READY} initialUnheardPhrases={[]} initialPhrasesInfo={{ on: false, files: 0, bytes: 0 }} />);
     expect(html).toContain("На каких языках вы говорите?");
-    expect(html).toContain("Оценка B · 0.14 ГБ");
+    expect(html).toContain("Оценка A · 0.14 ГБ");
     expect(html).toContain("распознаёт слабо");
     expect(html.match(/role="checkbox" aria-checked="true"/g)).toHaveLength(1);
   });

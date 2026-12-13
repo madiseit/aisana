@@ -11,7 +11,7 @@ const KKRU: readonly string[] = ["ru", "kk"];
  * processor; a language that was not measured has no grade. docs/BLOCKERS.md has the tables.
  */
 export const SPEECH_GRADES: Partial<Record<Language, { commands: string; ai: string }>> = {
-  ru: { commands: "B", ai: "B" },
+  ru: { commands: "A", ai: "A" },
   kk: { commands: "C", ai: "C" },
   en: { commands: "B+", ai: "B+" },
   de: { commands: "B+", ai: "A" },

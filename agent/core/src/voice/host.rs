@@ -2103,9 +2103,14 @@ impl Inner {
     /// length.
     fn command_prompt_many(&self, main: &str, others: &[String]) -> String {
         let (apps, labels) = self.programs_and_captions();
-        let all = |l: &str| l == main || others.iter().any(|o| o == l);
+        // T56.3: only whisper is told words, so those of a language another recognition hears would mislead it.
+        let mut told: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str)).collect();
+        if told.iter().any(|l| !self.service.supervisor().sherpa_for(l)) {
+            told.retain(|l| !self.service.supervisor().sherpa_for(l));
+        }
+        let all = |l: &str| told.contains(&l);
         let parts = super::sttprompt::Parts {
-            commands: others.iter().fold(self.table(main).stt_prompt(), |words, l| super::matcher::joined_prompt(&words, &self.table(l).stt_prompt())),
+            commands: told[1..].iter().fold(self.table(told[0]).stt_prompt(), |words, l| super::matcher::joined_prompt(&words, &self.table(l).stt_prompt())),
             apps,
             labels,
             meant: self.service.settings().profile.map(|p| p.corrections.into_iter().filter(|c| all(&c.lang)).map(|c| c.meant).collect()).unwrap_or_default(),

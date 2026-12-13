@@ -13,12 +13,16 @@
 //! T56.1: `--dump <heard.jsonl>` also writes what was heard; `--heard <heard.jsonl>` scores such a file (made by
 //! `stt_sherpa`) without any recognition; `--print-prompt <lang>` prints the words of the prompt; `--collapse
 //! <heard.jsonl>` prints the file with the repeats removed as in a dictation.
+//!
+//! T56: `--langs ru,kk,en --sherpa <sherpa-onnx-c-api.dll> --kkru <folder>` goes the way of a speaker of those
+//! languages (`Supervisor::transcribe_among`: the model of each language, the language by the first second) and
+//! counts the phrases whose language was told wrong. Without `--whisper` only sherpa-onnx is there.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use decka_core::ai::supervisor::{Supervisor, SupervisorConfig};
+use decka_core::ai::supervisor::{SherpaStt, Supervisor, SupervisorConfig};
 use decka_core::voice::host::table_text;
 use decka_core::voice::matcher::{Match, Table};
 use decka_core::voice::tools::{validate, RawCall, Resolved};
@@ -79,6 +83,9 @@ fn pcm16k(path: &std::path::Path) -> Vec<u8> {
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(worker) = decka_core::voice::stt_engine::WorkerArgs::parse(&args) {
+        std::process::exit(decka_core::voice::stt_engine::run_worker(&worker));
+    }
     let get = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let verbose = args.iter().any(|a| a == "--verbose");
     // `--text`: the table reads the written phrase instead of the recognised one: the ceiling of the table path, the
@@ -116,27 +123,30 @@ async fn main() {
         print_rows(rows);
         return;
     }
-    let model = PathBuf::from(get("--model").expect("--model <ggml .bin>"));
+    let model = get("--model").map(PathBuf::from).unwrap_or_default();
+    let sherpa = get("--sherpa").map(|library| {
+        let folder = PathBuf::from(get("--kkru").expect("--kkru <folder>"));
+        SherpaStt { exe: std::env::current_exe().expect("this program"), library: library.into(), model: folder.join("model.int8.onnx"), tokens: folder.join("tokens.txt") }
+    });
     let sup = Supervisor::new(tokio::runtime::Handle::current()).expect("supervisor");
     sup.configure(Some(SupervisorConfig {
         llama_exe: PathBuf::from("none"),
         llama_model: PathBuf::from("none"),
         mmproj: None,
         ngl: 0,
-        whisper_exe: PathBuf::from(get("--whisper").expect("--whisper <whisper-server.exe>")),
+        whisper_exe: get("--whisper").map(PathBuf::from).unwrap_or_default(),
         whisper_model: model.clone(),
         unload_after_ms: 0,
         whisper_gpu: false,
         commands_only: true,
         no_card: true,
-        sherpa: None,
+        sherpa,
     }));
     let t = Instant::now();
     sup.ensure_stt().await.expect("the recognition starts");
     let load = t.elapsed();
     let rows = score(&list, verbose, Some(&sup), None).await;
-    let size = std::fs::metadata(&model).map_or(0, |m| m.len());
-    println!("model {} ({:.0} MB), loaded in {:.2} s", model.file_name().unwrap().to_string_lossy(), size as f64 / 1e6, load.as_secs_f64());
+    println!("model {}, loaded in {:.2} s", model.file_name().map_or_else(|| "stt-kkru".into(), |n| n.to_string_lossy()), load.as_secs_f64());
     print_rows(rows);
 }
 
@@ -184,6 +194,8 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
     let mut dumped = String::new();
     let mut tables: BTreeMap<String, (Table, String)> = BTreeMap::new();
     let mut rows = Rows::new();
+    let langs: Vec<String> = std::env::args().skip_while(|a| a != "--langs").nth(1).map(|l| l.split(',').map(str::to_string).collect()).unwrap_or_default();
+    let mut wrong_language: BTreeMap<String, u32> = BTreeMap::new();
     for item in list {
         let lang = item["lang"].as_str().unwrap_or("en").to_string();
         let (table, prompt) = tables.entry(lang.clone()).or_insert_with(|| {
@@ -212,9 +224,23 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
             Some(sup) => {
                 let pcm = pcm16k(std::path::Path::new(item["wav"].as_str().expect("wav")));
                 let prompt = (!std::env::args().any(|a| a == "--no-prompt")).then_some(prompt.as_str());
-                let raw = sup.transcribe_prompted(&pcm, &lang, prompt).await.unwrap_or_default();
+                let (raw, told) = match langs.split_first() {
+                    Some((main, others)) => {
+                        let words = |l: &String| Table::parse(table_text(l)).expect("the phrase table parses").stt_prompt();
+                        let mut told_to: Vec<&String> = std::iter::once(main).chain(others).collect();
+                        if told_to.iter().any(|l| !sup.sherpa_for(l)) {
+                            told_to.retain(|l| !sup.sherpa_for(l));
+                        }
+                        let words = told_to[1..].iter().fold(words(told_to[0]), |w, l| decka_core::voice::matcher::joined_prompt(&w, &words(l)));
+                        let said = sup.transcribe_among(&pcm, main, others, Some(&words)).await.expect("recognised");
+                        // Whisper does not say which of two of its languages it heard when it was not asked to choose.
+                        *wrong_language.entry(lang.clone()).or_default() += u32::from(said.language != lang);
+                        (said.text, said.language)
+                    }
+                    None => (sup.transcribe_prompted(&pcm, &lang, prompt).await.unwrap_or_default(), lang.clone()),
+                };
                 if dump.is_some() {
-                    let line = serde_json::json!({ "lang": lang, "wav": item["wav"], "heard": raw.trim(), "ms": t.elapsed().as_secs_f64() * 1000.0 });
+                    let line = serde_json::json!({ "lang": lang, "told": told, "wav": item["wav"], "heard": raw.trim(), "ms": t.elapsed().as_secs_f64() * 1000.0 });
                     dumped.push_str(&format!("{line}\n"));
                 }
                 decka_core::voice::transcript::collapse_command(&raw)
@@ -241,6 +267,9 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
         row.correct += u32::from(ok);
         row.correct_of_ceiling += u32::from(ok && in_ceiling);
         row.time += took;
+    }
+    if !wrong_language.is_empty() {
+        println!("language told wrong: {wrong_language:?}");
     }
     if let Some(path) = dump {
         std::fs::write(path, dumped).expect("--dump <file>");

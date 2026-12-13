@@ -406,19 +406,20 @@ mod engine {
 
     /// The body of the worker; the return value is the exit code.
     pub fn run_worker(args: &WorkerArgs) -> i32 {
-        let recognizer = match Recognizer::open(&args.library, &Kind::NemoCtc { model: &args.model }, &args.tokens, args.threads) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("error: {e}");
-                return 2;
-            }
-        };
-        // Bound only now: a connection means the model is loaded.
+        // Listening before the model is loaded: the question whether it is ready waits in the queue. A refused
+        // connection costs about 2 s on Windows, longer than the load itself.
         let listener = match std::net::TcpListener::bind(("127.0.0.1", args.port)) {
             Ok(l) => l,
             Err(e) => {
                 eprintln!("error: {e}");
                 return 3;
+            }
+        };
+        let recognizer = match Recognizer::open(&args.library, &Kind::NemoCtc { model: &args.model }, &args.tokens, args.threads) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return 2;
             }
         };
         println!("recognition model loaded");

@@ -272,20 +272,24 @@ pub struct Recognised {
     pub prompted: bool,
 }
 
-/// The first second of speech of 16 kHz mono PCM16, from a little before the first sound: what the language is told by.
-pub fn first_second(pcm: &[u8]) -> &[u8] {
-    const FRAME: usize = 640; // 20 ms
-    const SECOND: usize = 32_000;
-    let loud = |frame: &[u8]| frame.as_chunks::<2>().0.iter().map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])).powi(2)).sum::<f64>() / (FRAME / 2) as f64 > 330.0 * 330.0;
-    let from = pcm.as_chunks::<FRAME>().0.iter().position(|f| loud(f)).map_or(0, |i| (i * FRAME).saturating_sub(5 * FRAME));
-    &pcm[from..pcm.len().min(from + SECOND)]
-}
-
-/// The most probable of `among` in a `detect_language` answer of whisper.
-pub fn parse_detection(body: &str, among: &[&str]) -> Option<String> {
+/// T56.3: whether a phrase of languages of two recognitions is one of `others` (whisper's), by the chances whisper
+/// gives (`verbose_json`): only when one of them is three times as probable as Russian and Kazakh together. Whisper
+/// hardly ever calls Kazakh by its name and spreads it over other languages, so a small lead of another one means
+/// nothing. Measured on the owner's 60 recordings: ru 20, kk 16, en 18 sent to the right recognition (docs/BLOCKERS.md).
+pub fn told_by_whisper(body: &str, others: &[&str]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let chances = v.get("language_probabilities")?.as_object()?;
-    among.iter().filter_map(|l| Some((*l, chances.get(*l)?.as_f64()?))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(l, _)| l.to_string())
+    let chance = |l: &str| chances.get(l).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    let (best, p) = others.iter().map(|l| (*l, chance(l))).max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let sherpa: f64 = SHERPA_LANGS.iter().map(|l| chance(l)).sum();
+    (p > 3.0 * sherpa).then(|| best.to_string())
+}
+
+/// Which of the sherpa languages of speech a recognised text is: Kazakh by the letters only it has.
+fn sherpa_language<'a>(text: &str, among: &[&'a str]) -> Option<&'a str> {
+    let kazakh = text.to_lowercase().chars().any(|c| "әіңғүұқөһ".contains(c));
+    let wanted = if kazakh { "kk" } else { "ru" };
+    among.iter().find(|l| **l == wanted).or_else(|| among.iter().find(|l| SHERPA_LANGS.contains(l))).copied()
 }
 
 /// One attempt with `ngl` layers; if it fails and layers were on the card, one more entirely on the processor (T28.1).
@@ -346,6 +350,8 @@ struct Live {
     key: String,
     /// Dropping the sender (or sending) tells the monitor to kill its child and exit.
     stop: watch::Sender<bool>,
+    /// Ends when the monitor has killed its child (the sender of it is dropped).
+    gone: tokio::sync::oneshot::Receiver<()>,
 }
 
 /// One of the two servers: it starts, fails and restarts on its own.
@@ -673,10 +679,11 @@ impl Supervisor {
         let result = match started {
             Ok(running) => {
                 let (stop, stop_rx) = watch::channel(false);
+                let (ended, gone) = tokio::sync::oneshot::channel();
                 slot.answered.store(false, Ordering::SeqCst);
                 slot.up.store(true, Ordering::SeqCst);
-                self.spawn_monitor(server, port, key.clone(), running, stop_rx);
-                *live = Some(Live { port, key: key.clone(), stop });
+                self.spawn_monitor(server, port, key.clone(), running, stop_rx, ended);
+                *live = Some(Live { port, key: key.clone(), stop, gone });
                 slot.last_load_ms.store(began.elapsed().as_millis().max(1) as u64, Ordering::SeqCst);
                 // The quiet time counts from the moment the server can be asked, not from the start of a slow load.
                 self.touch();
@@ -789,6 +796,7 @@ impl Supervisor {
     async fn unload(slot: &Slot) {
         if let Some(live) = slot.live.lock().await.take() {
             let _ = live.stop.send(true);
+            let _ = tokio::time::timeout(Duration::from_secs(3), live.gone).await;
         }
         slot.up.store(false, Ordering::SeqCst);
     }
@@ -849,14 +857,16 @@ impl Supervisor {
         }
     }
 
-    fn spawn_monitor(&self, server: Server, port: u16, key: String, mut running: Running, mut stop: watch::Receiver<bool>) {
+    fn spawn_monitor(&self, server: Server, port: u16, key: String, mut running: Running, mut stop: watch::Receiver<bool>, ended: tokio::sync::oneshot::Sender<()>) {
         let me = self.clone();
         self.handle.spawn(async move {
+            let _ended = ended;
             loop {
                 let status = tokio::select! {
                     status = running.child.wait() => status.ok(),
                     _ = stop.changed() => {
-                        let _ = running.child.start_kill();
+                        // Waited for: the next model must not be loaded beside this one.
+                        let _ = running.child.kill().await;
                         return;
                     }
                 };
@@ -1044,6 +1054,12 @@ pub fn whisper_multipart(boundary: &str, wav: &[u8], language: &str, audio_ctx: 
 
 /// `whisper_multipart` with the `prompt` of whisper (the personal dictionary, DATA_MODEL.md 13.1): words it should spell this way.
 pub fn whisper_multipart_prompted(boundary: &str, wav: &[u8], language: &str, audio_ctx: u32, prompt: Option<&str>) -> Vec<u8> {
+    multipart(boundary, wav, language, audio_ctx, prompt, language == "auto")
+}
+
+/// `verbose`: the answer comes as `verbose_json`, with the chances of every language. The field is written once: of two
+/// fields of one name whisper-server takes the first.
+fn multipart(boundary: &str, wav: &[u8], language: &str, audio_ctx: u32, prompt: Option<&str>, verbose: bool) -> Vec<u8> {
     let mut body = Vec::with_capacity(wav.len() + 512);
     let field = |body: &mut Vec<u8>, name: &str, value: &str| {
         body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
@@ -1055,7 +1071,7 @@ pub fn whisper_multipart_prompted(boundary: &str, wav: &[u8], language: &str, au
     body.extend_from_slice(b"\r\n");
     field(&mut body, "language", language);
     // M51 (DATA_MODEL.md 12.4b): a language found by whisper itself comes with its name and probability.
-    field(&mut body, "response_format", if language == "auto" { "verbose_json" } else { "json" });
+    field(&mut body, "response_format", if verbose { "verbose_json" } else { "json" });
     field(&mut body, "temperature", "0");
     // Short phrases: greedy decoding, no timestamps, only the part of the window that holds the recording.
     field(&mut body, "beam_size", "1");
@@ -1139,18 +1155,23 @@ impl Supervisor {
         self.recognise(pcm, language, None, Some(Duration::from_secs(300))).await
     }
 
-    /// M51, T56.3 (DATA_MODEL.md 12.2, 12.4b): a phrase of a speaker of up to three languages. One recognition for all
-    /// of them: whisper finds the language itself (one that is not among them, or found with a probability under one
-    /// half, is recognised again in the main one); sherpa-onnx needs none. Two recognitions: whisper tells the language
-    /// by the first second of speech, then the model of that language is loaded.
+    /// M51, T56.3 (DATA_MODEL.md 12.2, 12.4b): a phrase of a speaker of up to three languages. All of one recognition:
+    /// whisper finds the language itself (one that is not among them, or found with a probability under one half, is
+    /// recognised again in the main one); sherpa-onnx needs none. Two recognitions: whisper hears the phrase first and
+    /// tells by its chances whether it was one of its languages; if not, the model of ru and kk is loaded for it.
     pub async fn transcribe_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>) -> Result<Recognised, String> {
         let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
-        let sherpa = all.iter().filter(|l| self.sherpa_for(l)).count();
+        let whisper: Vec<&str> = all.iter().filter(|l| !self.sherpa_for(l)).copied().collect();
         let said = |text: String, language: &str| Recognised { text, language: language.to_string(), prompted: prompt.is_some() && !self.sherpa_for(language) };
-        if sherpa == all.len() || all.len() == 1 {
+        if whisper.is_empty() {
+            let text = self.transcribe_prompted(pcm, main, prompt).await?;
+            let language = sherpa_language(&text, &all).unwrap_or(main);
+            return Ok(said(text, language));
+        }
+        if all.len() == 1 {
             return Ok(said(self.transcribe_prompted(pcm, main, prompt).await?, main));
         }
-        if sherpa == 0 {
+        if whisper.len() == all.len() {
             let body = self.recognise_raw(pcm, "auto", prompt, None).await?;
             let (text, found, probability) = parse_whisper_detected(&body)?;
             return match found {
@@ -1158,24 +1179,19 @@ impl Supervisor {
                 _ => Ok(said(self.transcribe_prompted(pcm, main, prompt).await?, main)),
             };
         }
-        let language = self.detect(first_second(pcm), &all).await?.unwrap_or_else(|| main.to_string());
-        Ok(said(self.transcribe_prompted(pcm, &language, prompt).await?, &language))
+        // `verbose_json` of a forced language has the text and the chances of every language at once.
+        let body = self.recognise_as(pcm, whisper[0], prompt, None, true).await?;
+        match told_by_whisper(&body, &whisper) {
+            Some(language) if language == whisper[0] => Ok(said(parse_whisper_response(&body)?, &language)),
+            Some(language) => Ok(said(self.transcribe_prompted(pcm, &language, prompt).await?, &language)),
+            None => {
+                let sherpa = all.iter().find(|l| self.sherpa_for(l)).copied().unwrap_or(main);
+                let text = self.transcribe_prompted(pcm, sherpa, prompt).await?;
+                let language = sherpa_language(&text, &all).unwrap_or(sherpa);
+                Ok(said(text, language))
+            }
+        }
     }
-
-    /// Which of `among` whisper finds the most probable.
-    async fn detect(&self, pcm: &[u8], among: &[&str]) -> Result<Option<String>, String> {
-        let _turn = self.inner.stt_turn.lock().await;
-        let (port, gpu) = self.stt_of(false).await.map_err(|f| crate::voice::pipeline::failure_msg(f.reason).to_string())?;
-        let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-        let wav = crate::voice::audio::encode_wav_pcm16(&samples, 16_000);
-        let boundary = format!("decka{}", new_key());
-        let mut body = whisper_multipart(&boundary, &wav, "auto", audio_ctx(samples.len() as f64 / 16_000.0));
-        body.truncate(body.len() - boundary.len() - 6);
-        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"detect_language\"\r\n\r\ntrue\r\n--{boundary}--\r\n").as_bytes());
-        let answer = self.post(port, Some(&boundary), body, stt_timeout(gpu, 1.0)).await?;
-        Ok(parse_detection(&answer, among))
-    }
-
     async fn post(&self, port: u16, boundary: Option<&str>, body: Vec<u8>, limit: Duration) -> Result<String, String> {
         let client = reqwest::Client::builder().timeout(limit).build().map_err(|e| e.to_string())?;
         let kind = boundary.map_or_else(|| "audio/wav".to_string(), |b| format!("multipart/form-data; boundary={b}"));
@@ -1199,6 +1215,11 @@ impl Supervisor {
     }
 
     async fn recognise_raw(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>) -> Result<String, String> {
+        self.recognise_as(pcm, language, prompt, limit, false).await
+    }
+
+    /// `verbose`: the answer as `verbose_json` also of a forced language (`auto` asks for it by itself).
+    async fn recognise_as(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>, verbose: bool) -> Result<String, String> {
         let sherpa = self.sherpa_for(language);
         let _turn = self.inner.stt_turn.lock().await;
         // The log has the line of the server (`Slot::fail`); the screens get the phrase of the reason.
@@ -1210,7 +1231,7 @@ impl Supervisor {
             return self.post(port, None, wav, limit).await;
         }
         let boundary = format!("decka{}", new_key());
-        let body = whisper_multipart_prompted(&boundary, &wav, language, audio_ctx(samples.len() as f64 / 16_000.0), prompt);
+        let body = multipart(&boundary, &wav, language, audio_ctx(samples.len() as f64 / 16_000.0), prompt, verbose || language == "auto");
         self.post(port, Some(&boundary), body, limit).await
     }
 }
@@ -1328,6 +1349,9 @@ mod tests {
         assert!(auto.contains("name=\"response_format\"\r\n\r\nverbose_json\r\n"), "{auto}");
         let one = String::from_utf8_lossy(&whisper_multipart("B", b"W", "ru", 400)).to_string();
         assert!(one.contains("name=\"response_format\"\r\n\r\njson\r\n"));
+        let chances = String::from_utf8_lossy(&multipart("B", b"W", "en", 400, None, true)).to_string();
+        assert!(chances.contains("name=\"response_format\"\r\n\r\nverbose_json\r\n"), "{chances}");
+        assert_eq!(chances.matches("name=\"response_format\"").count(), 1);
         let body = r#"{"task":"transcribe","language":"english","text":" open notepad","detected_language":"english","detected_language_probability":0.93}"#;
         assert_eq!(parse_whisper_detected(body).unwrap(), ("open notepad".to_string(), Some("en".to_string()), Some(0.93)));
         let unsure = r#"{"text":"привет","language":"ru","language_probability":0.4}"#;
@@ -1653,21 +1677,20 @@ mod tests {
         }
     }
 
-    /// T56.3: the language is told by the first second of speech, and only among the languages of speech.
+    /// T56.3: with two recognitions another language of whisper wins only when it is far ahead of ru and kk; Kazakh
+    /// is told from Russian by its letters.
     #[test]
-    fn the_language_is_told_by_the_first_second_among_the_languages_of_speech() {
-        let quiet = vec![0u8; 32_000];
-        let loud: Vec<u8> = std::iter::repeat_n(4000i16.to_le_bytes(), 48_000).flatten().collect();
-        let pcm = [quiet.clone(), loud].concat();
-        let second = first_second(&pcm);
-        assert_eq!(second.len(), 32_000);
-        assert!(second.as_ptr() as usize - pcm.as_ptr() as usize >= 28_000, "the silence before it is left out");
-        assert_eq!(first_second(&quiet[..1000]).len(), 1000);
-        let answer = r#"{"detected_language":"ukrainian","language_probabilities":{"uk":0.6,"ru":0.3,"en":0.05}}"#;
-        assert_eq!(parse_detection(answer, &["en", "ru"]).as_deref(), Some("ru"));
-        assert_eq!(parse_detection(answer, &["de", "fr"]), None);
+    fn whisper_tells_its_language_only_when_it_is_far_ahead_of_russian_and_kazakh() {
+        let told = |chances: &str| told_by_whisper(&format!(r#"{{"language_probabilities":{chances}}}"#), &["en", "de"]);
+        assert_eq!(told(r#"{"en":0.29}"#).as_deref(), Some("en"));
+        assert_eq!(told(r#"{"de":0.8,"en":0.1,"ru":0.01}"#).as_deref(), Some("de"));
+        assert_eq!(told(r#"{"en":0.18,"ru":0.12,"tr":0.4}"#), None);
+        assert_eq!(told(r#"{"ru":0.9}"#), None);
+        assert_eq!(told(r#"{}"#), None);
+        assert_eq!(sherpa_language("дыбысты көтер", &["ru", "kk", "en"]), Some("kk"));
+        assert_eq!(sherpa_language("сделай громче", &["kk", "ru"]), Some("ru"));
+        assert_eq!(sherpa_language("тыныш", &["ru", "en"]), Some("ru"));
     }
-
     /// M49: in commands-only mode the model is refused without a start and without a failure; the recognition starts.
     #[tokio::test]
     async fn commands_only_never_starts_the_model() {
