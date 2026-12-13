@@ -870,6 +870,18 @@ impl Supervisor {
         self.publish();
     }
 
+    /// T58.1: unloads both recognitions (their files are being deleted); the model server stays.
+    pub async fn stop_speech(&self) {
+        Self::unload(&self.inner.stt).await;
+        Self::unload(&self.inner.kkru).await;
+        self.publish();
+    }
+
+    /// T58.1: a recognition is starting: its files cannot be deleted until it is up.
+    pub fn speech_starting(&self) -> bool {
+        [&self.inner.stt, &self.inner.kkru].iter().any(|s| s.starting.load(Ordering::SeqCst))
+    }
+
     async fn unload(slot: &Slot) {
         if let Some(live) = slot.live.lock().await.take() {
             let _ = live.stop.send(true);

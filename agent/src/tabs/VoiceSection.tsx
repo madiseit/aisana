@@ -9,7 +9,7 @@ import ChordField from "../editor/ChordField";
 import { formatChord } from "../editor/addButton";
 import VoiceCommands from "./VoiceCommands";
 import VoiceHelp from "./VoiceHelp";
-import SpeechLanguages, { speechLangsOf } from "./SpeechLanguages";
+import SpeechLanguages, { speechDeleteText, speechLangsOf } from "./SpeechLanguages";
 import UnheardBlock from "./UnheardBlock";
 import type { PhrasesInfo, UnheardPhrase, VoiceCommandChoice } from "./voicePhrasesIpc";
 import { loadVoiceExtras, saveDuckMusic, saveIsland } from "./voiceExtras";
@@ -139,6 +139,7 @@ export default function VoiceSection({
   const [duckMusic, setDuckMusic] = useState<boolean>(initialDuckMusic);
   const [island, setIsland] = useState<IslandSettings>({ restingMode: initialIslandRest, barHeight: initialIslandBarHeight, barPosition: initialIslandBarPosition });
   const [confirm9bOpen, setConfirm9bOpen] = useState(false);
+  const [deleteLang, setDeleteLang] = useState<string | null>(null);
   const [trainStatus, setTrainStatus] = useState<VoiceTrainStatus | null>(initialTrainStatus ?? null);
   const [trainOpen, setTrainOpen] = useState(initialTrainOpen);
   const [busy, setBusy] = useState(false);
@@ -207,6 +208,20 @@ export default function VoiceSection({
       setStatus(next);
     } catch (e) {
       setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** T58.1: "Delete" of a downloaded language, after the confirmation. */
+  async function deleteSpeech(lang: string) {
+    setDeleteLang(null);
+    setBusy(true);
+    setError(null);
+    try {
+      setStatus(await call("voice_speech_delete", { lang }));
+    } catch {
+      setError(t("voice.speech_delete_failed"));
     } finally {
       setBusy(false);
     }
@@ -283,7 +298,7 @@ export default function VoiceSection({
       {/* M56 (T56.2): the first question of the voice setup; changed here later too. */}
       {status.state !== "downloading" && (
         <Group>
-          <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} />
+          <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
           {status.speechUpdateBytes != null && (
             <div style={{ padding: "0 0 14px" }}>
               <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
@@ -633,6 +648,23 @@ export default function VoiceSection({
             </Group>
           </Disclosure>
         </>
+      )}
+
+      {deleteLang !== null && (
+        <Modal
+          title={t("voice.speech_delete")}
+          onClose={() => setDeleteLang(null)}
+          footer={
+            <>
+              <Button onClick={() => setDeleteLang(null)}>{t("common.cancel")}</Button>
+              <Button variant="danger" disabled={busy} onClick={() => void deleteSpeech(deleteLang)}>
+                {t("common.delete")}
+              </Button>
+            </>
+          }
+        >
+          <p>{speechDeleteText(deleteLang, status.speechFiles?.[deleteLang] ?? 0)}</p>
+        </Modal>
       )}
 
       {confirm9bOpen && (
