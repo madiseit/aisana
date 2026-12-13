@@ -4,6 +4,8 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.82.0 — 2026-12-13
+
 ### Added
 - **Languages of speech**: the voice settings ask which languages you speak (up to three) and show how well each one is recognised and how much it downloads.
 - **Better Russian and Kazakh recognition** with a model of their own (NVIDIA, CC BY 4.0). With English beside them, a Russian or Kazakh command is answered at once, and only other phrases go to the second model.
