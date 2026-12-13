@@ -490,6 +490,9 @@ const SHOTS = {
   ])),
   "s11-commands-ru-dark": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=commands"],
   "s11-commands-ru-light": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=commands"],
+  // §10.5 search highlight ("ярк"): not a baseline, for review only.
+  "cmd-search-1280-dark": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=commands&typeIn=.commands-search-wrap%20input&type=%D1%8F%D1%80%D0%BA"],
+  "cmd-search-1280-light": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=commands&typeIn=.commands-search-wrap%20input&type=%D1%8F%D1%80%D0%BA"],
   "t48f-about-light": [{ w: 1100, h: 760, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=about"],
   "t48f-about-dark": [{ w: 1100, h: 760, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=about"],
   "t48f-wizard-light": [{ w: 1100, h: 820, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&wizard=0"],
@@ -679,8 +682,9 @@ async function shootOnce(name, [size, query, click]) {
     }
     const typed = new URLSearchParams(query).get("type");
     if (typed) {
-      // Type into the sidebar search: the results list opens under the field.
-      await send("Runtime.evaluate", { expression: "document.querySelector('.sidebar-search-box input')?.focus()" });
+      // Type into the sidebar search (or the field named by typeIn): the results list opens under the field.
+      const typeIn = new URLSearchParams(query).get("typeIn") ?? ".sidebar-search-box input";
+      await send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(typeIn)})?.focus()` });
       await send("Input.insertText", { text: typed });
       await sleep(500);
     }

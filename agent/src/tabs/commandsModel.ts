@@ -112,6 +112,32 @@ export function filterCommandGroups(
     .filter((g) => g.commands.length > 0);
 }
 
+export interface HighlightPart {
+  text: string;
+  match: boolean;
+}
+
+/**
+ * Splits text into plain and matched parts for search highlighting.
+ * Case-insensitive like filterCommandGroups; joining all parts gives the original text.
+ */
+export function splitHighlight(text: string, query: string): HighlightPart[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [{ text, match: false }];
+  const lower = text.toLowerCase();
+  const parts: HighlightPart[] = [];
+  let pos = 0;
+  let idx = lower.indexOf(q, pos);
+  while (idx !== -1) {
+    if (idx > pos) parts.push({ text: text.slice(pos, idx), match: false });
+    parts.push({ text: text.slice(idx, idx + q.length), match: true });
+    pos = idx + q.length;
+    idx = lower.indexOf(q, pos);
+  }
+  if (pos < text.length) parts.push({ text: text.slice(pos), match: false });
+  return parts;
+}
+
 export const COMMAND_GROUP_COLLAPSE_LIMIT = 8;
 
 export interface VisibleGroupCommands {

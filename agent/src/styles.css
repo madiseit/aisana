@@ -3786,10 +3786,11 @@ button.commands-row:hover {
   color: var(--muted);
 }
 .commands-match {
-  background: var(--accent-soft);
+  background: none;
   color: var(--text);
-  border-radius: 3px;
-  padding: 0 2px;
+  font-weight: 600;
+  padding: 0;
+  margin: 0;
 }
 .commands-group-toggle {
   width: 100%;

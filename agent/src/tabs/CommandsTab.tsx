@@ -8,29 +8,21 @@ import {
   buildCommandGroups,
   filterCommandGroups,
   sliceGroupCommands,
+  splitHighlight,
   type CommandEntry,
 } from "./commandsModel";
 import { searchVoiceCommands } from "./voicePhrasesIpc";
 
 function HighlightText({ text, query }: { text: string; query: string }) {
-  const needle = query.trim();
-  if (!needle) return <>{text}</>;
-  const lower = text.toLowerCase();
-  const q = needle.toLowerCase();
-  const parts: ReactNode[] = [];
-  let pos = 0;
-  let idx = lower.indexOf(q, pos);
-  while (idx !== -1) {
-    if (idx > pos) parts.push(text.slice(pos, idx));
-    parts.push(
-      <mark key={idx} className="commands-match">
-        {text.slice(idx, idx + needle.length)}
-      </mark>,
-    );
-    pos = idx + needle.length;
-    idx = lower.indexOf(q, pos);
-  }
-  if (pos < text.length) parts.push(text.slice(pos));
+  const parts: ReactNode[] = splitHighlight(text, query).map((part, i) =>
+    part.match ? (
+      <mark key={i} className="commands-match">
+        {part.text}
+      </mark>
+    ) : (
+      <Fragment key={i}>{part.text}</Fragment>
+    ),
+  );
   return <>{parts}</>;
 }
 

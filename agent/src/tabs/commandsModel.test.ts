@@ -8,8 +8,40 @@ import {
   filterCommandGroups,
   formatCommandPattern,
   sliceGroupCommands,
+  splitHighlight,
   type CommandEntry,
 } from "./commandsModel";
+
+describe("splitHighlight (search highlight keeps words whole)", () => {
+  const texts = (text: string, q: string) => splitHighlight(text, q).map((p) => p.text);
+
+  it("splits inside a word without adding spaces", () => {
+    const parts = splitHighlight("прибавь яркость", "ярк");
+    expect(parts.map((p) => p.text)).toEqual(["прибавь ", "ярк", "ость"]);
+    expect(parts.map((p) => p.match)).toEqual([false, true, false]);
+    expect(parts.map((p) => p.text).join("")).toBe("прибавь яркость");
+  });
+
+  it("handles a match at the start and at the end", () => {
+    expect(texts("яркость {N}", "ярк")).toEqual(["ярк", "ость {N}"]);
+    expect(texts("прибавь яркость", "кость")).toEqual(["прибавь яр", "кость"]);
+  });
+
+  it("is case-insensitive and keeps the original case", () => {
+    const parts = splitHighlight("Прибавь ЯРКОСТЬ", "ярк");
+    expect(parts.map((p) => p.text)).toEqual(["Прибавь ", "ЯРК", "ОСТЬ"]);
+    expect(parts.map((p) => p.text).join("")).toBe("Прибавь ЯРКОСТЬ");
+  });
+
+  it("treats ё and е as different letters, like filterCommandGroups", () => {
+    expect(splitHighlight("ещё", "еще").some((p) => p.match)).toBe(false);
+    expect(filterCommandGroups([{ id: "g", title: "x", commands: [{ variants: ["ещё"] } as CommandEntry] } as never], "all", "еще")).toEqual([]);
+  });
+
+  it("returns the whole text for an empty query", () => {
+    expect(splitHighlight("яркость", "  ")).toEqual([{ text: "яркость", match: false }]);
+  });
+});
 
 const SYNTHETIC_TABLE: VoiceTable = {
   lang: "ru",
