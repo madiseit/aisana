@@ -2,7 +2,7 @@
   "name": "decka",
   "version": "0.82.0",
   "private": true,
-  "workspaces": ["shared", "ui", "client", "agent"],
+  "workspaces": ["shared", "ui", "client", "agent", "installer/ui"],
   "engines": { "node": ">=22.12" },
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
