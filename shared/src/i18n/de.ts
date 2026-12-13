@@ -1888,7 +1888,7 @@ export const de: Dictionary = {
   "voice.help_cat_sound": "Ton",
   "voice.help_cat_alarm": "Wecker & Stoppuhr",
   "voice.help_cat_convert": "Einheiten",
-  "voice.speech_langs_title": "Welche Sprachen sprechen Sie?",
+  "voice.speech_langs_title": "Welche Sprachen sprichst du?",
   "voice.speech_langs_desc": "Bis zu drei. Die erste ist die Hauptsprache: in ihr wird diktiert.",
   "voice.speech_main": "Haupt",
   "voice.speech_weak": "wird schlecht erkannt",

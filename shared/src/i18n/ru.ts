@@ -1923,7 +1923,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.help_cat_sound": "Звук",
   "voice.help_cat_alarm": "Будильник и секундомер",
   "voice.help_cat_convert": "Перевод единиц",
-  "voice.speech_langs_title": "На каких языках вы говорите?",
+  "voice.speech_langs_title": "На каких языках ты говоришь?",
   "voice.speech_langs_desc": "До трёх. Первый — основной: на нём диктовка.",
   "voice.speech_main": "основной",
   "voice.speech_weak": "распознаёт слабо",
