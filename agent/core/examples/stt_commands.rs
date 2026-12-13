@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use decka_core::ai::supervisor::{SherpaStt, Supervisor, SupervisorConfig};
-use decka_core::voice::host::table_text;
+use decka_core::voice::host::{is_command, table_text};
 use decka_core::voice::matcher::{Match, Table};
 use decka_core::voice::tools::{validate, RawCall, Resolved};
 use serde_json::Value;
@@ -104,6 +104,27 @@ async fn main() {
         }
         return;
     }
+    // M56: `--false ru,kk --heard <heard.jsonl>`: the lines of another language that the cascade would take for a command
+    // of these ones. 0 is the only good number.
+    if let (Some(langs), Some(file)) = (get("--false"), get("--heard")) {
+        let lines = std::fs::read_to_string(file).expect("--heard <heard.jsonl>");
+        let (mut heard_lines, mut taken) = (0u32, 0u32);
+        for line in lines.lines() {
+            let v: Value = serde_json::from_str(line).expect("a line of the heard file");
+            let text = decka_core::voice::transcript::collapse_command(v["heard"].as_str().unwrap_or_default());
+            heard_lines += 1;
+            for l in langs.split(',') {
+                let table = Table::parse(table_text(l)).expect("the phrase table parses");
+                let ctx = decka_core::voice::tools::Context { lang: l.into(), ..eval_context() };
+                if is_command(&table, &ctx, &text) {
+                    taken += 1;
+                    println!("taken for a command of {l}: {text:?} ({})", v["wav"].as_str().unwrap_or_default());
+                }
+            }
+        }
+        println!("{heard_lines} phrases, {taken} taken for a command of {langs}");
+        return;
+    }
     let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(get("--list").expect("--list <list.json>")).expect("list")).expect("list parses");
     if let Some(file) = get("--heard") {
         let lines = std::fs::read_to_string(file).expect("--heard <heard.jsonl>");
@@ -145,6 +166,12 @@ async fn main() {
     let t = Instant::now();
     sup.ensure_stt().await.expect("the recognition starts");
     let load = t.elapsed();
+    // T56: the times of a set of languages are of models already in the memory.
+    if args.iter().any(|a| a == "--langs") {
+        let (silence, table) = (vec![0u8; 32_000], |_: &str, _: &str| false);
+        let langs: Vec<String> = get("--langs").expect("--langs").split(',').map(str::to_string).collect();
+        let _ = sup.transcribe_among(&silence, &langs[0], &langs[1..], None, &table).await;
+    }
     let rows = score(&list, verbose, Some(&sup), None).await;
     println!("model {}, loaded in {:.2} s", model.file_name().map_or_else(|| "stt-kkru".into(), |n| n.to_string_lossy()), load.as_secs_f64());
     print_rows(rows);
@@ -232,7 +259,12 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
                             told_to.retain(|l| !sup.sherpa_for(l));
                         }
                         let words = told_to[1..].iter().fold(words(told_to[0]), |w, l| decka_core::voice::matcher::joined_prompt(&w, &words(l)));
-                        let said = sup.transcribe_among(&pcm, main, others, Some(&words)).await.expect("recognised");
+                        let command = |text: &str, l: &str| {
+                            let table = Table::parse(table_text(l)).expect("the phrase table parses");
+                            let ctx = decka_core::voice::tools::Context { lang: l.into(), ..eval_context() };
+                            is_command(&table, &ctx, &decka_core::voice::transcript::collapse_command(text))
+                        };
+                        let said = sup.transcribe_among(&pcm, main, others, Some(&words), &command).await.expect("recognised");
                         // Whisper does not say which of two of its languages it heard when it was not asked to choose.
                         *wrong_language.entry(lang.clone()).or_default() += u32::from(said.language != lang);
                         (said.text, said.language)

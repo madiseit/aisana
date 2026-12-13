@@ -1904,7 +1904,7 @@ export const hi: Dictionary = {
   "voice.help_cat_alarm": "अलार्म और स्टॉपवॉच",
   "voice.help_cat_convert": "इकाई रूपांतरण",
   "voice.speech_langs_title": "आप कौन-सी भाषाएँ बोलते हैं?",
-  "voice.speech_langs_desc": "अधिकतम तीन। पहली मुख्य भाषा है: श्रुतलेख उसी में होता है।",
+  "voice.speech_langs_desc": "अधिकतम तीन। पहली मुख्य भाषा है।",
   "voice.speech_main": "मुख्य",
   "voice.speech_weak": "ठीक से नहीं पहचानी जाती",
   "voice.speech_grade": "ग्रेड {grade}",

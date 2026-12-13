@@ -277,12 +277,30 @@ pub struct Recognised {
 /// hardly ever calls Kazakh by its name and spreads it over other languages, so a small lead of another one means
 /// nothing. Measured on the owner's 60 recordings: ru 20, kk 16, en 18 sent to the right recognition (docs/BLOCKERS.md).
 pub fn told_by_whisper(body: &str, others: &[&str]) -> Option<String> {
+    leads(body, others, 3.0)
+}
+
+/// The most probable of `others`, when it is more than `times` as probable as Russian and Kazakh together.
+fn leads(body: &str, others: &[&str], times: f64) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let chances = v.get("language_probabilities")?.as_object()?;
     let chance = |l: &str| chances.get(l).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
     let (best, p) = others.iter().map(|l| (*l, chance(l))).max_by(|a, b| a.1.total_cmp(&b.1))?;
     let sherpa: f64 = SHERPA_LANGS.iter().map(|l| chance(l)).sum();
-    (p > 3.0 * sherpa).then(|| best.to_string())
+    (p > times * sherpa).then(|| best.to_string())
+}
+
+/// M56, the cascade: `stt-kkru` heard no command of its languages, whisper (forced to the first of `whisper`) hears the
+/// same sound. The language of whisper whose text is to be used, or `None`: the words of `stt-kkru` stay. Whisper's own
+/// language is taken as for a dictation (`told_by_whisper`); a text that is a command of it needs only the smaller lead,
+/// so a Russian phrase whisper translates into an English command is not carried out.
+fn second_hearing(body: &str, whisper: &[&str], command: &dyn Fn(&str, &str) -> bool) -> Option<String> {
+    if let Some(language) = told_by_whisper(body, whisper) {
+        return Some(language);
+    }
+    let text = parse_whisper_response(body).ok()?;
+    let first = *whisper.first()?;
+    (command(&text, first) && leads(body, &[first], 1.0).is_some()).then(|| first.to_string())
 }
 
 /// Which of the sherpa languages of speech a recognised text is: Kazakh by the letters only it has.
@@ -402,11 +420,12 @@ struct Inner {
     job: Job,
     cfg: Mutex<Option<SupervisorConfig>>,
     llm: Slot,
+    /// whisper.
     stt: Slot,
-    /// T56.3: which recognition the slot of speech holds (or starts next): sherpa-onnx or whisper.
-    stt_sherpa: AtomicBool,
-    /// Held over a recognition: the model is not changed under a request.
-    stt_turn: AsyncMutex<()>,
+    /// M56: sherpa-onnx (`stt-kkru`), beside whisper.
+    kkru: Slot,
+    /// M56: `stt-kkru` of a speaker of both recognitions is loaded at once and stays (the host asks for it).
+    resident: AtomicBool,
     state: watch::Sender<SupState>,
     on_cpu_fallback: Mutex<Option<CpuFallbackHook>>,
     t0: Instant,
@@ -422,6 +441,23 @@ struct Inner {
 
 #[cfg(test)]
 type StandIn = Arc<dyn Fn(Server, u16, &[String]) -> std::process::Command + Send + Sync>;
+
+/// One process of the supervisor. Both recognitions are `Server::Stt` to the outside.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Proc {
+    Llm,
+    Whisper,
+    Kkru,
+}
+
+impl Proc {
+    fn server(self) -> Server {
+        match self {
+            Proc::Llm => Server::Llm,
+            _ => Server::Stt,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Supervisor {
@@ -446,8 +482,8 @@ impl Supervisor {
                 cfg: Mutex::new(None),
                 llm: Slot::default(),
                 stt: Slot::default(),
-                stt_sherpa: AtomicBool::new(false),
-                stt_turn: AsyncMutex::new(()),
+                kkru: Slot::default(),
+                resident: AtomicBool::new(false),
                 state: watch::channel(SupState::Idle).0,
                 on_cpu_fallback: Mutex::new(None),
                 t0: Instant::now(),
@@ -471,24 +507,63 @@ impl Supervisor {
         self.inner.state.borrow().clone()
     }
 
-    fn slot(&self, server: Server) -> &Slot {
-        match server {
-            Server::Llm => &self.inner.llm,
-            Server::Stt => &self.inner.stt,
+    fn slot(&self, proc: Proc) -> &Slot {
+        match proc {
+            Proc::Llm => &self.inner.llm,
+            Proc::Whisper => &self.inner.stt,
+            Proc::Kkru => &self.inner.kkru,
         }
+    }
+
+    /// The recognition that hears a phrase first: `stt-kkru` when it is there.
+    fn first_speech(&self) -> Proc {
+        if self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.sherpa.is_some()) {
+            Proc::Kkru
+        } else {
+            Proc::Whisper
+        }
+    }
+
+    /// M56: the speaker's languages need both recognitions.
+    pub fn cascade(&self) -> bool {
+        self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.sherpa.is_some() && c.whisper_present())
+    }
+
+    /// M56: the second recognition of the cascade is in the memory.
+    pub fn second_is_up(&self) -> bool {
+        self.inner.stt.up.load(Ordering::SeqCst)
+    }
+
+    /// M56: from now on `stt-kkru` of the cascade is loaded at once and never leaves for being idle.
+    pub fn keep_first_recognition(&self) {
+        self.inner.resident.store(true, Ordering::SeqCst);
     }
 
     /// Why this server is down; `None` while it works or has not been asked for.
     pub fn failure_of(&self, server: Server) -> Option<Failure> {
-        self.slot(server).failure.lock().unwrap().clone()
+        let of = |proc: Proc| self.slot(proc).failure.lock().unwrap().clone();
+        match server {
+            Server::Llm => of(Proc::Llm),
+            Server::Stt => of(self.first_speech()),
+        }
     }
 
     /// A request may start this server: nothing failed, or the start ran out of time and the gap has gone by. Any other
     /// failure (the device, a file, repeated crashes) waits for a manual `retry`.
     pub fn can_start(&self, server: Server) -> bool {
+        let proc = match server {
+            Server::Llm => Proc::Llm,
+            Server::Stt => self.first_speech(),
+        };
+        self.may_start(proc)
+    }
+
+    fn may_start(&self, proc: Proc) -> bool {
         let gap = self.inner.limits.lock().unwrap().gap;
-        let long_ago = self.slot(server).failed_at.lock().unwrap().is_none_or(|t| t.elapsed() >= gap);
-        !(server == Server::Llm && self.commands_only()) && self.failure_of(server).is_none_or(|f| f.timed_out && long_ago)
+        let slot = self.slot(proc);
+        let long_ago = slot.failed_at.lock().unwrap().is_none_or(|t| t.elapsed() >= gap);
+        let failure = slot.failure.lock().unwrap().clone();
+        !(proc == Proc::Llm && self.commands_only()) && failure.is_none_or(|f| f.timed_out && long_ago)
     }
 
     /// T37.1: the model has answered since it started. Until then an answer may take far longer: the first one after
@@ -503,11 +578,19 @@ impl Supervisor {
 
     /// The server answers requests now.
     pub fn is_up(&self, server: Server) -> bool {
-        self.slot(server).up.load(Ordering::SeqCst)
+        let proc = match server {
+            Server::Llm => Proc::Llm,
+            Server::Stt => self.first_speech(),
+        };
+        self.slot(proc).up.load(Ordering::SeqCst)
+    }
+
+    fn slots(&self) -> [&Slot; 3] {
+        [&self.inner.llm, &self.inner.stt, &self.inner.kkru]
     }
 
     fn compute_state(&self) -> SupState {
-        let slots = [&self.inner.llm, &self.inner.stt];
+        let slots = self.slots();
         if slots.iter().any(|s| s.starting.load(Ordering::SeqCst)) {
             SupState::Loading
         } else if let Some(f) = slots.iter().find_map(|s| s.failure.lock().unwrap().clone()) {
@@ -541,7 +624,7 @@ impl Supervisor {
         if llm_changed {
             self.inner.card_failures.store(0, Ordering::SeqCst);
         }
-        for (changed, slot) in [(llm_changed, &self.inner.llm), (stt_changed, &self.inner.stt)] {
+        for (changed, slot) in [(llm_changed, &self.inner.llm), (stt_changed, &self.inner.stt), (stt_changed, &self.inner.kkru)] {
             if changed {
                 *slot.failure.lock().unwrap() = None;
                 slot.crashes.lock().unwrap().clear();
@@ -563,12 +646,10 @@ impl Supervisor {
     /// While a server starts: the seconds that are probably left (at least 1).
     pub fn loading_eta_sec(&self) -> Option<u32> {
         let cfg = self.inner.cfg.lock().unwrap().clone()?;
-        let speech = match &cfg.sherpa {
-            Some(s) if self.inner.stt_sherpa.load(Ordering::SeqCst) => &s.model,
-            _ => &cfg.whisper_model,
-        };
-        [(&self.inner.llm, &cfg.llama_model), (&self.inner.stt, speech)]
+        let kkru = cfg.sherpa.as_ref().map(|s| (&self.inner.kkru, &s.model));
+        [(&self.inner.llm, &cfg.llama_model), (&self.inner.stt, &cfg.whisper_model)]
             .into_iter()
+            .chain(kkru)
             .filter(|(slot, _)| slot.starting.load(Ordering::SeqCst))
             .filter_map(|(slot, model)| {
                 let since = (*slot.since.lock().unwrap())?;
@@ -605,28 +686,18 @@ impl Supervisor {
 
     /// The model server (port and key), started on the first call; waits until it is healthy.
     pub async fn ensure_llm(&self) -> Result<(u16, String), Failure> {
-        self.ensure(Server::Llm).await
+        self.ensure(Proc::Llm).await
     }
 
-    /// The recognition server (port, whether it runs on the card), started on the first call. It does not need the model.
+    /// The recognition that hears first (port, whether it runs on the card), started on the first call. It does not need
+    /// the model.
     pub async fn ensure_stt(&self) -> Result<(u16, bool), Failure> {
-        // T56.3: with languages of two models whisper is first: it tells which language was spoken.
-        let sherpa = self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| !c.whisper_present() && c.sherpa.is_some());
-        let _turn = self.inner.stt_turn.lock().await;
-        self.stt_of(sherpa).await
+        self.stt_of(self.first_speech()).await
     }
 
-    /// The wanted recognition, the other one unloaded first: never two in memory. The caller holds `stt_turn`.
-    async fn stt_of(&self, sherpa: bool) -> Result<(u16, bool), Failure> {
-        if self.inner.stt_sherpa.load(Ordering::SeqCst) != sherpa {
-            Self::unload(&self.inner.stt).await;
-            self.inner.stt_sherpa.store(sherpa, Ordering::SeqCst);
-            // The failure was of the other model.
-            *self.inner.stt.failure.lock().unwrap() = None;
-            self.inner.stt.crashes.lock().unwrap().clear();
-        }
-        let (port, _) = self.ensure(Server::Stt).await?;
-        let gpu = !sherpa && self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.whisper_gpu);
+    async fn stt_of(&self, proc: Proc) -> Result<(u16, bool), Failure> {
+        let (port, _) = self.ensure(proc).await?;
+        let gpu = proc == Proc::Whisper && self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.whisper_gpu);
         Ok((port, gpu))
     }
 
@@ -640,20 +711,22 @@ impl Supervisor {
         self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.commands_only)
     }
 
-    async fn ensure(&self, server: Server) -> Result<(u16, String), Failure> {
+    async fn ensure(&self, proc: Proc) -> Result<(u16, String), Failure> {
+        let server = proc.server();
         // M49: nothing starts the model in commands-only mode; it is no failure of the model either.
         if server == Server::Llm && self.commands_only() {
             return Err(plain_failure(server, COMMANDS_ONLY));
         }
         // T36.3: the model waits while the recognition is starting (the lock of its slot is held for the whole start).
         if server == Server::Llm {
-            drop(self.slot(Server::Stt).live.lock().await);
+            drop(self.slot(self.first_speech()).live.lock().await);
         }
-        let slot = self.slot(server);
+        let slot = self.slot(proc);
         let mut live = slot.live.lock().await;
         self.touch();
-        if let Some(f) = self.failure_of(server) {
-            if !self.can_start(server) {
+        let failed = slot.failure.lock().unwrap().clone();
+        if let Some(f) = failed {
+            if !self.may_start(proc) {
                 return Err(f);
             }
             // T35.6: the start ran out of time: this request starts the server again.
@@ -674,7 +747,7 @@ impl Supervisor {
             *slot.since.lock().unwrap() = Some(began);
             let _starting = Starting::new(&slot.starting);
             self.publish();
-            self.launch(server, port, &key).await
+            self.launch(proc, port, &key).await
         };
         let result = match started {
             Ok(running) => {
@@ -682,7 +755,7 @@ impl Supervisor {
                 let (ended, gone) = tokio::sync::oneshot::channel();
                 slot.answered.store(false, Ordering::SeqCst);
                 slot.up.store(true, Ordering::SeqCst);
-                self.spawn_monitor(server, port, key.clone(), running, stop_rx, ended);
+                self.spawn_monitor(proc, port, key.clone(), running, stop_rx, ended);
                 *live = Some(Live { port, key: key.clone(), stop, gone });
                 slot.last_load_ms.store(began.elapsed().as_millis().max(1) as u64, Ordering::SeqCst);
                 // The quiet time counts from the moment the server can be asked, not from the start of a slow load.
@@ -699,12 +772,13 @@ impl Supervisor {
     }
 
     /// Starts one server and waits until it answers.
-    async fn launch(&self, server: Server, port: u16, key: &str) -> Result<Running, Failure> {
+    async fn launch(&self, proc: Proc, port: u16, key: &str) -> Result<Running, Failure> {
+        let server = proc.server();
         let Some(cfg) = self.inner.cfg.lock().unwrap().clone() else { return Err(plain_failure(server, NOT_INSTALLED)) };
-        match server {
+        match proc {
             // T54.1: the last gate: neither a request nor a restart after a crash starts the model in `commands`.
-            Server::Llm if cfg.commands_only => Err(plain_failure(server, COMMANDS_ONLY)),
-            Server::Llm => {
+            Proc::Llm if cfg.commands_only => Err(plain_failure(server, COMMANDS_ONLY)),
+            Proc::Llm => {
                 let (running, _, card) = with_cpu_fallback(cfg.ngl, |ngl| {
                     let spec = Spec { server, exe: cfg.llama_exe.clone(), args: llama_args(&cfg.llama_model, cfg.mmproj.as_deref(), port, key, ngl, cfg.no_card), port, health: "/health" };
                     async move {
@@ -726,12 +800,12 @@ impl Supervisor {
                 }
                 Ok(running)
             }
-            Server::Stt if cfg.sherpa.is_some() && self.inner.stt_sherpa.load(Ordering::SeqCst) => {
-                let s = cfg.sherpa.as_ref().expect("checked");
+            Proc::Kkru => {
+                let Some(s) = cfg.sherpa.as_ref() else { return Err(plain_failure(server, NOT_INSTALLED)) };
                 let args = crate::voice::stt_engine::WorkerArgs { library: s.library.clone(), model: s.model.clone(), tokens: s.tokens.clone(), port, threads: physical_cores().min(4) as i32 };
                 self.start_server(&Spec { server, exe: s.exe.clone(), args: args.to_args(), port, health: "/" }).await
             }
-            Server::Stt => {
+            Proc::Whisper => {
                 let spec = Spec { server, exe: cfg.whisper_exe.clone(), args: whisper_args(&cfg.whisper_model, port, physical_cores()), port, health: "/" };
                 let running = self.start_server(&spec).await?;
                 // The first run on a video card compiles its kernels (tens of seconds, once): a silent second here, so that
@@ -767,7 +841,7 @@ impl Supervisor {
 
     /// Unloads both servers (idle, `Remove`, shutdown). Does not forget a failure.
     pub async fn stop(&self) {
-        for slot in [&self.inner.llm, &self.inner.stt] {
+        for slot in self.slots() {
             Self::unload(slot).await;
         }
         self.publish();
@@ -776,7 +850,7 @@ impl Supervisor {
     /// T37.5: "Quit". The servers that run are told to end, both at once. One that is still starting holds its slot for
     /// the whole start (minutes on a slow disk): it is not waited for, the job object takes it with the process.
     pub fn stop_for_exit(&self) {
-        for slot in [&self.inner.llm, &self.inner.stt] {
+        for slot in self.slots() {
             if let Ok(mut live) = slot.live.try_lock() {
                 if let Some(live) = live.take() {
                     let _ = live.stop.send(true);
@@ -809,7 +883,7 @@ impl Supervisor {
     /// `Retry` after a server gave up: forgets the failures and the crash history; the next request starts again.
     pub async fn retry(&self) {
         self.stop().await;
-        for slot in [&self.inner.llm, &self.inner.stt] {
+        for slot in self.slots() {
             *slot.failure.lock().unwrap() = None;
             slot.crashes.lock().unwrap().clear();
         }
@@ -857,7 +931,7 @@ impl Supervisor {
         }
     }
 
-    fn spawn_monitor(&self, server: Server, port: u16, key: String, mut running: Running, mut stop: watch::Receiver<bool>, ended: tokio::sync::oneshot::Sender<()>) {
+    fn spawn_monitor(&self, proc: Proc, port: u16, key: String, mut running: Running, mut stop: watch::Receiver<bool>, ended: tokio::sync::oneshot::Sender<()>) {
         let me = self.clone();
         self.handle.spawn(async move {
             let _ended = ended;
@@ -871,7 +945,7 @@ impl Supervisor {
                     }
                 };
                 // The child exited by itself: a crash.
-                let slot = me.slot(server);
+                let (server, slot) = (proc.server(), me.slot(proc));
                 slot.up.store(false, Ordering::SeqCst);
                 let mut failure = running.failure(server, status.and_then(|s| s.code()), "stopped").await;
                 tracing::warn!(target: "voice", "{} stopped (exit {:?}): {}", server.name(), failure.code, failure.detail);
@@ -890,7 +964,7 @@ impl Supervisor {
                             _ = tokio::time::sleep(Duration::from_millis(after_ms)) => false,
                             _ = stop.changed() => true,
                         };
-                        if stopped { None } else { Some(me.launch(server, port, &key).await) }
+                        if stopped { None } else { Some(me.launch(proc, port, &key).await) }
                     };
                     match started {
                         // Stopped while waiting or starting: dropping the child kills it.
@@ -921,22 +995,45 @@ impl Supervisor {
             loop {
                 tokio::time::sleep(IDLE_CHECK).await;
                 let Some(inner) = inner.upgrade() else { return };
-                Supervisor { inner, handle: handle.clone() }.unload_if_idle().await;
+                let sup = Supervisor { inner, handle: handle.clone() };
+                sup.unload_if_idle().await;
+                sup.settle_first_recognition().await;
             }
         });
     }
 
     /// Stops the servers when the quiet time of the settings has gone by; `true` when it did.
     async fn unload_if_idle(&self) -> bool {
+        // M56: in the cascade `stt-kkru` stays; only the model and whisper leave.
+        let stays = self.cascade() && self.inner.resident.load(Ordering::SeqCst);
         let after = self.inner.cfg.lock().unwrap().as_ref().map_or(IDLE_MS, |c| c.unload_after_ms);
         let last = *self.inner.last_used_ms.lock().unwrap();
         // Never in the middle of a start: stopping waits for it and would throw the fresh server away.
-        let starting = self.inner.llm.starting.load(Ordering::SeqCst) || self.inner.stt.starting.load(Ordering::SeqCst);
-        let idle = !starting && idle_expired(last, self.now_ms(), after, self.is_up(Server::Llm) || self.is_up(Server::Stt));
+        let leaving: Vec<&Slot> = if stays { vec![&self.inner.llm, &self.inner.stt] } else { self.slots().to_vec() };
+        let starting = self.slots().iter().any(|s| s.starting.load(Ordering::SeqCst));
+        let idle = !starting && idle_expired(last, self.now_ms(), after, leaving.iter().any(|s| s.up.load(Ordering::SeqCst)));
         if idle {
-            self.stop().await;
+            for slot in leaving {
+                Self::unload(slot).await;
+            }
+            self.publish();
         }
         idle
+    }
+
+    /// M56: keeps `stt-kkru` of the cascade loaded, and lets it go when no language of speech needs it any more.
+    async fn settle_first_recognition(&self) {
+        let sherpa = self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.sherpa.is_some());
+        let up = self.inner.kkru.up.load(Ordering::SeqCst);
+        if !sherpa && up {
+            Self::unload(&self.inner.kkru).await;
+            self.publish();
+        } else if !up && self.cascade() && self.inner.resident.load(Ordering::SeqCst) && self.may_start(Proc::Kkru) {
+            // The quiet time of the other servers does not start anew because of this.
+            let last = *self.inner.last_used_ms.lock().unwrap();
+            let _ = self.ensure(Proc::Kkru).await;
+            *self.inner.last_used_ms.lock().unwrap() = last;
+        }
     }
 }
 
@@ -1155,11 +1252,12 @@ impl Supervisor {
         self.recognise(pcm, language, None, Some(Duration::from_secs(300))).await
     }
 
-    /// M51, T56.3 (DATA_MODEL.md 12.2, 12.4b): a phrase of a speaker of up to three languages. All of one recognition:
+    /// M51, M56 (DATA_MODEL.md 12.2, 12.4b): a phrase of a speaker of up to three languages. All of one recognition:
     /// whisper finds the language itself (one that is not among them, or found with a probability under one half, is
-    /// recognised again in the main one); sherpa-onnx needs none. Two recognitions: whisper hears the phrase first and
-    /// tells by its chances whether it was one of its languages; if not, the model of ru and kk is loaded for it.
-    pub async fn transcribe_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>) -> Result<Recognised, String> {
+    /// recognised again in the main one); sherpa-onnx needs none. Two recognitions, the cascade: `stt-kkru` hears first,
+    /// and a command of Russian or Kazakh (`command(text, language)`) is done; else whisper hears the same sound and
+    /// `second_hearing` says whose words count.
+    pub async fn transcribe_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync)) -> Result<Recognised, String> {
         let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
         let whisper: Vec<&str> = all.iter().filter(|l| !self.sherpa_for(l)).copied().collect();
         let said = |text: String, language: &str| Recognised { text, language: language.to_string(), prompted: prompt.is_some() && !self.sherpa_for(language) };
@@ -1179,19 +1277,27 @@ impl Supervisor {
                 _ => Ok(said(self.transcribe_prompted(pcm, main, prompt).await?, main)),
             };
         }
-        // `verbose_json` of a forced language has the text and the chances of every language at once.
-        let body = self.recognise_as(pcm, whisper[0], prompt, None, true).await?;
-        match told_by_whisper(&body, &whisper) {
-            Some(language) if language == whisper[0] => Ok(said(parse_whisper_response(&body)?, &language)),
-            Some(language) => Ok(said(self.transcribe_prompted(pcm, &language, prompt).await?, &language)),
-            None => {
-                let sherpa = all.iter().find(|l| self.sherpa_for(l)).copied().unwrap_or(main);
-                let text = self.transcribe_prompted(pcm, sherpa, prompt).await?;
-                let language = sherpa_language(&text, &all).unwrap_or(sherpa);
-                Ok(said(text, language))
+        let sherpa = all.iter().find(|l| self.sherpa_for(l)).copied().unwrap_or(main);
+        let first = self.transcribe_prompted(pcm, sherpa, None).await;
+        let first_language = first.as_ref().ok().and_then(|t| sherpa_language(t, &all)).unwrap_or(sherpa);
+        if let Ok(text) = &first {
+            if command(text, first_language) {
+                return Ok(said(text.clone(), first_language));
             }
         }
+        // `verbose_json` of a forced language has the text and the chances of every language at once.
+        let body = match self.recognise_as(pcm, whisper[0], prompt, None, true).await {
+            Ok(body) => body,
+            // Without the second recognition the words of the first one still count.
+            Err(why) => return first.map(|t| said(t, first_language)).map_err(|_| why),
+        };
+        match second_hearing(&body, &whisper, command) {
+            Some(language) if language == whisper[0] => Ok(said(parse_whisper_response(&body)?, &language)),
+            Some(language) => Ok(said(self.transcribe_prompted(pcm, &language, prompt).await?, &language)),
+            None => Ok(said(first?, first_language)),
+        }
     }
+
     async fn post(&self, port: u16, boundary: Option<&str>, body: Vec<u8>, limit: Duration) -> Result<String, String> {
         let client = reqwest::Client::builder().timeout(limit).build().map_err(|e| e.to_string())?;
         let kind = boundary.map_or_else(|| "audio/wav".to_string(), |b| format!("multipart/form-data; boundary={b}"));
@@ -1221,9 +1327,8 @@ impl Supervisor {
     /// `verbose`: the answer as `verbose_json` also of a forced language (`auto` asks for it by itself).
     async fn recognise_as(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>, verbose: bool) -> Result<String, String> {
         let sherpa = self.sherpa_for(language);
-        let _turn = self.inner.stt_turn.lock().await;
         // The log has the line of the server (`Slot::fail`); the screens get the phrase of the reason.
-        let (port, gpu) = self.stt_of(sherpa).await.map_err(|f| crate::voice::pipeline::failure_msg(f.reason).to_string())?;
+        let (port, gpu) = self.stt_of(if sherpa { Proc::Kkru } else { Proc::Whisper }).await.map_err(|f| crate::voice::pipeline::failure_msg(f.reason).to_string())?;
         let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         let wav = crate::voice::audio::encode_wav_pcm16(&samples, 16_000);
         let limit = limit.unwrap_or_else(|| stt_timeout(gpu, samples.len() as f64 / 16_000.0));
@@ -1710,7 +1815,7 @@ mod tests {
         let real = PathBuf::from(std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into()));
         sup.configure(Some(SupervisorConfig { llama_exe: real, commands_only: true, ..missing() }));
         assert_eq!(sup.ensure_llm().await.expect_err("a request").detail, COMMANDS_ONLY);
-        assert_eq!(sup.launch(Server::Llm, 1, "k").await.err().expect("a restart").detail, COMMANDS_ONLY);
+        assert_eq!(sup.launch(Proc::Llm, 1, "k").await.err().expect("a restart").detail, COMMANDS_ONLY);
         // Both servers: the recognition fails on its missing file, the model is never asked for.
         assert!(sup.ensure_started().await.is_err());
         assert!(!sup.is_up(Server::Llm) && sup.failure_of(Server::Llm).is_none());
@@ -1719,6 +1824,38 @@ mod tests {
 
     /// T54.2: in `commands` the recognition leaves the memory after 60 s without speech, and the next command starts it
     /// again: its phrase is recognised, nothing of it is lost.
+    /// M56: both recognitions are in the memory together, and the first one stays when the quiet time goes by.
+    #[tokio::test]
+    async fn in_the_cascade_the_first_recognition_stays_and_the_second_leaves() {
+        let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+        let sherpa = SherpaStt { exe: "a.exe".into(), library: "l.dll".into(), model: "m.onnx".into(), tokens: "t.txt".into() };
+        sup.configure(Some(SupervisorConfig { commands_only: true, unload_after_ms: 300, sherpa: Some(sherpa), ..card() }));
+        let ready = Behaviour::Ready(Duration::ZERO);
+        let _script = Script::install(&sup, vec![ready, ready]);
+        sup.keep_first_recognition();
+        sup.ensure_stt().await.expect("stt-kkru");
+        sup.stt_of(Proc::Whisper).await.expect("whisper beside it");
+        assert!(sup.cascade() && sup.is_up(Server::Stt) && sup.second_is_up(), "two in the memory");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(sup.unload_if_idle().await, "the quiet time went by");
+        assert!(sup.is_up(Server::Stt) && !sup.second_is_up(), "stt-kkru stays");
+        assert!(!sup.unload_if_idle().await, "nothing more to unload");
+        sup.stop().await;
+        assert!(!sup.is_up(Server::Stt), "a stop takes all of them");
+    }
+
+    /// M56: what whisper's words count for after `stt-kkru` heard no command.
+    #[test]
+    fn the_second_hearing_takes_whisper_only_for_its_own_language() {
+        let body = |en: f64, ru: f64, text: &str| format!(r#"{{"text":"{text}","language_probabilities":{{"en":{en},"ru":{ru}}}}}"#);
+        let command = |text: &str, _: &str| text == "open calculator";
+        let taken = |b: String| second_hearing(&b, &["en"], &command);
+        assert_eq!(taken(body(0.9, 0.05, "what a day")).as_deref(), Some("en"), "clearly English");
+        assert_eq!(taken(body(0.4, 0.3, "open calculator")).as_deref(), Some("en"), "a command and the likelier language");
+        assert_eq!(taken(body(0.4, 0.3, "what a day")), None, "no command and not clearly English");
+        assert_eq!(taken(body(0.2, 0.7, "open calculator")), None, "Russian that whisper translated");
+    }
+
     #[tokio::test]
     async fn the_recognition_unloads_after_a_minute_and_the_next_command_loads_it() {
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();

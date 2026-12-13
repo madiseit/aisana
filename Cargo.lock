@@ -982,7 +982,7 @@ dependencies = [
 
 [[package]]
 name = "decka-agent"
-version = "0.81.1"
+version = "0.82.0"
 dependencies = [
  "decka-core",
  "serde",
@@ -1003,7 +1003,7 @@ dependencies = [
 
 [[package]]
 name = "decka-core"
-version = "0.81.1"
+version = "0.82.0"
 dependencies = [
  "axum",
  "base64 0.23.1",

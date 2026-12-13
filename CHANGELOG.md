@@ -4,6 +4,21 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.82.0 — 2026-12-13
+
+### Added
+- **Languages of speech**: the voice settings ask which languages you speak (up to three) and show how well each one is recognised and how much it downloads.
+- **Better Russian and Kazakh recognition** with a model of their own (NVIDIA, CC BY 4.0). With English beside them, a Russian or Kazakh command is answered at once, and only other phrases go to the second model.
+- A new command, "open the browser", in 11 languages.
+
+### Changed
+- A dictation is typed in the language you speak it in, when you chose several.
+- A command with one word slightly wrong (an ending, a letter too many) is still understood.
+- One logo everywhere: installer, phone app, settings window.
+
+### Fixed
+- The player and the lyrics on the phone no longer run about half a second behind the PC.
+
 ## 0.81.1 — 2026-12-11
 
 ### Added

@@ -883,6 +883,14 @@ impl Table {
         self.negations.iter().any(|n| toks.windows(n.len()).any(|w| w == n.as_slice()))
     }
 
+    /// M56: the phrase begins, the polite words aside, with a word of this table. Elsewhere up to three words in front
+    /// of a command are passed over; the first recognition of the cascade gets no such allowance, or a phrase of another
+    /// language that ends like a command would be one.
+    pub fn starts_known(&self, phrase: &str) -> bool {
+        let bare = self.without_fillers(phrase);
+        tokens(bare.as_deref().unwrap_or(phrase)).first().is_some_and(|w| self.known.contains(w))
+    }
+
     /// The phrase without the name of the assistant and the polite words at its edges; `None` when it has none or
     /// nothing else (T36.4).
     pub fn without_fillers(&self, phrase: &str) -> Option<String> {

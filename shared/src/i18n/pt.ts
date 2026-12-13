@@ -1904,7 +1904,7 @@ export const pt: Dictionary = {
   "voice.help_cat_alarm": "Alarme e cronômetro",
   "voice.help_cat_convert": "Unidades",
   "voice.speech_langs_title": "Que idiomas você fala?",
-  "voice.speech_langs_desc": "Até três. O primeiro é o principal: o ditado é nele.",
+  "voice.speech_langs_desc": "Até três. O primeiro é o principal.",
   "voice.speech_main": "principal",
   "voice.speech_weak": "reconhecido mal",
   "voice.speech_grade": "Nota {grade}",
