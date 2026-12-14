@@ -928,6 +928,23 @@ impl Agent {
         Ok(enabled)
     }
 
+    /// `voice.dictation.translateTo` (T62.5): one of `dictation::TRANSLATE_LANGS`; a word that is not one is `None`.
+    pub fn voice_translate_to(&self) -> Option<String> {
+        self.config().voice.and_then(|v| v.dictation).and_then(|d| d.translate_to).filter(|l| crate::voice::dictation::can_translate_into(l))
+    }
+
+    pub fn set_voice_translate_to(&self, to: Option<String>) -> Result<Option<String>, String> {
+        if to.as_deref().is_some_and(|l| !crate::voice::dictation::can_translate_into(l)) {
+            return Err("Unknown language".to_string());
+        }
+        let mut config = self.config();
+        config.voice.get_or_insert_with(Default::default).dictation.get_or_insert_with(Default::default).translate_to = to.clone();
+        if let SaveResult::Rejected(issues) = self.write_config(config) {
+            return Err(issues.first().map(|i| i.message.clone()).unwrap_or_default());
+        }
+        Ok(to)
+    }
+
     pub fn set_voice_context_enabled(&self, enabled: bool) -> Result<bool, String> {
         let mut config = self.config();
         config.voice.get_or_insert_with(Default::default).context.get_or_insert_with(Default::default).enabled = enabled;

@@ -859,6 +859,17 @@ pub struct VoiceConfig {
     /// T29.3: `voice.duckMusic`, other sounds are turned down while the microphone records; absent = on.
     #[serde(default, rename = "duckMusic", skip_serializing_if = "Option::is_none")]
     pub duck_music: Option<bool>,
+    /// T62.5: `voice.dictation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dictation: Option<VoiceDictationConfig>,
+}
+
+/// `config.voice.dictation` (DATA_MODEL.md 22).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VoiceDictationConfig {
+    /// The language a dictation is translated into; absent = written as it was said.
+    #[serde(default, rename = "translateTo", skip_serializing_if = "Option::is_none")]
+    pub translate_to: Option<String>,
 }
 
 /// `config.voice.notices`: short notes of the island about the state of the PC.

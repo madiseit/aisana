@@ -99,6 +99,7 @@ export const VALID_TOOLS = new Set([
   "convert",
   "random",
   "discord",
+  "dictation_translate",
 ]);
 
 // An expected answer, not a tool: the phrase must end in no command (`agent/core/src/voice/intent_eval.rs`).

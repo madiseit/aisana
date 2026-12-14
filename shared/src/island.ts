@@ -18,6 +18,8 @@ export interface IslandOrbState {
   level?: number;
   text?: string | null;
   key?: string | null;
+  /** T62.5: `RU -> EN` while a translated dictation runs. */
+  label?: string | null;
 }
 
 /** The states of the sphere (`ParticlesOrb`). */

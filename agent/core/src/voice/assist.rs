@@ -37,6 +37,28 @@ pub async fn chat_text(sup: &Supervisor, body: &Value, timeout: Duration) -> Opt
     answer
 }
 
+/// `answer` when it comes within `limit`. The call itself goes on in its own task: a model that is still loading is not
+/// stopped half way and is ready for the next phrase.
+pub async fn within<F>(limit: Duration, answer: F) -> Option<String>
+where
+    F: std::future::Future<Output = Option<String>> + Send + 'static,
+{
+    tokio::time::timeout(limit, tokio::spawn(answer)).await.ok()?.ok()?
+}
+
+/// T62.5 (DATA_MODEL.md 22): a dictation in another language, by the local model. `None`: there is no model (the mode
+/// `commands`, or it cannot start), or no usable answer came within 8 s; the caller writes what was said.
+pub async fn translate_dictation(sup: &Supervisor, from: &str, to: &str, raw: &str, dictionary: &[String]) -> Option<String> {
+    use crate::ai::failure::Server;
+    if sup.commands_only() || (!sup.is_up(Server::Llm) && !sup.can_start(Server::Llm)) {
+        return None;
+    }
+    let body = dictation::translate_request_body(raw, from, to, dictionary);
+    let sup = sup.clone();
+    let answer = within(dictation::TRANSLATE_TIMEOUT, async move { chat_text(&sup, &body, dictation::TRANSLATE_TIMEOUT).await }).await?;
+    dictation::accept_translation(raw, &answer)
+}
+
 /// The `clean` pass of a dictation: the text of the model when it passes the guard, else the raw text. T54.5: without
 /// the model (the mode `commands`, or a model that cannot start) the rules of the language clean it on the PC.
 pub async fn clean_dictation(sup: &Supervisor, lang: &str, raw: &str, dictionary: &[String]) -> String {
@@ -50,5 +72,24 @@ pub async fn clean_dictation(sup: &Supervisor, lang: &str, raw: &str, dictionary
     match answer {
         Some(cleaned) => dictation::accept_clean(raw, &cleaned, started.elapsed()),
         None => raw.trim().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// T62.5: a model that answers too late gives nothing, so the text goes in as it was said.
+    #[tokio::test]
+    async fn a_model_that_is_too_slow_gives_nothing_and_a_fast_one_gives_its_text() {
+        let slow = async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            Some("late".to_string())
+        };
+        let started = Instant::now();
+        assert_eq!(within(Duration::from_millis(50), slow).await, None);
+        assert!(started.elapsed() < Duration::from_secs(2), "the limit holds");
+        assert_eq!(within(Duration::from_secs(2), async { Some("fast".to_string()) }).await.as_deref(), Some("fast"));
+        assert_eq!(dictation::TRANSLATE_TIMEOUT, Duration::from_secs(8));
     }
 }

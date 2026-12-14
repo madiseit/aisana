@@ -32,7 +32,7 @@ pub const TOOLS: &[&str] = &[
 
 /// T43.1: commands that only the phrase tables make: the model is not offered them, `validate` takes them all the same.
 // M52 (12.5b): the third wave is of the tables too - the window of the model has no room for nine more tools.
-pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord"];
+pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord", "dictation_translate"];
 
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_QUERY: usize = 300;
@@ -217,6 +217,8 @@ pub enum ToolCall {
     TypeText { text: String },
     /// A long dictation, pasted through the clipboard. Never named by the model: only the pipeline makes it (DATA_MODEL.md 13.1).
     PasteText { text: String },
+    /// T62.5: "translate my dictation into ..." and "stop translating" (`None`).
+    DictationTranslate { to: Option<String> },
     /// `media {op: "play"}` (T29.2): start what is paused.
     MediaPlay,
     /// T29.6: a ready-made button of the catalog on a page (after a yes).
@@ -1268,6 +1270,14 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 _ => Quick::Talk(Talk::parse(v).ok_or_else(bad)?),
             };
             ready(ToolCall::Quick(q), false, format!("{tool}: {v}"))
+        }
+        "dictation_translate" => {
+            only(args, &["to"])?;
+            let to = text(args, "to", 3)?;
+            if to != "off" && !super::dictation::can_translate_into(to) {
+                return Err(reject("unknown language of dictation_translate"));
+            }
+            ready(ToolCall::DictationTranslate { to: (to != "off").then(|| to.to_string()) }, false, format!("dictation_translate: {to}"))
         }
         "discord" => {
             use super::quick::{DiscordKey, Quick};

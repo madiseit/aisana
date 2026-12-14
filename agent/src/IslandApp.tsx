@@ -192,6 +192,7 @@ export default function IslandApp() {
             face={face}
             state={orb.phase === "listening" ? "listening" : orb.phase === "thinking" ? "thinking" : "idle"}
             level={orb.level}
+            label={orb.label}
             error={orb.phase === "error" ? (tVoice(orb.key ?? undefined, undefined, orb.text ?? undefined) ?? orb.text) : null}
           />
         </div>

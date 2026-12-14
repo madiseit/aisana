@@ -71,6 +71,8 @@ pub mod key {
     pub const WONT: &str = "voice.reply.wont";
     pub const COMMANDS_ONLY: &str = "voice.reply.commands_only";
     pub const SMART_ONLY: &str = "voice.reply.smart_only";
+    /// T62.5: the translation of a dictation did not come in time.
+    pub const NOT_TRANSLATED: &str = "voice.reply.not_translated";
     pub const GUESS: &str = "voice.confirm.guess";
     pub const DONE: &str = "voice.reply.done";
     pub const WHICH: &str = "voice.reply.which";
@@ -155,7 +157,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::ReplyVoice(_) | ToolCall::StopReading => plain("voice.did.speech"),
         ToolCall::Guide { .. } | ToolCall::GuideRecord { .. } | ToolCall::GuideControl { .. } => plain("voice.did.guide"),
         ToolCall::Ask { .. } | ToolCall::Calc { .. } | ToolCall::Status { .. } | ToolCall::Calendar { .. } => plain("voice.did.question"),
-        ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } => plain("voice.did.text"),
+        ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } | ToolCall::DictationTranslate { .. } => plain("voice.did.text"),
         ToolCall::Quick(q) => {
             use crate::voice::quick::Quick;
             match q {

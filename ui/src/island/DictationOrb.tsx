@@ -32,6 +32,8 @@ export interface DictationOrbProps {
   y?: number;
   /** Short error bubble shown when there is no active input target (T29.4). */
   error?: string | null;
+  /** T62.5: the pair of languages of a translated dictation, `RU -> EN`. */
+  label?: string | null;
 }
 
 /**
@@ -47,6 +49,7 @@ export default function DictationOrb({
   x,
   y,
   error,
+  label,
 }: DictationOrbProps) {
   const posStyle = x !== undefined && y !== undefined ? { left: x + 8, top: y + 8 } : undefined;
   const ringState = error ? "error" : (face?.state ?? toRingState(state, false));
@@ -71,6 +74,7 @@ export default function DictationOrb({
             staticFrame={Boolean(error) || ringState === "muted"}
           />
         </div>
+        {!error && label && <div className="island-dictation-label">{label}</div>}
         {error && (
           <div className="island-dictation-bubble" role="alert">
             {error}

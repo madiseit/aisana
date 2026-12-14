@@ -1156,6 +1156,17 @@ pub fn voice_duck_set(app: AppHandle, enabled: bool) -> Result<bool, String> {
     agent(&app)?.set_voice_duck_enabled(enabled)
 }
 
+/// `voice.dictation.translateTo` (T62.5): `None` writes a dictation as it was said.
+#[tauri::command]
+pub fn voice_translate_get(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(agent(&app)?.voice_translate_to())
+}
+
+#[tauri::command]
+pub fn voice_translate_set(app: AppHandle, to: Option<String>) -> Result<Option<String>, String> {
+    agent(&app)?.set_voice_translate_to(to)
+}
+
 /// A tap on a hint chip of the island (T26.7): `translate`, `explain`, `reply` or `error`; the PC decides what it means.
 #[tauri::command]
 pub async fn voice_chip(app: AppHandle, command: String) -> Result<(), String> {

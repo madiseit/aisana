@@ -449,7 +449,7 @@ fn is_dangerous_hit(tool: &str, args: &Map<String, Value>) -> bool {
 /// another command ("minimize all windows" holds "minimize window").
 fn is_exact_only(tool: &str, args: &Map<String, Value>) -> bool {
     let op = args.get("op").and_then(Value::as_str);
-    matches!(tool, "mic" | "window" | "help" | "discord") || matches!((tool, op), ("media", Some("seek")) | ("read_aloud", Some("stop")))
+    matches!(tool, "mic" | "window" | "help" | "discord" | "dictation_translate") || matches!((tool, op), ("media", Some("seek")) | ("read_aloud", Some("stop")))
 }
 
 /// M50 (DATA_MODEL.md 12.5a): the commands of the PC added without the model.
@@ -457,7 +457,7 @@ pub(crate) fn is_m50(tool: &str, args: &Map<String, Value>) -> bool {
     let op = args.get("op").or_else(|| args.get("action")).and_then(Value::as_str).unwrap_or_default();
     matches!(tool, "edit_keys" | "browser" | "brightness" | "screen_record" | "open_system" | "smalltalk")
         // M52 (12.5b).
-        || matches!(tool, "desktop" | "info" | "audio_device" | "app_volume" | "radio" | "alarm" | "stopwatch" | "convert" | "random" | "discord")
+        || matches!(tool, "desktop" | "info" | "audio_device" | "app_volume" | "radio" | "alarm" | "stopwatch" | "convert" | "random" | "discord" | "dictation_translate")
         || matches!(
             (tool, op),
             ("window", "snap_left" | "snap_right") | ("system", "sign_out")

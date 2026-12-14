@@ -68,6 +68,8 @@ const VALID_TOOLS = new Set([
   "random",
   // T62.3 (D-54): the two shortcuts of Discord, tables only.
   "discord",
+  // T62.5: the translation of a dictation, tables only.
+  "dictation_translate",
 ]);
 
 /** The commands of M52 under tools of M50: their test phrases may be templates (T52.2 asks for three phrases only). */

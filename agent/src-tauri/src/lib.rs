@@ -229,6 +229,8 @@ pub fn run() {
             commands::voice_context_pack_remove,
             commands::voice_duck_get,
             commands::voice_duck_set,
+            commands::voice_translate_get,
+            commands::voice_translate_set,
             commands::voice_chip,
             commands::ha_get,
             commands::ha_set_config,
