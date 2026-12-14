@@ -170,7 +170,7 @@ export default function App() {
 
       <div className={`setup-moon-anchor${screen !== "welcome" ? " is-center" : ""}`} aria-hidden="true">
         <div className="setup-moon-glow" />
-        <img className="setup-moon-img" src="aisana-moon-1024.png" alt="" />
+        <img className="setup-moon-img" src="aisana-moon-600.webp" alt="" />
       </div>
 
       {screen === "welcome" && (

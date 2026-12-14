@@ -34,7 +34,10 @@ try {
   if ($installerUi) { Invoke-Step "npm run build -w installer/ui" { npm run build -w installer/ui } }
   $env:AISANA_NSIS_PAYLOAD = $nsis
   Remove-Item Env:AISANA_INSTALL_BYTES -ErrorAction SilentlyContinue
-  Invoke-Step "cargo build --release -p aisana-setup (payload $nsis) -> $shell" { cargo build --release -p aisana-setup }
+  # T60.F: the `setup` profile (Cargo.toml: opt-level z, lto, strip) keeps the shell <= 6 MB without the payload;
+  # `--release` made it 9 MB. It builds into target\setup, release:collect takes target\release\aisana-setup.exe.
+  Invoke-Step "cargo build --profile setup -p aisana-setup (payload $nsis) -> $shell" { cargo build --profile setup -p aisana-setup }
+  if (-not $DryRun) { Copy-Item (Join-Path $root "target\setup\aisana-setup.exe") $shell -Force }
   Write-Host "release:agent: $version -> Aisana-Setup-$version.exe, Aisana-$version-nsis.exe (+ .sig) by npm run release:collect"
 } finally {
   Remove-Item Env:AISANA_NSIS_PAYLOAD -ErrorAction SilentlyContinue
