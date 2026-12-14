@@ -3660,22 +3660,14 @@ button.home-now-row:hover .home-now-label {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 0 12px;
-  margin: 0 0 16px;
+  padding: 10px 32px 12px;
+  margin: 0 -32px 16px;
   border-bottom: 1px solid var(--line);
   background: transparent;
 }
 .commands-toolbar.is-scrolled {
-  background: rgb(246 247 250 / 0.85);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
   backdrop-filter: blur(20px);
-}
-[data-window-theme="dark"] .commands-toolbar.is-scrolled {
-  background: rgb(7 8 12 / 0.82);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-window-theme="light"]) .commands-toolbar.is-scrolled {
-    background: rgb(7 8 12 / 0.82);
-  }
 }
 :root[data-style="graphite"] .commands-toolbar.is-scrolled,
 :root[data-style="classic"] .commands-toolbar.is-scrolled {
