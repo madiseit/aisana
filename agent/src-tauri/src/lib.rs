@@ -206,7 +206,6 @@ pub fn run() {
             commands::voice_stop,
             commands::voice_action,
             commands::island_rect,
-            commands::tray_rect,
             commands::island_media_seek,
             commands::island_lyrics_mode,
             commands::media_control,

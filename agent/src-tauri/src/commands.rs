@@ -1171,17 +1171,6 @@ pub fn island_open_answer(app: AppHandle) {
     }
 }
 
-/// T60.F: the visible panel of the tray window, so that its acrylic is cut to it. CSS pixels from the top-left of the window.
-#[tauri::command]
-pub fn tray_rect(app: AppHandle, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
-    let finite = [x, y, width, height].iter().all(|v| v.is_finite());
-    if !finite || width < 0.0 || height < 0.0 || width > 4000.0 || height > 4000.0 {
-        return Err("bad rectangle".into());
-    }
-    crate::mini::set_rect(&app, crate::island::Rect { x, y, width, height });
-    Ok(())
-}
-
 /// The visible panel of the island (T26.4): the rest of its window lets clicks through. CSS pixels from the top-left of the window.
 #[tauri::command]
 pub fn island_rect(app: AppHandle, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {

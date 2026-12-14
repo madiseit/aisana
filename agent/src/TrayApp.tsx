@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { t, tVoice, type FaceInfo, type IslandEvent, type IslandVoiceState, type LanguageSetting, type TrayState } from "@decka/shared";
 import { DeckEnvContext, EMPTY_DATA, TrayMiniPanel, useApplyLanguage } from "@decka/ui";
 import { applyAccent } from "./accent";
-import { useBackdrop } from "./backdrop";
 import { call, listen, onFace } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
 import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
@@ -70,31 +69,6 @@ export default function TrayApp() {
   const [wakeEnabled, setWakeEnabled] = useState(true);
   const [reply, setReply] = useState<ReturnType<typeof replyOf>>(null);
   useApplyLanguage(language, navigator.language);
-  // T60.F: the system acrylic under a tint, or an opaque panel (the agent decides); the acrylic is cut to the panel.
-  useBackdrop();
-
-  useEffect(() => {
-    const report = () => {
-      if (document.visibilityState === "hidden") return;
-      const r = document.querySelector<HTMLElement>(".tray-mini")?.getBoundingClientRect();
-      if (r) void call("tray_rect", { x: r.x, y: r.y, width: r.width, height: r.height }).catch(() => {});
-    };
-    const ro = new ResizeObserver(report);
-    const mo = new MutationObserver(() => {
-      const el = document.querySelector<HTMLElement>(".tray-mini");
-      if (el) ro.observe(el);
-      report();
-    });
-    mo.observe(document.body, { childList: true, subtree: true });
-    document.addEventListener("visibilitychange", report);
-    report();
-    return () => {
-      ro.disconnect();
-      mo.disconnect();
-      document.removeEventListener("visibilitychange", report);
-    };
-  }, []);
-
   useEffect(() => {
     let live = true;
     let off: (() => void) | undefined;

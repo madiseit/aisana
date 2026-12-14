@@ -6,8 +6,8 @@
   width: 100%;
   box-sizing: border-box;
   font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-  /* DESIGN §11.2 glass tokens */
-  --island-bg: linear-gradient(180deg, rgba(22, 25, 34, 0.72), rgba(12, 14, 20, 0.78));
+  /* DESIGN §11.2 (2026-12-14): a dense surface, no system blur, no CSS blur. */
+  --island-bg: linear-gradient(180deg, rgb(24 27 36 / 0.97), rgb(13 15 21 / 0.98));
   --island-solid: #0c0e14;
   --island-text: #eef1f7;
   --island-muted: #9aa3b5;
@@ -28,7 +28,7 @@
 }
 
 .island-host[data-island-theme="light"] {
-  --island-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(246, 247, 250, 0.90));
+  --island-bg: linear-gradient(180deg, rgb(252 252 254 / 0.97), rgb(242 243 247 / 0.98));
   --island-solid: #f6f7fa;
   --island-divider: rgba(15, 23, 42, 0.08);
   --island-btn-hover: rgba(15, 23, 42, 0.05);
@@ -45,7 +45,7 @@
 /* DESIGN §11.4: Graphite (matte without blur) */
 [data-style="graphite"] .island-host,
 .island-host[data-style="graphite"] {
-  --island-bg: rgba(16, 16, 18, 0.96);
+  --island-bg: rgb(16 16 18 / 0.98);
   --island-solid: #101012;
   --island-text: #f0f0f2;
   --island-muted: #9898a0;
@@ -56,7 +56,7 @@
 }
 [data-style="graphite"] .island-host[data-island-theme="light"],
 .island-host[data-style="graphite"][data-island-theme="light"] {
-  --island-bg: rgba(255, 255, 255, 0.96);
+  --island-bg: rgb(247 247 248 / 0.98);
   --island-solid: #ffffff;
   --island-text: #111114;
   --island-muted: #55555e;
@@ -64,10 +64,6 @@
   --island-border: rgba(15, 23, 42, 0.10);
   --island-divider: rgba(15, 23, 42, 0.08);
   --island-glass-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.15);
-}
-[data-style="graphite"] .island-panel,
-.island-host[data-style="graphite"] .island-panel {
-  backdrop-filter: none;
 }
 [data-style="graphite"] .island-orb-slot.is-capsule::before,
 .island-host[data-style="graphite"] .island-orb-slot.is-capsule::before {
@@ -99,40 +95,9 @@
   --island-glass-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
   --island-accent: var(--accent, #0a7da8);
 }
-[data-style="classic"] .island-panel,
-.island-host[data-style="classic"] .island-panel {
-  backdrop-filter: none;
-}
 [data-style="classic"] .island-orb-slot.is-capsule::before,
 .island-host[data-style="classic"] .island-orb-slot.is-capsule::before {
   display: none;
-}
-
-/* T26.F.3: acrylic variant - the system draws the glass, the page only tints it; the window cut hides the shadow anyway. */
-
-[data-island-glass="acrylic"] .island-host {
-  --island-bg: rgba(24, 24, 30, 0.38);
-}
-
-[data-island-glass="acrylic"] .island-host[data-island-theme="light"] {
-  --island-bg: rgba(248, 248, 250, 0.45);
-}
-
-[data-island-glass="acrylic"] .island-panel {
-  box-shadow: none;
-  border-color: transparent;
-}
-
-/* T60.F: no system acrylic (old Windows 10, «Transparency effects» off): the Moon panel is opaque, the text of the
-   windows below never shows through. Graphite and Classic keep their own surfaces. */
-:root:not([data-style="graphite"]):not([data-style="classic"]) [data-island-glass="solid"] .island-host {
-  --island-bg: rgb(16 16 18 / 0.96);
-}
-:root:not([data-style="graphite"]):not([data-style="classic"]) [data-island-glass="solid"] .island-host[data-island-theme="light"] {
-  --island-bg: rgb(247 247 248 / 0.96);
-}
-:root:not([data-style="graphite"]):not([data-style="classic"]) [data-island-glass="solid"] .island-panel {
-  backdrop-filter: none;
 }
 
 .island-tab-zone {
@@ -194,7 +159,6 @@
   border: 1px solid var(--island-border);
   box-shadow: var(--island-glass-shadow);
   color: var(--island-text);
-  backdrop-filter: blur(28px) saturate(160%);
   transition:
     width var(--dur-slow) var(--ease),
     height var(--dur-slow) var(--ease),

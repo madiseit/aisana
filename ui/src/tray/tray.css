@@ -8,8 +8,8 @@
   flex-direction: column;
   gap: 0;
   font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  background: linear-gradient(180deg, rgba(22, 25, 34, 0.72), rgba(12, 14, 20, 0.78));
-  backdrop-filter: blur(28px) saturate(160%);
+  /* DESIGN 11.2 (2026-12-14): a dense surface, no system blur, no CSS blur. */
+  background: linear-gradient(180deg, rgb(24 27 36 / 0.97), rgb(13 15 21 / 0.98));
   color: #eef1f7;
   border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.09);
@@ -30,7 +30,7 @@
 }
 
 .tray-mini[data-tray-theme="light"] {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(246, 247, 250, 0.90));
+  background: linear-gradient(180deg, rgb(252 252 254 / 0.97), rgb(242 243 247 / 0.98));
   color: #12151c;
   border-color: rgba(15, 23, 42, 0.10);
   box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
@@ -53,8 +53,7 @@
 /* DESIGN §11.4: Graphite (matte without blur) */
 [data-style="graphite"] .tray-mini,
 .tray-mini[data-style="graphite"] {
-  background: rgba(16, 16, 18, 0.96);
-  backdrop-filter: none;
+  background: rgb(16 16 18 / 0.98);
   color: #f0f0f2;
   border-color: rgba(255, 255, 255, 0.09);
   box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.65);
@@ -70,7 +69,7 @@
 }
 [data-style="graphite"] .tray-mini[data-tray-theme="light"],
 .tray-mini[data-style="graphite"][data-tray-theme="light"] {
-  background: rgba(255, 255, 255, 0.96);
+  background: rgb(247 247 248 / 0.98);
   color: #111114;
   border-color: rgba(15, 23, 42, 0.10);
   box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.15);
@@ -89,7 +88,6 @@
 [data-style="classic"] .tray-mini,
 .tray-mini[data-style="classic"] {
   background: #14151a;
-  backdrop-filter: none;
   color: #e8e8ee;
   border-color: #262a32;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
@@ -120,26 +118,6 @@
   --tray-on-accent: #ffffff;
   --tray-btn-bg: #097aa4;
   --tray-vol-fill: #097aa4;
-}
-
-/* T60.F: the surface of the Moon panel in the agent's window (`data-glass` on the root, decka_core::backdrop).
-   backdrop-filter cannot blur the desktop behind a transparent window: either the system acrylic of the window under a
-   tint, or an opaque surface; the text of the windows below never shows through. Graphite and Classic stay as above. */
-:root[data-glass="acrylic"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini {
-  background: rgba(24, 24, 30, 0.38);
-  backdrop-filter: none;
-  border-color: transparent;
-  box-shadow: none;
-}
-:root[data-glass="acrylic"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini[data-tray-theme="light"] {
-  background: rgba(248, 248, 250, 0.45);
-}
-:root[data-glass="solid"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini {
-  background: rgb(16 16 18 / 0.96);
-  backdrop-filter: none;
-}
-:root[data-glass="solid"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini[data-tray-theme="light"] {
-  background: rgb(247 247 248 / 0.96);
 }
 
 .tray-top-row {

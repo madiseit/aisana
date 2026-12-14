@@ -1,19 +1,34 @@
 /// <reference types="node" />
 // Owner 2026-12-08 (replaces T35.1b ~0.8): without blur the island background is opaque, DESIGN §10.1 `--panel`,
-// so the text of the window behind never shows through; only the acrylic variant (system blur) stays tinted.
+// so the text of the window behind never shows through. 2026-12-14: no system acrylic and no blur either (DESIGN §11.2).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("../src/island/island.css", import.meta.url), "utf8");
 
 describe("island panel opacity", () => {
-  it("theme backgrounds use §11.2 glass gradients and backdrop-filter blur", () => {
-    const base = css.split("T26.F.3: acrylic")[0] ?? "";
-    const bgs = [...base.matchAll(/--island-bg:\s*([^;]+);/g)].map((m) => m[1]?.trim());
-    expect(bgs.length).toBe(6);
-    expect(bgs[0]).toContain("linear-gradient");
-    expect(bgs[1]).toContain("linear-gradient");
-    expect(css).toContain("backdrop-filter: blur(28px) saturate(160%)");
+  it("theme backgrounds are the dense §11.2 surfaces of 2026-12-14, no blur at all", () => {
+    const bgs = [...css.matchAll(/--island-bg:\s*([^;]+);/g)].map((m) => m[1]?.trim());
+    expect(bgs).toEqual([
+      "linear-gradient(180deg, rgb(24 27 36 / 0.97), rgb(13 15 21 / 0.98))",
+      "linear-gradient(180deg, rgb(252 252 254 / 0.97), rgb(242 243 247 / 0.98))",
+      "rgb(16 16 18 / 0.98)",
+      "rgb(247 247 248 / 0.98)",
+      "#181b21",
+      "#ffffff",
+    ]);
+    expect(css).not.toMatch(/backdrop-filter\s*:\s*(?!none)/);
+    expect(css).not.toContain("data-island-glass");
+  });
+
+  it("the tray panel has the same surfaces and no blur", () => {
+    const tray = readFileSync(new URL("../src/tray/tray.css", import.meta.url), "utf8");
+    expect(tray).toContain("background: linear-gradient(180deg, rgb(24 27 36 / 0.97), rgb(13 15 21 / 0.98));");
+    expect(tray).toContain("background: linear-gradient(180deg, rgb(252 252 254 / 0.97), rgb(242 243 247 / 0.98));");
+    expect(tray).toContain("background: rgb(16 16 18 / 0.98);");
+    expect(tray).toContain("background: rgb(247 247 248 / 0.98);");
+    expect(tray).not.toContain("backdrop-filter");
+    expect(tray).not.toContain("data-glass");
   });
 
   it("no opacity declaration on a panel-level compact rule", () => {

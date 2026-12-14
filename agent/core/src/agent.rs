@@ -2866,11 +2866,6 @@ impl Agent {
         self.inner.layout.lock().unwrap().clone()
     }
 
-    /// T60.F: `display.windowStyle` alone, cheap enough for the loop of the island (`backdrop::current`).
-    pub fn window_style(&self) -> Option<String> {
-        self.inner.layout.lock().unwrap().display.window_style.clone()
-    }
-
     /// M48: whether the voice assistant is on for the phones (`display.assistant`, absent = on).
     pub fn assistant_on(&self) -> bool {
         self.inner.layout.lock().unwrap().display.assistant_on()
