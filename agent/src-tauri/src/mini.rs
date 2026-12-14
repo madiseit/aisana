@@ -41,6 +41,7 @@ fn create(app: &AppHandle) -> Option<WebviewWindow> {
         overlay::guard(hwnd);
         overlay::set_click_through(hwnd, false);
     });
+    crate::island::keep_frameless(&window);
     Some(window)
 }
 
@@ -84,6 +85,7 @@ fn open(app: &AppHandle, mini: &Arc<Mini>, click: PhysicalPosition<f64>) {
         agent.tray_panel_open(true);
     }
     place(app, &window, click);
+    crate::island::keep_frameless(&window);
     crate::island::set_resting(&window, false);
     crate::island::on_hwnd(&window, overlay::show);
     let (app, mini) = (app.clone(), mini.clone());

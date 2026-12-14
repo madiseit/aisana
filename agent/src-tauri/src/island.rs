@@ -279,8 +279,20 @@ fn create(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         overlay::guard(hwnd);
         overlay::set_click_through(hwnd, true);
     });
+    keep_frameless(&window);
     watch_browser(app, &window);
     Some(window)
+}
+
+/// The island and the tray panel never carry the Windows frame (title «Aisana», minimise / maximise / close), whatever
+/// was done to the window since it was made: they are built with `decorations(false)`, and each time they are shown a frame
+/// that came back is taken off again. 0.90.0 showed one on the tray panel after the acrylic of `set_effects` extended the
+/// DWM frame into the window and a later `SWP_FRAMECHANGED` (click-through, placing) let DWM paint its caption.
+pub fn keep_frameless(window: &tauri::WebviewWindow) {
+    if window.is_decorated().unwrap_or(false) {
+        tracing::warn!("{}: the window had a frame, taken off", window.label());
+        let _ = window.set_decorations(false);
+    }
 }
 
 /// T35.S: all windows share one browser process of WebView2. When it dies (an overlay of another program that is injected
@@ -700,6 +712,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 placed = Some(spot);
             }
             if !shown {
+                keep_frameless(&window);
                 set_resting(&window, false);
                 on_hwnd(&window, |hwnd| {
                     overlay::set_click_through(hwnd, true);
@@ -767,6 +780,19 @@ pub fn on_voice(app: &AppHandle, payload: Option<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn island_and_tray_windows_are_built_frameless_and_get_no_system_backdrop() {
+        for (name, src) in [("island.rs", include_str!("island.rs")), ("mini.rs", include_str!("mini.rs"))] {
+            let src = src.split("#[cfg(test)]").next().unwrap_or_default();
+            assert!(src.contains(".decorations(false)"), "{name}: built without decorations");
+            assert!(src.contains(".shadow(false)"), "{name}: no frame shadow");
+            assert!(src.contains("keep_frameless(&window)"), "{name}: the frame is checked when shown");
+            for banned in [concat!("set_", "effects("), concat!(".effects", "("), concat!("set_decorations(", "true"), concat!("DwmExtendFrame", "IntoClientArea"), concat!("set_", "shadow(true")] {
+                assert!(!src.contains(banned), "{name}: {banned}");
+            }
+        }
+    }
 
     #[test]
     fn window_is_the_panel_plus_its_margin() {
