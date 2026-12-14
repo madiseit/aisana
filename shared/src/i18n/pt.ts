@@ -252,6 +252,7 @@ export const pt: Dictionary = {
   "commands.more_commands.one": "Mais {count} comando",
   "commands.more_commands.other": "Mais {count} comandos",
   "commands.collapse": "Recolher",
+  "commands.slot_app": "programa",
   "commands.my_phrases": "Minhas frases",
   "commands.my_phrases_empty": "Correções do treino vão aparecer aqui",
   "about.formerly": "Antes Decka",

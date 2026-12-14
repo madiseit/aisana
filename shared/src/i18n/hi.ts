@@ -252,6 +252,7 @@ export const hi: Dictionary = {
   "commands.more_commands.one": "{count} और कमांड",
   "commands.more_commands.other": "{count} और कमांड",
   "commands.collapse": "समेटें",
+  "commands.slot_app": "प्रोग्राम",
   "commands.my_phrases": "मेरे वाक्य",
   "commands.my_phrases_empty": "ट्रेनिंग के सुधार यहाँ दिखेंगे",
   "about.formerly": "पहले Decka",

@@ -116,8 +116,9 @@ export function formatPattern(
   lang: string,
   verbs: Record<string, string[]> = {},
   numberToken = "10",
+  appToken?: string,
 ): string {
-  const calc = CALC_NAMES[lang] ?? "Calculator";
+  const calc = appToken ?? CALC_NAMES[lang] ?? "Calculator";
   return pattern
     .replace(/\{v:([a-z_]+)\}/g, (_, group: string) => verbs[group]?.[0] ?? "")
     .replace("{app}", calc)

@@ -623,8 +623,12 @@ pub(crate) fn lang_code(name: &str) -> Option<&'static str> {
     NAMES.iter().find(|(_, names)| names.iter().any(|x| *x == n)).map(|(c, _)| *c)
 }
 
+/// The slot of a program in a pattern; `voice_commands` keeps it as it is (T60.F).
+pub const APP_SLOT: &str = "{app}";
+
 impl Table {
-    /// (tool, phrase) of every command that can be said without filling anything in.
+    /// (tool, phrase) of every command that can be said without filling anything in, or with only a program filled in
+    /// (then the phrase holds `{app}`).
     pub fn examples(&self) -> impl Iterator<Item = (&str, &str)> {
         self.examples.iter().map(|(tool, text)| (tool.as_str(), text.as_str()))
     }
@@ -651,7 +655,10 @@ impl Table {
                 }
             }
             def.patterns = expanded;
-            if let Some(p) = def.patterns.iter().find(|p| !p.contains(['{', '[', '('])) {
+            // T60.F: a command said with a program keeps its slot as the template `{app}` (no sample name is put in).
+            let plain = |p: &&String| !p.contains(['{', '[', '(']);
+            let with_app = |p: &&String| p.contains(APP_SLOT) && !p.replace(APP_SLOT, "").contains(['{', '[', '(']);
+            if let Some(p) = def.patterns.iter().find(plain).or_else(|| def.patterns.iter().find(with_app)) {
                 examples.push((def.tool.clone(), p.clone()));
             }
             if def.tool == "calc" {

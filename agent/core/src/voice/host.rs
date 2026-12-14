@@ -924,11 +924,15 @@ pub struct CommandSample {
 /// The tools that carry the `ai` badge in "What I can do" (`voiceCommandsData.ts`).
 const AI_TOOLS: [&str; 11] = ["ask", "day_brief", "find_on_screen", "guide", "guide_record", "memory_add", "memory_remove", "reply_action", "screen_ask", "text_transform", "ui_act"];
 
+/// A program name that every table's `{app}` slot takes, for checking a phrase with the slot.
+const APP_PROBE: &str = "notepad";
+
 fn command_samples(table: &Table, query: Option<&str>) -> Vec<CommandSample> {
     let query = query.unwrap_or_default().trim().to_lowercase();
     table
         .examples()
-        .filter(|(tool, text)| text.to_lowercase().contains(&query) && matches!(table.matches(text), super::matcher::Match::Hit(ref i) if i.tool == *tool))
+        // A phrase with `{app}` is checked with a program in its place; the window shows the slot, not a name (T60.F).
+        .filter(|(tool, text)| text.to_lowercase().contains(&query) && matches!(table.matches(&text.replace(super::matcher::APP_SLOT, APP_PROBE)), super::matcher::Match::Hit(ref i) if i.tool == *tool))
         .map(|(tool, text)| CommandSample { text: text.to_string(), group: tool.to_string(), path: if AI_TOOLS.contains(&tool) { "ai" } else { "fast" } })
         .collect()
 }
@@ -945,6 +949,20 @@ mod command_sample_tests {
         assert!(all.iter().any(|c| c.path == "ai") && all.iter().any(|c| c.path == "fast"));
         let found = command_samples(&table, Some(" БЛЮТУЗ "));
         assert!(!found.is_empty() && found.iter().all(|c| c.text.to_lowercase().contains("блютуз")), "{found:?}");
+    }
+
+    #[test]
+    fn a_command_with_a_program_keeps_the_app_slot_and_no_sample_name() {
+        for lang in ["ru", "en"] {
+            let table = Table::parse(table_text(lang)).unwrap();
+            let all = command_samples(&table, None);
+            let volume: Vec<_> = all.iter().filter(|c| c.group == "app_volume").collect();
+            assert!(!volume.is_empty() && volume.iter().all(|c| c.text.contains("{app}")), "{lang}: {volume:?}");
+            assert!(all.iter().all(|c| !c.text.to_lowercase().contains("калькулятор") || c.group == "open_system"), "{lang}");
+        }
+        let ru = Table::parse(table_text("ru")).unwrap();
+        let found = command_samples(&ru, Some("громче в"));
+        assert!(found.iter().any(|c| c.text == "громче в {app}"), "{found:?}");
     }
 }
 

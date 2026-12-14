@@ -256,6 +256,7 @@ export const ar: Dictionary = {
   "commands.more_commands.many": "{count} أمرًا إضافيًا",
   "commands.more_commands.other": "{count} أمر إضافي",
   "commands.collapse": "طي",
+  "commands.slot_app": "البرنامج",
   "commands.my_phrases": "عباراتي",
   "commands.my_phrases_empty": "ستظهر تصحيحات التدريب هنا",
   "about.formerly": "سابقاً Decka",

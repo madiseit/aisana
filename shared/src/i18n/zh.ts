@@ -252,6 +252,7 @@ export const zh: Dictionary = {
   "commands.more_commands.one": "另有 {count} 个指令",
   "commands.more_commands.other": "另有 {count} 个指令",
   "commands.collapse": "收起",
+  "commands.slot_app": "程序",
   "commands.my_phrases": "我的常用语",
   "commands.my_phrases_empty": "训练中的纠正将显示在这里",
   "about.formerly": "原名 Decka",

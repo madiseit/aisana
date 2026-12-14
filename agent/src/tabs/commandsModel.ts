@@ -25,12 +25,17 @@ function canonicalArgs(args?: Record<string, unknown>): string {
   return JSON.stringify(ordered);
 }
 
+/** T60.F: the slot of a program as the Commands directory shows it: «{программа}», «{app}» (never a sample name). */
+export function appSlotToken(translate: (key: TranslationKey) => string = t): string {
+  return `{${translate("commands.slot_app")}}`;
+}
+
 /**
  * Formats a single voice pattern for the compact Commands directory,
- * replacing `{n}` with the `{N}` template token.
+ * replacing `{n}` with the `{N}` template token and `{app}` with the localized program slot.
  */
-export function formatCommandPattern(pattern: string, table: Pick<VoiceTable, "lang" | "verbs">): string {
-  return formatPattern(pattern, table.lang, table.verbs, "{N}").replace(/\s+/g, " ").trim();
+export function formatCommandPattern(pattern: string, table: Pick<VoiceTable, "lang" | "verbs">, appToken: string = appSlotToken()): string {
+  return formatPattern(pattern, table.lang, table.verbs, "{N}", appToken).replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -43,6 +48,7 @@ export function buildCommandGroups(
   paths: Record<string, "fast" | "ai"> = {},
   translate: (key: TranslationKey) => string = t,
 ): CommandGroupData[] {
+  const app = appSlotToken(translate);
   return categories
     .map((cat) => {
       const byAction = new Map<string, { tool: string; variants: string[]; seen: Set<string> }>();
@@ -56,7 +62,7 @@ export function buildCommandGroups(
             byAction.set(actionKey, entry);
           }
           for (const raw of intent.patterns) {
-            const text = formatCommandPattern(raw, table);
+            const text = formatCommandPattern(raw, table, app);
             if (!text || entry.seen.has(text)) continue;
             entry.seen.add(text);
             entry.variants.push(text);

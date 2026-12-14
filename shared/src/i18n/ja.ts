@@ -252,6 +252,7 @@ export const ja: Dictionary = {
   "commands.more_commands.one": "他 {count} 件のコマンド",
   "commands.more_commands.other": "他 {count} 件のコマンド",
   "commands.collapse": "折りたたむ",
+  "commands.slot_app": "アプリ",
   "commands.my_phrases": "マイフレーズ",
   "commands.my_phrases_empty": "トレーニングの修正がここに表示されます",
   "about.formerly": "旧名 Decka",

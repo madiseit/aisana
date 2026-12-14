@@ -252,6 +252,7 @@ export const kk: Dictionary = {
   "commands.more_commands.one": "Тағы {count} пәрмен",
   "commands.more_commands.other": "Тағы {count} пәрмен",
   "commands.collapse": "Жию",
+  "commands.slot_app": "бағдарлама",
   "commands.my_phrases": "Менің фразаларым",
   "commands.my_phrases_empty": "Жаттығу түзетулері осында көрінеді",
   "about.formerly": "Бұрын — Decka",

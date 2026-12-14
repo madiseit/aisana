@@ -254,6 +254,7 @@ export const en = {
   "commands.more_commands.one": "{count} more command",
   "commands.more_commands.other": "{count} more commands",
   "commands.collapse": "Collapse",
+  "commands.slot_app": "app",
   "commands.my_phrases": "My phrases",
   "commands.my_phrases_empty": "Corrections from voice training will show up here",
   "about.formerly": "Formerly Decka",

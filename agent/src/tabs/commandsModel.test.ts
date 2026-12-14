@@ -3,6 +3,7 @@ import ru from "../../../shared/voice/ru.json";
 import en from "../../../shared/voice/en.json";
 import { VOICE_HELP_CATEGORIES, type VoiceTable } from "./VoiceHelp";
 import {
+  appSlotToken,
   buildCommandGroups,
   COMMAND_GROUP_COLLAPSE_LIMIT,
   filterCommandGroups,
@@ -99,6 +100,20 @@ describe("commandsModel (DESIGN §10.5 compact view)", () => {
     const setCmd = groups[0]!.commands[1]!;
     expect(setCmd.primary).toBe("яркость на {N}");
     expect(setCmd.variants).toEqual(["яркость на {N}", "установи яркость {N}"]);
+  });
+
+  it("T60.F: shows the program slot as {программа} / {app}, never a sample name, and finds it by that word", () => {
+    const ruWord = (k: string) => (k === "commands.slot_app" ? "программа" : k);
+    expect(formatCommandPattern("громче в {app}", SYNTHETIC_TABLE, appSlotToken(ruWord))).toBe("громче в {программа}");
+    expect(formatCommandPattern("louder in {app}", SYNTHETIC_TABLE, appSlotToken((k) => (k === "commands.slot_app" ? "app" : k)))).toBe("louder in {app}");
+    const groups = buildCommandGroups(ru as VoiceTable, VOICE_HELP_CATEGORIES, {}, ruWord as never);
+    const all = groups.flatMap((g) => g.commands).flatMap((c) => c.variants);
+    expect(all).toContain("громче в {программа}");
+    expect(all.some((v) => /калькулятор/i.test(v) && v.includes("громче"))).toBe(false);
+    const found = filterCommandGroups(groups, "all", "громк").flatMap((g) => g.commands).flatMap((c) => c.variants);
+    expect(found.some((v) => v.includes("{программа}"))).toBe(true);
+    const byWord = filterCommandGroups(groups, "all", "программа").flatMap((g) => g.commands);
+    expect(byWord.length).toBeGreaterThan(0);
   });
 
   it("searches across all synonym variants and supports group filtering", () => {

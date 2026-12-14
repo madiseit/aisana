@@ -258,6 +258,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "commands.more_commands.many": "Ещё {count} команд",
   "commands.more_commands.other": "Ещё {count} команды",
   "commands.collapse": "Свернуть",
+  "commands.slot_app": "программа",
   "commands.my_phrases": "Мои фразы",
   "commands.my_phrases_empty": "Исправления из тренировки появятся здесь",
   "about.formerly": "Раньше — Decka",
