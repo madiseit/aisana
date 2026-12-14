@@ -795,3 +795,12 @@ export interface FaceInfo {
 Только окно ПК (Tauri IPC), телефону не идёт.
 - `voice_speech_delete({ lang: string }): void` — `lang` только из `voice.speechLangs`. Сначала выгружает распознавание, затем удаляет файлы моделей, не нужные другим выбранным языкам (`stt-kkru` общий у ru и kk; whisper — пока его использует хоть один выбранный язык). Программы распознавания (`wake-runtime`, `whisper-runtime`) не трогает. Язык остаётся в `speechLangs`.
 - Статус голоса: поле `speechFiles: Record<lang, number>` — сколько байт освободит удаление; `0` — удалять нечего или файлы нужны другому языку (кнопка неактивна с подсказкой).
+
+### IPC M63 — «Покажи один раз» (DATA_MODEL §21)
+- `show_start()` → `{ ok }`; уже идёт запись → ошибка `"Already recording"`.
+- `show_stop({ name: string 1..40 })` → `{ steps: ShowStep[] }`; запись прекращена, ничего не сохранено.
+- `show_save({ name, steps: ShowStep[] })` → `{ sequenceId }`; шаги — только из последнего `show_stop` (окно может убрать шаги, но не добавить или изменить).
+- `show_cancel()` → `{ ok }`.
+- Событие `show_state { recording: boolean, seconds: number, steps: number }`.
+- `ShowStep = { kind: "launch" | "windows_layout" | "action" | "media_play", label: string, icon?: string }` — только для показа; что выполнять, хранит агент.
+- Голос: «смотри» = `show_start`, «запомни как …» = `show_stop` + карточка, «отмена» = `show_cancel`.
