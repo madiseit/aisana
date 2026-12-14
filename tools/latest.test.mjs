@@ -56,7 +56,7 @@ function fakeBuild({ shell = true } = {}) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   };
-  for (const p of ["package.json", "shared/package.json", "ui/package.json", "client/package.json", "agent/package.json", "agent/src-tauri/tauri.conf.json"]) put(p, '{ "version": "1.2.3" }');
+  for (const p of ["package.json", "shared/package.json", "ui/package.json", "client/package.json", "agent/package.json", "installer/ui/package.json", "agent/src-tauri/tauri.conf.json"]) put(p, '{ "version": "1.2.3" }');
   put("Cargo.toml", '[workspace.package]\nversion = "1.2.3"\n');
   put("client/android/app/build.gradle", 'versionCode 10203\nversionName "1.2.3"\n');
   put("CHANGELOG.md", "# Changelog\n\n## 1.2.3\n\n- New look.\n");

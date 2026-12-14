@@ -10,7 +10,7 @@ import { bump } from "./bump-version.mjs";
 import { nextVersion, readVersions, releaseChangelog, unreleasedBody, versionCode, versionProblems, writeVersions } from "./lib/version-files.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
-const FILES = ["package.json", "shared/package.json", "ui/package.json", "client/package.json", "agent/package.json", "agent/src-tauri/tauri.conf.json", "Cargo.toml", "client/android/app/build.gradle"];
+const FILES = ["package.json", "shared/package.json", "ui/package.json", "client/package.json", "agent/package.json", "installer/ui/package.json", "agent/src-tauri/tauri.conf.json", "Cargo.toml", "client/android/app/build.gradle"];
 const CHANGELOG = "# Changelog\n\n## Unreleased\n\n### Added\n- A new thing.\n\n## 0.1.0\n\n- First release.\n";
 
 /** A temporary copy of the version files with a CHANGELOG. */

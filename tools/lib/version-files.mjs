@@ -9,6 +9,7 @@ const PLACES = [
   ["ui/package.json", "ui/package.json", /("version"\s*:\s*")([^"]+)(")/],
   ["client/package.json", "client/package.json", /("version"\s*:\s*")([^"]+)(")/],
   ["agent/package.json", "agent/package.json", /("version"\s*:\s*")([^"]+)(")/],
+  ["installer/ui/package.json", "installer/ui/package.json", /("version"\s*:\s*")([^"]+)(")/],
   ["agent/src-tauri/tauri.conf.json", "tauri.conf.json", /("version"\s*:\s*")([^"]+)(")/],
   ["Cargo.toml", "Cargo.toml [workspace.package]", /(\[workspace\.package\][^[]*?\nversion\s*=\s*")([^"]+)(")/],
   ["client/android/app/build.gradle", "build.gradle versionName", /(versionName\s+")([^"]+)(")/],
