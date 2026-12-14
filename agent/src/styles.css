@@ -196,12 +196,10 @@
 [data-style="graphite"] .shell-bleed,
 [data-style="graphite"] .shell-noise,
 [data-style="graphite"] .home-hero-ring::before,
-[data-style="graphite"] .settings-empty-icon::before {
+[data-style="graphite"] .settings-empty-icon::before,
+[data-style="graphite"] .settings-page-header.is-scrolled::after,
+[data-style="graphite"] .commands-toolbar.is-scrolled::after {
   display: none;
-}
-[data-style="graphite"] .settings-page-header.is-scrolled {
-  background: var(--bg);
-  backdrop-filter: none;
 }
 
 /* DESIGN §11.4: Classic theme (§10.1 tokens on shared layout) */
@@ -273,16 +271,14 @@
 [data-style="classic"] .shell-bleed,
 [data-style="classic"] .shell-noise,
 [data-style="classic"] .home-hero-ring::before,
-[data-style="classic"] .settings-empty-icon::before {
+[data-style="classic"] .settings-empty-icon::before,
+[data-style="classic"] .settings-page-header.is-scrolled::after,
+[data-style="classic"] .commands-toolbar.is-scrolled::after {
   display: none;
 }
 [data-style="classic"] .sidebar {
   background: var(--bg-window);
   border-inline-end: 1px solid var(--border);
-}
-[data-style="classic"] .settings-page-header.is-scrolled {
-  background: var(--bg);
-  backdrop-filter: none;
 }
 
 * { box-sizing: border-box; }
@@ -330,7 +326,7 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .tab { padding: 9px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: start; font: inherit; cursor: pointer; }
 .tab:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tab.active { background: var(--accent); color: #fff; }
-.content { flex: 1; min-width: 0; background: transparent; position: relative; z-index: 1; }
+.content { flex: 1; min-width: 0; overflow-x: clip; background: transparent; position: relative; z-index: 1; }
 
 /* Sidebar (DESIGN.md 11.1 / 11.2: floats on the background without its own panel) */
 .sidebar {
@@ -667,26 +663,41 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   top: 0;
   z-index: 20;
   background: transparent;
-  border-bottom: 1px solid transparent;
-  padding: var(--sp-3) 48px var(--sp-4);
-  margin: 0 -48px var(--sp-5);
+  padding: var(--sp-3) 0 var(--sp-4);
+  margin: 0 0 var(--sp-5);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
 }
-.settings-page-header.is-scrolled {
-  background: rgb(246 247 250 / .85);
-  backdrop-filter: blur(20px);
-  border-bottom-color: var(--line);
+.settings-page-header.is-scrolled::before,
+.commands-toolbar.is-scrolled::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -100vw;
+  right: -100vw;
+  z-index: -2;
+  pointer-events: none;
+  background-color: var(--bg);
+  background-image: var(--bleed-bg);
+  background-attachment: fixed;
+  border-bottom: 1px solid var(--line);
 }
-[data-window-theme="dark"] .settings-page-header.is-scrolled {
-  background: rgb(7 8 12 / .82);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-window-theme="light"]) .settings-page-header.is-scrolled {
-    background: rgb(7 8 12 / .82);
-  }
+.settings-page-header.is-scrolled::after,
+.commands-toolbar.is-scrolled::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -100vw;
+  right: -100vw;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--noise-opacity);
+  background-attachment: fixed;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 
 .settings-page-header-main {
@@ -3660,19 +3671,9 @@ button.home-now-row:hover .home-now-label {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 32px 12px;
-  margin: 0 -32px 16px;
-  border-bottom: 1px solid var(--line);
+  padding: 10px 0 12px;
+  margin: 0 0 16px;
   background: transparent;
-}
-.commands-toolbar.is-scrolled {
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(20px);
-}
-:root[data-style="graphite"] .commands-toolbar.is-scrolled,
-:root[data-style="classic"] .commands-toolbar.is-scrolled {
-  background: var(--bg);
-  backdrop-filter: none;
 }
 .commands-search-wrap {
   max-width: 360px;
