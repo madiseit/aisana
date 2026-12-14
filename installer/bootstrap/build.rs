@@ -11,16 +11,29 @@ fn main() {
     println!("cargo:rerun-if-changed=stub");
     println!("cargo:rerun-if-changed=../ui/dist");
 
-    let payload = match std::env::var("AISANA_NSIS_PAYLOAD") {
-        Ok(p) if !p.trim().is_empty() => PathBuf::from(p.trim()),
-        _ => fail("AISANA_NSIS_PAYLOAD is not set: give the path of the NSIS installer to embed, e.g. target\\release\\bundle\\nsis\\Aisana_0.82.0_x64-setup.exe"),
+    let given = std::env::var("AISANA_NSIS_PAYLOAD").ok().filter(|p| !p.trim().is_empty());
+    let release = std::env::var("PROFILE").as_deref() == Ok("release");
+    let (payload, stub) = match given {
+        Some(p) => {
+            let p = PathBuf::from(p.trim());
+            (fs::canonicalize(&p).unwrap_or_else(|_| fail(&format!("AISANA_NSIS_PAYLOAD: {} does not exist", p.display()))), false)
+        }
+        // The release build of the shell (`npm run release:agent`) must embed the real installer.
+        None if release => fail("AISANA_NSIS_PAYLOAD is not set: give the path of the NSIS installer to embed, e.g. target\\release\\bundle\\nsis\\Aisana_0.90.0_x64-setup.exe"),
+        // Tests and debug builds: an empty payload, so `cargo test -p aisana-setup` needs no variables.
+        None => {
+            println!("cargo:warning=AISANA_NSIS_PAYLOAD is not set: an empty stub payload is embedded (not for release)");
+            let p = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("stub-payload.exe");
+            fs::write(&p, b"").unwrap_or_else(|e| fail(&format!("could not write the stub payload: {e}")));
+            (p, true)
+        }
     };
-    let payload = fs::canonicalize(&payload).unwrap_or_else(|_| fail(&format!("AISANA_NSIS_PAYLOAD: {} does not exist", payload.display())));
     println!("cargo:rerun-if-changed={}", payload.display());
     println!("cargo:rustc-env=AISANA_PAYLOAD_FILE={}", payload.display());
 
     let bytes = match std::env::var("AISANA_INSTALL_BYTES") {
         Ok(v) => v.trim().parse::<u64>().unwrap_or_else(|_| fail("AISANA_INSTALL_BYTES must be a number of bytes")),
+        Err(_) if stub => 1,
         Err(_) => measure(&payload).unwrap_or_else(|| {
             fail("AISANA_INSTALL_BYTES is not set and the built program is not next to the payload (target\\release\\decka-agent.exe, client\\, ai\\manifest.json)")
         }),
