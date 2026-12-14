@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="ru" data-style="moon" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aisana Phone §13 — Variant B</title>
+  <style>
+    :root {
+      --bg: #07080c;
+      --panel: #11141c;
+      --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+      --surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --text: #eef1f7;
+      --muted: #9aa3b5;
+      --faint: #636c80;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.14);
+      --accent: #7fd8ff;
+      --on-accent: #04121a;
+      --btn-primary: linear-gradient(180deg, #a5e6ff, #62c8f5);
+      --btn-shadow: 0 10px 26px -6px rgba(98, 200, 245, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+      --ok: #4ade80;
+      --danger: #f87171;
+      --bleed:
+        radial-gradient(400px 280px at -10% -5%, rgba(56, 140, 255, 0.22), transparent 62%),
+        radial-gradient(340px 300px at 110% 10%, rgba(139, 92, 246, 0.18), transparent 62%),
+        radial-gradient(380px 260px at 100% 110%, rgba(236, 72, 153, 0.14), transparent 62%);
+      --cat-music-bg: rgba(236, 72, 153, 0.18);
+      --cat-music-fg: #f472b6;
+      --cat-sys-bg: rgba(56, 140, 255, 0.18);
+      --cat-sys-fg: #7fd8ff;
+      --cat-app-bg: rgba(139, 92, 246, 0.20);
+      --cat-app-fg: #c4b5fd;
+      --cat-obs-bg: rgba(248, 113, 113, 0.18);
+      --cat-obs-fg: #fca5a5;
+      --np-grad: linear-gradient(135deg, rgba(251, 146, 60, 0.26), rgba(219, 39, 119, 0.24) 55%, rgba(79, 70, 229, 0.22));
+      --scrim: rgba(4, 5, 8, 0.68);
+      font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f6f7fa;
+      --panel: #ffffff;
+      --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.84));
+      --surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 18px -6px rgba(15, 23, 42, 0.07);
+      --text: #12151c;
+      --muted: #525a6a;
+      --faint: #6c7486;
+      --line: rgba(15, 23, 42, 0.08);
+      --line-strong: rgba(15, 23, 42, 0.15);
+      --accent: #05648a;
+      --on-accent: #ffffff;
+      --btn-primary: linear-gradient(180deg, #0b7aa6, #05648a);
+      --btn-shadow: 0 8px 22px -6px rgba(5, 100, 138, 0.36);
+      --ok: #166534;
+      --danger: #b91c1c;
+      --bleed:
+        radial-gradient(400px 280px at -10% -5%, rgba(56, 140, 255, 0.09), transparent 62%),
+        radial-gradient(340px 300px at 110% 10%, rgba(139, 92, 246, 0.08), transparent 62%),
+        radial-gradient(380px 260px at 100% 110%, rgba(236, 72, 153, 0.06), transparent 62%);
+      --cat-music-bg: rgba(236, 72, 153, 0.12);
+      --cat-music-fg: #be185d;
+      --cat-sys-bg: rgba(56, 140, 255, 0.12);
+      --cat-sys-fg: #0369a1;
+      --cat-app-bg: rgba(139, 92, 246, 0.12);
+      --cat-app-fg: #6d28d9;
+      --cat-obs-bg: rgba(220, 38, 38, 0.11);
+      --cat-obs-fg: #b91c1c;
+      --np-grad: linear-gradient(135deg, rgba(251, 146, 60, 0.22), rgba(219, 39, 119, 0.16) 55%, rgba(79, 70, 229, 0.15));
+      --scrim: rgba(15, 23, 42, 0.32);
+    }
+
+    :root[data-style="graphite"][data-theme="dark"] {
+      --bg: #0b0b0c;
+      --panel: #151517;
+      --surface: rgba(255, 255, 255, 0.04);
+      --surface-shadow: none;
+      --line: rgba(255, 255, 255, 0.08);
+      --btn-primary: #eef1f7;
+      --btn-shadow: 0 8px 20px -8px rgba(255, 255, 255, 0.25);
+      --on-accent: #0b0b0c;
+      --bleed: none;
+      --np-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
+    }
+
+    :root[data-style="graphite"][data-theme="light"] {
+      --bg: #f7f7f8;
+      --panel: #ffffff;
+      --surface: #ffffff;
+      --surface-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+      --line: rgba(15, 23, 42, 0.09);
+      --btn-primary: #12151c;
+      --btn-shadow: 0 8px 18px -8px rgba(15, 23, 42, 0.25);
+      --on-accent: #ffffff;
+      --bleed: none;
+      --np-grad: linear-gradient(135deg, rgba(15, 23, 42, 0.07), rgba(15, 23, 42, 0.02));
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      background-image: var(--bleed);
+      color: var(--text);
+    }
+
+    .phone-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 10px 14px 12px;
+      gap: 10px;
+    }
+
+    /* Top bar: PC name + status + menu (no page dots) */
+    .topbar {
+      height: 48px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .ring-mini {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      flex: none;
+    }
+    .ring-mini i {
+      width: 3px;
+      height: 5px;
+      border-radius: 2px;
+      background: var(--text);
+      display: block;
+    }
+    .host-name {
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .host-state {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot-ok { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+    .dot-off { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
+    .icon-btn {
+      min-width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+
+    /* Wide Now Playing card above grid */
+    .np-banner {
+      flex: none;
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      background: var(--np-grad);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    body.land .np-banner {
+      flex-direction: row;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+    }
+    .np-banner-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .np-cover-sm {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #fb923c, #db2777 60%, #4f46e5);
+      flex: none;
+    }
+    .np-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .np-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .np-artist {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .np-btns {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: none;
+    }
+    .np-mini-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+    .np-mini-btn.is-play {
+      background: var(--btn-primary);
+      color: var(--on-accent);
+      box-shadow: var(--btn-shadow);
+      border-radius: 50%;
+    }
+    .np-bar {
+      width: 100%;
+      height: 3px;
+      border-radius: 2px;
+      background: var(--line-strong);
+      overflow: hidden;
+    }
+    body.land .np-bar {
+      width: 110px;
+      flex: none;
+    }
+    .np-bar i {
+      display: block;
+      width: 62%;
+      height: 100%;
+      background: var(--accent);
+    }
+
+    /* Grid: radius 22, colored icon circles, active gradient tile */
+    .deck-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(5, 1fr);
+      gap: 8px;
+    }
+    body.land .deck-grid {
+      grid-template-columns: repeat(7, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+    }
+    .tile {
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 4px;
+      min-width: 48px;
+      min-height: 48px;
+    }
+    .tile.is-on {
+      border: 0;
+      background: var(--btn-primary);
+      box-shadow: var(--btn-shadow);
+      color: var(--on-accent);
+    }
+    .tile-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+    body.land .tile-badge { width: 30px; height: 30px; }
+    .cat-music .tile-badge { background: var(--cat-music-bg); color: var(--cat-music-fg); }
+    .cat-sys .tile-badge { background: var(--cat-sys-bg); color: var(--cat-sys-fg); }
+    .cat-app .tile-badge { background: var(--cat-app-bg); color: var(--cat-app-fg); }
+    .cat-obs .tile-badge { background: var(--cat-obs-bg); color: var(--cat-obs-fg); }
+    .tile.is-on .tile-badge {
+      background: rgba(255, 255, 255, 0.24);
+      color: var(--on-accent);
+    }
+    .tile-badge svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .tile span.lbl {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tile.is-on span.lbl {
+      color: var(--on-accent);
+      font-weight: 600;
+    }
+
+    /* Bottom pill dock */
+    .dock {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      align-self: center;
+    }
+    .dock-pill {
+      min-height: 48px;
+      padding: 0 18px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .dock-pill.is-active {
+      background: var(--btn-primary);
+      color: var(--on-accent);
+      box-shadow: var(--btn-shadow);
+    }
+
+    /* Fullscreen Pairing & Offline */
+    .full-screen {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+      padding: 12px 6px 6px;
+      gap: 14px;
+    }
+    body.land .full-screen {
+      flex-direction: row;
+      text-align: start;
+      padding: 8px 16px;
+      gap: 24px;
+    }
+    .ring-xl {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      border: 3.5px solid var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex: none;
+    }
+    .ring-xl.is-err { border-color: var(--danger); }
+    .ring-xl i {
+      width: 9px;
+      height: 17px;
+      border-radius: 5px;
+      background: var(--text);
+      display: block;
+    }
+    .big-code {
+      font-family: Consolas, monospace;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: 6px;
+      color: var(--text);
+      padding: 12px 18px;
+      border-radius: 18px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      width: 100%;
+      max-width: 340px;
+    }
+    .btn-primary {
+      min-height: 48px;
+      padding: 0 22px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--btn-primary);
+      box-shadow: var(--btn-shadow);
+      color: var(--on-accent);
+      font: inherit;
+      font-size: 15px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+    .btn-secondary {
+      min-height: 48px;
+      padding: 0 20px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 14.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+    .stack-btns {
+      width: 100%;
+      max-width: 340px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    body.land .stack-btns.is-row {
+      flex-direction: row;
+      max-width: none;
+      width: auto;
+      flex: none;
+    }
+    body.land .stack-btns.is-row .btn-primary,
+    body.land .stack-btns.is-row .btn-secondary {
+      width: auto;
+      white-space: nowrap;
+    }
+
+    /* Bottom sheet menu */
+    .scrim {
+      position: absolute;
+      inset: 0;
+      background: var(--scrim);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 20;
+    }
+    .sheet {
+      width: 100%;
+      max-width: 560px;
+      border-radius: 26px 26px 0 0;
+      background: var(--panel);
+      border-top: 1px solid var(--line-strong);
+      padding: 10px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--line-strong);
+      margin: 0 auto 8px;
+    }
+    .sheet-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--faint);
+      padding: 6px 0 2px;
+    }
+    .sheet-row {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--line);
+      font-size: 14.5px;
+      font-weight: 500;
+    }
+    .sheet-row.is-first { border-top: 0; }
+    .sheet-val { font-size: 13px; color: var(--muted); }
+
+    /* Standalone Now Playing screen */
+    .np-full {
+      width: 100%;
+      max-width: 460px;
+      border-radius: 26px;
+      border: 1px solid var(--line);
+      background: var(--np-grad);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    body.land .np-full {
+      max-width: 660px;
+      flex-direction: row;
+      align-items: center;
+      gap: 22px;
+    }
+    .np-art-lg {
+      width: 112px;
+      height: 112px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #fb923c, #db2777 60%, #4f46e5);
+      margin: 0 auto;
+      flex: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="phone-shell"></div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const screen = q.get("screen") || "grid";
+    const style = q.get("style") || "moon";
+    const theme = q.get("theme") || "dark";
+    const orient = q.get("orient") || "port";
+    document.documentElement.dataset.style = style;
+    document.documentElement.dataset.theme = theme;
+    if (orient === "land") document.body.classList.add("land");
+
+    const topbar = (offline = false) => `
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="ring-mini"><i></i><i></i></span>
+          <div>
+            <div class="host-name">DESKTOP-MAIN</div>
+            <div class="host-state"><span class="${offline ? "dot-off" : "dot-ok"}"></span>${offline ? "Нет связи" : "В сети · Wi-Fi"}</div>
+          </div>
+        </div>
+        <div class="icon-btn" aria-label="Меню">☰</div>
+      </header>`;
+
+    const icon = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+    const icons = {
+      mic: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3",
+      mute: "M11 5L6 9H2v6h4l5 4V5z M23 9l-6 6 M17 9l6 6",
+      rec: "M23 7l-7 5 7 5V7z M1 5h15v14H1z",
+      shot: "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z M12 13a4 4 0 1 0 0 .01",
+      light: "M12 3v1 M12 20v1 M4.2 4.2l.7.7 M19.1 19.1l.7.7 M3 12h1 M20 12h1 M12 8a4 4 0 1 0 0 8",
+      lock: "M5 11h14v10H5z M7 11V7a5 5 0 0 1 10 0v4",
+      term: "M4 17l6-6-6-6 M12 19h8",
+      web: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M2 12h20",
+    };
+
+    const gridView = () => {
+      const tiles = [
+        ["Микрофон", icons.mic, "cat-sys", true],
+        ["Музыка", icons.mute, "cat-music", false],
+        ["Стрим", icons.rec, "cat-obs", false],
+        ["Скриншот", icons.shot, "cat-sys", false],
+        ["Свет", icons.light, "cat-sys", false],
+        ["Блок", icons.lock, "cat-sys", false],
+        ["Терминал", icons.term, "cat-app", false],
+        ["Браузер", icons.web, "cat-app", false],
+      ];
+      const count = orient === "land" ? 14 : 20;
+      let cells = "";
+      for (let i = 0; i < count; i++) {
+        const [lbl, d, cat, on] = tiles[i % tiles.length];
+        cells += `<div class="tile ${cat}${on ? " is-on" : ""}">
+          <div class="tile-badge">${icon(d)}</div>
+          <span class="lbl">${lbl}</span>
+        </div>`;
+      }
+      return `${topbar()}
+        <div class="np-banner">
+          <div class="np-banner-row">
+            <div class="np-cover-sm"></div>
+            <div class="np-meta">
+              <div class="np-title">Midnight City</div>
+              <div class="np-artist">M83</div>
+            </div>
+            <div class="np-btns">
+              <span class="np-mini-btn">⏮</span>
+              <span class="np-mini-btn is-play">⏸</span>
+              <span class="np-mini-btn">⏭</span>
+            </div>
+          </div>
+          <div class="np-bar"><i></i></div>
+        </div>
+        <div class="deck-grid">${cells}</div>
+        <nav class="dock">
+          <span class="dock-pill is-active">Главная</span>
+          <span class="dock-pill">Стрим</span>
+          <span class="dock-pill">Работа</span>
+        </nav>`;
+    };
+
+    const app = document.getElementById("app");
+    if (screen === "grid") {
+      app.innerHTML = gridView();
+    } else if (screen === "menu") {
+      app.innerHTML = `${gridView()}
+        <div class="scrim">
+          <div class="sheet">
+            <div class="handle"></div>
+            <div class="sheet-title">Компьютеры</div>
+            <div class="sheet-row is-first"><span>DESKTOP-MAIN</span><span class="sheet-val">В сети</span></div>
+            <div class="sheet-row"><span>Ноутбук</span><span class="sheet-val">Не в сети</span></div>
+            <div class="sheet-row"><span>Добавить ПК</span><span class="sheet-val">QR / код</span></div>
+            <div class="sheet-title">Оформление</div>
+            <div class="sheet-row is-first"><span>Тема окна ПК</span><span class="sheet-val">${style === "moon" ? "Луна" : "Графит"}</span></div>
+          </div>
+        </div>`;
+    } else if (screen === "pairing") {
+      app.innerHTML = `${topbar(true)}
+        <div class="full-screen">
+          <div class="ring-xl"><i></i><i></i></div>
+          <div style="display:flex;flex-direction:column;gap:8px;align-items:center;flex:1">
+            <h1 style="margin:0;font-size:22px;font-weight:600">Подключи компьютер</h1>
+            <p style="margin:0;font-size:13.5px;color:var(--muted);max-width:300px">Открой Aisana на ПК → «Телефон»</p>
+            <div class="big-code" style="margin-top:8px">482 917</div>
+          </div>
+          <div class="stack-btns">
+            <button class="btn-primary">Сканировать QR</button>
+          </div>
+        </div>`;
+    } else if (screen === "offline") {
+      app.innerHTML = `${topbar(true)}
+        <div class="full-screen">
+          <div class="ring-xl is-err"><i></i><i></i></div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:8px;justify-content:center">
+            <h1 style="margin:0;font-size:22px;font-weight:600">Нет связи с ПК</h1>
+            <p style="margin:0;font-size:13.5px;color:var(--muted);max-width:300px">Проверь, что Aisana запущена на DESKTOP-MAIN в одной сети Wi-Fi.</p>
+          </div>
+          <div class="stack-btns is-row">
+            <button class="btn-primary">Повторить</button>
+            <button class="btn-secondary">Сменить ПК</button>
+          </div>
+        </div>`;
+    } else if (screen === "nowplaying") {
+      app.innerHTML = `${topbar()}
+        <div style="flex:1;display:flex;align-items:center;justify-content:center">
+          <div class="np-full">
+            <div class="np-art-lg"></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:12px">
+              <div>
+                <div style="font-size:19px;font-weight:600">Midnight City</div>
+                <div style="font-size:13.5px;color:var(--muted)">M83 · Hurry Up, We're Dreaming</div>
+              </div>
+              <div class="np-bar" style="width:100%;height:4px"><i></i></div>
+              <div style="display:flex;align-items:center;justify-content:center;gap:12px">
+                <span class="np-mini-btn">⏮</span>
+                <span class="np-mini-btn is-play" style="width:54px;height:54px">⏸</span>
+                <span class="np-mini-btn">⏭</span>
+                <span class="np-mini-btn">🔊</span>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+  </script>
+</body>
+</html>
