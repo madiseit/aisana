@@ -1727,6 +1727,7 @@ export const hi: Dictionary = {
 
   "voice.reply.brightness": "चमक {value}%",
 
+  "voice.reply.volume": "आवाज़ {value}%",
   "voice.reply.no_game_bar": "स्क्रीन रिकॉर्ड करने के लिए Windows सेटिंग्स में Xbox Game Bar चालू करें",
 
   "voice.reply.record_start": "स्क्रीन रिकॉर्ड हो रही है",

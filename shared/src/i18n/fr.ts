@@ -1727,6 +1727,7 @@ export const fr: Dictionary = {
 
   "voice.reply.brightness": "Luminosité {value} %",
 
+  "voice.reply.volume": "Volume {value} %",
   "voice.reply.no_game_bar": "Active la Xbox Game Bar dans les paramètres Windows pour enregistrer l’écran",
 
   "voice.reply.record_start": "Enregistrement de l’écran",

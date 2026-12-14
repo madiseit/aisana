@@ -1775,6 +1775,7 @@ export const ar: Dictionary = {
 
   "voice.reply.brightness": "السطوع {value}%",
 
+  "voice.reply.volume": "مستوى الصوت {value}%",
   "voice.reply.no_game_bar": "لتسجيل الشاشة فعّل Xbox Game Bar في إعدادات Windows",
 
   "voice.reply.record_start": "جارٍ تسجيل الشاشة",

@@ -1727,6 +1727,7 @@ export const zh: Dictionary = {
 
   "voice.reply.brightness": "亮度 {value}%",
 
+  "voice.reply.volume": "音量 {value}%",
   "voice.reply.no_game_bar": "要录制屏幕，请在 Windows 设置中打开 Xbox Game Bar",
 
   "voice.reply.record_start": "正在录制屏幕",

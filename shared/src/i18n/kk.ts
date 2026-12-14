@@ -1734,6 +1734,7 @@ export const kk: Dictionary = {
 
   "voice.reply.brightness": "Жарықтық {value}%",
 
+  "voice.reply.volume": "Дыбыс деңгейі {value}%",
   "voice.reply.no_game_bar": "Экранды жазу үшін Windows параметрлерінде Xbox Game Bar-ды қос",
 
   "voice.reply.record_start": "Экран жазылып жатыр",

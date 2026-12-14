@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use serde_json::json;
 
 use super::addbutton::{body_of, free_cell, new_id};
-use super::tools::{MicOp, ToolCall};
-use crate::model::{Action, ActionsFile, AudioOp, ButtonItem, LayoutFile, LayoutItem, SequenceStep};
+use super::tools::{MicOp, ToolCall, VolumeOp};
+use crate::model::{Action, ActionsFile, AudioOp, ButtonItem, LayoutFile, LayoutItem, MediaOp, SequenceStep};
 
 /// i18n `voice.reply.save_nothing`.
 pub const NOTHING: &str = "Say a command first";
@@ -59,7 +59,7 @@ pub fn label(said: &str) -> String {
 
 /// Whether an action does exactly what this command did.
 fn has_action(call: &ToolCall) -> bool {
-    matches!(call, ToolCall::RunAction { .. } | ToolCall::Ha { .. } | ToolCall::Mic(MicOp::Toggle) | ToolCall::NotesRecord { start: None }) || super::host::tool_action(call).is_ok()
+    matches!(call, ToolCall::RunAction { .. } | ToolCall::Ha { .. } | ToolCall::Mic(MicOp::Toggle) | ToolCall::NotesRecord { start: None } | ToolCall::Volume(VolumeOp::Up | VolumeOp::Down)) || super::host::tool_action(call).is_ok()
 }
 
 pub fn can_save(calls: &[ToolCall]) -> bool {
@@ -73,6 +73,9 @@ fn action_of(call: &ToolCall, name: String) -> Option<Action> {
         ToolCall::Ha { entity_id, service, name } => Action::Ha { name: name.clone(), toggle_var, entity_id: entity_id.clone(), service: *service },
         ToolCall::Mic(MicOp::Toggle) => Action::Audio { name, toggle_var, op: AudioOp::MicToggle },
         ToolCall::NotesRecord { start: None } => Action::NotesRecord { name, toggle_var },
+        // A button keeps the key of Windows (a step of 2), as the buttons of the pult do (T61.2).
+        ToolCall::Volume(VolumeOp::Up) => Action::Media { name, toggle_var, op: MediaOp::VolUp },
+        ToolCall::Volume(VolumeOp::Down) => Action::Media { name, toggle_var, op: MediaOp::VolDown },
         _ => {
             let (mut action, _) = super::host::tool_action(call).ok()?;
             // A program keeps its own name; the rest is named after the button.
@@ -157,9 +160,8 @@ pub fn build(label: &str, calls: &[ToolCall], page_id: &str, actions: &ActionsFi
 mod tests {
     use super::*;
     use crate::config::{default_actions, default_layout};
-    use crate::model::{MediaOp, SystemOp};
+    use crate::model::SystemOp;
     use crate::validate::{validate_actions, validate_layout};
-    use crate::voice::tools::VolumeOp;
 
     fn empty() -> LayoutFile {
         let mut l = default_layout();

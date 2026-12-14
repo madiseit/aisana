@@ -242,8 +242,7 @@ pub fn tool_action(call: &ToolCall) -> Result<(Action, String), String> {
         ToolCall::System(op) => Ok((Action::System { name: "voice".into(), toggle_var: None, op: *op }, String::new())),
         ToolCall::Media(op) => media(*op, ""),
         ToolCall::ShowDesktop => Ok((Action::Hotkey { name: "voice".into(), toggle_var: None, keys: vec!["win".into(), "d".into()] }, String::new())),
-        ToolCall::Volume(VolumeOp::Up) => media(MediaOp::VolUp, ""),
-        ToolCall::Volume(VolumeOp::Down) => media(MediaOp::VolDown, ""),
+        // T61.2: "louder" / "quieter" step by 10 through Core Audio in `Ports::execute`, not by the key (a step of 2).
         ToolCall::Volume(VolumeOp::Mute) => media(MediaOp::Mute, ""),
         ToolCall::Screenshot(area) => {
             let (key, text) = match area {
@@ -2822,9 +2821,15 @@ impl Ports for Inner {
                     .await
                     .map_err(|e| format!("The action did not finish: {e}"))?;
                 }
-                ToolCall::Volume(VolumeOp::Set(v)) => {
-                    let v = *v;
-                    return tokio::task::spawn_blocking(move || crate::audio::set_volume(v).map(|_| winops::volume_text(v)))
+                ToolCall::Volume(op @ (VolumeOp::Set(_) | VolumeOp::Up | VolumeOp::Down)) => {
+                    let op = *op;
+                    return tokio::task::spawn_blocking(move || {
+                        let v = match op {
+                            VolumeOp::Set(v) => v,
+                            _ => winops::voice_step(crate::audio::read_state().volume.ok_or("No audio output")?, op == VolumeOp::Up),
+                        };
+                        crate::audio::set_volume(v).map(|_| winops::volume_text(v))
+                    })
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
                 }
@@ -3849,9 +3854,10 @@ mod tests {
         assert!(matches!(a, Action::Launch { ref program, args: None, .. } if program == "C:\\calc.exe"));
         assert_eq!(text, "Opened Calculator");
         assert!(matches!(tool_action(&ToolCall::System(SystemOp::Lock)).unwrap().0, Action::System { op: SystemOp::Lock, .. }));
-        assert!(matches!(tool_action(&ToolCall::Volume(VolumeOp::Up)).unwrap().0, Action::Media { op: MediaOp::VolUp, .. }));
+        assert!(matches!(tool_action(&ToolCall::Volume(VolumeOp::Mute)).unwrap().0, Action::Media { op: MediaOp::Mute, .. }));
         assert!(matches!(tool_action(&ToolCall::OpenUrl { url: "https://a.b".into() }).unwrap().0, Action::OpenUrl { .. }));
-        for stub in [ToolCall::Volume(VolumeOp::Set(30)), ToolCall::Dictate, ToolCall::WhichMonitor, ToolCall::Timer { minutes: 5, label: None }] {
+        // T61.2: "louder" / "quieter" by voice are not the key VolUp / VolDown any more, they step by 10 in `execute`.
+        for stub in [ToolCall::Volume(VolumeOp::Up), ToolCall::Volume(VolumeOp::Down), ToolCall::Volume(VolumeOp::Set(30)), ToolCall::Dictate, ToolCall::WhichMonitor, ToolCall::Timer { minutes: 5, label: None }] {
             assert!(tool_action(&stub).is_err(), "{stub:?}");
         }
     }

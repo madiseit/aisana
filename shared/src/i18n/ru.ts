@@ -1764,6 +1764,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
 
   "voice.reply.brightness": "Яркость {value}%",
 
+  "voice.reply.volume": "Громкость {value} %",
   "voice.reply.no_game_bar": "Чтобы записывать экран, включи Xbox Game Bar в настройках Windows",
 
   "voice.reply.record_start": "Идёт запись экрана",

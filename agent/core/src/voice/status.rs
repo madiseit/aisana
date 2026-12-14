@@ -515,6 +515,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.unavailable",
     "voice.reply.uptime",
     "voice.reply.version",
+    "voice.reply.volume",
     "voice.reply.weekday_fri",
     "voice.reply.weekday_mon",
     "voice.reply.weekday_sat",

@@ -131,9 +131,18 @@ pub fn timer_set_text(minutes: u32) -> String {
     format!("Timer set for {minutes} min")
 }
 
-/// The reply of a finished volume change.
+/// The reply of a finished volume change, translated by the island (`voice.reply.volume`).
 pub fn volume_text(percent: u8) -> String {
-    format!("Volume {percent}%")
+    super::status::encode(&super::status::Answer { key: "voice.reply.volume", args: [("value".to_string(), percent.to_string())].into(), text: format!("Volume {percent}%") })
+}
+
+/// T61.2: the step of "louder" / "quieter" by voice for the output device, percent. Buttons and the keys keep the step
+/// of Windows.
+pub const VOICE_STEP: u8 = 10;
+
+/// The volume after one voice step from `now`, within 0..=100.
+pub fn voice_step(now: u8, up: bool) -> u8 {
+    if up { now.saturating_add(VOICE_STEP).min(100) } else { now.min(100).saturating_sub(VOICE_STEP) }
 }
 
 #[cfg(windows)]
@@ -573,6 +582,13 @@ mod tests {
         assert_eq!(timer_notice(5, Some("  ")).1, "5 min");
         assert_eq!(timer_notice(25, None).1, "25 min");
         assert_eq!(timer_set_text(5), "Timer set for 5 min");
-        assert_eq!(volume_text(30), "Volume 30%");
+        let (key, args, text) = super::super::status::decode(&volume_text(30)).unwrap();
+        assert_eq!((key, args["value"].as_str(), text.as_str()), ("voice.reply.volume", "30", "Volume 30%"));
+    }
+
+    #[test]
+    fn a_voice_step_is_ten_within_the_bounds() {
+        assert_eq!((voice_step(95, true), voice_step(5, false), voice_step(42, true), voice_step(50, false)), (100, 0, 52, 40));
+        assert_eq!((voice_step(100, true), voice_step(0, false)), (100, 0));
     }
 }

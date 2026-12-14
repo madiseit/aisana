@@ -1727,6 +1727,7 @@ export const ja: Dictionary = {
 
   "voice.reply.brightness": "明るさ {value}%",
 
+  "voice.reply.volume": "音量 {value}%",
   "voice.reply.no_game_bar": "画面を録画するには、Windows の設定で Xbox Game Bar をオンにしてください",
 
   "voice.reply.record_start": "画面を録画しています",

@@ -1738,6 +1738,7 @@ export const en = {
 
   "voice.reply.brightness": "Brightness {value}%",
 
+  "voice.reply.volume": "Volume {value}%",
   "voice.reply.no_game_bar": "Turn on the Xbox Game Bar in Windows settings to record the screen",
 
   "voice.reply.record_start": "Recording the screen",
