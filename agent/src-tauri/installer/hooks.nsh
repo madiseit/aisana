@@ -15,6 +15,10 @@
   ${EndIf}
 !macroend
 
+; T59.3a: shortcuts only on a first install. An update passes `/NS` (Aisana-Setup in update mode, and the built-in
+; updater through `installerArgs`, which also passes `/UPDATE`): the template then neither creates nor restores the
+; desktop and Start menu shortcuts, so one the user removed stays removed.
+
 ; T37.5: the language of the installer is remembered after a silent install (`/S`) too; until now only the pages saved
 ; it, and the first update from the program asked for a language.
 !macro NSIS_HOOK_POSTINSTALL

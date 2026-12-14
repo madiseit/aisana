@@ -48,6 +48,17 @@ pub fn mode(reg: &dyn Registry) -> &'static str {
     }
 }
 
+/// T59.3a: the command line of the silent NSIS installer. An update creates no shortcuts and restores none the user
+/// removed: `/NS` of the Tauri NSIS template (2.12.4) makes `CreateOrUpdate*Shortcut` return early; a shortcut that
+/// already exists is still retargeted by the template.
+pub fn nsis_args(mode: &str) -> &'static [&'static str] {
+    if mode == "update" {
+        &["/S", "/NS"]
+    } else {
+        &["/S"]
+    }
+}
+
 pub fn has_webview2(reg: &dyn Registry) -> bool {
     WEBVIEW2_KEYS.iter().any(|(root, key)| reg.string(*root, key, "pv").is_some_and(|v| !v.is_empty() && v != "0.0.0.0"))
 }
@@ -172,6 +183,15 @@ mod tests {
         let empty = FakeRegistry::default().with(Root::CurrentUser, PRODUCT_KEY, "", " ");
         assert_eq!(mode(&empty), "install", "an empty record is no installation");
         assert_eq!(mode(&FakeRegistry::default().with(Root::CurrentUser, UNINSTALL_KEY, "DisplayVersion", "0.1.0")), "install");
+    }
+
+    #[test]
+    fn an_update_creates_no_shortcuts_a_first_install_does() {
+        assert_eq!(nsis_args("install"), ["/S"]);
+        assert_eq!(nsis_args("update"), ["/S", "/NS"]);
+        let user = FakeRegistry::default().with(Root::CurrentUser, PRODUCT_KEY, "", r"C:\Users\a\AppData\Local\Aisana");
+        assert!(nsis_args(mode(&user)).contains(&"/NS"));
+        assert!(!nsis_args(mode(&FakeRegistry::default())).contains(&"/NS"));
     }
 
     #[test]

@@ -56,8 +56,9 @@ fn setup_start(app: tauri::AppHandle, shell: tauri::State<Shell>) -> Result<(), 
         return Err("The installation is already running".into());
     }
     let (lang, running) = (shell.lang, shell.running.clone());
+    let mode = logic::mode(&sys::WinRegistry);
     std::thread::spawn(move || {
-        let result = setup::install(lang, |pct| {
+        let result = setup::install(lang, mode, |pct| {
             let _ = app.emit("setup_progress", Progress { pct });
         });
         running.store(false, Ordering::SeqCst);

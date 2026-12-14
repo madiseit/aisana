@@ -85,13 +85,14 @@ fn clean_up() {
 }
 
 /// The silent installation; `progress` gets each new percentage. `Ok(())` or the text for `setup_done.error`.
-pub fn install(lang: &str, mut progress: impl FnMut(u8)) -> Result<(), String> {
-    let result = run(lang, &mut progress);
+/// `mode`: `"install"` or `"update"` (`logic::mode`), it decides the shortcuts (`logic::nsis_args`).
+pub fn install(lang: &str, mode: &str, mut progress: impl FnMut(u8)) -> Result<(), String> {
+    let result = run(lang, mode, &mut progress);
     clean_up();
     result
 }
 
-fn run(lang: &str, progress: &mut dyn FnMut(u8)) -> Result<(), String> {
+fn run(lang: &str, mode: &str, progress: &mut dyn FnMut(u8)) -> Result<(), String> {
     let start_failed = |what: &str, e: std::io::Error| {
         log(&format!("{what}: {e}"));
         text(lang, "setup.error_start").to_string()
@@ -106,7 +107,9 @@ fn run(lang: &str, progress: &mut dyn FnMut(u8)) -> Result<(), String> {
     if closed > 0 {
         log(&format!("closed {closed} running process(es) of Aisana"));
     }
-    let mut child: Child = Command::new(&exe).arg("/S").spawn().map_err(|e| start_failed("NSIS did not start", e))?;
+    let args = crate::logic::nsis_args(mode);
+    log(&format!("{mode}: NSIS {}", args.join(" ")));
+    let mut child: Child = Command::new(&exe).args(args).spawn().map_err(|e| start_failed("NSIS did not start", e))?;
     let mut last = None;
     let status: ExitStatus = loop {
         match child.try_wait() {
