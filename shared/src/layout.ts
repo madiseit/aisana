@@ -30,6 +30,7 @@ export interface DisplaySettings {
   language?: LanguageSetting; // M14: interface language, DESIGN.md 6; absent = "auto"
   orientation?: Orientation;  // M14: the phone's orientation, DATA_MODEL.md 3.7; absent = "landscape"
   windowTheme?: WindowTheme;  // DESIGN.md 4.15: "system" | "light" | "dark"; absent = "system"
+  windowStyle?: WindowStyle;  // DESIGN.md 11.4: "moon" | "graphite" | "classic"; absent = "moon"
   assistant?: boolean;        // M48 (DESIGN.md 9.2): the voice assistant on the phone; absent = true; false = no voice key, assistant widget, voice/face sections
   faceGlow?: FaceGlow;        // M48 (DESIGN.md 9.3): glow of the face on the phone 1.2 / 0.5 / 0; absent or unknown = "bright"
 }
@@ -45,6 +46,7 @@ export function resolveFaceGlow(glow?: FaceGlow | string, nightActive = false): 
 }
 
 export type WindowTheme = "system" | "light" | "dark";
+export type WindowStyle = "moon" | "graphite" | "classic";
 export type Orientation = "landscape" | "portrait";
 export type LanguageSetting = "auto" | Language;
 export type KeyFace = "standard" | "full";

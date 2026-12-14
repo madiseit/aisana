@@ -3,6 +3,8 @@ import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting } from
 import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@decka/ui";
 import { applyAccent } from "./accent";
 import { call, listen, onFace } from "./ipc";
+import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
+import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
 
 const HIDDEN: IslandEvent = { mode: "hidden" };
 
@@ -21,6 +23,11 @@ function localized(event: IslandEvent): IslandEvent {
 function forcedTheme(): "light" | "dark" | undefined {
   const v = new URLSearchParams(window.location.search).get("theme");
   return v === "light" || v === "dark" ? v : undefined;
+}
+
+function forcedStyle() {
+  const v = new URLSearchParams(window.location.search).get("style");
+  return v === "moon" || v === "graphite" || v === "classic" ? v : undefined;
 }
 
 /** `?glass=acrylic`: the window carries the system acrylic and the page draws only a light tint (T26.F.3). */
@@ -65,9 +72,20 @@ export default function IslandApp() {
       (l) => {
         applyAccent(l.display.accent);
         setLanguage(l.display.language);
+        applyWindowStyle(forcedStyle() ?? l.display.windowStyle);
       },
-      () => {},
+      () => {
+        applyWindowStyle(forcedStyle());
+      },
     );
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WINDOW_STYLE_STORAGE_KEY) applyWindowStyle(forcedStyle() ?? normalizeWindowStyle(e.newValue));
+      if (e.key === WINDOW_THEME_STORAGE_KEY && !forcedTheme()) {
+        const v = e.newValue;
+        setTheme(v === "light" || v === "dark" ? v : (media.matches ? "light" : "dark"));
+      }
+    };
+    window.addEventListener("storage", onStorage);
     const media = window.matchMedia("(prefers-color-scheme: light)");
     const onTheme = () => setTheme(forcedTheme() ?? (media.matches ? "light" : "dark"));
     media.addEventListener("change", onTheme);
@@ -107,6 +125,7 @@ export default function IslandApp() {
       offLevel?.();
       offFace?.();
       media.removeEventListener("change", onTheme);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 

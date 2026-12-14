@@ -76,8 +76,8 @@ describe("M32 T32.1b Calendar widget & Tray mini-panel", () => {
     );
     expect(darkHtml).toContain('data-tray-theme="dark"');
     expect(darkHtml).toContain("Midnight City");
-    expect(darkHtml).toContain("64%");
-    expect(darkHtml).toContain(">Вкл<");
+    expect(darkHtml).toContain("64");
+    expect(darkHtml).toContain('aria-label="Вкл"');
     expect(darkHtml).toContain("Action 6");
     expect(darkHtml).not.toContain("Action 7");
     expect(darkHtml).toContain("Подключиться");
@@ -87,7 +87,7 @@ describe("M32 T32.1b Calendar widget & Tray mini-panel", () => {
       <TrayMiniPanel theme="light" micMuted={true} favorites={favorites.slice(0, 6)} nextEvent={null} />,
     );
     expect(lightHtml).toContain('data-tray-theme="light"');
-    expect(lightHtml).toContain(">Выкл<");
+    expect(lightHtml).toContain('aria-label="Выкл"');
     expect(lightHtml).toContain("Встреч пока нет");
     setLanguage("en");
   });

@@ -6,6 +6,7 @@ import type { useUpdates } from "../updates";
 import Button from "../ui/Button";
 import Keycaps from "../ui/Keycaps";
 import PhIcon from "../ui/PhIcon";
+import { VOICE_COMMAND_GROUPS } from "./voiceCommandsData";
 
 export interface HomeRecentItem {
   id: string;
@@ -160,17 +161,29 @@ export default function HomeTab({
   const progress = mode === "downloading" ? (downloadRatio ?? face?.progress) : face?.progress;
   const greetingKey = greetingKeyForHour(new Date().getHours());
 
-  const examples = useMemo(() => {
-    const pool = t("voice.home_examples")
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
+  const activeLang = locale() as Language;
+  const { sayRows, totalCommands } = useMemo(() => {
+    const groups = VOICE_COMMAND_GROUPS.filter((g) => g.examples.length > 0);
+    const total = groups.reduce((sum, g) => sum + g.examples.length, 0);
+    const pool = groups.map((g) => {
+      const ex = g.examples[Math.floor(Math.random() * g.examples.length)]!;
+      const phrase = ex.key ? t(ex.key) : (activeLang === "ru" ? ex.ru : ex.en);
+      return { phrase, category: t(`home.cat.${g.id}` as Parameters<typeof t>[0]) };
+    });
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j]!, pool[i]!];
     }
-    return pool.slice(0, 6);
-  }, []);
+    return { sayRows: pool.slice(0, 4), totalCommands: total };
+  }, [activeLang]);
+
+  const dateLabel = useMemo(() => {
+    try {
+      return new Date().toLocaleDateString(activeLang, { weekday: "long", day: "numeric", month: "long" });
+    } catch {
+      return "";
+    }
+  }, [activeLang]);
 
   const hotkey = (voice?.hotkey?.length ? voice.hotkey : ["Ctrl", "Alt", "Space"]).map(
     (k) => k.charAt(0).toUpperCase() + k.slice(1),
@@ -186,10 +199,9 @@ export default function HomeTab({
 
   const firstClient = status?.clients?.[0];
   const phoneTileValue = firstClient
-    ? `${firstClient.name} · ${t("home.tile.phone_online")}`
+    ? t("home.tile.phone_online")
     : t("home.tile.phone_connect");
 
-  const activeLang = locale() as Language;
   const langName = LANGUAGE_NAMES[activeLang] ?? activeLang.toUpperCase();
   const modelName =
     voice?.model === "light"
@@ -203,31 +215,38 @@ export default function HomeTab({
   const voiceTileValue = voice?.model && commandsOnly && voice.state !== "off"
     ? t(voice.accurateStt ? "home.tile.voice_commands_accurate" : "home.tile.voice_commands_light")
     : voice?.model
-    ? `${modelName} · ${langName}`
-    : t(`home.state.${mode === "ready" ? "ready" : mode === "off" ? "off" : mode === "no_mic" ? "no_mic" : "no_model"}`);
+    ? `${langName} · ${modelName}`
+    : mode === "off"
+      ? t("tray.mic_off")
+      : t(`home.state.${mode === "ready" ? "ready" : mode === "no_mic" ? "no_mic" : "no_model"}`);
 
-  const updateTileValue = status?.version
-    ? `${status.version} · ${updates?.status?.available ? t("home.tile.update") : t("home.tile.latest")}`
-    : updates?.status?.available
-      ? t("home.tile.update")
-      : t("home.tile.latest");
+  const userName = status?.userName?.trim() || "";
 
   return (
     <div id="home-page" className="home-page">
-      {/* 1. Greeting + Live 160 px Ring */}
+      {/* 1. Hero: 188 px RingFace with glow + date, greeting, hotkey, primary & outline CTAs */}
       <section className="home-hero">
         <div className="home-hero-ring">
           <RingFace
             state={ringState}
             variant="mini"
             theme={resolvedTheme}
-            size={160}
+            size={188}
             progress={progress}
             level={face?.level}
           />
         </div>
         <div className="home-hero-copy">
-          <h1 className="home-greeting">{t(greetingKey)}</h1>
+          {dateLabel && <div className="home-eyebrow">{dateLabel}</div>}
+          <h1 className="home-greeting">
+            {t(greetingKey)}
+            {userName && (
+              <>
+                {", "}
+                <em className="home-greeting-name">{userName}</em>
+              </>
+            )}
+          </h1>
           <div className="home-state-row">
             {mode === "ready" && (
               <>
@@ -240,33 +259,69 @@ export default function HomeTab({
             {mode === "waking" && <span>{t("home.state.waking")}</span>}
             {mode === "no_mic" && <span>{t("home.state.no_mic")}</span>}
           </div>
-          {mode !== "waking" && mode !== "downloading" && (
-            <Button variant="primary" onClick={onHeroAction}>
-              {mode === "ready" && t("home.cta.talk")}
-              {mode === "off" && t("home.cta.enable")}
-              {mode === "no_model" && t("home.cta.download")}
-              {mode === "no_mic" && t("home.cta.sound")}
+          <div className="home-cta-row">
+            {mode !== "waking" && mode !== "downloading" && (
+              <Button variant="primary" onClick={onHeroAction}>
+                {mode === "ready" && <PhIcon name="microphone" size={16} />}
+                {mode === "ready" && t("home.cta.talk")}
+                {mode === "off" && t("home.cta.enable")}
+                {mode === "no_model" && t("home.cta.download")}
+                {mode === "no_mic" && t("home.cta.sound")}
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => onNavigate?.("commands")}>
+              {t("home.try.all")}
             </Button>
-          )}
+          </div>
         </div>
       </section>
 
-      {/* 2. Try saying (6 chips, non-clickable + All commands) */}
-      <section className="home-card">
-        <div className="home-card-head">
-          <h2 className="home-card-title">{t("home.try.title")}</h2>
-          <Button variant="secondary" onClick={() => onNavigate?.("commands")}>
-            {t("home.try.all")}
-          </Button>
-        </div>
-        <div className="home-chips">
-          {examples.map((ex) => (
-            <span key={ex} className="home-chip">
-              {ex}
-            </span>
-          ))}
-        </div>
-      </section>
+      {/* 2. Two columns 1.55 : 1 — "Try saying" & "Now" */}
+      <div className="home-row">
+        <section className="home-card">
+          <div className="home-card-head">
+            <h2 className="home-card-title">{t("home.try.title")}</h2>
+            <button type="button" className="home-card-link" onClick={() => onNavigate?.("commands")}>
+              {t("home.try.more", { n: totalCommands })} →
+            </button>
+          </div>
+          <div className="home-say-list">
+            {sayRows.map((row) => (
+              <div key={row.phrase} className="home-say-row">
+                <span className="home-say-quote" aria-hidden="true">“</span>
+                <span className="home-say-phrase">{row.phrase}</span>
+                <span className="home-say-cat">{row.category}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="home-card">
+          <div className="home-card-head">
+            <h2 className="home-card-title">{t("home.now.title")}</h2>
+          </div>
+          <div className="home-now-list">
+            <button type="button" className="home-now-row" onClick={() => onNavigate?.("phone")}>
+              <span className={`home-now-dot ${firstClient ? "ok" : "muted"}`} aria-hidden="true" />
+              <span className="home-now-label">{t("home.tile.phone")}</span>
+              <strong className="home-now-val">{phoneTileValue}</strong>
+            </button>
+            <button type="button" className="home-now-row" onClick={() => onNavigate?.("voice")}>
+              <span className="home-now-dot accent" aria-hidden="true" />
+              <span className="home-now-label">{t("home.tile.voice")}</span>
+              <strong className="home-now-val">{voiceTileValue}</strong>
+            </button>
+            <button type="button" className="home-now-row" onClick={() => onNavigate?.("about")}>
+              <span className="home-now-dot violet" aria-hidden="true" />
+              <span className="home-now-label">{t("home.now.version")}</span>
+              <strong className="home-now-val">
+                {status?.version ?? "—"}
+                {updates?.status?.available ? ` · ${t("home.tile.update")}` : ""}
+              </strong>
+            </button>
+          </div>
+        </section>
+      </div>
 
       {/* 3. Recent (up to 5 items from memory) */}
       <section className="home-card">
@@ -274,9 +329,7 @@ export default function HomeTab({
           <h2 className="home-card-title">{t("home.recent.title")}</h2>
         </div>
         {recent.length === 0 ? (
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            {t("home.recent.empty")}
-          </p>
+          <p className="home-recent-empty">{t("home.recent.empty")}</p>
         ) : (
           <ul className="home-recent-list">
             {recent.slice(0, 5).map((item) => (
@@ -292,31 +345,6 @@ export default function HomeTab({
             ))}
           </ul>
         )}
-      </section>
-
-      {/* 4. Three status tiles (88 px height, clickable) */}
-      <section className="home-tiles">
-        <button type="button" className="home-tile" onClick={() => onNavigate?.("phone")}>
-          <div className="home-tile-top">
-            <span>{t("home.tile.phone")}</span>
-            <PhIcon name="device-mobile" size={16} />
-          </div>
-          <div className="home-tile-value">{phoneTileValue}</div>
-        </button>
-        <button type="button" className="home-tile" onClick={() => onNavigate?.("voice")}>
-          <div className="home-tile-top">
-            <span>{t("home.tile.voice")}</span>
-            <PhIcon name="microphone" size={16} />
-          </div>
-          <div className="home-tile-value">{voiceTileValue}</div>
-        </button>
-        <button type="button" className="home-tile" onClick={() => onNavigate?.("about")}>
-          <div className="home-tile-top">
-            <span>{t("home.tile.updates")}</span>
-            <PhIcon name="info" size={16} />
-          </div>
-          <div className="home-tile-value">{updateTileValue}</div>
-        </button>
       </section>
     </div>
   );

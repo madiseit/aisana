@@ -5,20 +5,22 @@
   justify-content: center;
   width: 100%;
   box-sizing: border-box;
-  font-family: "Segoe UI Variable", system-ui, -apple-system, sans-serif;
-  /* DESIGN §10.1 `--panel`: opaque, text of the window behind must not show through (no blur in the css glass). */
-  --island-bg: #181b21;
-  --island-solid: #0e0e12;
-  --island-text: #ffffff;
-  --island-muted: rgba(255, 255, 255, 0.72);
-  --island-border: color-mix(in srgb, var(--island-muted) 14%, transparent);
-  --island-divider: rgba(255, 255, 255, 0.08);
+  font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* DESIGN §11.2 glass tokens */
+  --island-bg: linear-gradient(180deg, rgba(22, 25, 34, 0.72), rgba(12, 14, 20, 0.78));
+  --island-solid: #0c0e14;
+  --island-text: #eef1f7;
+  --island-muted: #9aa3b5;
+  --island-faint: #636b7e;
+  --island-border: rgba(255, 255, 255, 0.10);
+  --island-divider: rgba(255, 255, 255, 0.09);
+  --island-glass-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.09);
   --island-btn-hover: rgba(255, 255, 255, 0.08);
   --island-surface: rgba(255, 255, 255, 0.1);
   --island-surface-hover: rgba(255, 255, 255, 0.18);
-  --island-card: rgba(255, 255, 255, 0.08);
-  /* DESIGN §10.7: the window accent (--accent from styles.css, DESIGN §10.1). */
-  --island-accent: var(--accent, #49C9F4);
+  --island-card: rgba(255, 255, 255, 0.06);
+  /* DESIGN §11.2: the window accent (--accent from styles.css). */
+  --island-accent: var(--accent, #7fd8ff);
   --dur-fast: 120ms;
   --dur: 200ms;
   --dur-slow: 320ms;
@@ -26,15 +28,84 @@
 }
 
 .island-host[data-island-theme="light"] {
+  --island-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(246, 247, 250, 0.90));
+  --island-solid: #f6f7fa;
+  --island-divider: rgba(15, 23, 42, 0.08);
+  --island-btn-hover: rgba(15, 23, 42, 0.05);
+  --island-text: #12151c;
+  --island-muted: #525a6a;
+  --island-faint: #6c7486;
+  --island-border: rgba(15, 23, 42, 0.10);
+  --island-glass-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --island-surface: rgba(15, 23, 42, 0.06);
+  --island-surface-hover: rgba(15, 23, 42, 0.12);
+  --island-card: rgba(15, 23, 42, 0.045);
+}
+
+/* DESIGN §11.4: Graphite (matte without blur) */
+[data-style="graphite"] .island-host,
+.island-host[data-style="graphite"] {
+  --island-bg: rgba(16, 16, 18, 0.96);
+  --island-solid: #101012;
+  --island-text: #f0f0f2;
+  --island-muted: #9898a0;
+  --island-faint: #62626a;
+  --island-border: rgba(255, 255, 255, 0.09);
+  --island-divider: rgba(255, 255, 255, 0.08);
+  --island-glass-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.65);
+}
+[data-style="graphite"] .island-host[data-island-theme="light"],
+.island-host[data-style="graphite"][data-island-theme="light"] {
+  --island-bg: rgba(255, 255, 255, 0.96);
+  --island-solid: #ffffff;
+  --island-text: #111114;
+  --island-muted: #55555e;
+  --island-faint: #70707a;
+  --island-border: rgba(15, 23, 42, 0.10);
+  --island-divider: rgba(15, 23, 42, 0.08);
+  --island-glass-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.15);
+}
+[data-style="graphite"] .island-panel,
+.island-host[data-style="graphite"] .island-panel {
+  backdrop-filter: none;
+}
+[data-style="graphite"] .island-orb-slot.is-capsule::before,
+.island-host[data-style="graphite"] .island-orb-slot.is-capsule::before {
+  display: none;
+}
+
+/* DESIGN §11.4: Classic (§10.1 opaque panel without blur) */
+[data-style="classic"] .island-host,
+.island-host[data-style="classic"] {
+  --island-bg: #181b21;
+  --island-solid: #101216;
+  --island-text: #e8e8ee;
+  --island-muted: #9ca3af;
+  --island-faint: #6b7280;
+  --island-border: #262a32;
+  --island-divider: rgba(255, 255, 255, 0.08);
+  --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --island-accent: var(--accent, #49c9f4);
+}
+[data-style="classic"] .island-host[data-island-theme="light"],
+.island-host[data-style="classic"][data-island-theme="light"] {
   --island-bg: #ffffff;
-  --island-solid: #f8f8fa;
+  --island-solid: #f9fafb;
+  --island-text: #1a1a1f;
+  --island-muted: #5f6672;
+  --island-faint: #6f7682;
+  --island-border: #e3e6ea;
   --island-divider: rgba(0, 0, 0, 0.06);
-  --island-btn-hover: rgba(0, 0, 0, 0.05);
-  --island-text: #111116;
-  --island-muted: rgba(17, 17, 22, 0.78);
-  --island-surface: rgba(0, 0, 0, 0.06);
-  --island-surface-hover: rgba(0, 0, 0, 0.12);
-  --island-card: rgba(17, 17, 22, 0.05);
+  --island-glass-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+  --island-accent: var(--accent, #0a7da8);
+}
+[data-style="classic"] .island-panel,
+.island-host[data-style="classic"] .island-panel {
+  backdrop-filter: none;
+}
+[data-style="classic"] .island-orb-slot.is-capsule::before,
+.island-host[data-style="classic"] .island-orb-slot.is-capsule::before {
+  display: none;
 }
 
 /* T26.F.3: acrylic variant - the system draws the glass, the page only tints it; the window cut hides the shadow anyway. */
@@ -109,10 +180,9 @@
   box-sizing: border-box;
   background: var(--island-bg);
   border: 1px solid var(--island-border);
-  box-shadow: none;
+  box-shadow: var(--island-glass-shadow);
   color: var(--island-text);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  backdrop-filter: blur(28px) saturate(160%);
   transition:
     width var(--dur-slow) var(--ease),
     height var(--dur-slow) var(--ease),
@@ -676,9 +746,70 @@
   overflow: hidden;
 }
 
+.island-expanded.is-solo.is-capsule {
+  width: 420px;
+  height: 76px;
+  border-radius: 38px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0 22px 0 14px;
+  gap: 14px;
+}
+
+.island-orb-slot.is-capsule {
+  width: 48px;
+  height: 48px;
+}
+
+.island-orb-slot.is-capsule::before {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--island-accent) 40%, transparent), transparent 65%);
+  pointer-events: none;
+}
+
+.island-capsule-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.island-capsule-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--island-text);
+  line-height: 1.2;
+}
+
+.island-capsule-lang {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--island-faint);
+}
+
+.island-capsule-wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  margin-inline-start: auto;
+  flex: none;
+}
+
+.island-capsule-wave span {
+  width: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #bfe9ff, var(--island-accent));
+}
+
 .island-expanded.is-content {
-  width: 520px;
+  width: min(560px, calc(100vw - 8px));
   max-height: 360px;
+  padding: 20px 22px 16px;
   display: flex;
   flex-direction: row;
   align-items: flex-start;
@@ -896,8 +1027,8 @@
   align-items: center;
   gap: 6px;
   text-align: left;
-  font-size: 13px;
-  color: var(--island-muted);
+  font-size: 12.5px;
+  color: var(--island-faint);
 }
 
 .island-heard-mic {
@@ -923,13 +1054,19 @@
 .island-reply {
   width: 100%;
   text-align: left;
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 1.4;
-  max-height: calc(1.4em * 8);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  line-height: 1.35;
+  max-height: calc(1.35em * 8);
   overflow-y: auto;
   word-break: break-word;
   color: var(--island-text);
+}
+
+.island-reply-rest {
+  font-weight: 400;
+  color: var(--island-muted);
 }
 
 /* T53.6: the part being read changes softly. */
@@ -1186,8 +1323,11 @@
 
 .island-lang-btn {
   width: auto;
-  padding: 0 8px;
+  height: 28px;
+  padding: 4px 10px;
   gap: 5px;
+  border: 1px solid var(--island-divider);
+  border-radius: 14px;
 }
 
 .island-lang-code {

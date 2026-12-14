@@ -7,11 +7,13 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(new URL("../src/island/island.css", import.meta.url), "utf8");
 
 describe("island panel opacity", () => {
-  it("theme backgrounds are the opaque §10.1 panel colours (acrylic variant excluded), no css blur", () => {
+  it("theme backgrounds use §11.2 glass gradients and backdrop-filter blur", () => {
     const base = css.split("T26.F.3: acrylic")[0] ?? "";
     const bgs = [...base.matchAll(/--island-bg:\s*([^;]+);/g)].map((m) => m[1]?.trim());
-    expect(bgs).toEqual(["#181b21", "#ffffff"]);
-    expect(css).toContain("backdrop-filter: none");
+    expect(bgs.length).toBe(6);
+    expect(bgs[0]).toContain("linear-gradient");
+    expect(bgs[1]).toContain("linear-gradient");
+    expect(css).toContain("backdrop-filter: blur(28px) saturate(160%)");
   });
 
   it("no opacity declaration on a panel-level compact rule", () => {
@@ -23,9 +25,9 @@ describe("island panel opacity", () => {
     }
   });
 
-  it("island panel and tab have no box-shadow, straight top notch, and 0.6 pinned paused opacity (T35.1c)", () => {
-    expect(css).toContain("--island-border: color-mix(in srgb, var(--island-muted) 14%, transparent)");
-    expect(css).toMatch(/\.island-panel\s*\{[^}]*box-shadow:\s*none/s);
+  it("island panel uses §11.2 glass shadow, straight top notch, and 0.6 pinned paused opacity (T35.1c)", () => {
+    expect(css).toContain("--island-border: rgba(255, 255, 255, 0.10)");
+    expect(css).toMatch(/\.island-panel\s*\{[^}]*box-shadow:\s*var\(--island-glass-shadow\)/s);
     expect(css).not.toMatch(/\.island-host\[data-island-theme="light"\]\s+\.island-panel\s*\{[^}]*box-shadow/s);
     expect(css).not.toContain(".island-notch-ear");
     expect(css).toMatch(/\.island-compact\.island-notch\s*\{[^}]*border-top:\s*0;[^}]*border-radius:\s*0 0 20px 20px/s);

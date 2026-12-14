@@ -391,6 +391,9 @@ pub struct DisplaySettings {
     /// DESIGN.md 4.15: theme of the settings window `system` | `light` | `dark`; absent = system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_theme: Option<String>,
+    /// DESIGN.md 11.4: `"moon"` | `"graphite"` | `"classic"`; absent = `"moon"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_style: Option<String>,
     /// M48 (DESIGN.md 9.2): the voice assistant on the phone; absent = true. `false`: no `voice`/`face` sections to phones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assistant: Option<bool>,

@@ -45,6 +45,7 @@ export interface IslandMemoryProcess {
 export interface IslandProps {
   event: IslandEvent;
   theme?: "light" | "dark";
+  windowStyle?: "moon" | "graphite" | "classic";
   colorFrom?: string;
   colorTo?: string;
   /** Preview helper for hover state (normally handled via CSS :hover). */
@@ -321,16 +322,28 @@ export function visibleChips(chips: IslandContextChip[] | undefined, reply: stri
   return (chips ?? []).filter((c) => chipIconKind(c) !== "code" || hasCodeBlock(reply));
 }
 
+/** Splits the first sentence from the rest for §11.3 reply typography. */
+function splitFirstSentence(text: string): [string, string] {
+  const m = /^([\s\S]*?[.!?])(\s+[\s\S]+)$/.exec(text);
+  return m ? [m[1]!, m[2]!] : [text, ""];
+}
+
 /** The answer; while it is read aloud (T53.6) the part that sounds, and a click shows the whole of it. */
 function AnswerText({ text, part, paste }: { text: string; part?: string; paste: boolean }) {
   const [opened, setOpened] = useState<string | null>(null);
   const spoken = opened === text ? undefined : part;
+  const [first, rest] = spoken || paste ? [text, ""] : splitFirstSentence(text);
   return (
     <div className={paste ? "island-reply is-paste" : "island-reply"} onClick={spoken ? () => setOpened(text) : undefined}>
       {spoken ? (
         <div key={spoken} className="island-spoken">
           {spoken}
         </div>
+      ) : rest ? (
+        <>
+          {first}
+          <span className="island-reply-rest">{rest}</span>
+        </>
       ) : (
         text
       )}
@@ -367,6 +380,7 @@ function prefersReducedMotion(): boolean {
 export default function Island({
   event,
   theme = "dark",
+  windowStyle,
   colorFrom = "#22d3ee",
   colorTo = "#d946ef",
   hovered = false,
@@ -609,7 +623,7 @@ export default function Island({
     const clampedHeight = Math.max(6, Math.min(16, barHeight));
     const hasMeter = Boolean(event.playing || event.musicLevel !== undefined);
     return (
-      <div className="island-host" data-island-theme={theme}>
+      <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
         <div
           className={`island-tab-zone pos-${barPosition}`}
           style={{ height: clampedHeight + 8 }}
@@ -669,7 +683,7 @@ export default function Island({
     const playPauseLabel = lyrics?.playing ? t("island.media_pause") : t("island.media_play");
 
     return (
-      <div className="island-host" data-island-theme={theme}>
+      <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
         <div
           className={`island-panel island-compact island-notch${hasTwoLines ? " two-lines" : ""}${wraps ? " wraps" : ""}${hasSong ? " is-lyrics is-song" : ""}${hovered ? " is-hovered" : ""}`}
           style={panelWidth ? ({ "--cw": `${panelWidth}px` } as CSSProperties) : undefined}
@@ -881,7 +895,8 @@ export default function Island({
   const isAgainSpinning = Boolean(voiceActive && (voice?.phase === "thinking" || voice?.phase === "recognizing" || voice?.phase === "loading"));
   const menuOpen = langMenuOpen || langMenuOpenPreview;
 
-  const orbCanvasSize = !isContent || flipping || isPreviewMid ? ORB_SOLO_SIZE : ORB_CONTENT_SIZE;
+  const isListeningCapsule = !isContent && !flipping && !isPreviewMid && voice?.phase === "listening";
+  const orbCanvasSize = isListeningCapsule ? 48 : !isContent || flipping || isPreviewMid ? ORB_SOLO_SIZE : ORB_CONTENT_SIZE;
 
   const easeOutCurve = (p: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3);
   const previewT = isPreviewMid ? previewRatio : 0;
@@ -916,17 +931,17 @@ export default function Island({
   };
 
   return (
-    <div className="island-host" data-island-theme={theme}>
+    <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
       <div
         ref={panelRef}
-        className={`island-panel island-expanded ${isContent ? "is-content" : "is-solo"}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
+        className={`island-panel island-expanded ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
         style={previewPanelStyle}
         role="dialog"
         aria-label={t("orb.aria")}
       >
         <div
           ref={orbSlotRef}
-          className={`island-orb-slot ${isContent ? "is-content" : "is-solo"}`}
+          className={`island-orb-slot ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}`}
         >
           <div
             ref={orbWrapRef}
@@ -947,16 +962,37 @@ export default function Island({
         </div>
 
         {!isContent ? (
-          <>
-            <div className="island-solo-status">{statusLabel}</div>
-            {recording?.active && (
-              <div className="island-rec-pill is-solo" aria-label={t("m30.rec_label")}>
-                <span className="island-rec-dot" aria-hidden="true" />
-                <span>{formatRecTimer(recording.elapsedSec)}</span>
-                {stopRecording}
+          isListeningCapsule ? (
+            <>
+              <div className="island-capsule-copy">
+                <div className="island-capsule-title">{statusLabel}</div>
+                <div className="island-capsule-lang">{LANGUAGE_NAMES[currentLang as Language] ?? currentLang}</div>
               </div>
-            )}
-          </>
+              {recording?.active && (
+                <div className="island-rec-pill is-solo" aria-label={t("m30.rec_label")}>
+                  <span className="island-rec-dot" aria-hidden="true" />
+                  <span>{formatRecTimer(recording.elapsedSec)}</span>
+                  {stopRecording}
+                </div>
+              )}
+              <div className="island-capsule-wave" aria-hidden="true">
+                {[6, 12, 20, 28, 18, 24, 10, 16, 26, 14, 8, 20, 12, 6].map((h, i) => (
+                  <span key={i} style={{ height: `${Math.max(4, Math.round(h * (0.55 + (ringLevel ?? 0.35) * 0.65)))}px` }} />
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="island-solo-status">{statusLabel}</div>
+              {recording?.active && (
+                <div className="island-rec-pill is-solo" aria-label={t("m30.rec_label")}>
+                  <span className="island-rec-dot" aria-hidden="true" />
+                  <span>{formatRecTimer(recording.elapsedSec)}</span>
+                  {stopRecording}
+                </div>
+              )}
+            </>
+          )
         ) : (
           <div
             className={`island-content-col${animateContent ? " is-entering" : ""}`}

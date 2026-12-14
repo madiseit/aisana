@@ -95,7 +95,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
     );
     expect(soloHtml).toContain("island-expanded is-solo");
     expect(soloHtml).toContain("island-orb-slot is-solo");
-    expect(soloHtml).toContain("width:140px;height:140px");
+    expect(soloHtml).toContain("width:48px;height:48px");
     expect(soloHtml).toContain("Слушаю…");
     expect(soloHtml).not.toContain("island-content-col");
 

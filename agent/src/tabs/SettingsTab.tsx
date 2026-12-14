@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { t, type ConfigFile, type DisplaySettings, type LanguageSetting, type LayoutFile, type ValidationIssue, type WindowTheme } from "@decka/shared";
+import { t, type ConfigFile, type DisplaySettings, type LanguageSetting, type LayoutFile, type ValidationIssue, type WindowStyle, type WindowTheme } from "@decka/shared";
 import { applyAccent } from "../accent";
 import { call } from "../ipc";
 import { saveLanguage } from "../language";
 import { applyWindowTheme } from "../windowTheme";
+import { applyWindowStyle, normalizeWindowStyle } from "../windowStyle";
 import { languageSelectOptions } from "./LanguageOptions";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
@@ -110,6 +111,55 @@ export default function SettingsTab() {
               applyWindowTheme(next);
             }}
           />
+        </Row>
+        <Row id="look-window-style" title={t("look.window_style")} className="row-window-style">
+          <div className="window-style-grid" role="radiogroup" aria-label={t("look.window_style")}>
+            {(["moon", "graphite", "classic"] as const).map((styleId) => {
+              const active = normalizeWindowStyle(display?.windowStyle) === styleId;
+              const resolvedDark =
+                display?.windowTheme === "dark" ||
+                (display?.windowTheme !== "light" &&
+                  typeof window !== "undefined" &&
+                  window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+              return (
+                <button
+                  key={styleId}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`window-style-card${active ? " active" : ""}`}
+                  onClick={() => {
+                    const next: WindowStyle = styleId;
+                    updateDisplay({ windowStyle: next });
+                    applyWindowStyle(next);
+                  }}
+                >
+                  <div className={`window-style-thumb is-${styleId}${resolvedDark ? " is-dark" : " is-light"}`} aria-hidden="true">
+                    <div className="wst-side">
+                      <span className="wst-dot" />
+                      <span className="wst-nav active" />
+                      <span className="wst-nav" />
+                      <span className="wst-nav" />
+                    </div>
+                    <div className="wst-main">
+                      <div className="wst-hero">
+                        <span className="wst-ring" />
+                        <div className="wst-lines">
+                          <span className="wst-h" />
+                          <span className="wst-btn" />
+                        </div>
+                      </div>
+                      <div className="wst-cards">
+                        <span className="wst-card" />
+                        <span className="wst-card" />
+                      </div>
+                    </div>
+                  </div>
+                  <span className="window-style-label">{t(`style.${styleId}`)}</span>
+                </button>
+              );
+            })}
+          </div>
         </Row>
         <Row id="section-look-accent" title={t("look.accent")} description={t("look.accent_hint_new")}>
           <ColorPicker

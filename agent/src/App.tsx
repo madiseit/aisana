@@ -6,6 +6,7 @@ import { call, onNavigate } from "./ipc";
 import { requestCatalogItem } from "./editor/pendingCatalog";
 import { LANGUAGE_EVENT } from "./language";
 import { useApplyWindowTheme, WINDOW_THEME_EVENT } from "./windowTheme";
+import { useApplyWindowStyle, WINDOW_STYLE_EVENT } from "./windowStyle";
 import ToastContainer from "./ui/Toast";
 import UpdateBanner from "./tabs/UpdateBanner";
 import { useUpdates } from "./updates";
@@ -130,15 +131,20 @@ export default function App() {
   useApplyLanguage(languageSetting, navigator.language);
   const [windowTheme, setWindowTheme] = useState<WindowTheme | undefined>(undefined);
   useApplyWindowTheme(windowTheme);
+  const [windowStyle, setWindowStyle] = useState<import("@decka/shared").WindowStyle | undefined>(undefined);
+  useApplyWindowStyle(windowStyle);
 
   useEffect(() => {
     const changed = (e: Event) => setLanguageSetting((e as CustomEvent<{ language: LanguageSetting }>).detail.language);
     const themeChanged = (e: Event) => setWindowTheme((e as CustomEvent<{ theme: WindowTheme }>).detail.theme);
+    const styleChanged = (e: Event) => setWindowStyle((e as CustomEvent<{ style: import("@decka/shared").WindowStyle }>).detail.style);
     window.addEventListener(LANGUAGE_EVENT, changed);
     window.addEventListener(WINDOW_THEME_EVENT, themeChanged);
+    window.addEventListener(WINDOW_STYLE_EVENT, styleChanged);
     return () => {
       window.removeEventListener(LANGUAGE_EVENT, changed);
       window.removeEventListener(WINDOW_THEME_EVENT, themeChanged);
+      window.removeEventListener(WINDOW_STYLE_EVENT, styleChanged);
     };
   }, []);
   const refreshAccent = useCallback(() => {
@@ -147,6 +153,7 @@ export default function App() {
         applyAccent(l.display.accent);
         setLanguageSetting(l.display.language);
         setWindowTheme(l.display.windowTheme);
+        setWindowStyle(l.display.windowStyle ?? "moon");
       },
       () => {},
     );
@@ -200,6 +207,8 @@ export default function App() {
 
   return (
     <div className="shell">
+      <div className="shell-bleed" aria-hidden="true" />
+      <div className="shell-noise" aria-hidden="true" />
       <Sidebar
         activePage={getActivePage(tab, section)}
         onNavigate={handleSidebarNavigate}

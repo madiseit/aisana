@@ -341,6 +341,10 @@ if (scene === "deck" || scene === "settings") {
     if (schemeParam === "light" || schemeParam === "dark") {
       fx.layout.display = { ...fx.layout.display, windowTheme: schemeParam };
     }
+    const styleParam = q.get("style");
+    if (styleParam === "moon" || styleParam === "graphite" || styleParam === "classic") {
+      fx.layout.display = { ...fx.layout.display, windowStyle: styleParam };
+    }
     const layout = { version: 1, ...fx.layout };
     const answers: Record<string, unknown> = {
       get_layout: layout,
@@ -724,6 +728,7 @@ if (scene === "deck" || scene === "settings") {
             // answer is still on show (voice/face.rs). Without it the page would draw the yellow joy for good.
             face={(phase as string) === "done" ? { state: "idle" } : undefined}
             theme={themeMode}
+            windowStyle={(q.get("style") as "moon" | "graphite" | "classic" | null) ?? undefined}
             barHeight={q.get("barHeight") ? Number(q.get("barHeight")) : 10}
             barPosition={(q.get("barPos") as "left" | "center" | "right" | null) ?? "center"}
             recording={q.get("rec") === "1" ? { active: true, elapsedSec: 125 } : null}
@@ -1053,6 +1058,7 @@ if (scene === "deck" || scene === "settings") {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100vw", height: "100vh", background: bg }}>
         <TrayMiniPanel
         theme={trayTheme}
+        windowStyle={(q.get("style") as "moon" | "graphite" | "classic" | null) ?? undefined}
         track={{ title: "Midnight City", artist: "M83", art: SAMPLE_ART, playing: true }}
         volume={68}
         muted={false}

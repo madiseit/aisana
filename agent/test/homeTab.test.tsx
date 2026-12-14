@@ -90,7 +90,8 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
     expect(html).toContain("Попробуй сказать");
     expect(html).toContain("Все команды");
     expect(html).toContain("Здесь появятся твои просьбы");
-    expect(html).toContain("Pixel 8");
+    expect(html).toContain("В сети");
+    expect(html).not.toContain("Телефон · В сети");
   });
 
   // T54.4: the tile "Voice" says the mode "commands" and the recognition it uses.
@@ -103,11 +104,22 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
     expect(render({ mode: "ai" })).not.toContain("Только команды");
   });
 
-  it("renders TrayMiniPanel with 44 px ring button and 2-line reply box (§10.7)", () => {
+  it("renders TrayMiniPanel with 36 px ring button and reply box (§11.3)", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(<TrayMiniPanel theme="dark" favorites={[]} />);
     expect(html).toContain("tray-ring-btn");
     expect(html).toContain("tray-reply-box");
-    expect(html).toContain("width:44px");
+    expect(html).toContain("width:36px");
+  });
+
+  it("renders greeting without name when Windows display name is missing or empty (§11.3)", () => {
+    setLanguage("ru");
+    const base = { version: "0.81.1", focusApp: null, listening: null, lanIps: [], clients: [], usb: { enabled: false, adbFound: false, devices: [] }, configDir: "" };
+    const noName = renderToStaticMarkup(<HomeTab theme="dark" initialStatus={base} initialVoice={null} initialFace={{ state: "idle" }} initialRecent={[]} />);
+    expect(noName).not.toContain("home-greeting-name");
+    const emptyName = renderToStaticMarkup(<HomeTab theme="dark" initialStatus={{ ...base, userName: "   " }} initialVoice={null} initialFace={{ state: "idle" }} initialRecent={[]} />);
+    expect(emptyName).not.toContain("home-greeting-name");
+    const withName = renderToStaticMarkup(<HomeTab theme="dark" initialStatus={{ ...base, userName: "Мади" }} initialVoice={null} initialFace={{ state: "idle" }} initialRecent={[]} />);
+    expect(withName).toContain('<em class="home-greeting-name">Мади</em>');
   });
 });

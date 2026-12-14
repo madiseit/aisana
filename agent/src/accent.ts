@@ -1,6 +1,5 @@
 /** The accent of Aisana when no custom color was chosen (`display.accent`). */
-const DEFAULT_ACCENT = "#49c9f4";
-const LEGACY_ACCENT = "#7c5cff";
+const DEFAULT_ACCENTS = new Set(["#49c9f4", "#7fd8ff", "#7c5cff"]);
 
 function relativeLuminance(hex: string): number {
   const clean = hex.replace(/^#/, "");
@@ -14,13 +13,13 @@ function relativeLuminance(hex: string): number {
 }
 
 /**
- * DESIGN §10.1: default accent is `#0A7DA8` (light) / `#49C9F4` (dark) with `--on-accent`.
- * Legacy `#7c5cff` migrates to the default; any custom accent sets `--accent-chosen` and
+ * DESIGN §10.1 / §11.2: default accent is `#0A7DA8` (light) / `#7FD8FF` (dark) with `--on-accent`.
+ * Legacy `#7c5cff` and `#49c9f4` migrate to the default; any custom accent sets `--accent-chosen` and
  * `--on-accent-chosen` by relative luminance (> 0.4 -> `#0b0b0f`, otherwise `#ffffff`).
  */
 export function applyAccent(accent: string | undefined, root: HTMLElement = document.documentElement): void {
   const norm = accent?.trim().toLowerCase();
-  if (!norm || norm === DEFAULT_ACCENT || norm === LEGACY_ACCENT) {
+  if (!norm || DEFAULT_ACCENTS.has(norm)) {
     root.style.removeProperty("--accent-chosen");
     root.style.removeProperty("--on-accent-chosen");
     return;

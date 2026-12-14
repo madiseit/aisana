@@ -228,4 +228,15 @@ describe("key face (M14)", () => {
     (badDisplay.display as { keyFace?: string }).keyFace = "huge";
     expect(validateLayout(badDisplay, actionsDefault as unknown as ActionsFile).map((i) => i.path)).toContain("/display/keyFace");
   });
+
+  test("windowStyle accepts moon, graphite, classic or undefined; rejects others (§11.4)", () => {
+    for (const style of [undefined, "moon", "graphite", "classic"] as const) {
+      const ok = clone();
+      if (style !== undefined) ok.display.windowStyle = style;
+      expect(validateLayout(ok, actionsDefault as unknown as ActionsFile)).toEqual([]);
+    }
+    const bad = clone();
+    (bad.display as { windowStyle?: string }).windowStyle = "neon";
+    expect(validateLayout(bad, actionsDefault as unknown as ActionsFile).map((i) => i.path)).toContain("/display/windowStyle");
+  });
 });

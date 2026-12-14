@@ -6,7 +6,7 @@ import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
-import { Group, PageHeader, Row } from "../ui/SettingsGroup";
+import { Group, PageHeader, Row, SettingsEmpty } from "../ui/SettingsGroup";
 import Switch from "../ui/Switch";
 import { loadNotes, removeNote } from "./m30Ipc";
 
@@ -162,11 +162,7 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
       </div>
 
       {filtered.length === 0 ? (
-        <Group>
-          <div style={{ padding: "20px 16px", fontSize: "var(--font-sm)", color: "var(--muted)" }}>
-            {t("m30.notes_empty")}
-          </div>
-        </Group>
+        <SettingsEmpty icon="notepad">{t("m30.notes_empty")}</SettingsEmpty>
       ) : (
         <div className="notes-split">
           <Group className="notes-list-card">

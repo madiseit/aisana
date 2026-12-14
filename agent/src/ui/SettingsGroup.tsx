@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import PhIcon from "./PhIcon";
 
 export interface PageHeaderProps {
@@ -11,13 +11,32 @@ export interface PageHeaderProps {
 }
 
 export function PageHeader({ icon, title, subtitle, right, className, style }: PageHeaderProps) {
+  const ref = useRef<HTMLElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    const scroller = el?.closest(".content");
+    const onScroll = () => {
+      const y = Math.max(window.scrollY, scroller ? scroller.scrollTop : 0);
+      setScrolled(y > 4);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      scroller?.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
   return (
-    <header className={`settings-page-header${className ? ` ${className}` : ""}`} style={style}>
+    <header ref={ref} className={`settings-page-header${scrolled ? " is-scrolled" : ""}${className ? ` ${className}` : ""}`} style={style}>
       <div className="settings-page-header-main">
         {icon && (
-          <div className="settings-page-header-badge">
+          <span className="settings-page-header-icon" aria-hidden="true">
             <PhIcon name={icon} size={24} color="var(--accent)" />
-          </div>
+          </span>
         )}
         <div className="settings-page-header-text">
           <h2 className="settings-page-title">{title}</h2>
@@ -111,7 +130,9 @@ export function SettingsEmpty({
 }) {
   return (
     <div className={`settings-empty${className ? ` ${className}` : ""}`}>
-      <PhIcon name={icon} size={40} color="var(--muted)" />
+      <div className="settings-empty-icon" aria-hidden="true">
+        <PhIcon name={icon} size={40} color="var(--accent)" />
+      </div>
       <p className="settings-empty-text">{children}</p>
       {action}
     </div>
