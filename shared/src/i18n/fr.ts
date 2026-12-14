@@ -1801,6 +1801,8 @@ export const fr: Dictionary = {
 
   "voice.reply.talk_who_2": "Aisana : j’ouvre des programmes, je gère le son et les fenêtres et je réponds aux questions",
   "voice.reply.mic_on": "Micro activé",
+  "voice.reply.discord_mute": "J’ai basculé le micro dans Discord",
+  "voice.reply.discord_deafen": "J’ai basculé le son dans Discord",
   "voice.reply.help": "Tu peux ouvrir des programmes, régler le son, lancer des minuteurs et poser des questions. La liste complète est à l'écran",
   "voice.reply.no_seek": "Ce lecteur ne permet pas d'avancer dans le morceau",
   "voice.reply.no_player": "Rien ne joue : impossible d'avancer",

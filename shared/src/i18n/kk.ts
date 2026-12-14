@@ -1808,6 +1808,8 @@ export const kk: Dictionary = {
 
   "voice.reply.talk_who_2": "Aisana: бағдарламаларды ашамын, дыбыс пен терезелерді басқарамын, сұрақтарға жауап беремін",
   "voice.reply.mic_on": "Микрофон қосылды",
+  "voice.reply.discord_mute": "Discord-тағы микрофонды ауыстырдым",
+  "voice.reply.discord_deafen": "Discord-тағы дыбысты ауыстырдым",
   "voice.reply.help": "Бағдарламаларды ашуға, дыбысты өзгертуге, таймер қоюға және сұрақ қоюға болады. Толық тізім экранда",
   "voice.reply.no_seek": "Бұл ойнатқыш тректі айналдыра алмайды",
   "voice.reply.no_player": "Айналдыратын ештеңе ойнап тұрған жоқ",

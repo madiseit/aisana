@@ -1801,6 +1801,8 @@ export const pt: Dictionary = {
 
   "voice.reply.talk_who_2": "Aisana: abro programas, controlo o som e as janelas e respondo perguntas",
   "voice.reply.mic_on": "Microfone ligado",
+  "voice.reply.discord_mute": "Alternei o microfone no Discord",
+  "voice.reply.discord_deafen": "Alternei o som no Discord",
   "voice.reply.help": "Você pode abrir programas, mudar o som, criar temporizadores e fazer perguntas. A lista completa está na tela",
   "voice.reply.no_seek": "Este player não consegue avançar a faixa",
   "voice.reply.no_player": "Não há nada tocando para avançar",

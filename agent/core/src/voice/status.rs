@@ -545,6 +545,8 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.theme_decka",
     "voice.reply.mic_off",
     "voice.reply.mic_on",
+    "voice.reply.discord_mute",
+    "voice.reply.discord_deafen",
     "voice.reply.help",
     "voice.reply.setup_button",
     "voice.reply.note_started",

@@ -1849,6 +1849,8 @@ export const ar: Dictionary = {
 
   "voice.reply.talk_who_2": "آيسانا: أفتح البرامج وأتحكم في الصوت والنوافذ وأجيب عن الأسئلة",
   "voice.reply.mic_on": "تم تشغيل الميكروفون",
+  "voice.reply.discord_mute": "بدّلت حالة الميكروفون في Discord",
+  "voice.reply.discord_deafen": "بدّلت حالة الصوت في Discord",
   "voice.reply.help": "يمكنك فتح البرامج وتغيير الصوت وضبط المؤقتات وطرح الأسئلة. القائمة الكاملة على الشاشة",
   "voice.reply.no_seek": "لا يستطيع هذا المشغل تقديم المقطع",
   "voice.reply.no_player": "لا يوجد شيء قيد التشغيل لتقديمه",

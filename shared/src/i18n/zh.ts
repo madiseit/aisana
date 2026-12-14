@@ -1801,6 +1801,8 @@ export const zh: Dictionary = {
 
   "voice.reply.talk_who_2": "艾萨娜：我能打开程序、控制声音和窗口，还能回答问题",
   "voice.reply.mic_on": "麦克风已打开",
+  "voice.reply.discord_mute": "已切换 Discord 的麦克风",
+  "voice.reply.discord_deafen": "已切换 Discord 的声音",
   "voice.reply.help": "你可以打开程序、调节声音、设置计时器和提问。完整列表在屏幕上",
   "voice.reply.no_seek": "此播放器无法快进",
   "voice.reply.no_player": "没有正在播放的内容",

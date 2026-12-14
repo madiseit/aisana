@@ -1838,6 +1838,8 @@ export const ru: Record<Base | ExtraPlural, string> = {
 
   "voice.reply.talk_who_2": "Aisana: открываю программы, управляю звуком и окнами, отвечаю на вопросы",
   "voice.reply.mic_on": "Микрофон включён",
+  "voice.reply.discord_mute": "Переключила микрофон в Discord",
+  "voice.reply.discord_deafen": "Переключила звук в Discord",
   "voice.reply.help": "Можно открывать программы, менять звук, ставить таймеры и задавать вопросы. Весь список на экране",
   "voice.reply.no_seek": "Этот плеер не умеет перематывать",
   "voice.reply.no_player": "Нечего перематывать: ничего не играет",

@@ -332,7 +332,13 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
         hotkey(&["home"])?;
     }
     if let Some(keys) = q.keys() {
-        return hotkey(keys).map(|_| String::new());
+        hotkey(keys)?;
+        // D-54: the state of Discord is not known, so the answer says "toggled", never "off" or "on".
+        return Ok(match q {
+            Quick::Discord(qk::DiscordKey::Mute) => answer("voice.reply.discord_mute", "Toggled the microphone in Discord", &[]),
+            Quick::Discord(qk::DiscordKey::Deafen) => answer("voice.reply.discord_deafen", "Toggled the sound in Discord", &[]),
+            _ => String::new(),
+        });
     }
     match q {
         Quick::Browser(op) => match front.and_then(qk::browser_of) {
@@ -3578,6 +3584,11 @@ mod tests {
         assert_eq!(keys(&quick_ran(Quick::WindowSwitch, None).0), "alt+tab");
         assert_eq!(keys(&quick_ran(Quick::Discord(crate::voice::quick::DiscordKey::Mute), None).0), "ctrl+shift+alt+f9");
         assert_eq!(keys(&quick_ran(Quick::Discord(crate::voice::quick::DiscordKey::Deafen), None).0), "ctrl+shift+alt+f10");
+        // The answer of a toggle whose state is unknown says "toggled", not "off" or "on".
+        for (k, key) in [(crate::voice::quick::DiscordKey::Mute, "voice.reply.discord_mute"), (crate::voice::quick::DiscordKey::Deafen, "voice.reply.discord_deafen")] {
+            let said = quick_ran(Quick::Discord(k), None).1;
+            assert!(said.contains(key) && said.contains("Toggled"), "{said}");
+        }
         assert_eq!(keys(&quick_ran(Quick::Browser(BrowserOp::NewTab), Some("chrome.exe")).0), "ctrl+t");
         assert_eq!(keys(&quick_ran(Quick::Browser(BrowserOp::PrivateWindow), Some("firefox.exe")).0), "ctrl+shift+p");
         let (ran, said) = quick_ran(Quick::Browser(BrowserOp::NewTab), Some("notepad.exe"));

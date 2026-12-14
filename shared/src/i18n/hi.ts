@@ -1801,6 +1801,8 @@ export const hi: Dictionary = {
 
   "voice.reply.talk_who_2": "आइसाना: मैं प्रोग्राम खोलता हूँ, आवाज़ और विंडो संभालता हूँ और सवालों के जवाब देता हूँ",
   "voice.reply.mic_on": "माइक्रोफ़ोन चालू",
+  "voice.reply.discord_mute": "Discord में माइक टॉगल किया",
+  "voice.reply.discord_deafen": "Discord में आवाज़ टॉगल की",
   "voice.reply.help": "आप प्रोग्राम खोल सकते हैं, आवाज़ बदल सकते हैं, टाइमर लगा सकते हैं और सवाल पूछ सकते हैं। पूरी सूची स्क्रीन पर है",
   "voice.reply.no_seek": "यह प्लेयर ट्रैक आगे-पीछे नहीं कर सकता",
   "voice.reply.no_player": "आगे करने के लिए कुछ नहीं चल रहा",

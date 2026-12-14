@@ -1801,6 +1801,8 @@ export const ja: Dictionary = {
 
   "voice.reply.talk_who_2": "アイサナ: アプリを開き、音とウィンドウを操作し、質問に答えます",
   "voice.reply.mic_on": "マイクをオンにしました",
+  "voice.reply.discord_mute": "Discord のマイクを切り替えました",
+  "voice.reply.discord_deafen": "Discord の音声を切り替えました",
   "voice.reply.help": "アプリを開く、音量を変える、タイマーをかける、質問するなどができます。一覧は画面にあります",
   "voice.reply.no_seek": "このプレーヤーは早送りできません",
   "voice.reply.no_player": "早送りできる再生がありません",

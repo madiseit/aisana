@@ -1812,6 +1812,8 @@ export const en = {
 
   "voice.reply.talk_who_2": "Aisana: I open programs, control sound and windows, and answer questions",
   "voice.reply.mic_on": "Microphone on",
+  "voice.reply.discord_mute": "Toggled the microphone in Discord",
+  "voice.reply.discord_deafen": "Toggled the sound in Discord",
   "voice.reply.help": "You can open programs, change the sound, set timers and ask questions. The full list is on the screen",
   "voice.reply.no_seek": "This player cannot wind the track",
   "voice.reply.no_player": "Nothing is playing to wind",

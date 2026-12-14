@@ -1801,6 +1801,8 @@ export const de: Dictionary = {
 
   "voice.reply.talk_who_2": "Aisana: Ich öffne Programme, steuere Ton und Fenster und beantworte Fragen",
   "voice.reply.mic_on": "Mikrofon an",
+  "voice.reply.discord_mute": "Mikrofon in Discord umgeschaltet",
+  "voice.reply.discord_deafen": "Ton in Discord umgeschaltet",
   "voice.reply.help": "Du kannst Programme öffnen, den Ton ändern, Timer stellen und Fragen stellen. Die ganze Liste steht auf dem Bildschirm",
   "voice.reply.no_seek": "Dieser Player kann nicht spulen",
   "voice.reply.no_player": "Es läuft nichts zum Spulen",
