@@ -138,7 +138,7 @@ export default function TrayMiniPanel({
               title={t("home.cta.talk")}
               onClick={onVoiceClick}
             >
-              <RingFace state={effectiveFaceState} variant="mini" theme={theme} size={36} progress={faceProgress} level={faceLevel} />
+              <RingFace state={effectiveFaceState} variant="widget" theme={theme} size={72} ringDiameterPx={31} progress={faceProgress} level={faceLevel} />
             </button>
             <div className="tray-reply-inner">
               <span className="tray-reply-line1 is-muted">{t("tray.voice_off")}</span>
@@ -156,7 +156,7 @@ export default function TrayMiniPanel({
               title={t("home.cta.talk")}
               onClick={onVoiceClick}
             >
-              <RingFace state={effectiveFaceState} variant="mini" theme={theme} size={36} progress={faceProgress} level={faceLevel} />
+              <RingFace state={effectiveFaceState} variant="widget" theme={theme} size={72} ringDiameterPx={31} progress={faceProgress} level={faceLevel} />
             </button>
             <div className="tray-reply-inner">
               <span className="tray-reply-line1" title={shownReply}>
@@ -181,7 +181,7 @@ export default function TrayMiniPanel({
               title={t("home.cta.talk")}
               onClick={onVoiceClick}
             >
-              <RingFace state={effectiveFaceState} variant="mini" theme={theme} size={36} progress={faceProgress} level={faceLevel} />
+              <RingFace state={effectiveFaceState} variant="widget" theme={theme} size={72} ringDiameterPx={31} progress={faceProgress} level={faceLevel} />
             </button>
             <button
               type="button"

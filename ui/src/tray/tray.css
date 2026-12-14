@@ -129,6 +129,9 @@
 }
 
 .tray-ring-btn {
+  width: 36px;
+  height: 36px;
+  overflow: visible;
   padding: 0;
   border: 0;
   background: transparent;
@@ -137,6 +140,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.tray-ring-btn canvas {
+  flex: none;
 }
 
 .tray-reply-box {
