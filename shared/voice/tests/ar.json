@@ -512,5 +512,8 @@
   {"say":"ابدأ الترجمة إلى اليابانية.","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"aisana, توقف عن الترجمة","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"أوقف الترجمة!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"أوقف ترجمة الإملاء.","tool":"dictation_translate","args":{"to":"off"}}
+  {"say":"أوقف ترجمة الإملاء.","tool":"dictation_translate","args":{"to":"off"}},
+  {"say":"aisana, شاهد","tool":"show","args":{"op":"start"}},
+  {"say":"انظر ماذا أفعل!","tool":"show","args":{"op":"start"}},
+  {"say":"راقبني.","tool":"show","args":{"op":"start"}}
 ]

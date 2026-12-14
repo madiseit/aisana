@@ -566,6 +566,7 @@ mod tests {
             memory: vec![],
         weather_place: None,
         guide_running: false,
+        show_recording: false,
         lyrics_open: false,
         speech_interrupted: false,
         full_pages: vec![],

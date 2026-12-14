@@ -512,5 +512,8 @@
   {"say":"commence à traduire en japonais.","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"aisana, arrête de traduire","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"arrête la traduction!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"désactive la traduction de la dictée.","tool":"dictation_translate","args":{"to":"off"}}
+  {"say":"désactive la traduction de la dictée.","tool":"dictation_translate","args":{"to":"off"}},
+  {"say":"aisana, regarde","tool":"show","args":{"op":"start"}},
+  {"say":"regarde ce que je fais!","tool":"show","args":{"op":"start"}},
+  {"say":"regarde bien.","tool":"show","args":{"op":"start"}}
 ]

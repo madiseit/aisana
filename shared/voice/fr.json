@@ -3,6 +3,8 @@
   "wakeForms": ["aisana","isana","eizana","alzani","айсана","айсаны","айсане","айсану","айсаной","ай сана"],
   "then_words": ["et ensuite","et puis","et après","ensuite","puis","et"],
   "fold_words": ["enlève","enlève ça","masque","masque le","cache","cache le","cache ça","réduis","replie"],
+  "show_save": ["retiens sous le nom {name}","enregistre ça sous {name}","retiens comme {name}"],
+  "show_cancel": ["annuler","annule l'enregistrement","ne retiens pas","arrête de regarder"],
   "end_words": ["merci","merci beaucoup","cest tout","ça suffit","stop","arrête","terminé","rien dautre"],
   "yes": [
     "oui",
@@ -1310,6 +1312,7 @@
     {"tool":"dictation_translate","args":{"to":"de"},"patterns":["traduis ma dictée en allemand","traduis la dictée en allemand","commence à traduire en allemand","continue de traduire en allemand"]},
     {"tool":"dictation_translate","args":{"to":"ja"},"patterns":["traduis ma dictée en japonais","traduis la dictée en japonais","commence à traduire en japonais","continue de traduire en japonais"]},
     {"tool":"dictation_translate","args":{"to":"off"},"patterns":["arrête de traduire","arrête la traduction","désactive la traduction de la dictée","coupe la traduction de la dictée"]},
+    {"tool":"show","args":{"op":"start"},"patterns":["regarde","regarde ce que je fais","regarde bien","commence à regarder","je te montre une fois"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["rends muet {app}","coupe le son dans {app}","pas de son dans {app}","désactive le son de {app}","fais taire {app}","volume coupé dans {app}"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["volume de {app} à {n}","mets le volume dans {app} à {n}","son de {app} à {n}","règle {app} au volume {n}","change le volume de {app} à {n}","volume dans {app} {n}"]},
     {"tool":"radio","args":{"op":"wifi_on"},"patterns":["allume le wifi","wifi activé","active le wifi","connecte le réseau sans fil","mets le wifi","rallume le wifi"]},

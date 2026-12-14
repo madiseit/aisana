@@ -146,7 +146,7 @@ pub fn free_cell(page: &Page, cols: i32, rows: i32) -> Option<(i32, i32)> {
 }
 
 /// `^[a-z0-9_-]{1,64}$` from a name, not taken yet.
-pub(super) fn new_id(name: &str, taken: &HashSet<String>) -> String {
+pub(crate) fn new_id(name: &str, taken: &HashSet<String>) -> String {
     let mut slug = String::new();
     for c in name.to_lowercase().chars() {
         if c.is_ascii_alphanumeric() {

@@ -9,6 +9,7 @@ import { makeActionId } from "../editor/addButton";
 import { describeAction } from "../editor/describeAction";
 import ActionForm, { emptyDraft, fromDraft, toDraft, type Draft } from "./actionForm";
 import { PageHeader } from "../ui/SettingsGroup";
+import ShowCard from "./ShowCard";
 
 const NEW = "";
 
@@ -105,6 +106,7 @@ export default function ActionsTab() {
   return (
     <div className="page-container" style={{ maxWidth: 960 }}>
       <PageHeader icon="lightning" title={t("more.actions")} />
+      <ShowCard onSaved={() => void reload().catch((e) => setError(String(e)))} />
       <div className="split">
         <div id="actions-list" className="list-pane">
           <SearchField

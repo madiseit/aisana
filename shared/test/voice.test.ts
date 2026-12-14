@@ -70,6 +70,8 @@ const VALID_TOOLS = new Set([
   "discord",
   // T62.5: the translation of a dictation, tables only.
   "dictation_translate",
+  // T63.1: "show me once", tables only.
+  "show",
 ]);
 
 /** The commands of M52 under tools of M50: their test phrases may be templates (T52.2 asks for three phrases only). */

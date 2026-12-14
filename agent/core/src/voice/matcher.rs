@@ -98,6 +98,11 @@ struct RawTable {
     /// T43.2: what ends a conversation ("thanks", "that is all", "stop").
     #[serde(default)]
     end_words: Vec<String>,
+    /// M63: "remember as {name}" and "cancel", heard only while "show me once" records.
+    #[serde(default)]
+    show_save: Vec<String>,
+    #[serde(default)]
+    show_cancel: Vec<String>,
     /// M51 (DATA_MODEL.md 12.4b): verbs said alike, by group ("turn_on": включи, вруби, поставь). `{v:turn_on}` in a
     /// template is each word of the group.
     #[serde(default)]
@@ -186,6 +191,9 @@ pub struct Table {
     then_words: Vec<Vec<String>>,
     fold_words: Vec<Vec<String>>,
     end_words: Vec<Vec<String>>,
+    /// M63: the words before and after the name, lower case.
+    show_save: Vec<(String, String)>,
+    show_cancel: Vec<Vec<String>>,
     /// M51: the verbs by group, one word each (as tokens).
     verbs: Vec<(String, Vec<String>)>,
     /// M51: what is heard and what was meant, the longest heard first.
@@ -449,7 +457,7 @@ fn is_dangerous_hit(tool: &str, args: &Map<String, Value>) -> bool {
 /// another command ("minimize all windows" holds "minimize window").
 fn is_exact_only(tool: &str, args: &Map<String, Value>) -> bool {
     let op = args.get("op").and_then(Value::as_str);
-    matches!(tool, "mic" | "window" | "help" | "discord" | "dictation_translate") || matches!((tool, op), ("media", Some("seek")) | ("read_aloud", Some("stop")))
+    matches!(tool, "mic" | "window" | "help" | "discord" | "dictation_translate" | "show") || matches!((tool, op), ("media", Some("seek")) | ("read_aloud", Some("stop")))
 }
 
 /// M50 (DATA_MODEL.md 12.5a): the commands of the PC added without the model.
@@ -457,7 +465,7 @@ pub(crate) fn is_m50(tool: &str, args: &Map<String, Value>) -> bool {
     let op = args.get("op").or_else(|| args.get("action")).and_then(Value::as_str).unwrap_or_default();
     matches!(tool, "edit_keys" | "browser" | "brightness" | "screen_record" | "open_system" | "smalltalk")
         // M52 (12.5b).
-        || matches!(tool, "desktop" | "info" | "audio_device" | "app_volume" | "radio" | "alarm" | "stopwatch" | "convert" | "random" | "discord" | "dictation_translate")
+        || matches!(tool, "desktop" | "info" | "audio_device" | "app_volume" | "radio" | "alarm" | "stopwatch" | "convert" | "random" | "discord" | "dictation_translate" | "show")
         || matches!(
             (tool, op),
             ("window", "snap_left" | "snap_right") | ("system", "sign_out")
@@ -734,11 +742,33 @@ impl Table {
             then_words: words(raw.then_words),
             fold_words: words(raw.fold_words),
             end_words: words(raw.end_words),
+            show_save: raw.show_save.iter().filter_map(|p| p.to_lowercase().split_once("{name}").map(|(a, b)| (a.to_string(), b.to_string()))).collect(),
+            show_cancel: words(raw.show_cancel),
         })
     }
 
     pub fn then_words(&self) -> &[Vec<String>] {
         &self.then_words
+    }
+
+    /// M63: the name of "remember as {name}", as it was said.
+    pub fn show_save_name(&self, phrase: &str) -> Option<String> {
+        let edge = |c: char| c.is_whitespace() || ".!?,;:\u{3002}\u{ff01}\u{ff1f}\u{ff0c}\u{3001}\u{060c}\u{0964}\"\u{ab}\u{bb}".contains(c);
+        let said: Vec<char> = phrase.trim_matches(edge).chars().collect();
+        // One lower case character for one character, so that places in both texts are the same.
+        let lower: String = said.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
+        self.show_save.iter().find_map(|(before, after)| {
+            let rest = lower.strip_prefix(before.as_str())?;
+            let name = rest.strip_suffix(after.as_str())?;
+            let (skip, len) = (before.chars().count(), name.chars().count());
+            let name: String = said.get(skip..skip + len)?.iter().collect();
+            let name = name.trim_matches(edge);
+            (!name.is_empty()).then(|| name.chars().take(crate::show::MAX_NAME).collect())
+        })
+    }
+
+    pub fn is_show_cancel(&self, phrase: &str) -> bool {
+        self.only(&self.show_cancel, phrase)
     }
 
     /// Whether the phrase is one of `list` and nothing else but the name of the assistant and polite words.

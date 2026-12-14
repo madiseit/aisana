@@ -512,5 +512,8 @@
   {"say":"日本語への翻訳を始めて.","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"aisana, 翻訳をやめて","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"翻訳を止めて!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"音声入力の翻訳をオフ.","tool":"dictation_translate","args":{"to":"off"}}
+  {"say":"音声入力の翻訳をオフ.","tool":"dictation_translate","args":{"to":"off"}},
+  {"say":"aisana, 見ていて","tool":"show","args":{"op":"start"}},
+  {"say":"よく見て!","tool":"show","args":{"op":"start"}},
+  {"say":"操作を見ていて.","tool":"show","args":{"op":"start"}}
 ]

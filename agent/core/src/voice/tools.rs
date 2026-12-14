@@ -32,7 +32,7 @@ pub const TOOLS: &[&str] = &[
 
 /// T43.1: commands that only the phrase tables make: the model is not offered them, `validate` takes them all the same.
 // M52 (12.5b): the third wave is of the tables too - the window of the model has no room for nine more tools.
-pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord", "dictation_translate"];
+pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord", "dictation_translate", "show"];
 
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_QUERY: usize = 300;
@@ -98,6 +98,8 @@ pub struct Context {
     pub weather_place: Option<String>,
     /// A guide or a recording is running: "next", "back", "stop", "done" mean its controls (T27.5).
     pub guide_running: bool,
+    /// M63: "show me once" records now.
+    pub show_recording: bool,
     /// T43.4: the island shows the words of a song: "hide" said alone folds them.
     pub lyrics_open: bool,
     /// This request cut a spoken answer short (T29.8): "stop" then means only that.
@@ -150,6 +152,15 @@ pub enum VolumeOp {
     Down,
     Mute,
     Set(u8),
+}
+
+/// M63: what "show me once" is told to do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShowOp {
+    Start,
+    /// End the recording and make the card of the button with this name.
+    Save(String),
+    Cancel,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -219,6 +230,8 @@ pub enum ToolCall {
     PasteText { text: String },
     /// T62.5: "translate my dictation into ..." and "stop translating" (`None`).
     DictationTranslate { to: Option<String> },
+    /// M63: "show me once".
+    Show(ShowOp),
     /// `media {op: "play"}` (T29.2): start what is paused.
     MediaPlay,
     /// T29.6: a ready-made button of the catalog on a page (after a yes).
@@ -1279,6 +1292,16 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
             }
             ready(ToolCall::DictationTranslate { to: (to != "off").then(|| to.to_string()) }, false, format!("dictation_translate: {to}"))
         }
+        "show" => {
+            only(args, &["op", "name"])?;
+            let op = match text(args, "op", 10)? {
+                "start" => ShowOp::Start,
+                "save" => ShowOp::Save(text(args, "name", crate::show::MAX_NAME)?.to_string()),
+                "cancel" => ShowOp::Cancel,
+                _ => return Err(reject("unknown op of show")),
+            };
+            ready(ToolCall::Show(op), false, "show me once")
+        }
         "discord" => {
             use super::quick::{DiscordKey, Quick};
             only(args, &["op"])?;
@@ -1473,6 +1496,7 @@ mod tests {
             memory: vec![],
         weather_place: None,
         guide_running: false,
+        show_recording: false,
         lyrics_open: false,
         speech_interrupted: false,
         full_pages: vec![],

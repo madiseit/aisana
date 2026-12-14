@@ -512,5 +512,8 @@
   {"say":"переводи диктовку на японский.","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"aisana, перестань переводить","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"хватит переводить!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"выключи перевод диктовки.","tool":"dictation_translate","args":{"to":"off"}}
+  {"say":"выключи перевод диктовки.","tool":"dictation_translate","args":{"to":"off"}},
+  {"say":"aisana, смотри","tool":"show","args":{"op":"start"}},
+  {"say":"смотри внимательно!","tool":"show","args":{"op":"start"}},
+  {"say":"смотри что я делаю.","tool":"show","args":{"op":"start"}}
 ]

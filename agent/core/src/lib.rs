@@ -41,6 +41,7 @@ pub mod safety;
 pub mod secure;
 pub mod server;
 pub mod shot;
+pub mod show;
 #[cfg(windows)]
 pub mod sta;
 pub mod state;

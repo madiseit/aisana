@@ -110,6 +110,8 @@ export function defaultIconFor(action: Action): string {
       return "lucide:link";
     case "notes_record":
       return "lucide:mic";
+    case "windows_layout":
+      return "lucide:app-window";
     case "ha":
       return action.service === "scene" ? "lucide:star" : "lucide:zap";
     case "media":

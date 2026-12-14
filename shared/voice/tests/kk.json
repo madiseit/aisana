@@ -512,5 +512,8 @@
   {"say":"диктовканы жапон тіліне аудар.","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"aisana, аударуды тоқтат","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"аударуды доғар!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"диктовка аудармасын өшір.","tool":"dictation_translate","args":{"to":"off"}}
+  {"say":"диктовка аудармасын өшір.","tool":"dictation_translate","args":{"to":"off"}},
+  {"say":"aisana, қарап тұр","tool":"show","args":{"op":"start"}},
+  {"say":"мұқият қара!","tool":"show","args":{"op":"start"}},
+  {"say":"не істегенімді қара.","tool":"show","args":{"op":"start"}}
 ]

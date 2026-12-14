@@ -3,6 +3,8 @@
   "wakeForms": ["aisana","isana","eizana","alzani","айсана","айсаны","айсане","айсану","айсаной","ай сана"],
   "then_words": ["und dann","und danach","und anschließend","anschließend","danach","dann","und"],
   "fold_words": ["weg damit","ausblenden","blende aus","blende es aus","verstecke","versteck es","verbergen","verberge es","einklappen","klapp ein","minimieren","minimier es"],
+  "show_save": ["merk dir das als {name}","speichere das als {name}","merke als {name}"],
+  "show_cancel": ["abbrechen","aufnahme abbrechen","nicht merken","schau nicht mehr zu"],
   "end_words": ["danke","vielen dank","das wars","das ist alles","genug","es reicht","stopp","stop","fertig"],
   "yes": [
     "ja",
@@ -1323,6 +1325,7 @@
     {"tool":"dictation_translate","args":{"to":"de"},"patterns":["übersetze mein diktat auf deutsch","übersetze das diktat auf deutsch","ab jetzt auf deutsch übersetzen","fang an auf deutsch zu übersetzen"]},
     {"tool":"dictation_translate","args":{"to":"ja"},"patterns":["übersetze mein diktat auf japanisch","übersetze das diktat auf japanisch","ab jetzt auf japanisch übersetzen","fang an auf japanisch zu übersetzen"]},
     {"tool":"dictation_translate","args":{"to":"off"},"patterns":["hör auf zu übersetzen","übersetzung ausschalten","diktatübersetzung aus","beende die übersetzung"]},
+    {"tool":"show","args":{"op":"start"},"patterns":["schau zu","sieh mir zu","schau was ich mache","fang an zuzuschauen","ich zeige es einmal"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["stumm in {app}","ton in {app} ausschalten","schalte {app} stumm","kein ton von {app}","lautstärke in {app} aus","bring {app} zum schweigen"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["lautstärke in {app} auf {n}","setze die lautstärke in {app} auf {n}","ton in {app} auf {n}","stelle {app} auf lautstärke {n}","ändere die lautstärke in {app} auf {n}","{app} lautstärke {n}"]},
     {"tool":"radio","args":{"op":"wifi_on"},"patterns":["wlan einschalten","wlan an","schalte das wlan ein","wlan aktivieren","drahtlosnetz einschalten","mach das wlan an"]},

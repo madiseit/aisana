@@ -145,6 +145,14 @@ impl ActionRunner for WindowsRunner {
                 let mapped: Option<Vec<_>> = names.iter().map(|n| keys::map_key(n)).collect();
                 self.send_keys(keyboard::Keys::Hotkey(mapped.ok_or("unknown key name")?))
             }
+            // A program that did not show its window is skipped: the rest is still put in place.
+            Action::WindowsLayout { windows, .. } => {
+                let missing = crate::voice::winops::apply_layout(windows);
+                if missing > 0 {
+                    tracing::warn!("windows_layout: {missing} windows not found");
+                }
+                Ok(())
+            }
             Action::Audio { op, .. } => crate::audio::toggle(*op),
             Action::Screenshot { area, .. } => crate::shot::take(*area),
             Action::Http { method, url, body, headers, .. } => {

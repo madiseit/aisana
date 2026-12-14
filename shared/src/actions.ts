@@ -21,7 +21,11 @@ export type Action =
   | (ActionBase & { type: "screenshot"; area: ShotArea })                                       // M29: to the clipboard and a file
   | (ActionBase & { type: "http"; method: HttpMethod; url: string; body?: string; headers?: Record<string, string> }) // M29: webhook; http:// only to the local network
   | (ActionBase & { type: "notes_record" })                                                     // M30: starts a meeting note or stops the running one
-  | (ActionBase & { type: "ha"; entityId: string; service: HaService });                        // M30: Home Assistant
+  | (ActionBase & { type: "ha"; entityId: string; service: HaService })                         // M30: Home Assistant
+  | (ActionBase & { type: "windows_layout"; windows: WindowSpec[] });                           // M63: puts windows where they were
+
+/** One window of a `windows_layout` (DATA_MODEL.md 21): `rect` = [x, y, w, h] as shares of the work area of the monitor. */
+export interface WindowSpec { exe: string; monitor: number; rect: [number, number, number, number]; state: "normal" | "maximized"; }
 
 /** `lock`, `sleep`; M17 (DATA_MODEL.md 10.8): the rest. */
 export type SystemOp =

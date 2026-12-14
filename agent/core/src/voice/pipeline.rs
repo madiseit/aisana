@@ -158,6 +158,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::Guide { .. } | ToolCall::GuideRecord { .. } | ToolCall::GuideControl { .. } => plain("voice.did.guide"),
         ToolCall::Ask { .. } | ToolCall::Calc { .. } | ToolCall::Status { .. } | ToolCall::Calendar { .. } => plain("voice.did.question"),
         ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } | ToolCall::DictationTranslate { .. } => plain("voice.did.text"),
+        ToolCall::Show(_) => plain("voice.did.button"),
         ToolCall::Quick(q) => {
             use crate::voice::quick::Quick;
             match q {
@@ -1076,6 +1077,16 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             // T29.8: "stop" said over a spoken answer: the answer is silent already, nothing else is stopped.
             if env.ctx.speech_interrupted && env.table.guide_control(&text) == Some("stop") {
                 return finish_key(s, Phase::Done(msg::DONE.into()), ReplyKey::plain(key::DONE));
+            }
+            // M63: while "show me once" records, "remember as ..." and "cancel" end it, before anything else.
+            if env.ctx.show_recording {
+                let args = match env.table.show_save_name(&text) {
+                    Some(name) => Some(serde_json::json!({ "op": "save", "name": name })),
+                    None => env.table.is_show_cancel(&text).then(|| serde_json::json!({ "op": "cancel" })),
+                };
+                if let Some(args) = args {
+                    return resolve(s, &RawCall { tool: "show".into(), args }, now_ms, env, false);
+                }
             }
             // During a guide the words "next", "back", "stop", "done" are its controls, before anything else (T27.5).
             if env.ctx.guide_running {

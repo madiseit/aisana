@@ -28,7 +28,11 @@
       "if": { "properties": { "method": { "const": "GET" } } }, "then": { "not": { "required": ["body"] } } } ] },
     "NotesRecord": { "allOf": [ { "$ref": "#/$defs/Base" }, { "properties": { "type": { "const": "notes_record" } } } ] },
     "Ha": { "allOf": [ { "$ref": "#/$defs/Base" }, { "required": ["entityId","service"], "properties": { "type": { "const": "ha" }, "entityId": { "type": "string", "maxLength": 61, "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" }, "service": { "enum": ["toggle","turn_on","turn_off","scene"] } } } ] },
-    "Action": { "oneOf": [ { "$ref": "#/$defs/Hotkey" }, { "$ref": "#/$defs/Media" }, { "$ref": "#/$defs/Launch" }, { "$ref": "#/$defs/OpenUrl" }, { "$ref": "#/$defs/System" }, { "$ref": "#/$defs/Audio" }, { "$ref": "#/$defs/Obs" }, { "$ref": "#/$defs/Twitch" }, { "$ref": "#/$defs/Youtube" }, { "$ref": "#/$defs/Sequence" }, { "$ref": "#/$defs/Screenshot" }, { "$ref": "#/$defs/Http" }, { "$ref": "#/$defs/NotesRecord" }, { "$ref": "#/$defs/Ha" } ] },
+    "WindowsLayout": { "allOf": [ { "$ref": "#/$defs/Base" }, { "required": ["windows"], "properties": { "type": { "const": "windows_layout" }, "windows": { "type": "array", "minItems": 1, "maxItems": 8,
+      "items": { "type": "object", "required": ["exe","monitor","rect","state"], "additionalProperties": false, "properties": {
+        "exe": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[^\\\\/:]+$" }, "monitor": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "rect": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 } }, "state": { "enum": ["normal","maximized"] } } } } } } ] },
+    "Action": { "oneOf": [ { "$ref": "#/$defs/Hotkey" }, { "$ref": "#/$defs/Media" }, { "$ref": "#/$defs/Launch" }, { "$ref": "#/$defs/OpenUrl" }, { "$ref": "#/$defs/System" }, { "$ref": "#/$defs/Audio" }, { "$ref": "#/$defs/Obs" }, { "$ref": "#/$defs/Twitch" }, { "$ref": "#/$defs/Youtube" }, { "$ref": "#/$defs/Sequence" }, { "$ref": "#/$defs/Screenshot" }, { "$ref": "#/$defs/Http" }, { "$ref": "#/$defs/NotesRecord" }, { "$ref": "#/$defs/Ha" }, { "$ref": "#/$defs/WindowsLayout" } ] },
     "ActionsFile": { "type": "object", "required": ["version","actions"],
       "properties": { "version": { "const": 1 }, "actions": { "type": "object", "maxProperties": 200, "propertyNames": { "pattern": "^[a-z0-9_-]{1,64}$" }, "additionalProperties": { "$ref": "#/$defs/Action" } } } }
   }

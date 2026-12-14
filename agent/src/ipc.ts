@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import type { AgentStatus, FaceInfo, IpcCommands, TrainEvent, VoiceStatus } from "@decka/shared";
+import type { AgentStatus, FaceInfo, IpcCommands, ShowState, TrainEvent, VoiceStatus } from "@decka/shared";
 
 export { listen };
 
@@ -48,6 +48,11 @@ export async function onVoicePill(fn: (data: VoicePillEvent) => void): Promise<(
 /** Subscribes to `decka://status-changed`; returns the unsubscribe function. */
 export async function onStatus(fn: (status: AgentStatus) => void): Promise<() => void> {
   return listen<AgentStatus>("decka://status-changed", (event) => fn(event.payload));
+}
+
+/** Subscribes to `show_state` (M63); returns the unsubscribe function. */
+export async function onShowState(fn: (state: ShowState) => void): Promise<() => void> {
+  return listen<ShowState>("show_state", (event) => fn(event.payload));
 }
 
 /** Asks the window to open a tab (`"actions"`) or a tab with a hint (`"actions:new"`); the tray uses the same event. */

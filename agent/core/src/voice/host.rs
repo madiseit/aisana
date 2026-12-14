@@ -907,6 +907,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
+        show_recording: false,
         speech_interrupted: false,
         lyrics_open: false,
         full_pages: layout.pages.iter().filter(|p| super::addbutton::free_cell(p, i32::from(layout.grid.cols), i32::from(layout.grid.rows)).is_none()).map(|p| p.id.clone()).collect(),
@@ -2611,6 +2612,7 @@ impl Ports for Inner {
         ctx.current_page = self.agent.voice().shown_page().or_else(|| self.current_page.lock().unwrap().clone());
         ctx.speech_interrupted = self.interrupted.load(Ordering::SeqCst);
         ctx.lyrics_open = self.agent.lyrics_open();
+        ctx.show_recording = self.agent.show_recording();
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();
         (self.table(lang), ctx)
@@ -2799,6 +2801,11 @@ impl Ports for Inner {
         let driver = self.driver().clone();
         // T62.5: only the insertion of a dictation reports the missed translation.
         let missed = matches!(call, ToolCall::TypeText { .. } | ToolCall::PasteText { .. }) && self.translate_missed.swap(false, Ordering::SeqCst);
+        // M63: what is said while recording is part of it (a button that runs is noted where it runs).
+        if !matches!(call, ToolCall::Show(_) | ToolCall::RunAction { .. }) && agent.show_recording() {
+            let summary = tool_action(&call).map_or_else(|_| super::intent_eval::label(&call), |(_, text)| text);
+            agent.show_note_call(&call, &summary);
+        }
         Box::pin(async move {
             // T54.1: in the mode `commands` what needs the model says so and starts nothing (no model, no screen pack).
             if sup.commands_only() && needs_model(&call) {
@@ -3100,6 +3107,33 @@ impl Ports for Inner {
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
                     return done.map(|said| not_translated(said, missed));
+                }
+                ToolCall::Show(op) => {
+                    use super::quick::answer;
+                    use super::tools::ShowOp;
+                    let (agent, op) = (agent.clone(), op.clone());
+                    let card = matches!(op, ShowOp::Save(_));
+                    // Looking at the windows and at the player takes a moment: not on a thread of the runtime.
+                    let said = tokio::task::spawn_blocking(move || match op {
+                        ShowOp::Start => agent.show_start().map(|()| answer("voice.reply.show_start", "Watching. Say: remember as, and a name", &[])),
+                        ShowOp::Save(name) => match agent.show_stop(&name) {
+                            Ok(steps) => Ok(answer("voice.reply.show_card", &format!("Steps remembered: {}. Check and save them in the window", steps.len()), &[("n", steps.len().to_string())])),
+                            Err(e) if e == crate::show::NOTHING => Ok(answer("voice.reply.show_nothing", "There is nothing to remember", &[])),
+                            Err(e) => Err(e),
+                        },
+                        ShowOp::Cancel => {
+                            agent.show_cancel();
+                            Ok(answer("voice.reply.show_cancelled", "Recording thrown away", &[]))
+                        }
+                    })
+                    .await
+                    .map_err(|e| format!("The action did not finish: {e}"))??;
+                    if card && said.contains("voice.reply.show_card") {
+                        if let Some(open) = settings {
+                            open("actions:show");
+                        }
+                    }
+                    return Ok(said);
                 }
                 ToolCall::DictationTranslate { to } => {
                     use super::quick::answer;
