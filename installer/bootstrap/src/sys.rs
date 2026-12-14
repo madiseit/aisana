@@ -85,6 +85,31 @@ pub fn close_program(exe: &std::path::Path) -> usize {
     closed
 }
 
+#[link(name = "user32")]
+extern "system" {
+    fn FlashWindowEx(info: *const FlashInfo) -> i32;
+}
+
+#[repr(C)]
+struct FlashInfo {
+    size: u32,
+    hwnd: *mut c_void,
+    flags: u32,
+    count: u32,
+    timeout: u32,
+}
+
+const FLASHW_TRAY: u32 = 0x2;
+const FLASHW_TIMERNOFG: u32 = 0xC;
+
+/// T60.F: the taskbar button flashes until the window is brought forward; the focus is not taken.
+pub fn flash_taskbar(hwnd: *mut c_void) {
+    let info = FlashInfo { size: std::mem::size_of::<FlashInfo>() as u32, hwnd, flags: FLASHW_TRAY | FLASHW_TIMERNOFG, count: 0, timeout: 0 };
+    unsafe {
+        FlashWindowEx(&info);
+    }
+}
+
 #[link(name = "advapi32")]
 extern "system" {
     fn RegGetValueW(key: isize, sub_key: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, len: *mut u32) -> i32;

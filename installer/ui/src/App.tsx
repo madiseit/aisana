@@ -62,6 +62,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>(setupBridge.initialScreen ?? "welcome");
   const [pct, setPct] = useState<number>(setupBridge.initialPct ?? 0);
   const [errorMsg, setErrorMsg] = useState<string>("");
+  const [left, setLeft] = useState<number | null>(null);
   const [, setLangTick] = useState(0);
   const reducedMotion = useReducedMotion();
 
@@ -105,13 +106,20 @@ export default function App() {
     };
   }, []);
 
+  // T60.F: the shell counts down and starts Aisana itself (also when this window is hidden); the page only shows it.
   useEffect(() => {
-    if (screen !== "done" || setupBridge.isMock) return;
-    const id = window.setTimeout(() => {
-      setupBridge.setupLaunch();
-    }, 10_000);
-    return () => window.clearTimeout(id);
-  }, [screen]);
+    let alive = true;
+    let un: (() => void) | undefined;
+    setupBridge.onCountdown((ev) => {
+      if (alive) setLeft(ev.left);
+    }).then((fn) => {
+      un = fn;
+    });
+    return () => {
+      alive = false;
+      un?.();
+    };
+  }, []);
 
   const handleStart = () => {
     setPct(0);
@@ -238,6 +246,7 @@ export default function App() {
                   onClick={() => setupBridge.setupLaunch()}
                 >
                   {t("setup.done.launch")}
+                  {left !== null && left > 0 && <span className="setup-countdown"> · {left}</span>}
                 </button>
               </div>
             </>

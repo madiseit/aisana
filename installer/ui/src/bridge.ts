@@ -20,6 +20,10 @@ export interface SetupDoneEvent {
   error?: string;
 }
 
+export interface SetupCountdownEvent {
+  left: number;
+}
+
 export interface SetupBridge {
   isMock: boolean;
   initialScreen?: "welcome" | "progress" | "done" | "error";
@@ -28,6 +32,8 @@ export interface SetupBridge {
   setupStart(): Promise<void>;
   onProgress(cb: (ev: SetupProgressEvent) => void): Promise<() => void>;
   onDone(cb: (ev: SetupDoneEvent) => void): Promise<() => void>;
+  /** T60.F: the seconds left before the shell starts Aisana by itself (the timer runs in Rust). */
+  onCountdown(cb: (ev: SetupCountdownEvent) => void): Promise<() => void>;
   setupLaunch(): Promise<void>;
   setupOpenLog(): Promise<void>;
   setupClose(): Promise<void>;
@@ -52,6 +58,7 @@ function createTauriBridge(): SetupBridge {
     setupStart: () => invoke<void>("setup_start"),
     onProgress: (cb) => listen<SetupProgressEvent>("setup_progress", (e) => cb(e.payload)),
     onDone: (cb) => listen<SetupDoneEvent>("setup_done", (e) => cb(e.payload)),
+    onCountdown: (cb) => listen<SetupCountdownEvent>("setup_countdown", (e) => cb(e.payload)),
     setupLaunch: () => invoke<void>("setup_launch"),
     setupOpenLog: () => invoke<void>("setup_open_log"),
     setupClose: () => invoke<void>("setup_close"),
@@ -122,6 +129,9 @@ function createMockBridge(): SetupBridge {
     async onDone(cb) {
       doneListeners.add(cb);
       return () => doneListeners.delete(cb);
+    },
+    async onCountdown() {
+      return () => {};
     },
     async setupLaunch() {},
     async setupOpenLog() {},

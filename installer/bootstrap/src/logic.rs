@@ -109,6 +109,38 @@ impl Meter {
     }
 }
 
+/// T60.F: after a good installation Aisana starts by itself after this long, whether the window is seen or not.
+pub const LAUNCH_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The time source of the countdown; a fake one in the tests.
+pub trait Clock {
+    fn now(&self) -> std::time::Duration;
+    fn sleep(&self, d: std::time::Duration);
+}
+
+/// Counts `total` down: `tick` gets the whole seconds left each time they change (10, 9, ... 1). Returns true when the
+/// time is up, false as soon as `stopped()` (the launch button was pressed, the window was closed).
+pub fn count_down(clock: &dyn Clock, total: std::time::Duration, stopped: &dyn Fn() -> bool, tick: &mut dyn FnMut(u32)) -> bool {
+    const STEP: std::time::Duration = std::time::Duration::from_millis(200);
+    let start = clock.now();
+    let mut last = None;
+    loop {
+        if stopped() {
+            return false;
+        }
+        let left = total.saturating_sub(clock.now().saturating_sub(start));
+        if left.is_zero() {
+            return true;
+        }
+        let secs = left.as_millis().div_ceil(1000) as u32;
+        if last != Some(secs) {
+            last = Some(secs);
+            tick(secs);
+        }
+        clock.sleep(STEP.min(left));
+    }
+}
+
 /// The `setup.*` texts of the shell; en and ru until the second agent moves them to `shared/src/i18n` (T59.1b).
 pub fn text(lang: &str, key: &str) -> &'static str {
     let ru = lang == "ru";
@@ -150,6 +182,35 @@ mod tests {
         fn string(&self, root: Root, key: &str, value: &str) -> Option<String> {
             self.0.get(&(root, key.to_string(), value.to_string())).cloned()
         }
+    }
+
+    struct FakeClock(std::cell::Cell<std::time::Duration>);
+
+    impl Clock for FakeClock {
+        fn now(&self) -> std::time::Duration {
+            self.0.get()
+        }
+        fn sleep(&self, d: std::time::Duration) {
+            self.0.set(self.0.get() + d);
+        }
+    }
+
+    #[test]
+    fn the_countdown_ticks_each_second_and_ends_after_ten() {
+        let clock = FakeClock(std::cell::Cell::new(std::time::Duration::from_secs(1000)));
+        let mut ticks = Vec::new();
+        assert!(count_down(&clock, LAUNCH_AFTER, &|| false, &mut |s| ticks.push(s)));
+        assert_eq!(ticks, (1..=10).rev().collect::<Vec<u32>>());
+        assert_eq!(clock.now(), std::time::Duration::from_secs(1010));
+    }
+
+    #[test]
+    fn the_countdown_stops_when_launched_by_hand() {
+        let clock = FakeClock(std::cell::Cell::new(std::time::Duration::ZERO));
+        let stop_at = std::time::Duration::from_millis(3500);
+        let mut ticks = Vec::new();
+        assert!(!count_down(&clock, LAUNCH_AFTER, &|| clock.now() >= stop_at, &mut |s| ticks.push(s)));
+        assert_eq!(ticks, vec![10, 9, 8, 7]);
     }
 
     #[test]
