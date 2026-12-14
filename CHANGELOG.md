@@ -4,6 +4,14 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+### Added
+- **A new look for the Aisana window** with three styles to choose from: Moon, Graphite and Classic, each light or dark (Settings → Window style). The Home page, the island at the top of the screen and the panel by the clock got the new look too.
+- **A new installer**: one small window that installs or updates Aisana with a progress ring and opens it when done. An update no longer brings back a desktop shortcut you removed.
+- A downloaded language of speech can be deleted to free the disk, and downloaded again later.
+
+### Changed
+- **Commands** are compact and have a search: type a few letters to find a command.
+
 ## 0.82.0 — 2026-12-13
 
 ### Added
