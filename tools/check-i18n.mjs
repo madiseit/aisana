@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
-const DIRS = ["agent/src", "client/src", "ui/src"];
+const DIRS = ["agent/src", "client/src", "ui/src", "installer/ui/src"];
 
 /** Words that are the same in every language (product, technology and unit names). Each entry: why. */
 const WORDS = new Set([
