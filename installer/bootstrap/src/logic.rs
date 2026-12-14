@@ -163,10 +163,110 @@ pub fn text(lang: &str, key: &str) -> &'static str {
     }
 }
 
+/// T60.F: the running processes of the installed program, by PID (a fake one in the tests).
+pub trait Processes {
+    fn alive(&mut self, pid: u32) -> bool;
+    /// Ends the process by force.
+    fn kill(&mut self, pid: u32);
+    fn sleep(&mut self, ms: u64);
+}
+
+/// How long the shell waits for the closed Aisana to exit before it ends it by force.
+pub const EXIT_WAIT_MS: u64 = 10_000;
+const EXIT_POLL_MS: u64 = 100;
+
+/// Waits up to `limit_ms` for every PID to exit, then ends the ones still running; returns those.
+pub fn wait_for_exit(procs: &mut dyn Processes, pids: &[u32], limit_ms: u64) -> Vec<u32> {
+    let mut waited = 0;
+    loop {
+        let left: Vec<u32> = pids.iter().copied().filter(|&pid| procs.alive(pid)).collect();
+        if left.is_empty() {
+            return left;
+        }
+        if waited >= limit_ms {
+            for &pid in &left {
+                procs.kill(pid);
+            }
+            return left;
+        }
+        procs.sleep(EXIT_POLL_MS);
+        waited += EXIT_POLL_MS;
+    }
+}
+
+/// The exit code of the silent NSIS installer when a file of the program was still in use.
+pub const NSIS_BUSY: i32 = 2;
+pub const NSIS_RETRY_MS: u64 = 2_000;
+
+/// Runs NSIS (`run` gets the attempt, 1 or 2); after code 2 exactly one more run, after `pause`.
+pub fn run_with_retry<E>(mut run: impl FnMut(u32) -> Result<i32, E>, mut pause: impl FnMut()) -> Result<i32, E> {
+    let code = run(1)?;
+    if code != NSIS_BUSY {
+        return Ok(code);
+    }
+    pause();
+    run(2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// A process that exits on its own after `exits_after` ms (never: `None`).
+    struct FakeProcs {
+        now: u64,
+        procs: HashMap<u32, Option<u64>>,
+        killed: Vec<u32>,
+    }
+
+    impl Processes for FakeProcs {
+        fn alive(&mut self, pid: u32) -> bool {
+            match self.procs.get(&pid) {
+                Some(Some(t)) => self.now < *t,
+                Some(None) => true,
+                None => false,
+            }
+        }
+        fn kill(&mut self, pid: u32) {
+            self.killed.push(pid);
+            self.procs.remove(&pid);
+        }
+        fn sleep(&mut self, ms: u64) {
+            self.now += ms;
+        }
+    }
+
+    #[test]
+    fn waits_for_a_slow_exit_and_kills_only_a_stuck_pid() {
+        let mut p = FakeProcs { now: 0, procs: HashMap::from([(10, Some(3_000)), (11, None)]), killed: vec![] };
+        let forced = wait_for_exit(&mut p, &[10, 11], EXIT_WAIT_MS);
+        assert_eq!(forced, vec![11]);
+        assert_eq!(p.killed, vec![11]);
+        assert_eq!(p.now, EXIT_WAIT_MS, "the stuck one gets the whole 10 s");
+
+        let mut p = FakeProcs { now: 0, procs: HashMap::from([(10, Some(3_000))]), killed: vec![] };
+        assert!(wait_for_exit(&mut p, &[10], EXIT_WAIT_MS).is_empty());
+        assert!(p.killed.is_empty());
+        assert_eq!(p.now, 3_000, "no waiting past the exit");
+    }
+
+    #[test]
+    fn nsis_code_2_is_retried_exactly_once() {
+        let (mut runs, mut pauses) = (vec![], 0);
+        let code = run_with_retry::<()>(|n| { runs.push(n); Ok(NSIS_BUSY) }, || pauses += 1);
+        assert_eq!((code, runs, pauses), (Ok(NSIS_BUSY), vec![1, 2], 1));
+
+        let mut runs = vec![];
+        let code = run_with_retry::<()>(|n| { runs.push(n); Ok(if n == 1 { NSIS_BUSY } else { 0 }) }, || {});
+        assert_eq!((code, runs), (Ok(0), vec![1, 2]));
+
+        for first in [0, 1, 5] {
+            let mut runs = vec![];
+            let code = run_with_retry::<()>(|n| { runs.push(n); Ok(first) }, || panic!("no pause"));
+            assert_eq!((code, runs), (Ok(first), vec![1]));
+        }
+    }
 
     #[derive(Default)]
     struct FakeRegistry(HashMap<(Root, String, String), String>);

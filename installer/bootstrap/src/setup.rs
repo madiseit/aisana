@@ -103,33 +103,45 @@ fn run(lang: &str, mode: &str, progress: &mut dyn FnMut(u8)) -> Result<(), Strin
     let mut meter = Meter::new(expected, installed_bytes(&dir));
     log(&format!("install {VERSION} into {} (expected {expected} bytes)", dir.display()));
     // An update while Aisana runs: NSIS's own closing of it ends the silent installation with code 2.
-    let closed = crate::sys::close_program(&dir.join(PROGRAM));
-    if closed > 0 {
-        log(&format!("closed {closed} running process(es) of Aisana"));
+    let c = crate::sys::close_program(&dir.join(PROGRAM));
+    if c.closed > 0 {
+        log(&format!("closed {} running process(es) of Aisana", c.closed));
+    }
+    if !c.forced.is_empty() {
+        log(&format!("still running after {} ms, ended by force: {:?}", crate::logic::EXIT_WAIT_MS, c.forced));
     }
     let args = crate::logic::nsis_args(mode);
-    log(&format!("{mode}: NSIS {}", args.join(" ")));
-    let mut child: Child = Command::new(&exe).args(args).spawn().map_err(|e| start_failed("NSIS did not start", e))?;
     let mut last = None;
-    let status: ExitStatus = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {}
-            Err(e) => {
-                log(&format!("waiting for NSIS failed: {e}"));
-                break child.wait().map_err(|e| start_failed("NSIS was lost", e))?;
-            }
-        }
-        // The folder can appear only once NSIS has started.
-        let pct = meter.update(installed_bytes(&dir), written_bytes(&child));
-        if last != Some(pct) {
-            last = Some(pct);
-            progress(pct);
-        }
-        std::thread::sleep(TICK);
-    };
-    let code = status.code().unwrap_or(-1);
-    log(&format!("NSIS exited with {code}"));
+    let code = crate::logic::run_with_retry::<String>(
+        |attempt| {
+            log(&format!("{mode}: NSIS {} (attempt {attempt})", args.join(" ")));
+            let mut child: Child = Command::new(&exe).args(args).spawn().map_err(|e| start_failed("NSIS did not start", e))?;
+            let status: ExitStatus = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break status,
+                    Ok(None) => {}
+                    Err(e) => {
+                        log(&format!("waiting for NSIS failed: {e}"));
+                        break child.wait().map_err(|e| start_failed("NSIS was lost", e))?;
+                    }
+                }
+                // The folder can appear only once NSIS has started.
+                let pct = meter.update(installed_bytes(&dir), written_bytes(&child));
+                if last != Some(pct) {
+                    last = Some(pct);
+                    progress(pct);
+                }
+                std::thread::sleep(TICK);
+            };
+            let code = status.code().unwrap_or(-1);
+            log(&format!("NSIS exited with {code}"));
+            Ok(code)
+        },
+        || {
+            log(&format!("NSIS code {}: one more run in {} ms", crate::logic::NSIS_BUSY, crate::logic::NSIS_RETRY_MS));
+            std::thread::sleep(Duration::from_millis(crate::logic::NSIS_RETRY_MS));
+        },
+    )?;
     if code == 0 {
         progress(meter.finish());
         Ok(())
