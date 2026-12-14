@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::island::Rect;
+use decka_core::backdrop::Backdrop;
 use decka_core::overlay;
 use decka_core::tray_panel::{self, Area, HEIGHT, KEEP, MARGIN, REOPEN_GUARD, WIDTH};
 use decka_core::Agent;
@@ -19,10 +21,24 @@ pub struct Mini {
     /// Every opening and closing counts: an old watcher or timer sees that its time is over.
     turn: AtomicU64,
     closed_at: Mutex<Option<Instant>>,
+    /// T60.F: the visible panel the page reported (`tray_rect`), CSS pixels; the acrylic is cut to it.
+    rect: Mutex<Option<Rect>>,
+    /// The effect and the surface last given to the window.
+    applied: Mutex<Option<(Option<(i32, i32, i32, i32)>, Backdrop)>>,
 }
 
+/// The radius of `.tray-mini` (tray.css), CSS pixels.
+const PANEL_RADIUS: f64 = 24.0;
+/// How often an open panel looks again at the window style and «Transparency effects» (in steps of `POLL`).
+const BACKDROP_EVERY: u32 = 10;
+
 fn create(app: &AppHandle) -> Option<WebviewWindow> {
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?tray=1".into()))
+    if let Some(mini) = app.try_state::<Arc<Mini>>() {
+        *mini.applied.lock().unwrap() = None;
+        *mini.rect.lock().unwrap() = None;
+    }
+    let url = if crate::island::backdrop_now(app) == Backdrop::Acrylic { "index.html?tray=1&glass=acrylic" } else { "index.html?tray=1&glass=solid" };
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(url.into()))
         .title("Aisana")
         .inner_size(WIDTH, HEIGHT)
         .decorations(false)
@@ -42,6 +58,37 @@ fn create(app: &AppHandle) -> Option<WebviewWindow> {
         overlay::set_click_through(hwnd, false);
     });
     Some(window)
+}
+
+/// The page reported its panel (IPC `tray_rect`).
+pub fn set_rect(app: &AppHandle, rect: Rect) {
+    let Some(mini) = app.try_state::<Arc<Mini>>().map(|m| m.inner().clone()) else { return };
+    *mini.rect.lock().unwrap() = Some(rect);
+    if let Some(window) = app.get_webview_window(LABEL) {
+        apply_backdrop(app, &mini, &window);
+    }
+}
+
+/// T60.F: the acrylic of the window cut to the rounded panel, or no effect and the page's opaque surface.
+fn apply_backdrop(app: &AppHandle, mini: &Mini, window: &WebviewWindow) {
+    let backdrop = crate::island::backdrop_now(app);
+    let panel = mini.rect.lock().unwrap().filter(|r| backdrop == Backdrop::Acrylic && r.width > 1.0 && r.height > 1.0);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let px = |v: f64| (v * scale).round() as i32;
+    let cut = panel.map(|r| (px(r.x), px(r.y), px(r.width), px(r.height)));
+    let now = (cut, backdrop);
+    let mut applied = mini.applied.lock().unwrap();
+    let before = *applied;
+    if before == Some(now) {
+        return;
+    }
+    if let Ok(hwnd) = window.hwnd() {
+        decka_core::glass::set_region(hwnd.0 as isize, cut, px(PANEL_RADIUS));
+    }
+    if before.map(|(c, b)| (c.is_some(), b)) != Some((cut.is_some(), backdrop)) {
+        crate::island::set_backdrop(window, cut.is_some(), backdrop);
+    }
+    *applied = Some(now);
 }
 
 /// Puts the window above (or below) the icon that was clicked.
@@ -84,14 +131,20 @@ fn open(app: &AppHandle, mini: &Arc<Mini>, click: PhysicalPosition<f64>) {
         agent.tray_panel_open(true);
     }
     place(app, &window, click);
+    apply_backdrop(app, mini, &window);
     crate::island::set_resting(&window, false);
     crate::island::on_hwnd(&window, overlay::show);
     let (app, mini) = (app.clone(), mini.clone());
     std::thread::spawn(move || {
         let Some(hwnd) = window.hwnd().ok().map(|h| h.0 as isize) else { return };
         let mut before = tray_panel::input();
+        let mut steps = 0u32;
         while mini.turn.load(Ordering::SeqCst) == turn {
             std::thread::sleep(POLL);
+            steps += 1;
+            if steps % BACKDROP_EVERY == 0 {
+                apply_backdrop(&app, &mini, &window);
+            }
             let now = tray_panel::input();
             if tray_panel::window_area(hwnd).is_some_and(|panel| tray_panel::dismisses(before, now, panel)) {
                 return close(&app);

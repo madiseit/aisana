@@ -122,6 +122,26 @@
   --tray-vol-fill: #097aa4;
 }
 
+/* T60.F: the surface of the Moon panel in the agent's window (`data-glass` on the root, decka_core::backdrop).
+   backdrop-filter cannot blur the desktop behind a transparent window: either the system acrylic of the window under a
+   tint, or an opaque surface; the text of the windows below never shows through. Graphite and Classic stay as above. */
+:root[data-glass="acrylic"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini {
+  background: rgba(24, 24, 30, 0.38);
+  backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-glass="acrylic"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini[data-tray-theme="light"] {
+  background: rgba(248, 248, 250, 0.45);
+}
+:root[data-glass="solid"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini {
+  background: rgb(16 16 18 / 0.96);
+  backdrop-filter: none;
+}
+:root[data-glass="solid"]:not([data-style="graphite"]):not([data-style="classic"]) .tray-mini[data-tray-theme="light"] {
+  background: rgb(247 247 248 / 0.96);
+}
+
 .tray-top-row {
   display: flex;
   align-items: center;

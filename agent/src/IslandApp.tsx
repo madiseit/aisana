@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting } from "@decka/shared";
 import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@decka/ui";
 import { applyAccent } from "./accent";
+import { useBackdrop } from "./backdrop";
 import { call, listen, onFace } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
 import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
@@ -30,8 +31,6 @@ function forcedStyle() {
   return v === "moon" || v === "graphite" || v === "classic" ? v : undefined;
 }
 
-/** `?glass=acrylic`: the window carries the system acrylic and the page draws only a light tint (T26.F.3). */
-const GLASS = new URLSearchParams(window.location.search).get("glass") === "acrylic" ? "acrylic" : "css";
 
 /** The panel with the language menu while it is open (the menu drops below the panel): the window grows to hold both (T26.F.9). */
 export function unionRect(a: DOMRect | undefined, b: DOMRect | undefined): { x: number; y: number; width: number; height: number } | undefined {
@@ -53,6 +52,8 @@ export default function IslandApp() {
   const [language, setLanguage] = useState<LanguageSetting | undefined>(undefined);
   const [theme, setTheme] = useState<"light" | "dark">(forcedTheme() ?? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
   const host = useRef<HTMLDivElement>(null);
+  // T60.F: the system acrylic under a tint, or an opaque panel (the agent decides).
+  const glass = useBackdrop() ?? "css";
   // T27.5: the guide in progress (goal, step, text); its buttons name the control, the PC decides what it means.
   const [guide, setGuide] = useState<GuideStepEvent | null>(null);
   // M48 (T48.4): authoritative face state for island & dictation orb (`face_get` + `face` event).
@@ -174,7 +175,7 @@ export default function IslandApp() {
   const orb = event.mode === "orb" ? event.orb : null;
   // T29.4: during a dictation the window is a small orb at the text cursor.
   return (
-    <div ref={host} className={event.mode === "tab" ? "island-bar-host" : undefined} data-island-glass={GLASS} style={{ width: "100%", boxSizing: "border-box", padding: orb ? 4 : event.mode === "tab" ? 0 : 1 }}>
+    <div ref={host} className={event.mode === "tab" ? "island-bar-host" : undefined} data-island-glass={glass} style={{ width: "100%", boxSizing: "border-box", padding: orb ? 4 : event.mode === "tab" ? 0 : 1 }}>
       {orb && (
         <div className="island-orb-host">
           {/* T30.1: a recording stays visible while the island is the orb of a dictation. */}

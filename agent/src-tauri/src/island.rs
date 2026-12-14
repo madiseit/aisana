@@ -3,11 +3,14 @@
 //! samples the sources (the voice host, the sections of the agent), polls the cursor, lets clicks through everywhere except on
 //! the visible panel, and sends the event `island_state` to the page.
 //!
-//! Not on Windows 10 / 11 alike: the glass of the panel is drawn by the page (the opacity of the theme surface); an acrylic
-//! backdrop of the window would fill its whole rectangle, not the rounded panel.
+//! T60.F: the glass of the panel is the acrylic of the window (Tauri `set_effects`) cut to the rounded panel with a window
+//! region, the page only tints it; without acrylic the page draws an opaque surface (`decka_core::backdrop`).
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use decka_core::backdrop::Backdrop;
+use tauri::window::{Effect, EffectsBuilder};
 
 use decka_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Machine, Mode, Reopen, Settings, VoiceInput};
 use decka_core::lyrics_overlay::{foreground_is_fullscreen, island_lyrics, ms_until_first_line, previous_line, song_stays, synced_lines, two_lines, visible, Inputs as LyricsInputs, Words};
@@ -251,43 +254,53 @@ fn sample(agent: &Agent, paused_since: &mut Option<Instant>) -> Sample {
     Sample { visible: shown, mode, fullscreen, lyrics: current, music, settings: agent.island_settings(), playing, muted, track_info: song, next_line }
 }
 
-/// The glass of the panel (T26.F.3): `css` (the page draws a translucent surface) or `acrylic` (DWM backdrop cut to the rounded panel).
-/// `DECKA_ISLAND_GLASS=acrylic` switches it; the owner picks the default.
-fn acrylic_wanted() -> bool {
-    std::env::var("DECKA_ISLAND_GLASS").is_ok_and(|v| v == "acrylic")
+/// T60.F: the surface of the island and the tray panel now: the system acrylic when this Windows, its «Transparency
+/// effects» and the window style allow it, else an opaque one (`decka_core::backdrop`).
+pub fn backdrop_now(app: &AppHandle) -> Backdrop {
+    let style = app.try_state::<Agent>().and_then(|a| a.window_style());
+    decka_core::backdrop::current(style.as_deref())
 }
 
-/// What the glass was last cut for: the mode and the rounded panel rectangle.
-type GlassKey = (Mode, Option<(i64, i64, i64, i64)>);
+/// Puts the acrylic of Tauri (`set_effects`) on the window or takes it off, and tells its page which surface to draw
+/// (`backdrop`: the page's tint over the acrylic, or its opaque fill).
+pub fn set_backdrop(window: &tauri::WebviewWindow, effect: bool, page: Backdrop) {
+    let effects = effect.then(|| EffectsBuilder::new().effect(Effect::Acrylic).build());
+    if let Err(e) = window.set_effects(effects) {
+        tracing::warn!("window effects: {e}");
+    }
+    let _ = window.emit_to(window.label(), "backdrop", page);
+}
+
+/// What the glass was last cut for: the mode, the rounded panel rectangle and the surface.
+type GlassKey = (Mode, Option<(i64, i64, i64, i64)>, Backdrop);
 
 /// Panel radius in CSS pixels, as the page draws it (`island.css`).
 fn panel_radius(mode: Mode) -> i32 {
     if mode == Mode::Expanded { 24 } else { 22 }
 }
 
-/// Acrylic on the window, cut to the panel; off (and no cut) for the tab, which has no panel.
-fn apply_glass(window: &tauri::WebviewWindow, mode: Mode, rect: Option<Rect>) {
+/// Acrylic on the window, cut to the panel; off (and no cut) for the tab, which has no panel, and for an opaque surface.
+/// `applied`: the effect and the surface last given to the window, so that a moving panel only moves the cut.
+fn apply_glass(window: &tauri::WebviewWindow, mode: Mode, rect: Option<Rect>, backdrop: Backdrop, applied: &mut Option<(bool, Backdrop)>) {
     let Ok(hwnd) = window.hwnd() else { return };
     let hwnd = hwnd.0 as isize;
-    match rect {
-        Some(r) if !matches!(mode, Mode::Tab | Mode::Orb) && r.width > 1.0 => {
-            let scale = window.scale_factor().unwrap_or(1.0);
-            decka_core::glass::set_acrylic(hwnd, true);
-            let px = |v: f64| (v * scale).round() as i32;
-            decka_core::glass::set_region(hwnd, Some((px(r.x), px(r.y), px(r.width), px(r.height))), px(f64::from(panel_radius(mode))));
-        }
-        _ => {
-            decka_core::glass::set_region(hwnd, None, 0);
-            decka_core::glass::set_acrylic(hwnd, false);
-        }
+    let panel = rect.filter(|r| backdrop == Backdrop::Acrylic && !matches!(mode, Mode::Tab | Mode::Orb) && r.width > 1.0);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let px = |v: f64| (v * scale).round() as i32;
+    match panel {
+        Some(r) => decka_core::glass::set_region(hwnd, Some((px(r.x), px(r.y), px(r.width), px(r.height))), px(f64::from(panel_radius(mode)))),
+        None => decka_core::glass::set_region(hwnd, None, 0),
+    }
+    let now = (panel.is_some(), backdrop);
+    if *applied != Some(now) {
+        set_backdrop(window, now.0, now.1);
+        *applied = Some(now);
     }
 }
 
 fn create(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     let mut url = String::from("index.html?island=1");
-    if acrylic_wanted() {
-        url.push_str("&glass=acrylic");
-    }
+    url.push_str(if backdrop_now(app) == Backdrop::Acrylic { "&glass=acrylic" } else { "&glass=solid" });
     // For snapshots only: `DECKA_ISLAND_THEME=light|dark` overrides the colour scheme of the system.
     if let Ok(theme) = std::env::var("DECKA_ISLAND_THEME") {
         if theme == "light" || theme == "dark" {
@@ -551,8 +564,9 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
         let mut machine = Machine::default();
         let mut reopen = Reopen::default();
         let meter = decka_core::audio::PeakMeter::start();
-        let acrylic = acrylic_wanted();
+        let mut backdrop = backdrop_now(&app);
         let mut last_glass: Option<GlassKey> = None;
+        let mut applied_glass: Option<(bool, Backdrop)> = None;
         let (mut shown, mut ignoring, mut paused_since) = (false, true, None);
         let (mut last_event, mut fresh_until): (Option<Value>, Option<Instant>) = (None, None);
         let (mut tick, mut sampled) = (0u64, Sample::default());
@@ -579,6 +593,8 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                     Some(f) => f.sample(started.elapsed()),
                     None => sample(&agent, &mut paused_since),
                 };
+                // T60.F: a change of the window style or of «Transparency effects» applies at the next look.
+                backdrop = backdrop_now(&app);
             }
             if matches!(fake, Some(Fake(Mode::Expanded))) {
                 let level = Fake::level(started.elapsed());
@@ -744,6 +760,9 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 });
                 shown = true;
                 ignoring = true;
+                // The window may be a new one: its effect and its page start from nothing.
+                last_glass = None;
+                applied_glass = None;
                 sent_levels = None;
                 fresh_until = Some(Instant::now() + FRESH);
             }
@@ -753,12 +772,10 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 let through = ignoring;
                 on_hwnd(&window, move |hwnd| overlay::set_click_through(hwnd, through));
             }
-            if acrylic {
-                let key = (mode, rect.map(|r| (r.x.round() as i64, r.y.round() as i64, r.width.round() as i64, r.height.round() as i64)));
-                if last_glass != Some(key) {
-                    apply_glass(&window, mode, rect);
-                    last_glass = Some(key);
-                }
+            let key = (mode, rect.map(|r| (r.x.round() as i64, r.y.round() as i64, r.width.round() as i64, r.height.round() as i64)), backdrop);
+            if last_glass != Some(key) {
+                apply_glass(&window, mode, rect, backdrop, &mut applied_glass);
+                last_glass = Some(key);
             }
             // The level of the music is read only while a song plays and something shows it (T26.F.10, T29.5).
             let music = sampled.playing && matches!(mode, Mode::Tab | Mode::Compact | Mode::Expanded);

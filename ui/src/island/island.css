@@ -123,6 +123,18 @@
   border-color: transparent;
 }
 
+/* T60.F: no system acrylic (old Windows 10, «Transparency effects» off): the Moon panel is opaque, the text of the
+   windows below never shows through. Graphite and Classic keep their own surfaces. */
+:root:not([data-style="graphite"]):not([data-style="classic"]) [data-island-glass="solid"] .island-host {
+  --island-bg: rgb(16 16 18 / 0.96);
+}
+:root:not([data-style="graphite"]):not([data-style="classic"]) [data-island-glass="solid"] .island-host[data-island-theme="light"] {
+  --island-bg: rgb(247 247 248 / 0.96);
+}
+:root:not([data-style="graphite"]):not([data-style="classic"]) [data-island-glass="solid"] .island-panel {
+  backdrop-filter: none;
+}
+
 .island-tab-zone {
   width: 180px;
   height: 18px;
