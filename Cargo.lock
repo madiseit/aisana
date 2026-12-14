@@ -18,6 +18,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aisana-setup"
+version = "0.82.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
 name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

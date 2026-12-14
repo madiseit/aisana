@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aisana</title>
+<!-- T59.2: a stand-in for the screens of installer/ui (T59.1b), through the same bridge. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0f14; color: #e8eaf0; font: 15px "Segoe UI", system-ui, sans-serif; user-select: none; }
+  body { display: flex; flex-direction: column; justify-content: center; padding: 0 40px; box-sizing: border-box; }
+  h1 { font-size: 28px; font-weight: 600; margin: 0 0 8px; }
+  p { color: #9aa0ad; margin: 0 0 24px; min-height: 20px; }
+  .bar { height: 6px; border-radius: 3px; background: #23262f; overflow: hidden; margin-bottom: 24px; }
+  .bar > div { height: 100%; width: 0; background: #e8eaf0; transition: width 0.1s linear; }
+  .row { display: flex; gap: 16px; align-items: center; }
+  button { font: inherit; border: 0; border-radius: 22px; height: 44px; padding: 0 24px; cursor: pointer; background: #e8eaf0; color: #0d0f14; }
+  button.text { background: none; color: #9aa0ad; padding: 0 8px; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .close { position: fixed; top: 10px; right: 14px; height: auto; padding: 4px; background: none; color: #6b7080; }
+</style>
+</head>
+<body data-tauri-drag-region>
+  <button class="close" id="close" aria-label="Close">✕</button>
+  <h1 data-tauri-drag-region id="title">Aisana</h1>
+  <p data-tauri-drag-region id="note"></p>
+  <div class="bar"><div id="bar"></div></div>
+  <div class="row">
+    <button id="install">Install</button>
+    <button class="text" id="log" hidden>Open log</button>
+  </div>
+<script src="main.js"></script>
+</body>
+</html>

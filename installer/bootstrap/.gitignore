@@ -1,0 +1,3 @@
+# build.rs copies the page of the window here (../ui/dist or stub/).
+/frontend/
+/gen/

@@ -11,6 +11,7 @@
     "release:collect": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-collect.ps1",
     "build:ui": "npm run build -w client && npm run build -w agent",
     "tauri": "npm run tauri -w agent --",
+    "build:setup": "cargo build -p aisana-setup --profile setup",
     "release:agent": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-agent.ps1",
     "release:apk": "npm run android:sync -w client && powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-release-apk.ps1"
   }
