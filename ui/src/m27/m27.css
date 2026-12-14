@@ -128,7 +128,7 @@
 
 .m27-bubble-text {
   color: var(--m27-fg);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 /* Island Guide card */

@@ -127,6 +127,16 @@ export default function IslandApp() {
     };
   }, []);
 
+  // The window follows the panel (`island_rect`): the widest panel is bound to the screen, never to this window (100vw),
+  // or each report would narrow the window and the panel with it.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--island-screen-w", `${window.screen.availWidth}px`);
+    return () => {
+      root.style.removeProperty("--island-screen-w");
+    };
+  }, []);
+
   // The visible panel is the first element of the host that has a size.
   useEffect(() => {
     const el = host.current;

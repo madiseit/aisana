@@ -509,7 +509,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .island-compact.is-song .island-lyric-dim,
@@ -784,7 +784,8 @@
 }
 
 .island-expanded.is-content {
-  width: min(560px, calc(100vw - 8px));
+  /* Not 100vw: the window follows the panel (island_rect), so a panel bound to the window shrank it step by step. */
+  width: min(560px, calc(var(--island-screen-w, 100vw) - 8px));
   max-height: 360px;
   padding: 20px 22px 16px;
   display: flex;
@@ -798,7 +799,7 @@
 }
 
 .island-expanded.is-w-560 {
-  width: min(560px, calc(100vw - 8px));
+  width: min(560px, calc(var(--island-screen-w, 100vw) - 8px));
 }
 
 .island-expanded.is-transitioning {
@@ -1065,7 +1066,7 @@
   line-height: 1.35;
   max-height: calc(1.35em * 8);
   overflow-y: auto;
-  word-break: break-word;
+  overflow-wrap: break-word;
   color: var(--island-text);
 }
 
