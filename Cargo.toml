@@ -1,5 +1,5 @@
 [workspace]
-members = ["agent/core", "agent/src-tauri"]
+members = ["agent/core", "agent/src-tauri", "installer/bootstrap"]
 resolver = "2"
 
 [workspace.package]
@@ -9,6 +9,16 @@ license = "MIT"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# T59.2: `cargo build -p aisana-setup --profile setup`: the installer shell is downloaded by everyone, so it is built
+# for size (target: <= 6 MB without the embedded NSIS installer). The agent keeps `release`.
+[profile.setup]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
 
 # Dependencies are built without debug info: a much smaller target\debug; our own crates keep theirs.
 [profile.dev.package."*"]

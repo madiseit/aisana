@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window of the installer: events of the bridge, dragging and minimising the frameless window.",
+  "windows": ["setup"],
+  "permissions": ["core:event:default", "core:window:allow-start-dragging", "core:window:allow-minimize"]
+}
