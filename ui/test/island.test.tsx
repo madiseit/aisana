@@ -95,7 +95,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
     );
     expect(soloHtml).toContain("island-expanded is-solo");
     expect(soloHtml).toContain("island-orb-slot is-solo");
-    expect(soloHtml).toContain("width:48px;height:48px");
+    expect(soloHtml).toContain("width:90px;height:90px");
     expect(soloHtml).toContain("Слушаю…");
     expect(soloHtml).not.toContain("island-content-col");
 
@@ -109,8 +109,8 @@ describe("T26.5b ParticlesOrb & Island", () => {
     );
     expect(contentHtml).toContain("island-expanded is-content");
     expect(contentHtml).toContain("island-orb-slot is-content");
-    // DESIGN §10.7: the ring next to the cards is 44 px.
-    expect(contentHtml).toContain("width:44px;height:44px");
+    // DESIGN §10.7: 44 px ring inside an 84 px glow-buffer canvas so ripples never clip.
+    expect(contentHtml).toContain("width:84px;height:84px");
     expect(contentHtml).toContain("island-content-col");
     expect(contentHtml).toContain("Что на экране?");
 
@@ -144,7 +144,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
     );
     expect(midHtml).toContain("is-transitioning");
     expect(midHtml).toContain("width:488px");
-    expect(midHtml).toContain("width:140px;height:140px");
+    expect(midHtml).toContain("width:240px;height:240px");
   });
 
   it("renders hidden, tab, compact lyrics, and expanded action chips via t()", () => {

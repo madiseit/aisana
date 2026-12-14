@@ -434,12 +434,14 @@ export default function Island({
   const draft = voice?.confirm?.args;
   const rawHasContent = mode === "expanded" && hasVoiceContent(event);
   const [stickyContent, setStickyContent] = useState(rawHasContent);
+  const [maxWidthRank, setMaxWidthRank] = useState<0 | 1 | 2>(0);
   const prevModeRef = useRef(mode);
   const prevPhaseRef = useRef<IslandVoicePhase | undefined>(voice?.phase);
 
   // Stay in content layout until leaving expanded OR starting a new voice request (listening/loading with no text).
   if (mode !== "expanded") {
     if (stickyContent) setStickyContent(false);
+    if (maxWidthRank !== 0) setMaxWidthRank(0);
   } else if (rawHasContent) {
     if (!stickyContent) setStickyContent(true);
   } else if (
@@ -897,6 +899,16 @@ export default function Island({
 
   const isListeningCapsule = !isContent && !flipping && !isPreviewMid && voice?.phase === "listening";
   const orbCanvasSize = isListeningCapsule ? 48 : !isContent || flipping || isPreviewMid ? ORB_SOLO_SIZE : ORB_CONTENT_SIZE;
+  const orbRingDiameter = Math.round(orbCanvasSize * 0.86);
+  const orbGlowCanvasSize = orbCanvasSize === ORB_SOLO_SIZE ? 240 : orbCanvasSize === 48 ? 90 : 84;
+  const currentWidthRank: 0 | 1 | 2 = isContent ? 2 : isListeningCapsule ? 1 : 0;
+  if (mode === "expanded" && !isPreviewMid && currentWidthRank > maxWidthRank) {
+    setMaxWidthRank(currentWidthRank);
+  }
+  const effectiveWidthRank: 0 | 1 | 2 =
+    mode === "expanded" && !isPreviewMid ? (Math.max(maxWidthRank, currentWidthRank) as 0 | 1 | 2) : 0;
+  const widthLockClass =
+    effectiveWidthRank === 2 ? " is-w-560" : effectiveWidthRank === 1 ? " is-w-420" : "";
 
   const easeOutCurve = (p: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3);
   const previewT = isPreviewMid ? previewRatio : 0;
@@ -934,7 +946,7 @@ export default function Island({
     <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
       <div
         ref={panelRef}
-        className={`island-panel island-expanded ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
+        className={`island-panel island-expanded ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}${widthLockClass}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
         style={previewPanelStyle}
         role="dialog"
         aria-label={t("orb.aria")}
@@ -950,9 +962,10 @@ export default function Island({
           >
             <RingFace
               state={ringState}
-              variant="mini"
+              variant="widget"
               theme={theme}
-              size={orbCanvasSize}
+              size={orbGlowCanvasSize}
+              ringDiameterPx={orbRingDiameter}
               progress={ringProgress}
               level={ringLevel}
               levelSource={ringLevelSource}
