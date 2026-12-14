@@ -470,5 +470,11 @@
   {"say":"系统隐私","tool":"open_system","args":{"target":"privacy"}},
   {"say":"注销","tool":"system","args":{"op":"sign_out"}},
   {"say":"退出登录","tool":"system","args":{"op":"sign_out"}},
-  {"say":"注销账户","tool":"system","args":{"op":"sign_out"}}
+  {"say":"注销账户","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, 关闭discord麦克风", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "打开discord麦克风!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "把discord麦克风关掉.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, 关闭discord声音", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "打开discord声音!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "把discord声音关掉.", "tool": "discord", "args": { "op": "deafen" } }
 ]

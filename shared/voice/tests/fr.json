@@ -470,5 +470,11 @@
   {"say":"confidentialité windows","tool":"open_system","args":{"target":"privacy"}},
   {"say":"ferme la session","tool":"system","args":{"op":"sign_out"}},
   {"say":"déconnecte moi","tool":"system","args":{"op":"sign_out"}},
-  {"say":"déconnexion de windows","tool":"system","args":{"op":"sign_out"}}
+  {"say":"déconnexion de windows","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, coupe le micro sur discord", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "active le micro sur discord!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "désactive le micro sur discord.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, coupe le son sur discord", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "active le son sur discord!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "désactive le son sur discord.", "tool": "discord", "args": { "op": "deafen" } }
 ]

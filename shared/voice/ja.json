@@ -1292,6 +1292,8 @@
     {"tool":"audio_device","args":{"op":"output"},"patterns":["音声出力を切り替え","サウンドデバイスを変更","ヘッドホンに切り替え","スピーカーに切り替え","再生デバイスを選択","出力先を変えて"]},
     {"tool":"app_volume","args":{"op":"up"},"patterns":["{app}の音を大きく","{app}の音量を上げて","{app}をもっと大きく","{app}の音量アップ","{app}のボリュームを上げて","{app}の声を大きく"]},
     {"tool":"app_volume","args":{"op":"down"},"patterns":["{app}の音を小さく","{app}の音量を下げて","{app}をもっと小さく","{app}の音量ダウン","{app}のボリュームを下げて","{app}を静かめに"]},
+    {"tool":"discord","args":{"op":"mute"},"patterns":["discordのマイクをオフ","discordのマイクをオン","discordのマイクを切って","discordのマイクを入れて","discordのマイクをミュート","discordのマイクのミュートを解除"]},
+    {"tool":"discord","args":{"op":"deafen"},"patterns":["discordの音をオフ","discordの音をオン","discordの音声を切って","discordの音声を入れて","discordのスピーカーをミュート","discordのスピーカーミュートを解除"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["{app}をミュート","{app}の音を消して","{app}を消音","{app}の音声をオフ","{app}を無音に","{app}を黙らせて"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["{app}の音量を{n}に","{app}のボリュームを{n}にして","{app}の音量{n}","{app}の音を{n}に設定","{app}を音量{n}に","{app}の音量を{n}へ変更"]},
     {"tool":"radio","args":{"op":"wifi_on"},"patterns":["ワイファイをオン","ワイファイを入れて","無線をつけて","ワイファイを有効に","無線ネットワークをオン","ワイファイ起動"]},

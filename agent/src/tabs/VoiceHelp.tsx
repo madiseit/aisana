@@ -61,7 +61,7 @@ export const VOICE_HELP_CATEGORIES: VoiceHelpCategory[] = [
   },
   { id: "settings", titleKey: "voice.help_cat_settings", tools: ["open_system"] },
   { id: "sites", titleKey: "voice.help_cat_sites", tools: ["open_site", "web_search"] },
-  { id: "media", titleKey: "voice.help_cat_media", tools: ["media", "volume", "lyrics_window", "mic"] },
+  { id: "media", titleKey: "voice.help_cat_media", tools: ["media", "volume", "lyrics_window", "mic", "discord"] },
   { id: "info", titleKey: "voice.help_cat_info", tools: ["info"] },
   { id: "desktops", titleKey: "voice.help_cat_desktops", tools: ["desktop"] },
   { id: "sound", titleKey: "voice.help_cat_sound", tools: ["audio_device", "app_volume"] },

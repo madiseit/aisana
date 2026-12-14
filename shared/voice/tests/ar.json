@@ -470,5 +470,11 @@
   {"say":"خصوصية ويندوز","tool":"open_system","args":{"target":"privacy"}},
   {"say":"تسجيل الخروج","tool":"system","args":{"op":"sign_out"}},
   {"say":"سجل خروجي","tool":"system","args":{"op":"sign_out"}},
-  {"say":"اخرج من الحساب","tool":"system","args":{"op":"sign_out"}}
+  {"say":"اخرج من الحساب","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, أطفئ الميكروفون في ديسكورد", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "شغل الميكروفون في ديسكورد!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "اكتم الميكروفون في ديسكورد.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, أطفئ الصوت في ديسكورد", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "شغل الصوت في ديسكورد!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "اكتم الصوت في ديسكورد.", "tool": "discord", "args": { "op": "deafen" } }
 ]

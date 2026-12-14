@@ -727,6 +727,7 @@ export const hi: Dictionary = {
   "item.on_tap_popup_hint": "पॉपअप समूह के अंदर की कुंजियाँ सिर्फ़ क्रिया चला सकती हैं।",
   "item.add_group_first": "(पहले पॉपअप समूह जोड़ें)",
   "item.new_action_hint": "“नई क्रिया…” इस फ़ॉर्म से बाहर ले जाती है: पहले लेआउट सहेजें।",
+  "item.discord_hint": "Discord में एक बार तय करो: सेटिंग्स → कीबाइंड → म्यूट टॉगल: Ctrl+Shift+Alt+F9; डेफ़न टॉगल: Ctrl+Shift+Alt+F10।",
   "item.deleted_action": "(हटाई गई क्रिया)",
   "item.new_action": "नई क्रिया…",
   "item.page": "पेज",

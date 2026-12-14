@@ -11,6 +11,8 @@
     "apps": "Бағдарламалар"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord: микрофон қосу/өшіру" },
+    "discord.deafen": { "label": "Discord", "name": "Discord: дыбыс қосу/өшіру" },
     "win.lock": {
       "label": "Бұғаттау",
       "name": "ДК-ні бұғаттау"

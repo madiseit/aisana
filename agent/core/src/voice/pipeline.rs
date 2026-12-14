@@ -159,7 +159,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::Quick(q) => {
             use crate::voice::quick::Quick;
             match q {
-                Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } => plain("voice.did.keys"),
+                Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } | Quick::Discord(_) => plain("voice.did.keys"),
                 Quick::Browser(_) => plain("voice.did.browser"),
                 Quick::MediaStop => plain("voice.did.media"),
                 Quick::Brightness(_) => plain("voice.did.brightness"),

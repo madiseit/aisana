@@ -727,6 +727,7 @@ export const kk: Dictionary = {
   "item.on_tap_popup_hint": "Қалқымалы топ ішіндегі батырмалар тек әрекетті орындай алады.",
   "item.add_group_first": "(алдымен қалқымалы топ қос)",
   "item.new_action_hint": "«Жаңа әрекет…» осы формадан шығады: алдымен орналасуды сақта.",
+  "item.discord_hint": "Discord-та бір рет тағайында: Баптаулар → Пернелер тіркесімі → Микрофонды қосу/өшіру: Ctrl+Shift+Alt+F9; Дыбысты қосу/өшіру: Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(жойылған әрекет)",
   "item.new_action": "Жаңа әрекет…",
   "item.page": "Бет",

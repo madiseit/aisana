@@ -727,6 +727,7 @@ export const ja: Dictionary = {
   "item.on_tap_popup_hint": "ポップアップグループ内のキーはアクションの実行のみ可能です。",
   "item.add_group_first": "（先にポップアップグループを追加してください）",
   "item.new_action_hint": "「新しいアクション…」はこのフォームを離れます。先にレイアウトを保存してください。",
+  "item.discord_hint": "Discordで一度だけ設定してね：設定 → キー割り当て → ミュート切り替え：Ctrl+Shift+Alt+F9、スピーカーミュート切り替え：Ctrl+Shift+Alt+F10。",
   "item.deleted_action": "（削除されたアクション）",
   "item.new_action": "新しいアクション…",
   "item.page": "ページ",

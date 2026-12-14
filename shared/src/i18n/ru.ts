@@ -745,6 +745,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "item.on_tap_popup_hint": "Кнопки внутри группы могут только выполнять действие.",
   "item.add_group_first": "(сначала добавьте группу)",
   "item.new_action_hint": "«Новое действие…» покидает эту форму: сначала сохрани раскладку.",
+  "item.discord_hint": "Один раз назначь в Discord: Настройки → Горячие клавиши → Вкл/выкл микрофон — Ctrl+Shift+Alt+F9; Вкл/выкл звук — Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(удалённое действие)",
   "item.new_action": "Новое действие…",
   "item.page": "Страница",

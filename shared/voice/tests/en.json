@@ -470,5 +470,11 @@
   {"say":"windows privacy","tool":"open_system","args":{"target":"privacy"}},
   {"say":"sign out","tool":"system","args":{"op":"sign_out"}},
   {"say":"log out","tool":"system","args":{"op":"sign_out"}},
-  {"say":"log off","tool":"system","args":{"op":"sign_out"}}
+  {"say":"log off","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, mute the microphone in discord", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "unmute the microphone in discord!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "turn off the mic in discord.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, turn off the sound in discord", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "turn on the sound in discord!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "mute discord sound.", "tool": "discord", "args": { "op": "deafen" } }
 ]

@@ -727,6 +727,7 @@ export const pt: Dictionary = {
   "item.on_tap_popup_hint": "As teclas dentro de um grupo pop-up só podem executar uma ação.",
   "item.add_group_first": "(adicione primeiro um grupo pop-up)",
   "item.new_action_hint": "“Nova ação…” sai deste formulário: salve o layout antes.",
+  "item.discord_hint": "Defina uma vez no Discord: Configurações → Atalhos de teclado → Ativar/desativar mudo: Ctrl+Shift+Alt+F9; Ativar/desativar áudio: Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(ação excluída)",
   "item.new_action": "Nova ação…",
   "item.page": "Página",

@@ -727,6 +727,7 @@ export const zh: Dictionary = {
   "item.on_tap_popup_hint": "弹出组内的按键只能运行操作。",
   "item.add_group_first": "（请先添加弹出组）",
   "item.new_action_hint": "“新建操作…”会离开此表单：请先保存布局。",
+  "item.discord_hint": "在 Discord 中设置一次：设置 → 按键绑定 → 切换麦克风静音：Ctrl+Shift+Alt+F9；切换拒听：Ctrl+Shift+Alt+F10。",
   "item.deleted_action": "（已删除的操作）",
   "item.new_action": "新建操作…",
   "item.page": "页面",

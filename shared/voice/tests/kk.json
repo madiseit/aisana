@@ -470,5 +470,11 @@
   {"say":"windows құпиялылығы","tool":"open_system","args":{"target":"privacy"}},
   {"say":"жүйеден шық","tool":"system","args":{"op":"sign_out"}},
   {"say":"есептік жазбадан шық","tool":"system","args":{"op":"sign_out"}},
-  {"say":"жүйеден шығу","tool":"system","args":{"op":"sign_out"}}
+  {"say":"жүйеден шығу","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, дискордта микрофонды өшір", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "дискордта микрофонды қос!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "дискордтағы микрофонды өшір.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, дискордта дыбысты өшір", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "дискордта дыбысты қос!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "дискордтағы дыбысты өшір.", "tool": "discord", "args": { "op": "deafen" } }
 ]

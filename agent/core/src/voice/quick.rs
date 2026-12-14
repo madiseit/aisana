@@ -53,6 +53,11 @@ named!(
 );
 
 named!(
+    /// `discord` (D-54): the two shortcuts the user assigns once in Discord. Both are toggles, the state is not known.
+    DiscordKey { Mute = "mute", Deafen = "deafen" }
+);
+
+named!(
     /// `smalltalk`: ready answers; `what_can_you_do` is `help` and is not here.
     Talk { Hello = "hello", HowAreYou = "how_are_you", Thanks = "thanks", WhoAreYou = "who_are_you" }
 );
@@ -101,6 +106,7 @@ pub enum Quick {
     MediaStop,
     Brightness(Brightness),
     ScreenRecord { start: bool },
+    Discord(DiscordKey),
     OpenSystem(SysTarget),
     TimerList,
     TimerCancel,
@@ -123,6 +129,7 @@ impl Quick {
             Quick::Brightness(Brightness::Down) => ("brightness", json!({ "op": "down" })),
             Quick::Brightness(Brightness::Set(v)) => ("brightness", json!({ "op": "set", "value": v })),
             Quick::ScreenRecord { start } => ("screen_record", json!({ "op": if *start { "start" } else { "stop" } })),
+            Quick::Discord(k) => ("discord", json!({ "op": k.name() })),
             Quick::OpenSystem(t) => ("open_system", json!({ "target": t.name() })),
             Quick::TimerList => ("timer", json!({ "op": "list" })),
             Quick::TimerCancel => ("timer", json!({ "op": "cancel" })),
@@ -157,6 +164,7 @@ impl Quick {
             Quick::Snap { left: true } => &["win", "left"],
             Quick::Snap { left: false } => &["win", "right"],
             Quick::ScreenRecord { .. } => &["win", "alt", "r"],
+            Quick::Discord(k) => discord_keys(*k),
             _ => return None,
         })
     }
@@ -197,6 +205,14 @@ pub fn edit_keys(k: EditKey) -> &'static [&'static str] {
         EditKey::ZoomReset => &["ctrl", "0"],
         // Only in Explorer (`run_quick`).
         EditKey::NewFolder => &["ctrl", "shift", "n"],
+    }
+}
+
+/// The same as the catalog keys `discord.mute` and `discord.deafen` (a test compares them).
+pub fn discord_keys(k: DiscordKey) -> &'static [&'static str] {
+    match k {
+        DiscordKey::Mute => &["ctrl", "shift", "alt", "f9"],
+        DiscordKey::Deafen => &["ctrl", "shift", "alt", "f10"],
     }
 }
 
@@ -621,6 +637,19 @@ mod tests {
         for k in PageKey::ALL {
             assert!(page_keys(*k).iter().all(|n| valid(n)));
         }
+    }
+
+    #[test]
+    fn discord_keys_are_those_of_the_catalog() {
+        let catalog: Value = serde_json::from_str(include_str!("../../../../shared/catalog/catalog.json")).unwrap();
+        for (k, id) in [(DiscordKey::Mute, "discord.mute"), (DiscordKey::Deafen, "discord.deafen")] {
+            assert!(discord_keys(k).iter().all(|n| valid(n)));
+            let item = catalog["items"].as_array().unwrap().iter().find(|i| i["id"] == id).expect(id);
+            assert_eq!(item["action"], json!({ "type": "hotkey", "keys": discord_keys(k) }), "{id}");
+            assert_eq!(Quick::Discord(k).keys(), Some(discord_keys(k)));
+        }
+        assert_eq!(discord_keys(DiscordKey::Mute), ["ctrl", "shift", "alt", "f9"]);
+        assert_eq!(discord_keys(DiscordKey::Deafen), ["ctrl", "shift", "alt", "f10"]);
     }
 
     #[test]

@@ -727,6 +727,7 @@ export const fr: Dictionary = {
   "item.on_tap_popup_hint": "Les touches d'un groupe contextuel ne peuvent qu'exécuter une action.",
   "item.add_group_first": "(ajoute d'abord un groupe contextuel)",
   "item.new_action_hint": "« Nouvelle action… » quitte ce formulaire : enregistre d'abord la disposition.",
+  "item.discord_hint": "Règle-le une fois dans Discord : Paramètres → Raccourcis clavier → Activer/désactiver le micro : Ctrl+Shift+Alt+F9 ; Activer/désactiver le son : Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(action supprimée)",
   "item.new_action": "Nouvelle action…",
   "item.page": "Page",

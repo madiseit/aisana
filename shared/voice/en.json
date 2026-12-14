@@ -1536,6 +1536,8 @@
     {"tool":"audio_device","args":{"op":"output"},"patterns":["switch the audio output","change the sound output","switch to headphones","switch to speakers","choose the playback device","change audio device"]},
     {"tool":"app_volume","args":{"op":"up"},"patterns":["louder in {app}","raise the volume in {app}","turn up the volume in {app}","increase the sound in {app}","boost the volume of the app {app}","volume up in {app}"]},
     {"tool":"app_volume","args":{"op":"down"},"patterns":["quieter in {app}","lower the volume in {app}","turn down the volume in {app}","decrease the sound in {app}","reduce the volume of the app {app}","volume down in {app}"]},
+    {"tool":"discord","args":{"op":"mute"},"patterns":["mute the microphone in discord","unmute the microphone in discord","turn off the mic in discord","turn on the mic in discord","mute my mic on discord","unmute my mic on discord","toggle the discord mic"]},
+    {"tool":"discord","args":{"op":"deafen"},"patterns":["turn off the sound in discord","turn on the sound in discord","mute discord sound","unmute discord sound","deafen discord","undeafen discord","deafen me in discord"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["mute the app {app}","mute sound in {app}","silence the app {app}","turn off the sound in {app}","no sound from the app {app}","volume off in {app}"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["set the volume in {app} to {n}","volume of {app} to {n}","volume in {app} {n}","make the volume in {app} {n}","change the volume of {app} to {n}","sound in {app} at {n}"]},
     {"tool":"radio","args":{"op":"wifi_on"},"patterns":["{v:turn_on} wifi","wifi on","{v:turn_on} the wifi","enable wireless","wireless on","connect wifi radio"]},

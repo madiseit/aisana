@@ -1322,6 +1322,8 @@
     {"tool":"audio_device","args":{"op":"output"},"patterns":["troca a saída de áudio","muda o dispositivo de som","muda para os fones","muda para os alto falantes","escolhe o dispositivo de reprodução","alterna a saída de som"]},
     {"tool":"app_volume","args":{"op":"up"},"patterns":["mais alto no {app}","aumenta o volume no {app}","sobe o som no {app}","aumenta o som do {app}","dá volume ao {app}","volume mais alto no {app}"]},
     {"tool":"app_volume","args":{"op":"down"},"patterns":["mais baixo no {app}","abaixa o volume no {app}","reduz o som no {app}","diminui o som do {app}","tira volume do {app}","volume mais baixo no {app}"]},
+    {"tool":"discord","args":{"op":"mute"},"patterns":["desliga o microfone no discord","liga o microfone no discord","silencia o microfone no discord","ativa o microfone no discord","desativa o microfone no discord","microfone do discord"]},
+    {"tool":"discord","args":{"op":"deafen"},"patterns":["desliga o som no discord","liga o som no discord","tira o som no discord","ativa o som no discord","desativa o som no discord","ensurdecer no discord"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["silencia o aplicativo {app}","tira o som no {app}","sem som no {app}","desliga o som do {app}","emudece o {app}","volume desligado no {app}"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["volume do {app} em {n}","põe o volume no {app} em {n}","som do {app} em {n}","ajusta o {app} para volume {n}","muda o volume do {app} para {n}","volume no {app} {n}"]},
     {"tool":"radio","args":{"op":"wifi_on"},"patterns":["liga o wifi","wifi ligado","ativa o wifi","conecta a rede sem fio","acende o wifi","habilita o wifi"]},

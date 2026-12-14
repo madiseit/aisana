@@ -755,6 +755,7 @@ export const ar: Dictionary = {
   "item.on_tap_popup_hint": "الأزرار داخل مجموعة منبثقة يمكنها تشغيل إجراء فقط.",
   "item.add_group_first": "(أضف مجموعة منبثقة أولًا)",
   "item.new_action_hint": "«إجراء جديد…» يغادر هذا النموذج: احفظ التخطيط أولًا.",
+  "item.discord_hint": "عيّنها مرة واحدة في Discord: الإعدادات ← اختصارات لوحة المفاتيح ← تبديل كتم الميكروفون: Ctrl+Shift+Alt+F9؛ تبديل كتم السماعة: Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(إجراء محذوف)",
   "item.new_action": "إجراء جديد…",
   "item.page": "الصفحة",

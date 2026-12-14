@@ -1296,6 +1296,8 @@
     {"tool":"audio_device","args":{"op":"output"},"patterns":["change la sortie audio","change de périphérique son","passe au casque","passe aux enceintes","choisis le périphérique de lecture","bascule la sortie son"]},
     {"tool":"app_volume","args":{"op":"up"},"patterns":["plus fort dans {app}","monte le volume dans {app}","augmente le son dans {app}","monte le son de {app}","donne du volume à {app}","volume plus haut dans {app}"]},
     {"tool":"app_volume","args":{"op":"down"},"patterns":["moins fort dans {app}","baisse le volume dans {app}","diminue le son dans {app}","baisse le son de {app}","retire du volume à {app}","volume plus bas dans {app}"]},
+    {"tool":"discord","args":{"op":"mute"},"patterns":["coupe le micro sur discord","active le micro sur discord","désactive le micro sur discord","coupe mon micro dans discord","réactive le micro sur discord","micro discord"]},
+    {"tool":"discord","args":{"op":"deafen"},"patterns":["coupe le son sur discord","active le son sur discord","désactive le son sur discord","remets le son sur discord","coupe le son dans discord","sourdine discord"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["rends muet {app}","coupe le son dans {app}","pas de son dans {app}","désactive le son de {app}","fais taire {app}","volume coupé dans {app}"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["volume de {app} à {n}","mets le volume dans {app} à {n}","son de {app} à {n}","règle {app} au volume {n}","change le volume de {app} à {n}","volume dans {app} {n}"]},
     {"tool":"radio","args":{"op":"wifi_on"},"patterns":["allume le wifi","wifi activé","active le wifi","connecte le réseau sans fil","mets le wifi","rallume le wifi"]},

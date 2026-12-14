@@ -727,6 +727,7 @@ export const de: Dictionary = {
   "item.on_tap_popup_hint": "Tasten in einer Popup-Gruppe können nur eine Aktion ausführen.",
   "item.add_group_first": "(füge zuerst eine Popup-Gruppe hinzu)",
   "item.new_action_hint": "„Neue Aktion…“ verlässt dieses Formular: Speichere zuerst das Layout.",
+  "item.discord_hint": "Einmal in Discord festlegen: Einstellungen → Tastenkombinationen → Stummschaltung umschalten: Ctrl+Shift+Alt+F9; Taubschaltung umschalten: Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(gelöschte Aktion)",
   "item.new_action": "Neue Aktion…",
   "item.page": "Seite",

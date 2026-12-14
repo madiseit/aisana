@@ -1291,6 +1291,8 @@
     {"tool":"audio_device","args":{"op":"output"},"patterns":["切换声音输出","更换声音设备","切到耳机","切到音箱","选择播放设备","换个音频设备"]},
     {"tool":"app_volume","args":{"op":"up"},"patterns":["把{app}声音调大","增大{app}的音量","{app}大声点","调高{app}音量","{app}音量加大","提高{app}的声音"]},
     {"tool":"app_volume","args":{"op":"down"},"patterns":["把{app}声音调小","减小{app}的音量","{app}小声点","调低{app}音量","{app}音量减小","降低{app}的声音"]},
+    {"tool":"discord","args":{"op":"mute"},"patterns":["关闭discord麦克风","打开discord麦克风","把discord麦克风关掉","把discord麦克风打开","在discord里关闭麦克风","在discord里打开麦克风","discord麦克风静音"]},
+    {"tool":"discord","args":{"op":"deafen"},"patterns":["关闭discord声音","打开discord声音","把discord声音关掉","把discord声音打开","在discord里关闭声音","在discord里打开声音","discord拒听"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["把{app}静音","关闭{app}的声音","让{app}静音","{app}不要出声","静掉{app}","{app}声音关掉"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["把{app}音量调到{n}","设置{app}音量为{n}","{app}音量{n}","{app}声音设为{n}","将{app}音量改为{n}","{app}的音量调成{n}"]},
     {"tool":"radio","args":{"op":"wifi_on"},"patterns":["打开无线网","开启无线网络","无线网打开","启用无线网","接通无线网","开无线网"]},

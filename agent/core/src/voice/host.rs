@@ -371,7 +371,7 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
             Ok(answer("voice.reply.shutdown_cancelled", "Shutdown cancelled", &[]))
         }
         Quick::Talk(t) => Ok(qk::talk_answer(t)),
-        Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } | Quick::ScreenRecord { .. } => Err("not an action of its own".into()),
+        Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } | Quick::ScreenRecord { .. } | Quick::Discord(_) => Err("not an action of its own".into()),
     }
 }
 
@@ -3576,6 +3576,8 @@ mod tests {
         assert_eq!(keys(&quick_ran(Quick::Edit(EditKey::Copy), None).0), "ctrl+c");
         assert_eq!(keys(&quick_ran(Quick::Edit(EditKey::SaveAs), None).0), "ctrl+shift+s");
         assert_eq!(keys(&quick_ran(Quick::WindowSwitch, None).0), "alt+tab");
+        assert_eq!(keys(&quick_ran(Quick::Discord(crate::voice::quick::DiscordKey::Mute), None).0), "ctrl+shift+alt+f9");
+        assert_eq!(keys(&quick_ran(Quick::Discord(crate::voice::quick::DiscordKey::Deafen), None).0), "ctrl+shift+alt+f10");
         assert_eq!(keys(&quick_ran(Quick::Browser(BrowserOp::NewTab), Some("chrome.exe")).0), "ctrl+t");
         assert_eq!(keys(&quick_ran(Quick::Browser(BrowserOp::PrivateWindow), Some("firefox.exe")).0), "ctrl+shift+p");
         let (ran, said) = quick_ran(Quick::Browser(BrowserOp::NewTab), Some("notepad.exe"));

@@ -727,6 +727,7 @@ export const es: Dictionary = {
   "item.on_tap_popup_hint": "Las teclas dentro de un grupo emergente solo pueden ejecutar una acción.",
   "item.add_group_first": "(añade primero un grupo emergente)",
   "item.new_action_hint": "«Nueva acción…» sale de este formulario: guarda antes la disposición.",
+  "item.discord_hint": "Asígnalo una vez en Discord: Ajustes → Atajos de teclado → Activar/desactivar silencio: Ctrl+Shift+Alt+F9; Activar/desactivar ensordecimiento: Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(acción eliminada)",
   "item.new_action": "Nueva acción…",
   "item.page": "Página",

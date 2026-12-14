@@ -470,5 +470,11 @@
   {"say":"privacidade do windows","tool":"open_system","args":{"target":"privacy"}},
   {"say":"sair da conta","tool":"system","args":{"op":"sign_out"}},
   {"say":"encerra a sessão","tool":"system","args":{"op":"sign_out"}},
-  {"say":"faz logout","tool":"system","args":{"op":"sign_out"}}
+  {"say":"faz logout","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, desliga o microfone no discord", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "liga o microfone no discord!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "silencia o microfone no discord.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, desliga o som no discord", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "liga o som no discord!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "tira o som no discord.", "tool": "discord", "args": { "op": "deafen" } }
 ]

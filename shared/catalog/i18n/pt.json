@@ -11,6 +11,8 @@
     "apps": "Programas"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord: microfone liga/desliga" },
+    "discord.deafen": { "label": "Discord", "name": "Discord: som liga/desliga" },
     "win.lock": {
       "label": "Bloquear",
       "name": "Bloquear PC"

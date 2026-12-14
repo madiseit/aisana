@@ -11,6 +11,8 @@
     "apps": "Programmes"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord : micro activé/coupé" },
+    "discord.deafen": { "label": "Discord", "name": "Discord : son activé/coupé" },
     "win.lock": {
       "label": "Verrouiller",
       "name": "Verrouiller le PC"

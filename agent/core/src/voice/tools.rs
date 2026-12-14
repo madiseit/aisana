@@ -32,7 +32,7 @@ pub const TOOLS: &[&str] = &[
 
 /// T43.1: commands that only the phrase tables make: the model is not offered them, `validate` takes them all the same.
 // M52 (12.5b): the third wave is of the tables too - the window of the model has no room for nine more tools.
-pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random"];
+pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord"];
 
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_QUERY: usize = 300;
@@ -1268,6 +1268,12 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 _ => Quick::Talk(Talk::parse(v).ok_or_else(bad)?),
             };
             ready(ToolCall::Quick(q), false, format!("{tool}: {v}"))
+        }
+        "discord" => {
+            use super::quick::{DiscordKey, Quick};
+            only(args, &["op"])?;
+            let k = DiscordKey::parse(text(args, "op", 40)?).ok_or_else(|| reject("unknown op of discord"))?;
+            ready(ToolCall::Quick(Quick::Discord(k)), false, format!("discord: {}", k.name()))
         }
         "brightness" => {
             use super::quick::{Brightness, Quick};

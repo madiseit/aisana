@@ -98,6 +98,7 @@ export const VALID_TOOLS = new Set([
   "stopwatch",
   "convert",
   "random",
+  "discord",
 ]);
 
 // An expected answer, not a tool: the phrase must end in no command (`agent/core/src/voice/intent_eval.rs`).

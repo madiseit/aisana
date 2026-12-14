@@ -470,5 +470,11 @@
   {"say":"конфиденциальность windows","tool":"open_system","args":{"target":"privacy"}},
   {"say":"выйди из системы","tool":"system","args":{"op":"sign_out"}},
   {"say":"выйди из учётной записи","tool":"system","args":{"op":"sign_out"}},
-  {"say":"выход из системы","tool":"system","args":{"op":"sign_out"}}
+  {"say":"выход из системы","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, выключи микрофон в дискорде", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "включи микрофон в дискорде!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "отключи микрофон в дискорде.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, выключи звук в дискорде", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "включи звук в дискорде!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "отключи звук в дискорде.", "tool": "discord", "args": { "op": "deafen" } }
 ]

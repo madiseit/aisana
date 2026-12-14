@@ -57,7 +57,9 @@
         "sound.volup",
         "sound.voldown",
         "sound.widget",
-        "sound.note"
+        "sound.note",
+        "discord.mute",
+        "discord.deafen"
       ]
     },
     {
@@ -589,6 +591,50 @@
             "color": "#dc2626"
           }
         }
+      }
+    },
+    {
+      "id": "discord.mute",
+      "label": {
+        "en": "Discord",
+        "ru": "Discord"
+      },
+      "name": {
+        "en": "Discord: microphone on/off",
+        "ru": "Discord: микрофон вкл/выкл"
+      },
+      "icon": "lucide:mic",
+      "color": "#5865f2",
+      "action": {
+        "type": "hotkey",
+        "keys": [
+          "ctrl",
+          "shift",
+          "alt",
+          "f9"
+        ]
+      }
+    },
+    {
+      "id": "discord.deafen",
+      "label": {
+        "en": "Discord",
+        "ru": "Discord"
+      },
+      "name": {
+        "en": "Discord: sound on/off",
+        "ru": "Discord: звук вкл/выкл"
+      },
+      "icon": "lucide:headphones",
+      "color": "#5865f2",
+      "action": {
+        "type": "hotkey",
+        "keys": [
+          "ctrl",
+          "shift",
+          "alt",
+          "f10"
+        ]
       }
     },
     {

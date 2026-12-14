@@ -470,5 +470,11 @@
   {"say":"विंडोज़ गोपनीयता","tool":"open_system","args":{"target":"privacy"}},
   {"say":"साइन आउट करो","tool":"system","args":{"op":"sign_out"}},
   {"say":"लॉग आउट करो","tool":"system","args":{"op":"sign_out"}},
-  {"say":"खाते से बाहर निकलो","tool":"system","args":{"op":"sign_out"}}
+  {"say":"खाते से बाहर निकलो","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, डिस्कॉर्ड में माइक बंद करो", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "डिस्कॉर्ड में माइक चालू करो!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "डिस्कॉर्ड का माइक म्यूट करो.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, डिस्कॉर्ड में आवाज़ बंद करो", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "डिस्कॉर्ड में आवाज़ चालू करो!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "डिस्कॉर्ड में साउंड बंद करो.", "tool": "discord", "args": { "op": "deafen" } }
 ]

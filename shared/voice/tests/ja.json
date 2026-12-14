@@ -470,5 +470,11 @@
   {"say":"個人情報の保護設定","tool":"open_system","args":{"target":"privacy"}},
   {"say":"サインアウト","tool":"system","args":{"op":"sign_out"}},
   {"say":"ログアウトして","tool":"system","args":{"op":"sign_out"}},
-  {"say":"サインアウトして","tool":"system","args":{"op":"sign_out"}}
+  {"say":"サインアウトして","tool":"system","args":{"op":"sign_out"}},
+  { "say": "aisana, discordのマイクをオフ", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "discordのマイクをオン!", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "discordのマイクを切って.", "tool": "discord", "args": { "op": "mute" } },
+  { "say": "aisana, discordの音をオフ", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "discordの音をオン!", "tool": "discord", "args": { "op": "deafen" } },
+  { "say": "discordの音声を切って.", "tool": "discord", "args": { "op": "deafen" } }
 ]

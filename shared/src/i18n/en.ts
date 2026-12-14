@@ -729,6 +729,7 @@ export const en = {
   "item.on_tap_popup_hint": "Keys inside a popup group can only run an action.",
   "item.add_group_first": "(add a popup group first)",
   "item.new_action_hint": "New action… leaves this form: save the layout first.",
+  "item.discord_hint": "Set it once in Discord: Settings → Keybinds → Toggle Mute: Ctrl+Shift+Alt+F9; Toggle Deafen: Ctrl+Shift+Alt+F10.",
   "item.deleted_action": "(deleted action)",
   "item.new_action": "New action…",
   "item.page": "Page",
