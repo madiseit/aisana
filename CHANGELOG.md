@@ -4,6 +4,14 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.90.1 — 2026-12-14
+
+### Changed
+- "Louder" and "quieter" by voice change the volume by 10 instead of 2. The buttons and the volume keys still change it by 2.
+
+### Fixed
+- In **Commands**, the search bar no longer stands out as a dark box when you scroll: it blends with the window.
+
 ## 0.90.0 — 2026-12-14
 
 ### Added
