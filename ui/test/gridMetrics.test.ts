@@ -5,21 +5,21 @@ import { cellRect, deckGeometry, GRID_GAP, GRID_PAD, GRID_PAD_BOTTOM, gridMetric
 const fillsViewport = (w: number, h: number, cols: number, rows: number) => {
   const m = gridMetrics({ w, h }, cols, rows);
   expect(m.gap).toBe(GRID_GAP);
-  expect(m.offsetX).toBe(GRID_PAD);
-  expect(m.offsetY).toBe(GRID_PAD);
-  const totalW = cols * m.cellW + (cols - 1) * m.gap;
-  const totalH = rows * m.cellH + (rows - 1) * m.gap;
-  expect(totalW).toBeCloseTo(w - 2 * GRID_PAD, 5);
-  expect(totalH).toBeCloseTo(h - GRID_PAD - GRID_PAD_BOTTOM, 5);
-  expect(m.side).toBeCloseTo(Math.min(m.cellW, m.cellH), 5);
+  expect(m.cellW).toBeCloseTo(m.side, 5);
+  expect(m.cellH).toBeCloseTo(m.side, 5);
+  const totalW = cols * m.side + (cols - 1) * m.gap;
+  const totalH = rows * m.side + (rows - 1) * m.gap;
+  expect(m.offsetX).toBeCloseTo((w - totalW) / 2, 5);
+  expect(m.offsetY).toBeCloseTo(GRID_PAD + (h - GRID_PAD - GRID_PAD_BOTTOM - totalH) / 2, 5);
+  expect(totalW).toBeLessThanOrEqual(w - 2 * GRID_PAD + 1e-5);
+  expect(totalH).toBeLessThanOrEqual(h - GRID_PAD - GRID_PAD_BOTTOM + 1e-5);
   return m;
 };
 
-/** Where CSS Grid puts a tile of the deck: the paddings of `.grid-inner` and equal tracks with the gap. */
+/** Where CSS Grid puts a tile of the deck: centered square tracks with the gap. */
 const cssRect = (w: number, h: number, cols: number, rows: number, x: number, y: number, cw: number, ch: number) => {
-  const col = (w - 2 * GRID_PAD - (cols - 1) * GRID_GAP) / cols;
-  const row = (h - GRID_PAD - GRID_PAD_BOTTOM - (rows - 1) * GRID_GAP) / rows;
-  return { left: GRID_PAD + x * (col + GRID_GAP), top: GRID_PAD + y * (row + GRID_GAP), width: cw * col + (cw - 1) * GRID_GAP, height: ch * row + (ch - 1) * GRID_GAP };
+  const m = gridMetrics({ w, h }, cols, rows);
+  return { left: m.offsetX + x * (m.side + GRID_GAP), top: m.offsetY + y * (m.side + GRID_GAP), width: cw * m.side + (cw - 1) * GRID_GAP, height: ch * m.side + (ch - 1) * GRID_GAP };
 };
 
 describe("T32.G: one geometry for the editor and the phone", () => {
@@ -38,7 +38,7 @@ describe("T32.G: one geometry for the editor and the phone", () => {
       }
     }
     const last = cellRect(metrics, cols - 1, rows - 1, 1, 1);
-    expect(last.top + last.height).toBeCloseTo(h - GRID_PAD_BOTTOM, 6);
+    expect(last.top + last.height).toBeLessThanOrEqual(h - GRID_PAD_BOTTOM + 1e-5);
   });
 
   test("only a landscape layout is turned on an upright phone", () => {
@@ -66,6 +66,9 @@ describe("gridMetrics (T31.7b full-screen stretch + transpose)", () => {
     fillsViewport(915, 412, 7, 4); // 20:9
     fillsViewport(1024, 768, 7, 4); // 4:3
     fillsViewport(412, 915, 4, 7); // portrait
+    fillsViewport(360, 800, 4, 7);
+    fillsViewport(800, 360, 7, 4);
+    fillsViewport(1280, 800, 5, 3);
   });
 
   test("an item spanning cells includes rectangular cell dimensions and gaps", () => {

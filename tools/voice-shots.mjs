@@ -75,7 +75,7 @@ function t235bShots() {
   const out = {};
   const land = { w: 844, h: 390, scale: 1 };
   const port = { w: 390, h: 844, scale: 1 };
-  for (const theme of ["amoled", "studio", "material", "glass"]) {
+  for (const theme of ["amoled", "studio", "moon", "glass"]) {
     out[`t235b-demo-${theme}-land`] = [land, `scene=deck&theme=${theme}`];
     out[`t235b-demo-${theme}-port`] = [port, `scene=deck&theme=${theme}&orient=portrait`];
   }
@@ -302,7 +302,7 @@ function m31Shots() {
 /** T32.G: the editor of the keys in both orientations and the four looks, and the phone with the same page. */
 function editorShots() {
   const out = {};
-  for (const theme of ["amoled", "studio", "material", "glass"]) {
+  for (const theme of ["amoled", "studio", "moon", "glass"]) {
     out[`editor-landscape-${theme}`] = [{ w: 1360, h: 900, scale: 1 }, `scene=settings&theme=${theme}&lang=ru&scheme=dark&pack=g-landscape&go=layout`];
     out[`editor-portrait-${theme}`] = [{ w: 1360, h: 900, scale: 1 }, `scene=settings&theme=${theme}&lang=ru&scheme=dark&pack=g-portrait&go=layout`];
   }
@@ -380,7 +380,7 @@ function t352bShots() {
 const SHOTS = {
   "theme-amoled": [DECK, "scene=deck&theme=amoled"],
   "theme-studio": [DECK, "scene=deck&theme=studio"],
-  "theme-material": [DECK, "scene=deck&theme=material"],
+  "theme-moon": [DECK, "scene=deck&theme=moon"],
   "theme-glass": [DECK, "scene=deck&theme=glass"],
   settings: [{ w: 1100, h: 700, scale: 1 }, "scene=settings&theme=studio"],
   // Landing pictures (T22.3): `click` selects an item of the editor before the shot.

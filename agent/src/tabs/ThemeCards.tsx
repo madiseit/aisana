@@ -5,9 +5,9 @@ import PhoneFrame from "./PhoneFrame";
 import PhIcon from "../ui/PhIcon";
 
 /** The names of the four looks are product names and are not translated. */
-const THEME_NAMES: Record<ThemeId, string> = { amoled: "AMOLED", studio: "Studio", material: "Material", glass: "Glass" };
+const themeName = (id: ThemeId): string => (id === "moon" ? t("theme.moon") : ({ amoled: "AMOLED", studio: "Studio", glass: "Glass" }[id]));
 const themeHint = (id: ThemeId): string => t(`theme.hint_${id}`);
-export const THEME_IDS: ThemeId[] = ["amoled", "studio", "material", "glass"];
+export const THEME_IDS: ThemeId[] = ["amoled", "studio", "moon", "glass"];
 
 /** Six sample keys in a 3x2 grid, enough to show how a theme looks (labels in the language of the window). */
 const sample = (): Page => ({
@@ -80,7 +80,7 @@ export default function ThemeCards({ value, display, onPick }: { value: ThemeId;
               </span>
             )}
             <Preview theme={id} display={display} />
-            <strong>{THEME_NAMES[id]}</strong>
+            <strong>{themeName(id)}</strong>
             <small className="muted">{themeHint(id)}</small>
           </button>
         );

@@ -99,6 +99,24 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
     seen.current = next;
     seenPageRef.current = page.id;
   });
+  const sockets = useMemo(() => {
+    if (animate) return [];
+    const used = Array.from({ length: effRows }, () => Array<boolean>(effCols).fill(false));
+    for (const item of effItems) {
+      for (let dy = 0; dy < item.h; dy++) {
+        for (let dx = 0; dx < item.w; dx++) {
+          if (item.y + dy < effRows && item.x + dx < effCols) used[item.y + dy]![item.x + dx] = true;
+        }
+      }
+    }
+    const out: Array<{ x: number; y: number }> = [];
+    for (let y = 0; y < effRows; y++) {
+      for (let x = 0; x < effCols; x++) {
+        if (!used[y]![x]) out.push({ x, y });
+      }
+    }
+    return out;
+  }, [animate, effItems, effCols, effRows]);
   const value = useMemo(() => ({ side: m.side, gap: m.gap, cellW: m.cellW, cellH: m.cellH }), [m.side, m.gap, m.cellW, m.cellH]);
   return (
     <div ref={root} className="grid" dir="ltr">
@@ -108,16 +126,24 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
           ref={inner}
           className="grid-inner"
           style={{
-            left: `max(${GRID_PAD}px, env(safe-area-inset-left, 0px))`,
-            right: `max(${GRID_PAD}px, env(safe-area-inset-right, 0px))`,
-            top: `max(${GRID_PAD}px, env(safe-area-inset-top, 0px))`,
-            bottom: `max(${GRID_PAD_BOTTOM}px, calc(${GRID_PAD}px + env(safe-area-inset-bottom, 0px)))`,
+            left: `max(${m.offsetX}px, env(safe-area-inset-left, 0px))`,
+            top: `max(${m.offsetY}px, env(safe-area-inset-top, 0px))`,
+            width: effCols * m.side + (effCols - 1) * m.gap,
+            height: effRows * m.side + (effRows - 1) * m.gap,
             ["--side" as string]: `${m.side}px`,
-            gridTemplateColumns: `repeat(${effCols}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${effRows}, minmax(0, 1fr))`,
+            gridTemplateColumns: `repeat(${effCols}, ${m.side}px)`,
+            gridTemplateRows: `repeat(${effRows}, ${m.side}px)`,
             gap: m.gap,
           }}
         >
+          {sockets.map((s) => (
+            <div
+              key={`socket-${s.x}-${s.y}`}
+              className="grid-socket"
+              style={{ gridColumn: `${s.x + 1} / span 1`, gridRow: `${s.y + 1} / span 1` }}
+              aria-hidden="true"
+            />
+          ))}
           {effItems.map((item) => (
             <Tile key={item.id} item={item} />
           ))}

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { colorVars, shade, parseHex } from "../src/theme/colors";
+import { colorVars, matteColorVars, shade, parseHex } from "../src/theme/colors";
 import { contrast, hexOfRgb, readableFace } from "../src/theme/contrast";
-import { materialRoles } from "../src/theme/material";
 
 /** The 8 accents of the Appearance tab (DESIGN.md 4.4, T13.10). */
 const ACCENTS = ["#7c5cff", "#3b82f6", "#06b6d4", "#16a34a", "#eab308", "#f97316", "#ef4444", "#ec4899"];
@@ -23,8 +22,19 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     expect(contrast("#e5e5e5", "#0c0c0f")).toBeGreaterThanOrEqual(MIN);
   });
 
-  test("Studio: white on both ends of the plain face", () => {
-    for (const end of ["#1c1c22", "#0d0d10"]) expect(contrast("#ffffff", end)).toBeGreaterThanOrEqual(MIN);
+  test("Studio: labels and icons on plain, matte coloured, light keys, and instrument panels (1.2a)", () => {
+    for (const end of ["#4a4a50", "#38383d"]) {
+      expect(contrast("#dcdad6", end), `plain icon/label ${end}`).toBeGreaterThanOrEqual(MIN);
+    }
+    for (const end of ["#e8e4da", "#cfcabd"]) {
+      expect(contrast("#1b1b1e", end), `light face ${end}`).toBeGreaterThanOrEqual(MIN);
+    }
+    for (const color of [...ACCENTS, "#b91c1c", "#b45309", "#2563eb"]) {
+      const m = matteColorVars(color);
+      expect(contrast(m["--cm-on"]!, m["--cm-top"]!), `matte ${color} top`).toBeGreaterThanOrEqual(MIN);
+      expect(contrast(m["--cm-on"]!, m["--cm-bottom"]!), `matte ${color} bottom`).toBeGreaterThanOrEqual(MIN);
+    }
+    expect(contrast("#ff8a3d", "#0e0e10"), "instrument screen").toBeGreaterThanOrEqual(MIN);
   });
 
   test("Studio: a coloured key reads whatever its colour (all accents and the shipped key colours)", () => {
@@ -39,14 +49,14 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     }
   });
 
-  test("Material: the label colours of every accent, plain and coloured keys", () => {
-    for (const accent of ACCENTS) {
-      const r = materialRoles(accent);
-      expect(contrast(r.onSurfaceVariant, r.surfaceContainerHigh), `${accent} label`).toBeGreaterThanOrEqual(MIN);
-      expect(contrast(r.onSurface, r.surfaceContainerHigh), `${accent} icon`).toBeGreaterThanOrEqual(MIN);
-      expect(contrast(r.onSurfaceVariant, r.surfaceContainer), `${accent} panel`).toBeGreaterThanOrEqual(MIN);
-      expect(contrast(r.onPrimaryContainer, r.primaryContainer), `${accent} coloured key`).toBeGreaterThanOrEqual(MIN);
-    }
+  test("Moon: icon, label and accent contrast on opaque surface and 16% accent surface (1.2b)", () => {
+    // Opaque key surface: #15171e..#101218 -> #12141b
+    const plainFace = "#12141b";
+    expect(contrast("#eef1f7", plainFace), "moon icon").toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#9aa3b5", plainFace), "moon label").toBeGreaterThanOrEqual(MIN);
+    // 16% #7fd8ff over #101218 -> #22303c
+    expect(contrast("#7fd8ff", "#22303c"), "moon default accent").toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#04121a", "#ffffff"), "moon pause button").toBeGreaterThanOrEqual(MIN);
   });
 
   // Every colour stop of every wallpaper except `album` (DESIGN.md 1.5), under the 0.35 black dimming layer (D-1) and
@@ -58,9 +68,11 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     graphite: ["#3f3f46", "#27272a"],
   };
   const MUTED_GLASS = "#f9fafb"; // `--muted` in glass.css
+  // Glass v2 (§1.4a): 0.18 wallpaper dim + 0.18 adaptive dark tone + 0.03 white glass.
   const glassOver = (stop: string): string => {
-    const dimmed = shade(parseHex(stop)!, -0.35);
-    return hexOfRgb(shade(dimmed.split(",").map(Number) as [number, number, number], 0.07));
+    const dimmed = shade(parseHex(stop)!, -0.18);
+    const adaptive = shade(dimmed.split(",").map(Number) as [number, number, number], -0.18);
+    return hexOfRgb(shade(adaptive.split(",").map(Number) as [number, number, number], 0.03));
   };
 
   test("Glass: white labels on the dimmed glass over every wallpaper stop, strictly >= 4.5", () => {
@@ -75,7 +87,7 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
 
   test("secondary text on the other themes: #9ca3af on the panel", () => {
     expect(contrast("#9ca3af", "#000000")).toBeGreaterThanOrEqual(MIN); // AMOLED
-    for (const end of ["#1c1c22", "#0d0d10"]) expect(contrast("#9ca3af", end), `Studio ${end}`).toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#9ca3af", "#0e0e10"), "Studio #0e0e10").toBeGreaterThanOrEqual(MIN);
   });
 });
 

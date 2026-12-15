@@ -12,12 +12,12 @@
   --sheet-muted: #a1a1aa;
   --sheet-bg-95: rgba(24, 24, 29, 0.95);
 }
-[data-theme="material"] {
-  --sheet-bg: var(--m-surface-container, #1c1b22);
-  --sheet-card: var(--m-surface-container-high, #27252f);
-  --sheet-border: transparent;
-  --sheet-muted: var(--m-on-surface-variant, #cac4d0);
-  --sheet-bg-95: color-mix(in srgb, var(--m-surface-container, #1c1b22) 95%, transparent);
+[data-theme="moon"] {
+  --sheet-bg: #0c0e14;
+  --sheet-card: #131620;
+  --sheet-border: rgba(255, 255, 255, 0.08);
+  --sheet-muted: #9aa3b5;
+  --sheet-bg-95: rgba(12, 14, 20, 0.95);
 }
 [data-theme="glass"] {
   --sheet-bg: rgba(24, 24, 30, 0.84);

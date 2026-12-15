@@ -5,7 +5,7 @@ import "./island/island.css";
 import "./m27/m27.css";
 import "./theme/amoled.css";
 import "./theme/studio.css";
-import "./theme/material.css";
+import "./theme/moon.css";
 import "./theme/glass.css";
 import "./theme/motion.css";
 

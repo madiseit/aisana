@@ -15,10 +15,8 @@ export const GRID_PAD = 8;
 export const GRID_PAD_BOTTOM = 22;
 
 /**
- * Full-screen stretch grid (M31 T31.7b): 8 px padding (22 px under the grid) and 8 px gap on every aspect ratio
- * (16:9, 18.5:9, 20:9, 4:3), cells stretch to fill width and height without empty side bars.
- * `side` stays `min(cellW, cellH)` for icon/label sizing inside rectangular tiles. The phone and the editor of the
- * settings window both place their cells by these numbers (T32.G).
+ * Square keys (DESIGN.md 8.4): `side = min(cellW, cellH)`, widgets span `N * side + (N - 1) * gap`,
+ * and any leftover space is split equally around the grid so it sits centered.
  */
 export function gridMetrics(viewport: { w: number; h: number }, cols: number, rows: number): GridMetrics {
   const c = Math.max(1, cols);
@@ -26,14 +24,14 @@ export function gridMetrics(viewport: { w: number; h: number }, cols: number, ro
   const w = Math.max(1, viewport.w);
   const h = Math.max(1, viewport.h);
   const gap = GRID_GAP;
-  const offsetX = GRID_PAD;
-  const offsetY = GRID_PAD;
-  const availW = Math.max(c, w - 2 * offsetX - (c - 1) * gap);
-  const availH = Math.max(r, h - offsetY - GRID_PAD_BOTTOM - (r - 1) * gap);
-  const cellW = availW / c;
-  const cellH = availH / r;
-  const side = Math.max(1, Math.min(cellW, cellH));
-  return { side, cellW, cellH, gap, offsetX, offsetY };
+  const availW = Math.max(c, w - 2 * GRID_PAD - (c - 1) * gap);
+  const availH = Math.max(r, h - GRID_PAD - GRID_PAD_BOTTOM - (r - 1) * gap);
+  const side = Math.max(1, Math.min(availW / c, availH / r));
+  const gridW = c * side + (c - 1) * gap;
+  const gridH = r * side + (r - 1) * gap;
+  const offsetX = Math.max(GRID_PAD, (w - gridW) / 2);
+  const offsetY = Math.max(GRID_PAD, GRID_PAD + (h - GRID_PAD - GRID_PAD_BOTTOM - gridH) / 2);
+  return { side, cellW: side, cellH: side, gap, offsetX, offsetY };
 }
 
 export function spanSize(m: Pick<GridMetrics, "side" | "gap"> & { cellW?: number; cellH?: number }, w: number, h: number): { width: number; height: number } {
