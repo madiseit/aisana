@@ -405,7 +405,7 @@ export interface DeviceInfo { id: Id; name: string; createdAt: number; lastSeenA
         "sleepAfterSec": { "type": "integer", "minimum": 0, "maximum": 86400 },
         "pixelShift": { "type": "boolean" },
         "contextPages": { "type": "boolean" },
-        "theme": { "enum": ["amoled","studio","material","glass"] },
+        "theme": { "enum": ["amoled","studio","glass"] },  // "material" (до 0.92.0) читается как "amoled"
         "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "wallpaper": { "enum": ["aurora","sunset","ocean","graphite","album"] },
         "night": { "type": "object", "required": ["enabled","from","to"], "properties": { "enabled": { "type": "boolean" },
