@@ -1170,6 +1170,8 @@ export const zh: Dictionary = {
   "voice.confirm.add_button": "要将按钮“{name}”添加到页面“{page}”吗？",
   "voice.reply.button_added": "已添加按钮“{name}”",
   "voice.reply.setup_button": "请在设置中完成按钮“{name}”",
+  "voice.reply.windows_missing.one": "有 {count} 个窗口没找到",
+  "voice.reply.windows_missing.other": "有 {count} 个窗口没找到",
   "voice.reply.no_room": "页面上没有空位",
   "voice.confirm.save_button": "要添加按钮“{name}”吗？",
   "voice.reply.save_nothing": "请先说一个命令，再保存",

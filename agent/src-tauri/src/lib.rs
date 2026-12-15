@@ -293,6 +293,21 @@ pub fn run() {
                         }
                     });
 
+                    // T63.1: windows of a layout that were not found are said on the island.
+                    let handle = app.handle().clone();
+                    let watched = agent.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let mut last = watched.layout_missing().0;
+                        loop {
+                            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                            let (counter, missing) = watched.layout_missing();
+                            if counter != last {
+                                last = counter;
+                                island::on_notice(&handle, decka_core::island::windows_missing_payload(missing));
+                            }
+                        }
+                    });
+
                     // The daily check for a newer release; its answer goes to the window and to the tray.
                     let handle = app.handle().clone();
                     let mut updates = agent.subscribe_updates();

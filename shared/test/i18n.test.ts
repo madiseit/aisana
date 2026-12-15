@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { CATALOG, LANGUAGES, LANGUAGE_NAMES, SETS, TABLES, en, isRtl, languageOrder, pickText, resolveLanguage, translate, validateLayout, type ActionsFile, type Language, type LayoutFile } from "../src";
+import { tVoice, setLanguage, CATALOG, LANGUAGES, LANGUAGE_NAMES, SETS, TABLES, en, isRtl, languageOrder, pickText, resolveLanguage, translate, validateLayout, type ActionsFile, type Language, type LayoutFile } from "../src";
 
 /**
  * The languages whose dictionaries are translated (the `TODO translate` header is gone). The strict checks run for these only;
@@ -176,5 +176,34 @@ describe("display.language in the contract", () => {
     for (const ok of [undefined, "auto", ...LANGUAGES]) expect(validateLayout(layout(ok), actions), String(ok)).toEqual([]);
     const issues = validateLayout(layout("xx"), actions);
     expect(issues.map((i) => i.path)).toEqual(["/display/language"]);
+  });
+});
+
+describe("T63.1 windows not found", () => {
+  const forms: Record<Language, Record<number, string>> = {
+    en: { 1: "Could not find 1 window", 2: "Could not find 2 windows" },
+    ru: { 1: "Не нашла 1 окно", 2: "Не нашла 2 окна", 5: "Не нашла 5 окон", 21: "Не нашла 21 окно" },
+    zh: { 2: "有 2 个窗口没找到" },
+    hi: { 2: "2 विंडो नहीं मिलीं" },
+    es: { 1: "No encontré 1 ventana", 2: "No encontré 2 ventanas" },
+    fr: { 1: "Je n’ai pas trouvé 1 fenêtre", 2: "Je n’ai pas trouvé 2 fenêtres" },
+    pt: { 1: "Não encontrei 1 janela", 2: "Não encontrei 2 janelas" },
+    de: { 2: "2 Fenster nicht gefunden" },
+    ja: { 2: "2 個のウィンドウが見つかりません" },
+    kk: { 2: "2 терезе табылмады" },
+    ar: { 1: "لم أجد 1 نافذة", 2: "لم أجد نافذتين", 3: "لم أجد 3 نوافذ", 11: "لم أجد 11 نافذة" },
+  };
+  test("every language has its plural form of the answer", () => {
+    for (const [language, byCount] of Object.entries(forms) as [Language, Record<number, string>][]) {
+      for (const [count, text] of Object.entries(byCount)) {
+        expect(translate(language, "voice.reply.windows_missing", { count: Number(count) }), `${language} ${count}`).toBe(text);
+      }
+    }
+    expect(Object.keys(forms).sort()).toEqual([...LANGUAGES].sort());
+  });
+  test("the island text comes with the count as text, as the voice section sends it", () => {
+    setLanguage("ru");
+    expect(tVoice("voice.reply.windows_missing", { count: "3" }, "fallback")).toBe("Не нашла 3 окна");
+    setLanguage("en");
   });
 });

@@ -777,6 +777,24 @@ pub fn on_voice(app: &AppHandle, payload: Option<Value>) {
     }
 }
 
+/// T63.1: says `payload` on the island for a few seconds, unless a request of voice took the place meanwhile.
+pub fn on_notice(app: &AppHandle, payload: Value) {
+    let Some(shared) = app.try_state::<Arc<Shared>>() else { return };
+    // A request that is on the island now is not pushed away.
+    if shared.voice.lock().unwrap().is_some() {
+        return;
+    }
+    shared.set_voice(Some(payload.clone()));
+    let shared = shared.inner().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(4000));
+        let mut voice = shared.voice.lock().unwrap();
+        if voice.as_ref() == Some(&payload) {
+            *voice = None;
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

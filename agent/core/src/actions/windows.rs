@@ -125,6 +125,10 @@ impl ActionRunner for WindowsRunner {
         crate::voice::winops::bring_forward(program) == crate::voice::winops::Forward::Shown
     }
 
+    fn layout(&self, windows: &[crate::model::WindowSpec]) -> usize {
+        crate::voice::winops::apply_layout(windows)
+    }
+
     fn run(&self, _id: &str, action: &Action) -> Result<(), String> {
         use super::{keys, process};
         // 0.81.0: what is opened may come to the front, when Windows lets this process say so.

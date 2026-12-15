@@ -93,7 +93,11 @@ export function t(key: TranslationKey, params?: Params): string {
  * free text `fallback` (a model answer, a program name, a key of a newer agent).
  */
 export function tVoice(key: string | undefined, args: Params | undefined, fallback: string | undefined): string | undefined {
-  if (key && key in en) return translate(current, key as TranslationKey, args);
+  if (key && (key in en || `${key}.other` in en)) {
+    // A plural family is chosen by `count`; the voice section sends every argument as text.
+    const count = args?.count === undefined ? Number.NaN : Number(args.count);
+    return translate(current, key as TranslationKey, Number.isFinite(count) ? { ...args, count } : args);
+  }
   return fallback;
 }
 

@@ -1170,6 +1170,8 @@ export const es: Dictionary = {
   "voice.confirm.add_button": "¿Añadir el botón «{name}» a la página «{page}»?",
   "voice.reply.button_added": "Botón «{name}» añadido",
   "voice.reply.setup_button": "Termina el botón «{name}» en los ajustes",
+  "voice.reply.windows_missing.one": "No encontré {count} ventana",
+  "voice.reply.windows_missing.other": "No encontré {count} ventanas",
   "voice.reply.no_room": "No queda espacio en la página",
   "voice.confirm.save_button": "¿Añadir el botón «{name}»?",
   "voice.reply.save_nothing": "Di primero un comando y luego guárdalo",

@@ -1177,6 +1177,8 @@ export const kk: Dictionary = {
   "voice.confirm.add_button": "«{name}» батырмасы «{page}» бетіне қосылсын ба?",
   "voice.reply.button_added": "«{name}» батырмасы қосылды",
   "voice.reply.setup_button": "«{name}» батырмасын баптауларда аяқта",
+  "voice.reply.windows_missing.one": "{count} терезе табылмады",
+  "voice.reply.windows_missing.other": "{count} терезе табылмады",
   "voice.reply.no_room": "Бетте бос орын жоқ",
   "voice.confirm.save_button": "«{name}» батырмасы қосылсын ба?",
   "voice.reply.save_nothing": "Алдымен команда айт, содан кейін сақта",

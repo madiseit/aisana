@@ -1170,6 +1170,8 @@ export const hi: Dictionary = {
   "voice.confirm.add_button": "बटन “{name}” को पेज “{page}” पर जोड़ें?",
   "voice.reply.button_added": "बटन “{name}” जोड़ दिया",
   "voice.reply.setup_button": "सेटिंग में बटन “{name}” पूरा करें",
+  "voice.reply.windows_missing.one": "{count} विंडो नहीं मिली",
+  "voice.reply.windows_missing.other": "{count} विंडो नहीं मिलीं",
   "voice.reply.no_room": "पेज पर जगह नहीं है",
   "voice.confirm.save_button": "बटन “{name}” जोड़ें?",
   "voice.reply.save_nothing": "पहले कोई कमांड कहें, फिर उसे सहेजें",

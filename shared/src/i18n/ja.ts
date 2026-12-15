@@ -1170,6 +1170,8 @@ export const ja: Dictionary = {
   "voice.confirm.add_button": "ボタン「{name}」をページ「{page}」に追加しますか？",
   "voice.reply.button_added": "ボタン「{name}」を追加しました",
   "voice.reply.setup_button": "設定でボタン「{name}」を仕上げてください",
+  "voice.reply.windows_missing.one": "{count} 個のウィンドウが見つかりません",
+  "voice.reply.windows_missing.other": "{count} 個のウィンドウが見つかりません",
   "voice.reply.no_room": "ページに空きがありません",
   "voice.confirm.save_button": "ボタン「{name}」を追加しますか？",
   "voice.reply.save_nothing": "先にコマンドを言ってから保存してください",

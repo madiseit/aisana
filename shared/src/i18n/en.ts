@@ -1179,6 +1179,8 @@ export const en = {
   "voice.confirm.add_button": "Add the button “{name}” to the page “{page}”?",
   "voice.reply.button_added": "Added the button “{name}”",
   "voice.reply.setup_button": "Finish the button “{name}” in the settings",
+  "voice.reply.windows_missing.one": "Could not find {count} window",
+  "voice.reply.windows_missing.other": "Could not find {count} windows",
   "voice.reply.no_room": "No space on the page",
   "voice.confirm.save_button": "Add the button “{name}”?",
   "voice.reply.save_nothing": "Say a command first, then save it",

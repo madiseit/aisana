@@ -202,6 +202,18 @@ pub fn voice_view(payload: Option<&Value>, slow: Option<Progress>, download: Opt
     (input, Some(v))
 }
 
+/// T63.1: the short answer of the island after a `windows_layout` that did not find `missing` windows (the page translates
+/// `replyKey` with `count`, so every language gets its own plural form).
+pub fn windows_missing_payload(missing: usize) -> Value {
+    json!({
+        "state": "done",
+        "source": "pc",
+        "reply": format!("Could not find {missing} window{}", if missing == 1 { "" } else { "s" }),
+        "replyKey": "voice.reply.windows_missing",
+        "replyArgs": { "count": missing.to_string() },
+    })
+}
+
 /// T53.6: the part of the answer that sounds now, only beside a finished answer: not beside a new request.
 pub fn add_speaking_part(voice: Option<&mut Value>, part: Option<String>) {
     if let (Some(o), Some(part)) = (voice.and_then(Value::as_object_mut), part) {
@@ -413,6 +425,17 @@ mod tests {
         for bad in ["", "vol_up", "shuffle", "Mute", "run:calc", "next "] {
             assert_eq!(media_op(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn windows_not_found_are_said_as_a_short_answer_with_the_count() {
+        let p = windows_missing_payload(2);
+        let (input, view) = voice_view(Some(&p), None, None, None, &[]);
+        assert_eq!(input, VoiceInput::Answer { actions: false });
+        let view = view.unwrap();
+        assert_eq!(view["replyKey"], "voice.reply.windows_missing");
+        assert_eq!(view["replyArgs"]["count"], "2");
+        assert_eq!(windows_missing_payload(1)["reply"], "Could not find 1 window");
     }
 
     use super::*;

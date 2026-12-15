@@ -1170,6 +1170,8 @@ export const de: Dictionary = {
   "voice.confirm.add_button": "Taste „{name}“ zur Seite „{page}“ hinzufügen?",
   "voice.reply.button_added": "Taste „{name}“ hinzugefügt",
   "voice.reply.setup_button": "Taste „{name}“ in den Einstellungen fertig einrichten",
+  "voice.reply.windows_missing.one": "{count} Fenster nicht gefunden",
+  "voice.reply.windows_missing.other": "{count} Fenster nicht gefunden",
   "voice.reply.no_room": "Kein Platz auf der Seite",
   "voice.confirm.save_button": "Taste „{name}“ hinzufügen?",
   "voice.reply.save_nothing": "Sag zuerst einen Befehl und speichere ihn dann",

@@ -400,6 +400,8 @@ struct Inner {
     pairing: Pairing,
     devices: Devices,
     notif_counter: AtomicU64,
+    /// T63.1: `(counter, windows not found)` of the last `windows_layout`; the island says it once per counter value.
+    layout_missing: Mutex<(u64, usize)>,
     pair_limiter: RateLimiter,
     /// Failed v2 `auth` proofs per IP: 5 in a minute block the IP for the rest of it.
     auth_fail_limiter: RateLimiter,
@@ -563,6 +565,7 @@ impl Agent {
                 pairing: Pairing::new(opts.fixed_pair_code.clone()),
                 devices: Devices::new(config_dir.join("devices.json"), devices),
                 notif_counter: AtomicU64::new(1),
+                layout_missing: Mutex::new((0, 0)),
                 pair_limiter: RateLimiter::new(10, Duration::from_secs(60)),
                 auth_fail_limiter: RateLimiter::new(5, Duration::from_secs(60)),
                 pending_gate: Default::default(),
@@ -2932,6 +2935,11 @@ impl Agent {
         Some(recorder.started.elapsed() >= crate::show::LIMIT)
     }
 
+    /// T63.1: `(counter, N)`: the counter grows with every `windows_layout` that left N > 0 windows not found.
+    pub fn layout_missing(&self) -> (u64, usize) {
+        *self.inner.layout_missing.lock().unwrap()
+    }
+
     pub fn show_state(&self) -> crate::show::ShowState {
         let book = self.inner.show.lock().unwrap();
         match (&book.recorder, &book.pending) {
@@ -3134,6 +3142,18 @@ impl Agent {
             // Opening the sound devices takes a moment: not on a thread of the runtime.
             let me = self.clone();
             tokio::task::spawn_blocking(move || me.notes_toggle()).await.map_err(|e| (ErrorCode::Internal, format!("action task failed: {e}")))?.map_err(|m| (ErrorCode::ActionFailed, m))?;
+            self.toggle_var(toggle_var.clone());
+            return Ok(());
+        }
+        // T63.1: windows that were not found do not fail the action: the island says how many.
+        if let Action::WindowsLayout { windows, toggle_var, .. } = &action {
+            let (runner, windows) = (self.inner.opts.runner.clone(), windows.clone());
+            let missing = tokio::task::spawn_blocking(move || runner.layout(&windows)).await.map_err(|e| (ErrorCode::Internal, format!("action task failed: {e}")))?;
+            if missing > 0 {
+                tracing::warn!("windows_layout: {missing} windows not found");
+                let mut seen = self.inner.layout_missing.lock().unwrap();
+                *seen = (seen.0 + 1, missing);
+            }
             self.toggle_var(toggle_var.clone());
             return Ok(());
         }

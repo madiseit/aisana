@@ -1170,6 +1170,8 @@ export const pt: Dictionary = {
   "voice.confirm.add_button": "Adicionar o botão “{name}” à página “{page}”?",
   "voice.reply.button_added": "Botão “{name}” adicionado",
   "voice.reply.setup_button": "Conclua o botão “{name}” nas configurações",
+  "voice.reply.windows_missing.one": "Não encontrei {count} janela",
+  "voice.reply.windows_missing.other": "Não encontrei {count} janelas",
   "voice.reply.no_room": "Não há espaço na página",
   "voice.confirm.save_button": "Adicionar o botão “{name}”?",
   "voice.reply.save_nothing": "Diga primeiro um comando e depois salve",

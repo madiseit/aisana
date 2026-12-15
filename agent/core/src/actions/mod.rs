@@ -22,6 +22,10 @@ pub trait ActionRunner: Send + Sync {
     fn to_front(&self, _program: &str) -> bool {
         false
     }
+    /// T63.1: puts the windows of a `windows_layout` in place; how many were not found.
+    fn layout(&self, _windows: &[crate::model::WindowSpec]) -> usize {
+        0
+    }
 }
 
 /// Prints `DRY <id> <type>` instead of doing anything (headless tests, `--dry-run`).

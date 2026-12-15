@@ -15,16 +15,23 @@ pub struct RecordingRunner {
     fail_on: Option<(String, String)>,
     pause: Duration,
     answers: Vec<(&'static str, bool)>,
+    missing_windows: usize,
 }
 
 impl RecordingRunner {
     pub fn new() -> RecordingRunner {
-        RecordingRunner { calls: Mutex::new(Vec::new()), error: None, fail_on: None, pause: Duration::ZERO, answers: Vec::new() }
+        RecordingRunner { calls: Mutex::new(Vec::new()), error: None, fail_on: None, pause: Duration::ZERO, answers: Vec::new(), missing_windows: 0 }
     }
 
     /// The media step of this name answers `yes`; every other one succeeds.
     pub fn answering(mut self, step: &'static str, yes: bool) -> RecordingRunner {
         self.answers.push((step, yes));
+        self
+    }
+
+    /// A `windows_layout` leaves `n` windows not found.
+    pub fn missing_windows(mut self, n: usize) -> RecordingRunner {
+        self.missing_windows = n;
         self
     }
 
@@ -82,6 +89,11 @@ impl ActionRunner for RecordingRunner {
         }
         self.calls.lock().unwrap().push((id.to_string(), started));
         Ok(())
+    }
+
+    fn layout(&self, windows: &[crate::model::WindowSpec]) -> usize {
+        self.calls.lock().unwrap().push((format!("layout:{}", windows.len()), Instant::now()));
+        self.missing_windows
     }
 
     fn window(&self, op: WindowOp) -> Result<(), String> {
