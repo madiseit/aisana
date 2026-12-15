@@ -960,6 +960,23 @@ impl Agent {
         Ok(to)
     }
 
+    /// `voice.dictation.translateHotkey` (T62.F, DATA_MODEL.md 23): absent = a double Shift.
+    pub fn voice_translate_hotkey(&self) -> crate::model::TranslateHotkey {
+        self.config().voice.and_then(|v| v.dictation).map(|d| d.translate_hotkey).unwrap_or_default()
+    }
+
+    pub fn set_voice_translate_hotkey(&self, hotkey: crate::model::TranslateHotkey) -> Result<crate::model::TranslateHotkey, String> {
+        if let crate::model::TranslateHotkey::Chord(keys) = &hotkey {
+            crate::voice::hotkey::parse_chord(keys)?;
+        }
+        let mut config = self.config();
+        config.voice.get_or_insert_with(Default::default).dictation.get_or_insert_with(Default::default).translate_hotkey = hotkey.clone();
+        if let SaveResult::Rejected(issues) = self.write_config(config) {
+            return Err(issues.first().map(|i| i.message.clone()).unwrap_or_default());
+        }
+        Ok(hotkey)
+    }
+
     pub fn set_voice_context_enabled(&self, enabled: bool) -> Result<bool, String> {
         let mut config = self.config();
         config.voice.get_or_insert_with(Default::default).context.get_or_insert_with(Default::default).enabled = enabled;
@@ -2894,7 +2911,8 @@ impl Agent {
 
     /// Starts to record (M63). It stops by itself after 5 minutes.
     pub fn show_start(&self) -> Result<(), String> {
-        let running = crate::show::programs_of(&crate::voice::winops::desktop_windows());
+        let windows = crate::voice::winops::desktop_windows();
+        let running = crate::show::programs_of(&windows);
         let playing = crate::media_control::is_playing();
         let generation = {
             let mut book = self.inner.show.lock().unwrap();
@@ -2903,7 +2921,10 @@ impl Agent {
             }
             book.pending = None;
             book.generation += 1;
-            book.recorder = Some(crate::show::Recorder::new(&running, playing, std::time::Instant::now()));
+            let mut recorder = crate::show::Recorder::new(&running, playing, std::time::Instant::now());
+            // The starting point: where the windows are now.
+            recorder.look(&windows, playing);
+            book.recorder = Some(recorder);
             book.generation
         };
         // A thread of its own looks once a second; it ends with its recording.
@@ -2924,14 +2945,14 @@ impl Agent {
 
     /// One look of the recording `generation`: `None` when it is over, `Some(true)` when its time is up.
     fn show_look(&self, generation: u64) -> Option<bool> {
-        let running = crate::show::programs_of(&crate::voice::winops::desktop_windows());
+        let windows = crate::voice::winops::desktop_windows();
         let playing = crate::media_control::is_playing();
         let mut book = self.inner.show.lock().unwrap();
         if book.generation != generation {
             return None;
         }
         let recorder = book.recorder.as_mut()?;
-        recorder.observe(&running, playing);
+        recorder.look(&windows, playing);
         Some(recorder.started.elapsed() >= crate::show::LIMIT)
     }
 
@@ -2972,6 +2993,12 @@ impl Agent {
         let windows = crate::voice::winops::desktop_windows();
         let playing = crate::media_control::is_playing();
         let actions = self.actions();
+        // The names of the installed programs, for the lines of the card (an app of Store has no file name to show).
+        let names: std::collections::HashMap<String, String> = if self.show_recording() {
+            crate::installed::list_installed_apps().into_iter().map(|a| (a.voice_target().to_lowercase(), a.name.clone())).collect()
+        } else {
+            Default::default()
+        };
         let mut book = self.inner.show.lock().unwrap();
         let Some(mut recorder) = book.recorder.take() else {
             // Stopped before (by the voice or the time limit): the same card, with the name given now.
@@ -2986,8 +3013,8 @@ impl Agent {
             };
         };
         book.generation += 1;
-        recorder.observe(&crate::show::programs_of(&windows), playing);
-        let lines = crate::show::plan(&recorder, &actions, &windows, &crate::voice::winops::work_areas(), &|_| None);
+        recorder.look(&windows, playing);
+        let lines = crate::show::plan(&recorder, &actions, &windows, &crate::voice::winops::work_areas(), &|p| names.get(&p.to_lowercase()).cloned());
         if lines.is_empty() {
             book.pending = None;
             return Err(crate::show::NOTHING.to_string());

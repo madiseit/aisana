@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LANGUAGES, LANGUAGE_NAMES, t, type DictationSettings, type DictationTrigger } from "@decka/shared";
+import { LANGUAGES, LANGUAGE_NAMES, t, type DictationSettings, type DictationTrigger, type TranslateHotkey } from "@decka/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import ChordField from "../editor/ChordField";
@@ -9,6 +9,17 @@ import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 
 const DEFAULT_CHORD = ["ctrl", "alt", "d"];
+const DEFAULT_TRANSLATE_CHORD = ["ctrl", "alt", "t"];
+/** T62.F: the language of a dictation with translation when none is chosen. */
+const DEFAULT_TRANSLATE_TO = "en";
+
+/** T62.F (DATA_MODEL.md 23): the line of the window: how the dictation with translation starts and where it goes. */
+export function translateLine(hotkey: TranslateHotkey, to: string | null): string {
+  if (hotkey === null) return t("dict.translate_line_off");
+  const how = hotkey === "double_shift" ? t("dict.translate_how_double") : formatChord(hotkey);
+  const lang = LANGUAGE_NAMES[(to ?? DEFAULT_TRANSLATE_TO) as keyof typeof LANGUAGE_NAMES] ?? to ?? DEFAULT_TRANSLATE_TO;
+  return t("dict.translate_line", { how, lang });
+}
 
 /** The dictionary as the field shows it: one phrase per line. */
 export const toLines = (items: string[]): string => items.join("\n");
@@ -23,9 +34,11 @@ export default function DictationBlock({ noAi = false, initialSettings = null }:
   const [dictionary, setDictionary] = useState(initialSettings ? toLines(initialSettings.dictionary) : "");
   const [error, setError] = useState<string | null>(null);
   const [translateTo, setTranslateTo] = useState<string | null>(null);
+  const [translateHotkey, setTranslateHotkey] = useState<TranslateHotkey>("double_shift");
   useEffect(() => {
     // The voice phrases change it too; the window reads it when the page opens.
     call("voice_translate_get").then(setTranslateTo, () => {});
+    call("voice_translate_hotkey_get").then(setTranslateHotkey, () => {});
     call("voice_dictation_get").then(
       (s) => {
         setSettings(s);
@@ -53,6 +66,15 @@ export default function DictationBlock({ noAi = false, initialSettings = null }:
       setError(String(e));
     }
   }
+  async function saveTranslateHotkey(hotkey: TranslateHotkey) {
+    setError(null);
+    try {
+      setTranslateHotkey(await call("voice_translate_hotkey_set", { hotkey }));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  const translateKind = translateHotkey === null ? "off" : translateHotkey === "double_shift" ? "double_shift" : "chord";
   const kind = settings.trigger.kind;
   const setTrigger = (k: DictationTrigger["kind"]) => {
     const prev = settings.trigger;
@@ -99,13 +121,31 @@ export default function DictationBlock({ noAi = false, initialSettings = null }:
             onChange={(val) => void save({ ...settings, mode: val })}
           />
         </Row>
+        <Row title={t("dict.translate_trigger")} description={noAi ? t("dict.translate_needs_smart") : translateLine(translateHotkey, translateTo)}>
+          <Select
+            aria-label={t("dict.translate_trigger")}
+            disabled={noAi}
+            value={translateKind}
+            options={[
+              { value: "double_shift", label: t("dict.translate_hk_double") },
+              { value: "chord", label: t("dict.trigger_chord") },
+              { value: "off", label: t("dict.trigger_off") },
+            ]}
+            onChange={(val) => void saveTranslateHotkey(val === "off" ? null : val === "double_shift" ? "double_shift" : Array.isArray(translateHotkey) ? translateHotkey : DEFAULT_TRANSLATE_CHORD)}
+          />
+        </Row>
+        {Array.isArray(translateHotkey) && !noAi && (
+          <Row title={t("dict.trigger_chord")} description={formatChord(translateHotkey)}>
+            <ChordField compact keys={translateHotkey} onChange={(keys) => void saveTranslateHotkey(keys)} />
+          </Row>
+        )}
         <Row title={t("dict.translate")} description={t(noAi ? "dict.translate_needs_smart" : "dict.translate_hint")}>
           <Select
             aria-label={t("dict.translate")}
             disabled={noAi}
-            value={noAi ? "" : (translateTo ?? "")}
-            options={[{ value: "", label: t("dict.translate_off") }, ...LANGUAGES.map((l) => ({ value: l, label: LANGUAGE_NAMES[l] }))]}
-            onChange={(val) => void saveTranslate(val === "" ? null : val)}
+            value={translateTo ?? DEFAULT_TRANSLATE_TO}
+            options={LANGUAGES.map((l) => ({ value: l, label: LANGUAGE_NAMES[l] }))}
+            onChange={(val) => void saveTranslate(val)}
           />
         </Row>
         <div style={{ padding: "14px 0" }}>

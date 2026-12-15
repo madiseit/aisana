@@ -15,19 +15,24 @@ mod win {
         WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
-    use crate::voice::dictation::{DoubleCtrl, Key};
+    use crate::voice::dictation::{DoubleTap, Key};
     use crate::voice::hold::HoldWatch;
 
     const LLKHF_INJECTED: u32 = 0x10;
     const VK_CONTROL: u32 = 0x11;
     const VK_LCONTROL: u32 = 0xA2;
     const VK_RCONTROL: u32 = 0xA3;
+    const VK_SHIFT: u32 = 0x10;
+    const VK_LSHIFT: u32 = 0xA0;
+    const VK_RSHIFT: u32 = 0xA1;
 
     /// What the hook reports.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Ctrl {
         /// Ctrl pressed and released twice, quickly.
         Double,
+        /// T62.F: Shift pressed and released twice, quickly (a dictation with translation).
+        DoubleShift,
         /// One short Ctrl tap (the end of a dictation).
         Tap,
         /// T54.6: a chord watched for "Hold" was let go after this many ms.
@@ -45,7 +50,9 @@ mod win {
 
     struct Shared {
         /// `None`: the double Ctrl is not the trigger of dictation, only held chords are watched.
-        detector: Option<DoubleCtrl>,
+        detector: Option<DoubleTap>,
+        /// T62.F: None: the double Shift is not a trigger.
+        shift: Option<DoubleTap>,
         holds: Vec<(Held, HoldWatch)>,
         t0: Instant,
         on: Arc<dyn Fn(Ctrl) + Send + Sync>,
@@ -62,7 +69,11 @@ mod win {
                 let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let up = matches!(wparam.0 as u32, WM_KEYUP | WM_SYSKEYUP);
                 if down || up {
-                    let key = if matches!(info.vkCode, VK_CONTROL | VK_LCONTROL | VK_RCONTROL) { Key::Ctrl } else { Key::Other };
+                    let key = match info.vkCode {
+                        VK_CONTROL | VK_LCONTROL | VK_RCONTROL => Key::Ctrl,
+                        VK_SHIFT | VK_LSHIFT | VK_RSHIFT => Key::Shift,
+                        _ => Key::Other,
+                    };
                     let mut events = Vec::new();
                     let mut on = None;
                     if let Some(Ok(mut guard)) = SHARED.get().map(|m| m.lock()) {
@@ -74,6 +85,11 @@ mod win {
                                     events.push(Ctrl::Double);
                                 } else if key == Key::Ctrl && up && detector.take_tap() {
                                     events.push(Ctrl::Tap);
+                                }
+                            }
+                            if let Some(detector) = s.shift.as_mut() {
+                                if detector.feed(key, down, t) {
+                                    events.push(Ctrl::DoubleShift);
                                 }
                             }
                             for (which, watch) in s.holds.iter_mut() {
@@ -104,7 +120,7 @@ mod win {
 
     impl CtrlHook {
         /// `double`: the double Ctrl starts dictation; `holds`: the chords whose release is reported (T54.6).
-        pub fn start(double: bool, holds: Vec<(Held, HoldWatch)>, on: Arc<dyn Fn(Ctrl) + Send + Sync>) -> Result<CtrlHook, String> {
+        pub fn start(double: bool, double_shift: bool, holds: Vec<(Held, HoldWatch)>, on: Arc<dyn Fn(Ctrl) + Send + Sync>) -> Result<CtrlHook, String> {
             let (id_tx, id_rx) = mpsc::channel();
             let join = std::thread::Builder::new()
                 .name("decka-ctrl-hook".into())
@@ -112,7 +128,7 @@ mod win {
                     let mut msg = MSG::default();
                     // SAFETY: touching the queue creates it, so that the quit message is not lost.
                     let _ = unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE) };
-                    *SHARED.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(Shared { detector: double.then(DoubleCtrl::default), holds, t0: Instant::now(), on });
+                    *SHARED.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(Shared { detector: double.then(DoubleTap::default), shift: double_shift.then(|| DoubleTap::new(Key::Shift)), holds, t0: Instant::now(), on });
                     // SAFETY: a low-level hook needs no module handle; the procedure is a plain function.
                     let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) };
                     // SAFETY: a plain query.

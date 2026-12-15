@@ -25,26 +25,44 @@ const MAX_WHISPER_PROMPT: usize = 600;
 
 // ---- Double Ctrl ------------------------------------------------------------------------------------------------
 
-/// A key event as the keyboard hook reports it: only "a Ctrl key" or "any other key" matters.
+/// A key event as the keyboard hook reports it: "a Ctrl key", "a Shift key" (T62.F) or "any other key".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Ctrl,
+    Shift,
     Other,
 }
 
 /// Recognises "press and release Ctrl twice, quickly, with no other key between" (any Ctrl, left or right).
-/// `Ctrl+C`, `Ctrl+V` and other chords press another key while Ctrl is down, which resets the detector.
-#[derive(Debug, Default)]
-pub struct DoubleCtrl {
-    /// Ctrl is down since this moment.
+/// `Ctrl+C`, `Ctrl+V` and other chords press another key while Ctrl is down, which resets the detector. The same rules
+/// with Shift (`DoubleTap::new(Key::Shift)`) are the double Shift of a dictation with translation (DATA_MODEL.md 23): a
+/// letter typed with Shift held is another key between, so it never counts.
+#[derive(Debug)]
+pub struct DoubleTap {
+    /// The key that is tapped: `Ctrl` or `Shift`. Every other key, the other modifier too, resets the detector.
+    which: Key,
+    /// The key is down since this moment.
     down_at: Option<u64>,
     /// The first tap of a pair: the moment it went down.
     first: Option<u64>,
-    /// The last release of Ctrl was a short tap (read once with `take_tap`).
+    /// The last release of the key was a short tap (read once with `take_tap`).
     tapped: bool,
 }
 
-impl DoubleCtrl {
+/// The double Ctrl of dictation.
+pub type DoubleCtrl = DoubleTap;
+
+impl Default for DoubleTap {
+    fn default() -> Self {
+        DoubleTap::new(Key::Ctrl)
+    }
+}
+
+impl DoubleTap {
+    pub fn new(which: Key) -> DoubleTap {
+        DoubleTap { which, down_at: None, first: None, tapped: false }
+    }
+
     /// Whether the last event was the release of a short Ctrl tap: the single press that ends a dictation.
     pub fn take_tap(&mut self) -> bool {
         std::mem::take(&mut self.tapped)
@@ -52,15 +70,16 @@ impl DoubleCtrl {
 
     /// Feeds one event; `true` when it completes a double Ctrl. Times are in milliseconds from any fixed point.
     pub fn feed(&mut self, key: Key, down: bool, t_ms: u64) -> bool {
-        match (key, down) {
-            (Key::Ctrl, true) => {
+        // Any key but the tapped one is "another key".
+        match (key == self.which, down) {
+            (true, true) => {
                 // Auto-repeat of a held key and the second Ctrl key while one is down do not start a new press.
                 if self.down_at.is_none() {
                     self.down_at = Some(t_ms);
                 }
                 false
             }
-            (Key::Ctrl, false) => {
+            (true, false) => {
                 self.tapped = false;
                 let Some(d) = self.down_at.take() else { return false };
                 if t_ms.saturating_sub(d) >= TAP_MAX_MS {
@@ -79,12 +98,12 @@ impl DoubleCtrl {
                     }
                 }
             }
-            (Key::Other, true) => {
+            (false, true) => {
                 self.down_at = None;
                 self.first = None;
                 false
             }
-            (Key::Other, false) => false,
+            (false, false) => false,
         }
     }
 }
@@ -257,6 +276,11 @@ pub fn accept_clean(raw: &str, cleaned: &str, elapsed: Duration) -> String {
 
 // ---- Translation ------------------------------------------------------------------------------------------------
 
+/// T62.F (DATA_MODEL.md 23): the language of a dictation with translation: the chosen one, else English.
+pub fn translate_target(chosen: Option<&str>) -> &str {
+    chosen.filter(|l| can_translate_into(l)).unwrap_or("en")
+}
+
 /// T62.5 (DATA_MODEL.md 22): the languages a dictation can be translated into (those of the interface).
 pub const TRANSLATE_LANGS: &[&str] = &["en", "ru", "kk", "zh", "hi", "es", "ar", "fr", "pt", "de", "ja"];
 /// A translation that takes longer is dropped: the text goes in as it was said.
@@ -337,6 +361,68 @@ mod tests {
     fn run(events: &[(Key, bool, u64)]) -> Vec<bool> {
         let mut d = DoubleCtrl::default();
         events.iter().map(|&(k, down, t)| d.feed(k, down, t)).collect()
+    }
+
+    /// Both detectors as the hook runs them, on one stream of keys: `(ctrl fired, shift fired)` per event.
+    fn both(events: &[(Key, bool, u64)]) -> Vec<(bool, bool)> {
+        let (mut ctrl, mut shift) = (DoubleTap::new(Key::Ctrl), DoubleTap::new(Key::Shift));
+        events.iter().map(|&(k, down, t)| (ctrl.feed(k, down, t), shift.feed(k, down, t))).collect()
+    }
+
+    /// T62.F (DATA_MODEL.md 23): a double Shift starts a dictation with translation, a double Ctrl one without.
+    #[test]
+    fn a_double_shift_is_its_own_trigger_and_a_double_ctrl_is_not_one() {
+        let shift = both(&[(Key::Shift, true, 0), (Key::Shift, false, 80), (Key::Shift, true, 150), (Key::Shift, false, 230)]);
+        assert_eq!(shift.iter().filter(|e| e.1).count(), 1, "the double Shift fires once");
+        assert!(shift.iter().all(|e| !e.0), "and the double Ctrl does not");
+        let ctrl = both(&[(Key::Ctrl, true, 0), (Key::Ctrl, false, 80), (Key::Ctrl, true, 150), (Key::Ctrl, false, 230)]);
+        assert_eq!(ctrl.iter().filter(|e| e.0).count(), 1, "the double Ctrl fires once");
+        assert!(ctrl.iter().all(|e| !e.1), "and the double Shift does not");
+        // Shift then Ctrl is not a pair of either.
+        let mixed = both(&[(Key::Shift, true, 0), (Key::Shift, false, 60), (Key::Ctrl, true, 90), (Key::Ctrl, false, 140)]);
+        assert!(mixed.iter().all(|e| !e.0 && !e.1));
+    }
+
+    /// Shift held for a capital letter is a chord, not a tap; letters typed fast with Shift never make a double Shift.
+    #[test]
+    fn shift_with_a_letter_does_not_fire() {
+        // Shift+H, Shift+I: Shift down, letter down, letter up, Shift up, twice, quickly.
+        let events = [
+            (Key::Shift, true, 0), (Key::Other, true, 20), (Key::Other, false, 50), (Key::Shift, false, 70),
+            (Key::Shift, true, 100), (Key::Other, true, 120), (Key::Other, false, 150), (Key::Shift, false, 170),
+        ];
+        assert!(both(&events).iter().all(|e| !e.1));
+        // A tap, a letter, a tap: the letter is another key between.
+        let between = [(Key::Shift, true, 0), (Key::Shift, false, 60), (Key::Other, true, 90), (Key::Other, false, 110), (Key::Shift, true, 140), (Key::Shift, false, 200)];
+        assert!(both(&between).iter().all(|e| !e.1));
+        // A held Shift (a long press) is not a tap.
+        assert!(both(&[(Key::Shift, true, 0), (Key::Shift, false, 300), (Key::Shift, true, 350), (Key::Shift, false, 400)]).iter().all(|e| !e.1));
+    }
+
+    /// `voice.dictation.translateHotkey`: absent = a double Shift, a list = a shortcut, `null` = off; reassigning round-trips.
+    #[test]
+    fn the_translate_hotkey_is_a_double_shift_unless_set_to_a_shortcut_or_off() {
+        use crate::model::{TranslateHotkey, VoiceDictationConfig};
+        let parse = |json: &str| serde_json::from_str::<VoiceDictationConfig>(json).map(|c| c.translate_hotkey);
+        assert_eq!(parse("{}").unwrap(), TranslateHotkey::DoubleShift);
+        assert_eq!(parse(r#"{"translateHotkey":"double_shift"}"#).unwrap(), TranslateHotkey::DoubleShift);
+        assert_eq!(parse(r#"{"translateHotkey":null}"#).unwrap(), TranslateHotkey::Off);
+        assert_eq!(parse(r#"{"translateHotkey":["ctrl","alt","t"]}"#).unwrap(), TranslateHotkey::Chord(vec!["ctrl".into(), "alt".into(), "t".into()]));
+        assert!(parse(r#"{"translateHotkey":"double_ctrl"}"#).is_err() && parse(r#"{"translateHotkey":[]}"#).is_err() && parse(r#"{"translateHotkey":5}"#).is_err());
+        for h in [TranslateHotkey::Off, TranslateHotkey::Chord(vec!["f9".into()]), TranslateHotkey::DoubleShift] {
+            let c = VoiceDictationConfig { translate_to: Some("de".into()), translate_hotkey: h.clone() };
+            let back: VoiceDictationConfig = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+            assert_eq!(back.translate_hotkey, h);
+        }
+        assert!(!serde_json::to_string(&VoiceDictationConfig::default()).unwrap().contains("translateHotkey"), "the default is not written");
+    }
+
+    /// The language of a dictation with translation is the chosen one, English by default.
+    #[test]
+    fn a_translated_dictation_goes_to_english_unless_another_language_is_chosen() {
+        assert_eq!(translate_target(None), "en");
+        assert_eq!(translate_target(Some("de")), "de");
+        assert_eq!(translate_target(Some("xx")), "en", "a word that is not a language of the interface");
     }
 
     #[test]

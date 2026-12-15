@@ -186,6 +186,8 @@ export interface MemoryFact {
 }
 /** `dictation.json`: what starts a dictation, whether the text is tidied, and the words whisper should know (at most 500 of 60 characters). */
 export type DictationTrigger = { kind: "doubleCtrl" } | { kind: "chord"; keys: string[] } | { kind: "hold"; keys: string[] } | { kind: "off" };
+/** T62.F (DATA_MODEL.md 23): what starts a dictation with translation: a double Shift, a shortcut (key names) or nothing (`null`). */
+export type TranslateHotkey = "double_shift" | string[] | null;
 /** `media.lyrics.pcOverlay` (DESIGN.md 4.17): the window of the words on the PC. Unknown values read as `auto`. */
 export type LyricsPcOverlay = "off" | "auto" | "always";
 export interface LyricsStatus {
@@ -194,7 +196,7 @@ export interface LyricsStatus {
 }
 /** M63: one line of the card; only for showing, what runs is kept by the PC. */
 export interface ShowStep {
-  kind: "launch" | "windows_layout" | "action" | "media_play";
+  kind: "launch" | "windows_layout" | "action" | "media_play" | "skipped";
   label: string;
   icon?: string;
 }
@@ -365,6 +367,8 @@ export interface IpcCommands {
   voice_duck_set(args: { enabled: boolean }): boolean;
   voice_translate_get(): string | null;                         // T62.5: `voice.dictation.translateTo`
   voice_translate_set(args: { to: string | null }): string | null;
+  voice_translate_hotkey_get(): TranslateHotkey;                  // T62.F: `voice.dictation.translateHotkey`
+  voice_translate_hotkey_set(args: { hotkey: TranslateHotkey }): TranslateHotkey; // an invalid shortcut is an error string
   // M63, "show me once" (PROTOCOL.md "IPC M63"); the event `show_state` carries `ShowState`.
   show_start(): { ok: boolean };
   show_stop(args: { name: string }): { steps: ShowStep[] };

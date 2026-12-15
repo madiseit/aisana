@@ -231,6 +231,8 @@ pub fn run() {
             commands::voice_duck_set,
             commands::voice_translate_get,
             commands::voice_translate_set,
+            commands::voice_translate_hotkey_get,
+            commands::voice_translate_hotkey_set,
             commands::show_start,
             commands::show_stop,
             commands::show_save,

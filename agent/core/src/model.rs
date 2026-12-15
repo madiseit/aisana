@@ -113,6 +113,8 @@ pub enum Action {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         toggle_var: Option<String>,
+        /// Empty when `aumid` names the program (an app of Microsoft Store, DATA_MODEL.md 21).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         program: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         args: Option<Vec<String>>,
@@ -120,6 +122,9 @@ pub enum Action {
         cwd: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hidden: Option<bool>,
+        /// T62.F: the AUMID of an app of Microsoft Store; started as `explorer.exe shell:AppsFolder\<AUMID>`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        aumid: Option<String>,
     },
     OpenUrl {
         name: String,
@@ -219,8 +224,12 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowSpec {
-    /// The file of the program, without a path.
+    /// The file of the program, without a path. Empty when `aumid` names the window.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub exe: String,
+    /// T62.F: an app of Microsoft Store; its window is found by `PKEY_AppUserModel_ID`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aumid: Option<String>,
     pub monitor: u32,
     /// `[x, y, w, h]` as shares (0..1) of the work area of the monitor.
     pub rect: [f64; 4],
@@ -899,6 +908,49 @@ pub struct VoiceDictationConfig {
     /// The language a dictation is translated into; absent = written as it was said.
     #[serde(default, rename = "translateTo", skip_serializing_if = "Option::is_none")]
     pub translate_to: Option<String>,
+    /// T62.F (DATA_MODEL.md 23): what starts a dictation with translation; absent = a double Shift.
+    #[serde(default, rename = "translateHotkey", skip_serializing_if = "TranslateHotkey::is_default")]
+    pub translate_hotkey: TranslateHotkey,
+}
+
+/// `voice.dictation.translateHotkey`: `"double_shift"`, a chord (a list of key names) or `null` (off).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum TranslateHotkey {
+    #[default]
+    DoubleShift,
+    Chord(Vec<String>),
+    Off,
+}
+
+impl TranslateHotkey {
+    pub fn is_default(&self) -> bool {
+        *self == TranslateHotkey::DoubleShift
+    }
+}
+
+impl Serialize for TranslateHotkey {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            TranslateHotkey::DoubleShift => s.serialize_str("double_shift"),
+            TranslateHotkey::Chord(keys) => keys.serialize(s),
+            TranslateHotkey::Off => s.serialize_none(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TranslateHotkey {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::Null => Ok(TranslateHotkey::Off),
+            serde_json::Value::String(s) if s == "double_shift" => Ok(TranslateHotkey::DoubleShift),
+            serde_json::Value::Array(items) => {
+                let keys: Option<Vec<String>> = items.into_iter().map(|v| v.as_str().map(str::to_string)).collect();
+                keys.filter(|k| !k.is_empty() && k.len() <= 4).map(TranslateHotkey::Chord).ok_or_else(|| D::Error::custom("translateHotkey: a chord is 1..4 key names"))
+            }
+            _ => Err(D::Error::custom("translateHotkey is \"double_shift\", a list of keys or null")),
+        }
+    }
 }
 
 /// `config.voice.notices`: short notes of the island about the state of the PC.

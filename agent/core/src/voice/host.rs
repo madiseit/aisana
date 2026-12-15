@@ -236,7 +236,7 @@ pub fn tool_action(call: &ToolCall) -> Result<(Action, String), String> {
                 Some(_) => (crate::installed::explorer(), Some(vec![program.clone()])),
                 None => (program.clone(), None),
             };
-            Ok((Action::Launch { name: name.clone(), toggle_var: None, program, args, cwd: None, hidden: None }, format!("Opened {name}")))
+            Ok((Action::Launch { name: name.clone(), toggle_var: None, program, args, cwd: None, hidden: None, aumid: None }, format!("Opened {name}")))
         }
         ToolCall::OpenUrl { url } => Ok((Action::OpenUrl { name: "voice".into(), toggle_var: None, url: url.clone() }, String::new())),
         ToolCall::System(op) => Ok((Action::System { name: "voice".into(), toggle_var: None, op: *op }, String::new())),
@@ -324,7 +324,7 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
     use super::quick::{self as qk, answer, Open, Quick};
     let hotkey = |keys: &[&str]| runner.run("voice", &Action::Hotkey { name: "voice".into(), toggle_var: None, keys: keys.iter().map(|k| k.to_string()).collect() });
     let launch = |program: String, args: Option<Vec<String>>, hidden: bool| {
-        runner.run("voice", &Action::Launch { name: "voice".into(), toggle_var: None, program, args, cwd: None, hidden: hidden.then_some(true) })
+        runner.run("voice", &Action::Launch { name: "voice".into(), toggle_var: None, program, args, cwd: None, hidden: hidden.then_some(true), aumid: None })
     };
     let system32 = |file: &str| qk::system32(file).ok_or_else(|| "The system folder of Windows was not found".to_string());
     if let Quick::ScreenRecord { start } = q {
@@ -396,7 +396,7 @@ pub fn run_extra(runner: &dyn ActionRunner, call: &super::extra::Extra, alarms: 
     use super::extra::{self, AlarmOp, Extra};
     use super::quick::answer;
     let hotkey = |keys: &[&str]| runner.run("voice", &Action::Hotkey { name: "voice".into(), toggle_var: None, keys: keys.iter().map(|s| (*s).to_string()).collect() });
-    let explorer = |what: String| runner.run("voice", &Action::Launch { name: "voice".into(), toggle_var: None, program: crate::installed::explorer(), args: Some(vec![what]), cwd: None, hidden: None });
+    let explorer = |what: String| runner.run("voice", &Action::Launch { name: "voice".into(), toggle_var: None, program: crate::installed::explorer(), args: Some(vec![what]), cwd: None, hidden: None, aumid: None });
     match call {
         Extra::Desktop(op) => hotkey(op.keys()).map(|_| String::new()),
         Extra::Info(what) => Ok(extra::info(*what)),
@@ -778,7 +778,7 @@ fn change_reply_voice(service: &VoiceService, lang: &str, change: super::tools::
 /// What to do with the answer that was just shown (T26.3), for a phrase ("insert it") and for the buttons of the PC window.
 /// T54.6: the double Ctrl on or off, and the held chords (which one, modifiers, key).
 #[cfg(windows)]
-type HookWatch = (bool, Vec<(super::winkeys::Held, (u32, u32))>);
+type HookWatch = (bool, bool, Vec<(super::winkeys::Held, (u32, u32))>);
 
 /// T54.1: the commands that only the model can answer: a free question, a question about the screen, a rewrite of a
 /// text and its continuations "another variant" and "in another language". Copy, insert and read aloud need no model.
@@ -1047,6 +1047,10 @@ struct Inner {
     /// T62.5: the translation of the running dictation did not come: said once, after the text is in.
     translate_missed: Arc<AtomicBool>,
     dictation_request: AtomicBool,
+    /// T62.F: the running dictation was started by the trigger with translation (a double Shift or its chord).
+    dictation_translate: AtomicBool,
+    /// The chord of the dictation with translation that is registered now.
+    translate_chord: Mutex<Option<hotkey::Chord>>,
     /// T48.3b: the request that began with the wake word, and how many bytes of its sound are from before the recording.
     named: Mutex<Option<(String, usize)>>,
     /// The chord of dictation that is registered now.
@@ -1167,6 +1171,8 @@ impl Host {
             dictation: Mutex::new(dictation),
             translate_missed: Arc::default(),
             dictation_request: AtomicBool::new(false),
+            dictation_translate: AtomicBool::new(false),
+            translate_chord: Mutex::new(None),
             named: Mutex::new(None),
             dictation_chord: Mutex::new(None),
             #[cfg(windows)]
@@ -1332,6 +1338,11 @@ impl Host {
         Ok(())
     }
 
+    /// T62.F: the setting of the trigger with translation changed: the hook and the chord follow at once.
+    pub fn apply_translate_hotkey(&self) {
+        self.register_dictation(is_on(&self.inner.service.status()));
+    }
+
     /// The trigger of dictation: the keyboard hook of the double Ctrl, or a chord, only while voice control is on.
     #[cfg(windows)]
     fn register_dictation(&self, on: bool) {
@@ -1355,15 +1366,17 @@ impl Host {
                 }
             }
             let double = trigger == Trigger::DoubleCtrl;
-            let want = (on && (double || !holds.is_empty())).then(|| (double, holds.clone()));
+            // T62.F: the double Shift starts a dictation with translation unless the setting says otherwise.
+            let double_shift = inner.agent.voice_translate_hotkey() == crate::model::TranslateHotkey::DoubleShift;
+            let want = (on && (double || double_shift || !holds.is_empty())).then(|| (double, double_shift, holds.clone()));
             let mut watched = inner.hook_watch.lock().unwrap();
             let mut slot = inner.ctrl_hook.lock().unwrap();
             if want != *watched || (want.is_some() && slot.is_none()) {
                 *slot = None;
-                if let Some((double, holds)) = &want {
+                if let Some((double, double_shift, holds)) = &want {
                     let weak: Weak<Inner> = Arc::downgrade(inner);
                     let watches = holds.iter().map(|(which, (mods, vk))| (*which, HoldWatch::new(*mods, *vk))).collect();
-                    match super::winkeys::CtrlHook::start(*double, watches, Arc::new(move |c| {
+                    match super::winkeys::CtrlHook::start(*double, *double_shift, watches, Arc::new(move |c| {
                         if let Some(inner) = weak.upgrade() {
                             inner.ctrl_pressed(c);
                         }
@@ -1379,6 +1392,23 @@ impl Host {
             (Some(keys), true) => hotkey::parse_chord(keys).ok(),
             _ => None,
         };
+        // T62.F: the chord of the dictation with translation, when the setting is a chord.
+        let translate_chord = match (inner.agent.voice_translate_hotkey(), on) {
+            (crate::model::TranslateHotkey::Chord(keys), true) => hotkey::parse_chord(&keys).ok().map(|c| (c, keys)),
+            _ => None,
+        };
+        {
+            let mut current = inner.translate_chord.lock().unwrap();
+            let wanted = translate_chord.as_ref().map(|(c, _)| *c);
+            if *current != wanted {
+                let shown = translate_chord.as_ref().map(|(_, k)| k.clone()).unwrap_or_default();
+                let result = self.hotkeys().and_then(|h| h.as_ref().map_or(Ok(()), |h| h.set_dictation_translate(wanted, &shown)));
+                if let Err(e) = result {
+                    tracing::warn!("translate hotkey: {e}");
+                }
+                *current = wanted;
+            }
+        }
         let mut current = inner.dictation_chord.lock().unwrap();
         if *current != chord {
             let shown = trigger.chord_keys().map(<[String]>::to_vec).unwrap_or_default();
@@ -1884,7 +1914,7 @@ impl Host {
         // T62.5: `RU -> EN` while a dictation that will be translated is heard and worked on.
         if matches!(view.phase, super::orb::Phase::Listening | super::orb::Phase::Thinking) && !self.inner.service.supervisor().commands_only() {
             let from = self.inner.speech_langs().0;
-            view.label = self.inner.agent.voice_translate_to().filter(|to| *to != from).map(|to| format!("{} \u{2192} {}", from.to_uppercase(), to.to_uppercase()));
+            view.label = self.inner.translate_target().filter(|to| *to != from).map(|to| format!("{} \u{2192} {}", from.to_uppercase(), to.to_uppercase()));
         }
         Some(view)
     }
@@ -1941,6 +1971,7 @@ impl Host {
             if matches!(inner.driver().state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
                 mic::log_line("wake word");
                 inner.dictation_request.store(false, Ordering::SeqCst);
+                inner.dictation_translate.store(false, Ordering::SeqCst);
                 inner.pressed(Pressed::Main);
                 // T48.3b: the sound with the name goes in front of the command and is recognised with it.
                 if inner.service.settings().name_check && !sound.is_empty() && inner.driver().prepend(&sound) {
@@ -2201,7 +2232,10 @@ impl Inner {
         let state = self.driver().state();
         let listening_dictation = state.phase == Phase::Listening && state.source == Some(Source::Pc) && self.dictation_request.load(Ordering::SeqCst);
         match c {
-            Ctrl::Double if !listening_dictation => self.start_dictation(),
+            Ctrl::Double if !listening_dictation => self.start_dictation(false),
+            // T62.F: the double Shift starts a dictation with translation; while one listens, it ends it.
+            Ctrl::DoubleShift if !listening_dictation => self.start_dictation(true),
+            Ctrl::DoubleShift if !too_early() => self.driver().handle_event(Event::AudioEnd),
             Ctrl::Tap if listening_dictation && !too_early() => self.driver().handle_event(Event::AudioEnd),
             // T54.6: a held chord let go: the recording ends now; a short press stays an ordinary press.
             Ctrl::HoldUp(which, held) => {
@@ -2219,11 +2253,17 @@ impl Inner {
         }
     }
 
+    /// T62.F (DATA_MODEL.md 23): the language the running dictation is translated into: only a dictation started by the trigger with translation is, into the language chosen in the window (English by default).
+    fn translate_target(&self) -> Option<String> {
+        self.dictation_translate.load(Ordering::SeqCst).then(|| dictation::translate_target(self.agent.voice_translate_to().as_deref()).to_string())
+    }
+
     /// Starts a request of the PC whose phrase is typed as it is (after the `clean` pass), whatever it sounds like.
-    fn start_dictation(&self) {
+    fn start_dictation(&self, translate: bool) {
         let state = self.driver().state();
         match (&state.phase, state.source) {
             (Phase::Idle | Phase::Done(_) | Phase::Failed(_), _) => {
+                self.dictation_translate.store(translate, Ordering::SeqCst);
                 self.dictation_request.store(true, Ordering::SeqCst);
                 self.pressed(Pressed::Main);
             }
@@ -2252,7 +2292,10 @@ impl Inner {
             return;
         }
         if p == Pressed::Dictate {
-            return self.start_dictation();
+            return self.start_dictation(false);
+        }
+        if p == Pressed::DictateTranslate {
+            return self.start_dictation(true);
         }
         if p == Pressed::Esc {
             super::speak::stop();
@@ -2263,7 +2306,7 @@ impl Inner {
             Pressed::Main => press_event(&state, format!("{:016x}", rand::random::<u64>())),
             Pressed::Esc => esc_event(&state),
             Pressed::Enter => enter_event(&state),
-            Pressed::Dictate => None,
+            Pressed::Dictate | Pressed::DictateTranslate => None,
         };
         if let Some(e) = event {
             if e == Event::AudioEnd && too_early() {
@@ -2631,7 +2674,7 @@ impl Ports for Inner {
         let dictating = self.dictating();
         let settings = self.dictation.lock().unwrap().clone();
         // T62.5: where the dictation is translated to; never without the model.
-        let translate_to = self.agent.voice_translate_to().filter(|_| !sup.commands_only());
+        let translate_to = self.translate_target().filter(|_| !sup.commands_only());
         let missed = self.translate_missed.clone();
         missed.store(false, Ordering::SeqCst);
         // T32.H.2: a command is recognised with the words of frequent commands to expect (of both languages, M51).
@@ -3448,6 +3491,7 @@ impl Ports for Inner {
         if matches!(info.state, "idle" | "done" | "error") {
             // The request that was a dictation is over.
             self.dictation_request.store(false, Ordering::SeqCst);
+            self.dictation_translate.store(false, Ordering::SeqCst);
         }
         self.agent.store().set("voice", serde_json::to_value(&info).unwrap_or(Value::Null));
         // M48 (T48.4): the face hears of every change at once, so that a short question or a joy is never missed.

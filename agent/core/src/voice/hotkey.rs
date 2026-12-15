@@ -139,6 +139,8 @@ pub enum Pressed {
     Enter,
     /// The chord of dictation (a chord instead of the double Ctrl).
     Dictate,
+    /// T62.F: the chord of a dictation with translation.
+    DictateTranslate,
 }
 
 // ---- The thin layer over Windows --------------------------------------------------------------------------------
@@ -159,6 +161,7 @@ mod win {
     const ID_ESC: i32 = 2;
     const ID_ENTER: i32 = 3;
     const ID_DICT: i32 = 4;
+    const ID_DICT_TR: i32 = 5;
     const WAKE: u32 = WM_APP;
     const QUIT: u32 = WM_APP + 1;
     /// A hotkey that does not repeat while it is held.
@@ -169,6 +172,7 @@ mod win {
     enum Cmd {
         Main(Option<Chord>, Sender<Result<(), String>>),
         Dict(Option<Chord>, Sender<Result<(), String>>),
+        DictTranslate(Option<Chord>, Sender<Result<(), String>>),
         Aux { esc: bool, enter: bool },
     }
 
@@ -190,7 +194,7 @@ mod win {
     }
 
     fn run(rx: Receiver<Cmd>, on_press: Arc<dyn Fn(Pressed) + Send + Sync>) {
-        let (mut main, mut esc, mut enter, mut dict) = (false, false, false, false);
+        let (mut main, mut esc, mut enter, mut dict, mut dict_tr) = (false, false, false, false, false);
         let mut msg = MSG::default();
         loop {
             // SAFETY: `msg` is a valid MSG; a failure (-1) or WM_QUIT (0) ends the loop.
@@ -204,6 +208,7 @@ mod win {
                     ID_ESC => on_press(Pressed::Esc),
                     ID_ENTER => on_press(Pressed::Enter),
                     ID_DICT => on_press(Pressed::Dictate),
+                    ID_DICT_TR => on_press(Pressed::DictateTranslate),
                     _ => {}
                 },
                 WAKE => {
@@ -235,6 +240,19 @@ mod win {
                                 };
                                 let _ = reply.send(result);
                             }
+                            Cmd::DictTranslate(chord, reply) => {
+                                if dict_tr {
+                                    unregister(ID_DICT_TR);
+                                    dict_tr = false;
+                                }
+                                let result = match chord {
+                                    None => Ok(()),
+                                    Some(c) => register(ID_DICT_TR, c.mods, c.vk).map(|_| dict_tr = true).map_err(|e| {
+                                        if e.code().0 & 0xffff == TAKEN { String::from("taken") } else { e.to_string() }
+                                    }),
+                                };
+                                let _ = reply.send(result);
+                            }
                             Cmd::Aux { esc: want_esc, enter: want_enter } => {
                                 if want_esc != esc {
                                     if want_esc { esc = register(ID_ESC, 0, VK_ESCAPE).is_ok() } else { unregister(ID_ESC); esc = false }
@@ -249,7 +267,7 @@ mod win {
                 _ => {}
             }
         }
-        for (on, id) in [(main, ID_MAIN), (esc, ID_ESC), (enter, ID_ENTER), (dict, ID_DICT)] {
+        for (on, id) in [(main, ID_MAIN), (esc, ID_ESC), (enter, ID_ENTER), (dict, ID_DICT), (dict_tr, ID_DICT_TR)] {
             if on {
                 unregister(id);
             }
@@ -296,6 +314,18 @@ mod win {
         pub fn set_dictation(&self, chord: Option<Chord>, shown: &[String]) -> Result<(), String> {
             let (reply_tx, reply_rx) = mpsc::channel();
             self.tx.send(Cmd::Dict(chord, reply_tx)).map_err(|_| "The hotkey thread stopped".to_string())?;
+            self.wake(WAKE);
+            match reply_rx.recv_timeout(std::time::Duration::from_secs(2)) {
+                Ok(Err(e)) if e == "taken" => Err(super::taken_text(shown)),
+                Ok(r) => r,
+                Err(_) => Err("The hotkey thread did not answer".to_string()),
+            }
+        }
+
+        /// T62.F: registers the chord of a dictation with translation (replacing the old one) or removes it (None).
+        pub fn set_dictation_translate(&self, chord: Option<Chord>, shown: &[String]) -> Result<(), String> {
+            let (reply_tx, reply_rx) = mpsc::channel();
+            self.tx.send(Cmd::DictTranslate(chord, reply_tx)).map_err(|_| "The hotkey thread stopped".to_string())?;
             self.wake(WAKE);
             match reply_rx.recv_timeout(std::time::Duration::from_secs(2)) {
                 Ok(Err(e)) if e == "taken" => Err(super::taken_text(shown)),

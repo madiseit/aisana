@@ -1167,6 +1167,21 @@ pub fn voice_translate_set(app: AppHandle, to: Option<String>) -> Result<Option<
     agent(&app)?.set_voice_translate_to(to)
 }
 
+/// T62.F (DATA_MODEL.md 23): `voice.dictation.translateHotkey` as the window shows it: `"double_shift"`, a list of keys or `null`.
+#[tauri::command]
+pub fn voice_translate_hotkey_get(app: AppHandle) -> Result<decka_core::model::TranslateHotkey, String> {
+    Ok(agent(&app)?.voice_translate_hotkey())
+}
+
+#[tauri::command]
+pub fn voice_translate_hotkey_set(app: AppHandle, hotkey: decka_core::model::TranslateHotkey) -> Result<decka_core::model::TranslateHotkey, String> {
+    let saved = agent(&app)?.set_voice_translate_hotkey(hotkey)?;
+    if let Some(host) = app.try_state::<decka_core::voice::host::Host>() {
+        host.apply_translate_hotkey();
+    }
+    Ok(saved)
+}
+
 /// M63: "show me once".
 #[tauri::command]
 pub async fn show_start(app: AppHandle) -> Result<serde_json::Value, String> {
