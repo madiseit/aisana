@@ -4,6 +4,8 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.91.0 — 2026-12-15
+
 ### Added
 - **Show me once.** Say "Aisana, watch", open programs, arrange windows, start music, then say "remember as work": Aisana saves it as one button, also on the phone. The island shows the recording with a timer and a step counter, then a card to remove steps and save. Keys and mouse are not recorded. If some windows are not found, the island says how many.
 - Dictation can translate what you say into another language with the local model of the Smart mode (setting "Translate to", voice phrases in 11 languages, 8 second limit).
