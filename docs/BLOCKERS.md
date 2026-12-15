@@ -1366,3 +1366,5 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 **Done before the stop.** T65.1 (`0753b4ee` merge of `origin/kk-vosk`, `b2706863` MANUAL_CHECKS 0.92.0) and T65.2 (`0823ea32`) are on `main` and pushed.
 
 **To continue.** When the marker appears: fetch, merge `origin/redesign` (docs conflicts: main), checks, version 0.92.0, installer and APK, draft without a tag.
+
+**Решено 2026-12-16:** маркер `104b7aa6` (redesign: ready for merge 0.92.0 #2) появился, `origin/redesign` слит в main, сборка 0.92.0 выполнена.
