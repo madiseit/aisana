@@ -1,5 +1,7 @@
 // Harness of tools/voice-shots.mjs: draws the real PC pill (agent) and the real phone screens, widgets, and voice controls (client).
+import React from "react";
 import { createRoot } from "react-dom/client";
+import pkg from "../../package.json";
 import { setLanguage, type Language } from "@decka/shared";
 import { recordSys, resetSysHistory } from "@decka/ui";
 import VoiceFab from "../../client/src/voice/VoiceFab";
@@ -16,9 +18,39 @@ const DEMO_EVENTS = [
 const SAMPLE_ART = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e11d48"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/><circle cx="64" cy="64" r="34" fill="#fff" fill-opacity="0.25"/></svg>')}`;
 
 // The demo layout refers to a few actions that the default set does not have: simple stand-ins, so the editor shows no problems.
-function demoActions(base: { version: number; actions: Record<string, unknown> }) {
+function demoActions(base: { version: number; actions: Record<string, Record<string, unknown>> }, lang: string, localize: boolean) {
   const stub = (name: string, op: string) => ({ name, type: "media", op });
-  return { ...base, actions: { ...base.actions, "mic-toggle": stub("Mic on", "mute"), shuffle: stub("Shuffle", "next"), "out-mute": stub("Mute", "mute"), "obs-record": stub("Record", "play_pause"), "go-live": stub("Go live", "play_pause") } };
+  const merged: Record<string, Record<string, unknown>> = {
+    ...base.actions,
+    "mic-toggle": stub("Mic on", "mute"),
+    shuffle: stub("Shuffle", "next"),
+    "out-mute": stub("Mute", "mute"),
+    "obs-record": stub("Record", "play_pause"),
+    "go-live": stub("Go live", "play_pause"),
+  };
+  if (!localize) return { ...base, actions: merged };
+  const tr: Record<string, [string, string, string]> = {
+    "mic-toggle": ["Микрофон", "Mic on", "Микрофон"],
+    shuffle: ["Перемешать", "Shuffle", "Араластыру"],
+    "out-mute": ["Без звука", "Mute", "Дыбыссыз"],
+    "obs-record": ["Запись", "Record", "Жазу"],
+    "go-live": ["В эфир", "Go live", "Эфирге"],
+    "media-play": ["Пауза / пуск", "Play / Pause", "Ойнату / кідірту"],
+    "media-next": ["Следующий трек", "Next track", "Келесі трек"],
+    "media-prev": ["Предыдущий трек", "Previous track", "Алдыңғы трек"],
+    "vol-up": ["Громче", "Volume up", "Қаттырақ"],
+    "vol-down": ["Тише", "Volume down", "Бәсеңдету"],
+    "vol-mute": ["Выкл. звук", "Mute", "Дыбысты өшіру"],
+    lock: ["Заблокировать ПК", "Lock PC", "ДК-ні құлыптау"],
+    "task-manager": ["Диспетчер задач", "Task Manager", "Тапсырмалар менеджері"],
+    notepad: ["Блокнот", "Notepad", "Блокнот"],
+  };
+  const idx = lang === "en" ? 1 : lang === "kk" ? 2 : 0;
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [id, act] of Object.entries(merged)) {
+    out[id] = tr[id] ? { ...act, name: tr[id][idx] } : act;
+  }
+  return { ...base, actions: out };
 }
 
 const q = new URLSearchParams(location.search);
@@ -311,6 +343,8 @@ if (scene === "deck" || scene === "settings") {
   } else if (pack === "t654b-studio" || pack === "t654b-studio-land") {
     const land = pack === "t654b-studio-land";
     const micOn = q.get("mic") === "1";
+    const langCode = q.get("lang") ?? "ru";
+    const L = (ru: string, en: string, kk: string) => (langCode === "en" ? en : langCode === "kk" ? kk : ru);
     if (q.get("lyrics") === "1") {
       fx.lyrics = {
         trackKey: "m83-midnight-city",
@@ -331,18 +365,18 @@ if (scene === "deck" || scene === "settings") {
     (fx.layout as Record<string, unknown>).grid = land ? { cols: 7, rows: 4 } : { cols: 4, rows: 6 };
     if (!land) fx.layout.display = { ...fx.layout.display, orientation: "portrait" };
     const keys: Record<string, unknown>[] = [
-      { id: "s-mic", kind: "button", x: 0, y: land ? 0 : 2, w: 1, h: 1, label: "Микрофон", icon: "lucide:mic", actionId: "mic-toggle", bind: { var: "audio.mic_muted", states: { true: {}, false: {} } } },
-      { id: "s-mute", kind: "button", x: 1, y: land ? 0 : 2, w: 1, h: 1, label: "Без звука", icon: "lucide:volume-x", actionId: "out-mute" },
-      { id: "s-rec", kind: "button", x: 2, y: land ? 0 : 2, w: 1, h: 1, label: "Запись", icon: "lucide:circle", actionId: "obs-record" },
-      { id: "s-shot", kind: "button", x: 3, y: land ? 0 : 2, w: 1, h: 1, catalogId: "win.screenshot", label: "Снимок", icon: "lucide:camera", actionId: "screenshot" },
-      { id: "s-light", kind: "button", x: 0, y: land ? 1 : 3, w: 1, h: 1, label: "Свет", icon: "lucide:lightbulb", actionId: "light-toggle", bind: { var: "user.lights", states: { true: {}, false: {} } } },
+      { id: "s-mic", kind: "button", x: 0, y: land ? 0 : 2, w: 1, h: 1, label: L("Микрофон", "Mic", "Микрофон"), icon: "lucide:mic", actionId: "mic-toggle", bind: { var: "audio.mic_muted", states: { true: {}, false: {} } } },
+      { id: "s-mute", kind: "button", x: 1, y: land ? 0 : 2, w: 1, h: 1, label: L("Без звука", "Mute", "Дыбыссыз"), icon: "lucide:volume-x", actionId: "out-mute" },
+      { id: "s-rec", kind: "button", x: 2, y: land ? 0 : 2, w: 1, h: 1, label: L("Запись", "Record", "Жазу"), icon: "lucide:circle", actionId: "obs-record" },
+      { id: "s-shot", kind: "button", x: 3, y: land ? 0 : 2, w: 1, h: 1, catalogId: "win.screenshot", icon: "lucide:camera", actionId: "screenshot" },
+      { id: "s-light", kind: "button", x: 0, y: land ? 1 : 3, w: 1, h: 1, label: L("Свет", "Lights", "Жарық"), icon: "lucide:lightbulb", actionId: "light-toggle", bind: { var: "user.lights", states: { true: {}, false: {} } } },
       { id: "s-lock", kind: "button", x: 1, y: land ? 1 : 3, w: 1, h: 1, catalogId: "win.lock", icon: "lucide:lock", actionId: "win-lock" },
-      { id: "s-term", kind: "button", x: 2, y: land ? 1 : 3, w: 1, h: 1, label: "Терминал", icon: "lucide:terminal", actionId: "open-term" },
-      { id: "s-web", kind: "button", x: 3, y: land ? 1 : 3, w: 1, h: 1, label: "Браузер", icon: "lucide:globe", actionId: "open-web" },
-      { id: "s-vdown", kind: "button", x: land ? 4 : 2, y: land ? 2 : 4, w: 1, h: 1, label: "Тише", icon: "lucide:volume-1", actionId: "vol-down", color: "#e8e4da" },
-      { id: "s-vup", kind: "button", x: land ? 5 : 3, y: land ? 2 : 4, w: 1, h: 1, label: "Громче", icon: "lucide:volume-2", actionId: "vol-up", color: "#e8e4da" },
-      { id: "s-cam", kind: "button", x: 0, y: land ? 2 : 4, w: 1, h: 1, label: "Камера", icon: "lucide:video", actionId: "cam-toggle", color: "#2563eb" },
-      { id: "s-stream", kind: "button", x: 1, y: land ? 2 : 4, w: 1, h: 1, label: "Эфир", icon: "lucide:rocket", actionId: "obs-stream" },
+      { id: "s-term", kind: "button", x: 2, y: land ? 1 : 3, w: 1, h: 1, label: L("Терминал", "Terminal", "Терминал"), icon: "lucide:terminal", actionId: "open-term" },
+      { id: "s-web", kind: "button", x: 3, y: land ? 1 : 3, w: 1, h: 1, label: L("Браузер", "Browser", "Браузер"), icon: "lucide:globe", actionId: "open-web" },
+      { id: "s-vdown", kind: "button", x: land ? 4 : 2, y: land ? 2 : 4, w: 1, h: 1, label: L("Тише", "Vol −", "Бәсең"), icon: "lucide:volume-1", actionId: "vol-down", color: "#e8e4da" },
+      { id: "s-vup", kind: "button", x: land ? 5 : 3, y: land ? 2 : 4, w: 1, h: 1, label: L("Громче", "Vol +", "Қаттырақ"), icon: "lucide:volume-2", actionId: "vol-up", color: "#e8e4da" },
+      { id: "s-cam", kind: "button", x: 0, y: land ? 2 : 4, w: 1, h: 1, label: L("Камера", "Camera", "Камера"), icon: "lucide:video", actionId: "cam-toggle", color: "#2563eb" },
+      { id: "s-stream", kind: "button", x: 1, y: land ? 2 : 4, w: 1, h: 1, label: L("Эфир", "Stream", "Эфир"), icon: "lucide:rocket", actionId: "obs-stream" },
     ];
     if (land) {
       keys.push({ id: "s-media", kind: "media", x: 4, y: 0, w: 3, h: 2, prevAction: "media-prev", playAction: "media-play", nextAction: "media-next" });
@@ -423,9 +457,9 @@ if (scene === "deck" || scene === "settings") {
         : { connected: false, host: null, masked: null, info: null },
       tray_favorites_get: { chosen: false, favorites: Object.keys((actionsFx.default as { actions: Record<string, unknown> }).actions).slice(0, 4) },
       lyrics_set: true,
-      get_actions: demoActions(actionsFx.default as { version: number; actions: Record<string, unknown> }),
+      get_actions: demoActions(actionsFx.default as { version: number; actions: Record<string, Record<string, unknown>> }, q.get("lang") ?? "ru", q.get("localize") === "1"),
       get_update_status: { state: "idle" },
-      get_status: { version: "0.80.0", focusApp: null, listening: { bind: "0.0.0.0", port: 9247 }, lanIps: ["192.168.1.20"], clients: [{ deviceId: "demo", name: (q.get("lang") || "ru") === "ru" ? "Телефон" : "Phone", remote: "192.168.1.31", connectedAt: Date.now() }], usb: { enabled: false, adbFound: false, devices: [] }, configDir: "C:\\Users\\demo\\AppData\\Roaming\\Aisana" },
+      get_status: { version: q.get("ver") === "pkg" ? pkg.version : "0.80.0", focusApp: null, listening: { bind: "0.0.0.0", port: 9247 }, lanIps: ["192.168.1.20"], clients: [{ deviceId: "demo", name: (q.get("lang") || "ru") === "ru" ? "Телефон" : (q.get("lang") === "kk" ? "Телефон" : "Phone"), remote: "192.168.1.31", connectedAt: Date.now() }], usb: { enabled: false, adbFound: false, devices: [] }, configDir: "C:\\Users\\demo\\AppData\\Roaming\\Aisana" },
       list_window_apps: ["code.exe", "chrome.exe", "obs64.exe"],
       get_templates: [],
       get_config: (await import("../../shared/fixtures/config.example.json")).default,
@@ -526,13 +560,13 @@ if (scene === "deck" || scene === "settings") {
       show_state_get: { recording: false, seconds: 0, steps: 0 },
       show_pending: q.get("showCard") === "1"
         ? {
-            name: (q.get("lang") ?? "ru") === "ru" ? "работа" : "work",
+            name: (q.get("lang") ?? "ru") === "ru" ? "работа" : q.get("lang") === "kk" ? "жұмыс" : "work",
             steps: [
               { kind: "launch", label: "Code" },
               { kind: "launch", label: "Chrome" },
               { kind: "windows_layout", label: "3" },
               { kind: "media_play", label: "" },
-              { kind: "action", label: (q.get("lang") ?? "ru") === "ru" ? "Открыть заметки" : "Open notes" },
+              { kind: "action", label: (q.get("lang") ?? "ru") === "ru" ? "Открыть заметки" : q.get("lang") === "kk" ? "Жазбаларды ашу" : "Open notes" },
             ],
           }
         : null,
@@ -561,6 +595,23 @@ if (scene === "deck" || scene === "settings") {
     };
     const { default: App } = await import("../../agent/src/App");
     root.render(<App />);
+    if (q.get("scrollClip") === "1") {
+      const start = performance.now();
+      const tick = () => {
+        const t = (performance.now() - start) / 1000;
+        const scroller = document.querySelector(".main-scroll, .content, main");
+        if (scroller) {
+          const max = scroller.scrollHeight - scroller.clientHeight;
+          if (max > 0) {
+            const p = Math.max(0, Math.min(1, (t - 0.5) / 2.8));
+            const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+            scroller.scrollTop = ease * max;
+          }
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
     if (q.get("go")) setTimeout(() => window.dispatchEvent(new CustomEvent("decka:go", { detail: { tab: q.get("go") } })), 500);
     if (q.get("scroll") === "reply") setInterval(() => document.getElementById("voice-reply-voice")?.scrollIntoView({ block: "center" }), 200);
     if (q.get("scroll") === "wake") setInterval(() => document.getElementById("voice-wake-word")?.scrollIntoView({ block: "center" }), 200);
@@ -798,7 +849,7 @@ if (scene === "deck" || scene === "settings") {
             barHeight={q.get("barHeight") ? Number(q.get("barHeight")) : 10}
             barPosition={(q.get("barPos") as "left" | "center" | "right" | null) ?? "center"}
             recording={q.get("rec") === "1" ? { active: true, elapsedSec: 125 } : null}
-            showState={q.get("showRec") === "1" ? { recording: true, seconds: 42, steps: 3 } : null}
+            showState={q.get("showRec") === "1" ? { recording: true, seconds: Number(q.get("showSec") ?? 42), steps: Number(q.get("showSteps") ?? 3) } : null}
             memoryProcesses={q.get("mem") === "1" ? [
               { pid: 101, name: "Google Chrome", mb: 2450 },
               { pid: 202, name: "Visual Studio Code", mb: 1320 },
@@ -1236,6 +1287,324 @@ if (scene === "deck" || scene === "settings") {
       ))}
     </div>,
   );
+} else if (scene === "showcard") {
+  await import("../../agent/src/styles.css");
+  const { default: ShowCard } = await import("../../agent/src/tabs/ShowCard");
+  (window as never as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+    invoke: () => Promise.resolve(null),
+    transformCallback: () => 0,
+  };
+  document.documentElement.dataset.theme = "dark";
+  document.documentElement.dataset.style = "moon";
+  document.body.style.background = "#07080c";
+  const langCode = q.get("lang") ?? "ru";
+  const name = langCode === "en" ? "Morning" : langCode === "kk" ? "Таңертең" : "Утро";
+  const steps = [
+    { kind: "launch", label: "Chrome" },
+    { kind: "windows_layout", label: "3" },
+    { kind: "media_play", label: "" },
+    { kind: "launch", label: "Spotify" },
+    { kind: "launch", label: "Slack" },
+  ];
+  root.render(
+    <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, boxSizing: "border-box" }}>
+      <div style={{ width: 440 }}>
+        <ShowCard initialCard={{ name, steps: steps as never }} />
+      </div>
+    </div>,
+  );
+} else if (scene === "clip") {
+  const clip = q.get("clip") ?? "phone-press";
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.overflow = "hidden";
+  document.body.style.margin = "0";
+  if (clip === "phone-press" || clip === "phone-player") {
+    await import("../../client/src/styles.css");
+    localStorage.setItem("decka.glass.reduced.v1", "0");
+    document.body.style.background = "#1b1b1e";
+    document.documentElement.dataset.theme = "studio";
+    const { Grid } = await import("../../ui/src");
+    if (clip === "phone-press") {
+      const makePage = (micOn: boolean) => ({
+        id: "main",
+        name: "Main",
+        items: [
+          { id: "s-media", kind: "media", x: 0, y: 0, w: 4, h: 2, prevAction: "media-prev", playAction: "media-play", nextAction: "media-next" },
+          { id: "s-mic", kind: "button", x: 0, y: 2, w: 1, h: 1, label: "Микрофон", icon: "lucide:mic", actionId: "mic-toggle", bind: { var: "audio.mic_muted", states: { true: {}, false: {} } } },
+          { id: "s-mute", kind: "button", x: 1, y: 2, w: 1, h: 1, label: "Без звука", icon: "lucide:volume-x", actionId: "out-mute" },
+          { id: "s-rec", kind: "button", x: 2, y: 2, w: 1, h: 1, label: "Запись", icon: "lucide:circle", actionId: "obs-record" },
+          { id: "s-shot", kind: "button", x: 3, y: 2, w: 1, h: 1, label: "Снимок", icon: "lucide:camera", actionId: "screenshot" },
+          { id: "s-light", kind: "button", x: 0, y: 3, w: 1, h: 1, label: "Свет", icon: "lucide:lightbulb", actionId: "light-toggle", bind: { var: "user.lights", states: { true: {}, false: {} } } },
+          { id: "s-lock", kind: "button", x: 1, y: 3, w: 1, h: 1, label: "Блок", icon: "lucide:lock", actionId: "win-lock" },
+          { id: "s-term", kind: "button", x: 2, y: 3, w: 1, h: 1, label: "Терминал", icon: "lucide:terminal", actionId: "open-term" },
+          { id: "s-web", kind: "button", x: 3, y: 3, w: 1, h: 1, label: "Браузер", icon: "lucide:globe", actionId: "open-web" },
+          { id: "s-cam", kind: "button", x: 0, y: 4, w: 1, h: 1, label: "Камера", icon: "lucide:video", actionId: "cam-toggle", color: "#2563eb" },
+          { id: "s-stream", kind: "button", x: 1, y: 4, w: 1, h: 1, label: "Эфир", icon: "lucide:rocket", actionId: "obs-stream" },
+          { id: "s-vdown", kind: "button", x: 2, y: 4, w: 1, h: 1, label: "Тише", icon: "lucide:volume-1", actionId: "vol-down", color: "#e8e4da" },
+          { id: "s-vup", kind: "button", x: 3, y: 4, w: 1, h: 1, label: "Громче", icon: "lucide:volume-2", actionId: "vol-up", color: "#e8e4da" },
+          { id: "s-play", kind: "button", x: 0, y: 5, w: 1, h: 1, label: "Пуск", icon: "lucide:play", actionId: "media-play" },
+          { id: "s-prev", kind: "button", x: 1, y: 5, w: 1, h: 1, label: "Назад", icon: "lucide:skip-back", actionId: "media-prev" },
+          { id: "s-next", kind: "button", x: 2, y: 5, w: 1, h: 1, label: "Далее", icon: "lucide:skip-forward", actionId: "media-next" },
+          { id: "s-dev", kind: "button", x: 3, y: 5, w: 1, h: 1, label: "Dev", icon: "lucide:code", popup: "more" },
+        ],
+      });
+      const media = { title: "Midnight City", artist: "M83", playing: false, positionSec: 61, positionAt: Date.now(), durationSec: 244, art: SAMPLE_ART };
+      function PressClip() {
+        const [micOn, setMicOn] = React.useState(false);
+        React.useEffect(() => {
+          const start = performance.now();
+          let raf = 0;
+          const tick = () => {
+            const t = (performance.now() - start) / 1000;
+            const vup = document.querySelector('[data-tile-id="s-vup"] .key');
+            const mic = document.querySelector('[data-tile-id="s-mic"] .key');
+            if (vup) vup.classList.toggle("pressed", t >= 0.5 && t <= 0.85);
+            if (mic) mic.classList.toggle("pressed", t >= 1.4 && t <= 1.62);
+            if (t >= 1.62) setMicOn(true);
+            raf = requestAnimationFrame(tick);
+          };
+          raf = requestAnimationFrame(tick);
+          return () => cancelAnimationFrame(raf);
+        }, []);
+        return (
+          <div style={{ width: "100vw", height: "100vh", background: "#1b1b1e" }}>
+            <Grid
+              page={makePage(micOn) as never}
+              grid={{ cols: 4, rows: 6 }}
+              orientation="portrait"
+              data={{ online: true, vars: { "audio.mic_muted": micOn, "user.lights": true }, sys: null, statuses: [], notifications: [], media: media as never, weather: null, obs: null, ai: null, twitch: null, youtube: null, icons: {} }}
+              onPress={() => Promise.resolve()}
+              onPressError={() => {}}
+              onNavigate={() => {}}
+              onDismiss={() => {}}
+            />
+          </div>
+        );
+      }
+      root.render(<PressClip />);
+    } else {
+      const { Grid } = await import("../../ui/src");
+      document.documentElement.dataset.theme = "studio";
+      const page = {
+        id: "main",
+        name: "Main",
+        items: [{ id: "s-media", kind: "media", x: 0, y: 0, w: 4, h: 2, prevAction: "media-prev", playAction: "media-play", nextAction: "media-next" }],
+      };
+      const media = {
+        title: "Midnight City",
+        artist: "M83",
+        album: "Hurry Up, We're Dreaming",
+        playing: true,
+        positionSec: 58.2,
+        positionAt: Date.now(),
+        durationSec: 244,
+        art: SAMPLE_ART,
+      };
+      const lyrics = {
+        trackKey: "m83-midnight-city",
+        synced: true,
+        offsetMs: 0,
+        lines: [
+          { t: 54_000, text: "Waiting in a car" },
+          { t: 57_000, text: "Waiting for a ride in the dark" },
+          { t: 59_200, text: "The night city grows" },
+          { t: 60_800, text: "Look at the horizon glow" },
+          { t: 62_400, text: "Waiting in the wind" },
+        ],
+      };
+      root.render(
+        <div style={{ width: "100vw", height: "100vh", background: "#1b1b1e", padding: 12, boxSizing: "border-box" }}>
+          <Grid
+            page={page as never}
+            grid={{ cols: 4, rows: 2 }}
+            orientation="portrait"
+            data={{ online: true, vars: {}, sys: null, statuses: [], notifications: [], media: media as never, lyrics: lyrics as never, weather: null, obs: null, ai: null, twitch: null, youtube: null, icons: {} }}
+            onPress={() => Promise.resolve()}
+            onPressError={() => {}}
+            onNavigate={() => {}}
+            onDismiss={() => {}}
+          />
+        </div>,
+      );
+    }
+  } else if (clip === "island-listen") {
+    await import("../../ui/src");
+    const { Island } = await import("../../ui/src");
+    document.body.style.background = "#000000";
+    document.documentElement.style.background = "#000000";
+    function IslandClip() {
+      const [t, setT] = React.useState(0);
+      React.useEffect(() => {
+        const start = performance.now();
+        let raf = 0;
+        const step = () => {
+          setT((performance.now() - start) / 1000);
+          raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+        return () => cancelAnimationFrame(raf);
+      }, []);
+      const done = t >= 2.0;
+      const level = done ? 0 : 0.22 + 0.65 * Math.abs(Math.sin(t * 4.4)) * (0.65 + 0.35 * Math.cos(t * 7.1));
+      const evt = done
+        ? { connected: true, voice: { active: true, phase: "done", heard: "Открой браузер", reply: "Открыла браузер" } }
+        : { connected: true, voice: { active: true, phase: "listening", level } };
+      return (
+        <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#000000" }}>
+          <Island
+            event={evt as never}
+            face={done ? { state: "idle" } : undefined}
+            theme="dark"
+            windowStyle="moon"
+            onAction={() => {}}
+            onConfirm={() => {}}
+            onChipClick={() => {}}
+            onStopSlow={() => {}}
+          />
+        </div>
+      );
+    }
+    root.render(<IslandClip />);
+  } else if (clip === "show-once") {
+    await import("../../agent/src/styles.css");
+    const { Island, Grid } = await import("../../ui/src");
+    const { default: ShowCard } = await import("../../agent/src/tabs/ShowCard");
+    (window as never as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+      invoke: () => Promise.resolve(null),
+      transformCallback: () => 0,
+    };
+    document.documentElement.dataset.theme = "dark";
+    document.documentElement.dataset.style = "moon";
+    document.body.style.background = "#000000";
+    const steps = [
+      { kind: "launch", label: "Chrome" },
+      { kind: "windows_layout", label: "3" },
+      { kind: "media_play", label: "" },
+      { kind: "launch", label: "Spotify" },
+    ];
+    const baseItems = [
+      { id: "s-mic", kind: "button", x: 0, y: 0, w: 1, h: 1, label: "Микрофон", icon: "lucide:mic", actionId: "mic-toggle" },
+      { id: "s-mute", kind: "button", x: 1, y: 0, w: 1, h: 1, label: "Без звука", icon: "lucide:volume-x", actionId: "out-mute" },
+      { id: "s-rec", kind: "button", x: 2, y: 0, w: 1, h: 1, label: "Запись", icon: "lucide:circle", actionId: "obs-record" },
+      { id: "s-term", kind: "button", x: 3, y: 0, w: 1, h: 1, label: "Терминал", icon: "lucide:terminal", actionId: "open-term" },
+    ];
+    const newBtn = { id: "s-morning", kind: "button", x: 0, y: 1, w: 1, h: 1, label: "Утро", icon: "lucide:sun", actionId: "show-morning" };
+    function ShowOnceClip() {
+      const [t, setT] = React.useState(0);
+      React.useEffect(() => {
+        const start = performance.now();
+        let raf = 0;
+        const step = () => {
+          setT((performance.now() - start) / 1000);
+          raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+        return () => cancelAnimationFrame(raf);
+      }, []);
+      const items = t >= 3.25 ? [...baseItems, newBtn] : baseItems;
+      return (
+        <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#000000" }}>
+          {t < 1.4 ? (
+            <Island
+              event={{ connected: true, voice: { active: true, phase: "listening", level: 0.35 } } as never}
+              theme="dark"
+              windowStyle="moon"
+              showState={{ recording: true, seconds: 5, steps: 2 }}
+              onAction={() => {}}
+              onConfirm={() => {}}
+              onChipClick={() => {}}
+              onStopSlow={() => {}}
+            />
+          ) : t < 3.0 ? (
+            <div style={{ width: 420, transform: t >= 2.55 && t <= 2.85 ? "scale(0.99)" : "none" }}>
+              <ShowCard initialCard={{ name: "Утро", steps: steps as never }} />
+            </div>
+          ) : (
+            <div data-theme="studio" style={{ width: 380, height: 220, position: "relative", borderRadius: 20, overflow: "hidden", background: "#1b1b1e", padding: 10, boxSizing: "border-box" }}>
+              <Grid
+                page={{ id: "main", name: "Main", items } as never}
+                grid={{ cols: 4, rows: 2 }}
+                orientation="portrait"
+                data={{ online: true, vars: {}, sys: null, statuses: [], notifications: [], media: null, weather: null, obs: null, ai: null, twitch: null, youtube: null, icons: {} }}
+                onPress={() => Promise.resolve()}
+                onPressError={() => {}}
+                onNavigate={() => {}}
+                onDismiss={() => {}}
+              />
+            </div>
+          )}
+        </div>
+      );
+    }
+    root.render(<ShowOnceClip />);
+  } else if (clip === "window-home") {
+    await import("../../agent/src/styles.css");
+    localStorage.setItem("decka.wizard.done.v1", "1");
+    localStorage.setItem("decka.editor.tips.v1", "1");
+    fx.layout.display = { ...fx.layout.display, windowTheme: "dark", windowStyle: "moon" };
+    const layout = { version: 1, ...fx.layout };
+    const answers: Record<string, unknown> = {
+      get_layout: layout,
+      save_layout: { ok: true, issues: [] },
+      list_devices: [],
+      is_first_run: false,
+      list_installed_apps: [],
+      get_state: {
+        connected: 1,
+        hostName: "ORION-PC",
+        addresses: ["192.168.1.42:3773"],
+        listening: { bind: "0.0.0.0", port: 3773 },
+        phoneBattery: { pct: 86, charging: false },
+        voiceReady: true,
+        vars: {},
+      },
+      list_actions: [],
+      get_config: { port: 3773, bind: "0.0.0.0", wakeWord: { enabled: true }, ai: { enabled: true } },
+      voice_status: { ready: true, state: "idle", model: "qwen3.5-4b", stt: "whisper-small", wake: true, gpu: "RTX 4070", ramMb: 420 },
+      voice_commands: [],
+      list_notes: [],
+      list_reminders: [],
+      get_integrations: {},
+    };
+    (window as never as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (cmd: string) => Promise.resolve(answers[cmd] ?? null),
+      transformCallback: () => 0,
+    };
+    const { default: App } = await import("../../agent/src/App");
+    root.render(<App />);
+    if (q.get("scrollClip") === "1") {
+      const start = performance.now();
+      const tick = () => {
+        const t = (performance.now() - start) / 1000;
+        const scroller = document.querySelector(".main-scroll, .content, main");
+        if (scroller) {
+          const max = scroller.scrollHeight - scroller.clientHeight;
+          if (max > 0) {
+            const p = Math.max(0, Math.min(1, (t - 0.5) / 2.8));
+            const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+            scroller.scrollTop = ease * max;
+          }
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+    const start = performance.now();
+    const tick = () => {
+      const t = (performance.now() - start) / 1000;
+      const scroller = document.querySelector(".main-scroll, .content, main");
+      if (scroller) {
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        if (max > 0) {
+          const p = Math.max(0, Math.min(1, (t - 0.5) / 2.8));
+          const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          scroller.scrollTop = ease * max;
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
 } else {
   // The two bundles have their own style sheets that must not meet: only the scene's one is loaded.
   await import("../../client/src/styles.css");
