@@ -21,8 +21,8 @@ export type GradientWallpaper = Exclude<WallpaperId, "album">;
 
 /** Colour under the gradients (the CSS `background-color` of the layer). */
 export const WALLPAPER_BASE = "#05060a";
-/** The solid dimming layer over the gradients (D-1); `album` dims itself with `brightness(0.55)`. */
-export const WALLPAPER_DIM = 0.35;
+/** The solid dimming layer over the gradients (Glass v2 §1.4a); `album` dims by 0.28. */
+export const WALLPAPER_DIM = 0.18;
 
 /** The definitions of DESIGN.md 1.5, in CSS order (the first layer is the topmost). */
 export const WALLPAPER_LAYERS: Record<GradientWallpaper, GradientLayer[]> = {

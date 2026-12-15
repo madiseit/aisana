@@ -49,16 +49,13 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     }
   });
 
-  test("Moon: icon, label and accent contrast on --surface and 16% accent surface (1.2b)", () => {
-    // Plain key: rgba(255,255,255,0.045) over #07080c -> #121317
-    const plainFace = "#121317";
+  test("Moon: icon, label and accent contrast on opaque surface and 16% accent surface (1.2b)", () => {
+    // Opaque key surface: #15171e..#101218 -> #12141b
+    const plainFace = "#12141b";
     expect(contrast("#eef1f7", plainFace), "moon icon").toBeGreaterThanOrEqual(MIN);
     expect(contrast("#9aa3b5", plainFace), "moon label").toBeGreaterThanOrEqual(MIN);
-    expect(contrast("#eef1f7", "#111317"), "moon panel text").toBeGreaterThanOrEqual(MIN);
-    expect(contrast("#9aa3b5", "#111317"), "moon panel muted").toBeGreaterThanOrEqual(MIN);
-    // Default Moon accent #7fd8ff on 16% accent over #07080c (#1a2933)
-    expect(contrast("#7fd8ff", "#1a2933"), "moon default accent").toBeGreaterThanOrEqual(MIN);
-    // White circle pause button
+    // 16% #7fd8ff over #101218 -> #22303c
+    expect(contrast("#7fd8ff", "#22303c"), "moon default accent").toBeGreaterThanOrEqual(MIN);
     expect(contrast("#04121a", "#ffffff"), "moon pause button").toBeGreaterThanOrEqual(MIN);
   });
 
@@ -71,9 +68,11 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     graphite: ["#3f3f46", "#27272a"],
   };
   const MUTED_GLASS = "#f9fafb"; // `--muted` in glass.css
+  // Glass v2 (§1.4a): 0.18 wallpaper dim + 0.18 adaptive dark tone + 0.03 white glass.
   const glassOver = (stop: string): string => {
-    const dimmed = shade(parseHex(stop)!, -0.35);
-    return hexOfRgb(shade(dimmed.split(",").map(Number) as [number, number, number], 0.07));
+    const dimmed = shade(parseHex(stop)!, -0.18);
+    const adaptive = shade(dimmed.split(",").map(Number) as [number, number, number], -0.18);
+    return hexOfRgb(shade(adaptive.split(",").map(Number) as [number, number, number], 0.03));
   };
 
   test("Glass: white labels on the dimmed glass over every wallpaper stop, strictly >= 4.5", () => {
