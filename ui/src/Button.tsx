@@ -25,6 +25,7 @@ export default function Button({ item }: { item: ButtonItem }) {
   const noData = keyHasNoData(item, vars, preview === true);
   const live = item.bind !== undefined && LIVE_VARS.has(item.bind.var) && vars[item.bind.var] === true;
   const active = item.bind !== undefined && vars[item.bind.var] === true;
+  const toggleable = item.bind !== undefined;
   const open = (box: DOMRect) => item.popup !== undefined && onOpenPopup?.(item.popup, { x: box.x, y: box.y, width: box.width, height: box.height });
 
   return (
@@ -42,6 +43,7 @@ export default function Button({ item }: { item: ButtonItem }) {
       {...(noData ? { noData: true } : {})}
       {...(live ? { liveDot: true } : {})}
       {...(active ? { active: true } : {})}
+      {...(toggleable ? { toggleable: true } : {})}
       onTap={(box) => (item.navigate !== undefined ? onNavigate(item.navigate) : open(box))}
       onPressed={open}
     />

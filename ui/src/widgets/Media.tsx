@@ -329,10 +329,11 @@ export default function Media({ item }: { item: MediaItem }) {
 
   const below = item.h >= 2;
   const controlsBelow = below && !hasLyrics && !stacked && size.width > 0 && size.width - size.height - 10 < 148;
+  const maxCoverW = size.width > 0 ? Math.round(size.width * 0.45) : size.height;
   const cover = hasLyrics
     ? Math.min(48, Math.max(36, Math.round(size.height * 0.34)))
     : controlsBelow
-      ? Math.max(0, size.height - 52)
+      ? Math.min(Math.max(0, size.height - 52), maxCoverW)
       : coverSide(stacked, size);
   const position = currentPosition(media, now);
   const progress = media.durationSec && position !== null ? Math.min(1, position / media.durationSec) : null;
@@ -344,7 +345,8 @@ export default function Media({ item }: { item: MediaItem }) {
     play: { action: item.playAction, icon: playing ? "lucide:pause" : "lucide:play", label: playing ? t("media.pause") : t("media.play") },
     next: { action: item.nextAction, icon: "lucide:skip-forward", label: t("media.next") },
   };
-  const names = mediaKeySet(item.w, item.h, side, gap);
+  const baseNames = mediaKeySet(item.w, item.h, side, gap);
+  const names = controlsBelow && baseNames.length === 0 && item.w >= 3 && item.h >= 2 ? (["prev", "play", "next"] as const) : baseNames;
   const controls = (
     <div className="media-keys">
       {names.map((name) => {

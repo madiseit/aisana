@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { colorVars, shade, parseHex } from "../src/theme/colors";
+import { colorVars, matteColorVars, shade, parseHex } from "../src/theme/colors";
 import { contrast, hexOfRgb, readableFace } from "../src/theme/contrast";
 
 /** The 8 accents of the Appearance tab (DESIGN.md 4.4, T13.10). */
@@ -22,13 +22,17 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     expect(contrast("#e5e5e5", "#0c0c0f")).toBeGreaterThanOrEqual(MIN);
   });
 
-  test("Studio: labels and icons on plain, light keys, and instrument panels (1.2a)", () => {
+  test("Studio: labels and icons on plain, matte coloured, light keys, and instrument panels (1.2a)", () => {
     for (const end of ["#4a4a50", "#38383d"]) {
-      expect(contrast("#f2f2f2", end), `plain icon ${end}`).toBeGreaterThanOrEqual(MIN);
-      expect(contrast("#e6e6e6", end), `plain label ${end}`).toBeGreaterThanOrEqual(MIN);
+      expect(contrast("#dcdad6", end), `plain icon/label ${end}`).toBeGreaterThanOrEqual(MIN);
     }
     for (const end of ["#e8e4da", "#cfcabd"]) {
       expect(contrast("#1b1b1e", end), `light face ${end}`).toBeGreaterThanOrEqual(MIN);
+    }
+    for (const color of [...ACCENTS, "#b91c1c", "#b45309", "#2563eb"]) {
+      const m = matteColorVars(color);
+      expect(contrast(m["--cm-on"]!, m["--cm-top"]!), `matte ${color} top`).toBeGreaterThanOrEqual(MIN);
+      expect(contrast(m["--cm-on"]!, m["--cm-bottom"]!), `matte ${color} bottom`).toBeGreaterThanOrEqual(MIN);
     }
     expect(contrast("#ff8a3d", "#0e0e10"), "instrument screen").toBeGreaterThanOrEqual(MIN);
   });

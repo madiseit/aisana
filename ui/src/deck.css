@@ -3,6 +3,7 @@
 /* Square cells: the column/row sizes, the gap and the position come from gridMetrics (inline style). */
 .grid-inner { position: absolute; display: grid; }
 .tile { min-width: 0; min-height: 0; }
+.grid-socket { display: none; }
 /* Widgets are panels with size container queries (DESIGN.md 4.16); colours/face come from theme/*.css. */
 .tile.panel {
   position: relative;
