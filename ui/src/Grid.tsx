@@ -108,13 +108,13 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
           ref={inner}
           className="grid-inner"
           style={{
-            left: `max(${GRID_PAD}px, env(safe-area-inset-left, 0px))`,
-            right: `max(${GRID_PAD}px, env(safe-area-inset-right, 0px))`,
-            top: `max(${GRID_PAD}px, env(safe-area-inset-top, 0px))`,
-            bottom: `max(${GRID_PAD_BOTTOM}px, calc(${GRID_PAD}px + env(safe-area-inset-bottom, 0px)))`,
+            left: `max(${m.offsetX}px, env(safe-area-inset-left, 0px))`,
+            top: `max(${m.offsetY}px, env(safe-area-inset-top, 0px))`,
+            width: effCols * m.side + (effCols - 1) * m.gap,
+            height: effRows * m.side + (effRows - 1) * m.gap,
             ["--side" as string]: `${m.side}px`,
-            gridTemplateColumns: `repeat(${effCols}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${effRows}, minmax(0, 1fr))`,
+            gridTemplateColumns: `repeat(${effCols}, ${m.side}px)`,
+            gridTemplateRows: `repeat(${effRows}, ${m.side}px)`,
             gap: m.gap,
           }}
         >

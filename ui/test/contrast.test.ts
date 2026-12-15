@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { colorVars, shade, parseHex } from "../src/theme/colors";
 import { contrast, hexOfRgb, readableFace } from "../src/theme/contrast";
-import { materialRoles } from "../src/theme/material";
 
 /** The 8 accents of the Appearance tab (DESIGN.md 4.4, T13.10). */
 const ACCENTS = ["#7c5cff", "#3b82f6", "#06b6d4", "#16a34a", "#eab308", "#f97316", "#ef4444", "#ec4899"];
@@ -49,14 +48,16 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     }
   });
 
-  test("Material: the label colours of every accent, plain and coloured keys", () => {
-    for (const accent of ACCENTS) {
-      const r = materialRoles(accent);
-      expect(contrast(r.onSurfaceVariant, r.surfaceContainerHigh), `${accent} label`).toBeGreaterThanOrEqual(MIN);
-      expect(contrast(r.onSurface, r.surfaceContainerHigh), `${accent} icon`).toBeGreaterThanOrEqual(MIN);
-      expect(contrast(r.onSurfaceVariant, r.surfaceContainer), `${accent} panel`).toBeGreaterThanOrEqual(MIN);
-      expect(contrast(r.onPrimaryContainer, r.primaryContainer), `${accent} coloured key`).toBeGreaterThanOrEqual(MIN);
-    }
+  test("Moon: icon, label and accent contrast on the dark background and 14% accent surface (1.2b)", () => {
+    // Plain key: rgba(255,255,255,0.03) over #07080c -> #0e0f13
+    const plainFace = "#0e0f13";
+    expect(contrast("#e8ecf4", plainFace), "moon icon").toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#aab3c5", plainFace), "moon label").toBeGreaterThanOrEqual(MIN);
+    // Panel surface: #12141a
+    expect(contrast("#e8ecf4", "#12141a"), "moon panel text").toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#aab3c5", "#12141a"), "moon panel muted").toBeGreaterThanOrEqual(MIN);
+    // Default Moon accent #7fd8ff on 14% accent over #07080c (#18252e)
+    expect(contrast("#7fd8ff", "#18252e"), "moon default accent").toBeGreaterThanOrEqual(MIN);
   });
 
   // Every colour stop of every wallpaper except `album` (DESIGN.md 1.5), under the 0.35 black dimming layer (D-1) and

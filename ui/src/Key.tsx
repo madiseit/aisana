@@ -5,7 +5,6 @@ import Icon from "./Icon";
 import { useTile } from "./useTile";
 import { useDeckMetrics } from "./metricsContext";
 import { colorVars, luminance, parseHex } from "./theme/colors";
-import { materialKeyVars } from "./theme/material";
 import { DOUBLE_TAP_MS, GESTURE_HOLD_MS, KeyGestureController, type GestureVisualPhase } from "./keyGesture";
 
 export { DOUBLE_TAP_MS, GESTURE_HOLD_MS };
@@ -172,7 +171,7 @@ export default function Key({ actionId, doubleActionId, holdActionId, onTap, onP
     width: stretch ? "100%" : side,
     height: stretch ? "100%" : side,
     ...(fixedSide !== undefined ? { "--side": `${fixedSide}px` } : {}),
-    ...(coloured ? { ...colorVars(color), ...materialKeyVars(color as string) } : {}),
+    ...(coloured ? colorVars(color) : {}),
   } as CSSProperties;
   const classes = ["key", phase, active ? "active" : "", coloured ? "colored" : "", lightFace ? "light-face" : "", disabled ? "disabled" : "", noData ? "no-data" : "", full ? "full" : "", full?.mode === "cover" ? "tile-face" : ""].filter(Boolean).join(" ");
   const labelPad = 0.07 * side;

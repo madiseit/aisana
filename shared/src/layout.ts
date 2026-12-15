@@ -50,7 +50,7 @@ export type WindowStyle = "moon" | "graphite" | "classic";
 export type Orientation = "landscape" | "portrait";
 export type LanguageSetting = "auto" | Language;
 export type KeyFace = "standard" | "full";
-export type ThemeId = "amoled" | "studio" | "material" | "glass";
+export type ThemeId = "amoled" | "studio" | "moon" | "glass";
 export type WallpaperId = "aurora" | "sunset" | "ocean" | "graphite" | "album";
 
 interface ItemBase { id: Id; x: number; y: number; w: number; h: number; }
