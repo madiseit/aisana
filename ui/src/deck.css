@@ -249,8 +249,12 @@
 .media-progress-straight { display: none; width: 100%; height: 3px; background: rgba(255, 255, 255, 0.22); border-radius: 2px; overflow: hidden; }
 .media-progress-dots { display: none; }
 .media-progress-fill { height: 100%; background: #ffffff; opacity: 0.85; }
+.media.controls-below { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 8px; }
+.media.controls-below .media-main { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 0; flex: 1; }
+.media.controls-below .media-keys { justify-content: center; gap: 12px; width: 100%; }
 .media-keys { display: flex; align-items: center; gap: 6px; flex: none; }
-.media-keys .key { border-radius: 50%; }
+.media-keys .key { border-radius: 50%; overflow: visible; }
+.media-keys .key::before { content: ""; position: absolute; inset: -4px; }
 @container tile (max-height: 105px) {
   .tile-head { margin-bottom: 2px; }
   .media { gap: 8px; }

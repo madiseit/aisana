@@ -327,7 +327,13 @@ export default function Media({ item }: { item: MediaItem }) {
     return <WidgetEmpty icon="lucide:music" text={t("widget.nothing_playing")} />;
   }
 
-  const cover = hasLyrics ? Math.min(48, Math.max(36, Math.round(size.height * 0.34))) : coverSide(stacked, size);
+  const below = item.h >= 2;
+  const controlsBelow = below && !hasLyrics && !stacked && size.width > 0 && size.width - size.height - 10 < 148;
+  const cover = hasLyrics
+    ? Math.min(48, Math.max(36, Math.round(size.height * 0.34)))
+    : controlsBelow
+      ? Math.max(0, size.height - 52)
+      : coverSide(stacked, size);
   const position = currentPosition(media, now);
   const progress = media.durationSec && position !== null ? Math.min(1, position / media.durationSec) : null;
   const posText = formatTime(position ?? 0);
@@ -347,7 +353,6 @@ export default function Media({ item }: { item: MediaItem }) {
       })}
     </div>
   );
-  const below = item.h >= 2;
 
   return (
     <>
@@ -356,6 +361,7 @@ export default function Media({ item }: { item: MediaItem }) {
         ref={ref}
         className={[
           stacked && !hasLyrics ? "media stacked" : "media",
+          controlsBelow ? "controls-below" : "",
           hasLyrics ? "has-lyrics" : "",
           coverBg ? "has-cover-bg" : "",
         ].filter(Boolean).join(" ")}
@@ -367,7 +373,42 @@ export default function Media({ item }: { item: MediaItem }) {
                 {cover > 0 &&
                   (media.art ? (
                     <img className="media-art" src={media.art} alt="" style={{ width: cover, height: cover }} draggable={false} />
-                  ) : (
+                  ) : controlsBelow ? (
+          <>
+            <div className="media-main">
+              {cover > 0 &&
+                (media.art ? (
+                  <img className="media-art" src={media.art} alt="" style={{ width: cover, height: cover }} draggable={false} />
+                ) : (
+                  <div className="media-art media-art-empty" style={{ width: cover, height: cover }}>
+                    <Icon icon="lucide:music" size={Math.round(0.45 * cover)} />
+                  </div>
+                ))}
+              <div className="media-text">
+                <div className="media-title two-lines">{media.title}</div>
+                {media.artist && <div className="media-artist w-m">{media.artist}</div>}
+                {media.album && <div className="media-album w-l">{media.album}</div>}
+                {progress !== null && (
+                  <>
+                    <WavyProgress
+                      progress={progress}
+                      playing={playing}
+                      posText={posText}
+                      totalText={totalText}
+                      durationSec={media.durationSec}
+                      positionSec={position ?? 0}
+                    />
+                    <div className="media-times w-l">
+                      <span>{posText}</span>
+                      <span>{totalText}</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            {controls}
+          </>
+        ) : (
                     <div className="media-art media-art-empty" style={{ width: cover, height: cover }}>
                       <Icon icon="lucide:music" size={Math.round(0.45 * cover)} />
                     </div>
@@ -397,12 +438,82 @@ export default function Media({ item }: { item: MediaItem }) {
             </div>
             <LyricsPanel lyrics={lyrics} media={media} now={now} onOffset={onLyricsOffset} />
           </>
+        ) : controlsBelow ? (
+          <>
+            <div className="media-main">
+              {cover > 0 &&
+                (media.art ? (
+                  <img className="media-art" src={media.art} alt="" style={{ width: cover, height: cover }} draggable={false} />
+                ) : (
+                  <div className="media-art media-art-empty" style={{ width: cover, height: cover }}>
+                    <Icon icon="lucide:music" size={Math.round(0.45 * cover)} />
+                  </div>
+                ))}
+              <div className="media-text">
+                <div className="media-title two-lines">{media.title}</div>
+                {media.artist && <div className="media-artist w-m">{media.artist}</div>}
+                {media.album && <div className="media-album w-l">{media.album}</div>}
+                {progress !== null && (
+                  <>
+                    <WavyProgress
+                      progress={progress}
+                      playing={playing}
+                      posText={posText}
+                      totalText={totalText}
+                      durationSec={media.durationSec}
+                      positionSec={position ?? 0}
+                    />
+                    <div className="media-times w-l">
+                      <span>{posText}</span>
+                      <span>{totalText}</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            {controls}
+          </>
         ) : (
           <>
             {cover > 0 &&
               (media.art ? (
                 <img className="media-art" src={media.art} alt="" style={{ width: cover, height: cover }} draggable={false} />
-              ) : (
+              ) : controlsBelow ? (
+          <>
+            <div className="media-main">
+              {cover > 0 &&
+                (media.art ? (
+                  <img className="media-art" src={media.art} alt="" style={{ width: cover, height: cover }} draggable={false} />
+                ) : (
+                  <div className="media-art media-art-empty" style={{ width: cover, height: cover }}>
+                    <Icon icon="lucide:music" size={Math.round(0.45 * cover)} />
+                  </div>
+                ))}
+              <div className="media-text">
+                <div className="media-title two-lines">{media.title}</div>
+                {media.artist && <div className="media-artist w-m">{media.artist}</div>}
+                {media.album && <div className="media-album w-l">{media.album}</div>}
+                {progress !== null && (
+                  <>
+                    <WavyProgress
+                      progress={progress}
+                      playing={playing}
+                      posText={posText}
+                      totalText={totalText}
+                      durationSec={media.durationSec}
+                      positionSec={position ?? 0}
+                    />
+                    <div className="media-times w-l">
+                      <span>{posText}</span>
+                      <span>{totalText}</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            {controls}
+          </>
+        ) : (
                 <div className="media-art media-art-empty" style={{ width: cover, height: cover }}>
                   <Icon icon="lucide:music" size={Math.round(0.45 * cover)} />
                 </div>
@@ -427,7 +538,7 @@ export default function Media({ item }: { item: MediaItem }) {
                   </div>
                 </>
               )}
-              {below && controls}
+              {below && !controlsBelow && controls}
             </div>
             {!below && controls}
           </>

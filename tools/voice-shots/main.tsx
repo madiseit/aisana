@@ -317,18 +317,18 @@ if (scene === "deck" || scene === "settings") {
     (fx.layout as Record<string, unknown>).grid = land ? { cols: 7, rows: 4 } : { cols: 4, rows: 6 };
     if (!land) fx.layout.display = { ...fx.layout.display, orientation: "portrait" };
     const keys: Record<string, unknown>[] = [
-      { id: "s-mic", kind: "button", x: 0, y: land ? 0 : 2, w: 1, h: 1, catalogId: "audio.mic_mute", icon: "lucide:mic", actionId: "mic-toggle", bind: { var: "audio.mic_muted", states: { true: {}, false: {} } } },
-      { id: "s-mute", kind: "button", x: 1, y: land ? 0 : 2, w: 1, h: 1, catalogId: "audio.mute", icon: "lucide:volume-x", actionId: "out-mute" },
-      { id: "s-rec", kind: "button", x: 2, y: land ? 0 : 2, w: 1, h: 1, catalogId: "obs.record", icon: "lucide:disc", actionId: "obs-record" },
-      { id: "s-shot", kind: "button", x: 3, y: land ? 0 : 2, w: 1, h: 1, catalogId: "win.screenshot", icon: "lucide:scan", actionId: "screenshot" },
+      { id: "s-mic", kind: "button", x: 0, y: land ? 0 : 2, w: 1, h: 1, label: "Микрофон", icon: "lucide:mic", actionId: "mic-toggle", bind: { var: "audio.mic_muted", states: { true: {}, false: {} } } },
+      { id: "s-mute", kind: "button", x: 1, y: land ? 0 : 2, w: 1, h: 1, label: "Без звука", icon: "lucide:volume-x", actionId: "out-mute" },
+      { id: "s-rec", kind: "button", x: 2, y: land ? 0 : 2, w: 1, h: 1, label: "Запись", icon: "lucide:circle", actionId: "obs-record" },
+      { id: "s-shot", kind: "button", x: 3, y: land ? 0 : 2, w: 1, h: 1, catalogId: "win.screenshot", label: "Снимок", icon: "lucide:camera", actionId: "screenshot" },
       { id: "s-light", kind: "button", x: 0, y: land ? 1 : 3, w: 1, h: 1, label: "Свет", icon: "lucide:lightbulb", actionId: "light-toggle", bind: { var: "user.lights", states: { true: {}, false: {} } } },
       { id: "s-lock", kind: "button", x: 1, y: land ? 1 : 3, w: 1, h: 1, catalogId: "win.lock", icon: "lucide:lock", actionId: "win-lock" },
-      { id: "s-term", kind: "button", x: 2, y: land ? 1 : 3, w: 1, h: 1, catalogId: "app.terminal", icon: "lucide:terminal", actionId: "open-term" },
-      { id: "s-web", kind: "button", x: 3, y: land ? 1 : 3, w: 1, h: 1, catalogId: "app.browser", icon: "lucide:globe", actionId: "open-web" },
-      { id: "s-vdown", kind: "button", x: land ? 4 : 2, y: land ? 2 : 4, w: 1, h: 1, catalogId: "audio.vol_down", icon: "lucide:volume-1", actionId: "vol-down", color: "#e8e4da" },
-      { id: "s-vup", kind: "button", x: land ? 5 : 3, y: land ? 2 : 4, w: 1, h: 1, catalogId: "audio.vol_up", icon: "lucide:volume-2", actionId: "vol-up", color: "#e8e4da" },
+      { id: "s-term", kind: "button", x: 2, y: land ? 1 : 3, w: 1, h: 1, label: "Терминал", icon: "lucide:terminal", actionId: "open-term" },
+      { id: "s-web", kind: "button", x: 3, y: land ? 1 : 3, w: 1, h: 1, label: "Браузер", icon: "lucide:globe", actionId: "open-web" },
+      { id: "s-vdown", kind: "button", x: land ? 4 : 2, y: land ? 2 : 4, w: 1, h: 1, label: "Тише", icon: "lucide:volume-1", actionId: "vol-down", color: "#e8e4da" },
+      { id: "s-vup", kind: "button", x: land ? 5 : 3, y: land ? 2 : 4, w: 1, h: 1, label: "Громче", icon: "lucide:volume-2", actionId: "vol-up", color: "#e8e4da" },
       { id: "s-cam", kind: "button", x: 0, y: land ? 2 : 4, w: 1, h: 1, label: "Камера", icon: "lucide:video", actionId: "cam-toggle", color: "#2563eb" },
-      { id: "s-stream", kind: "button", x: 1, y: land ? 2 : 4, w: 1, h: 1, catalogId: "obs.stream", icon: "lucide:radio", actionId: "obs-stream" },
+      { id: "s-stream", kind: "button", x: 1, y: land ? 2 : 4, w: 1, h: 1, label: "Эфир", icon: "lucide:rocket", actionId: "obs-stream" },
     ];
     if (land) {
       keys.push({ id: "s-media", kind: "media", x: 4, y: 0, w: 3, h: 2, prevAction: "media-prev", playAction: "media-play", nextAction: "media-next" });
