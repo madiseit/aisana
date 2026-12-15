@@ -70,21 +70,6 @@ function StudioEqualizer({ progress, playing, positionSec }: { progress: number;
   );
 }
 
-function MoonWave({ progress, playing, positionSec }: { progress: number; playing: boolean; positionSec: number }) {
-  const bars = 14;
-  return (
-    <div className="media-progress-moon" aria-hidden="true">
-      {Array.from({ length: bars }, (_, i) => {
-        const h = playing
-          ? Math.max(4, Math.min(18, Math.round(10 + Math.sin(i * 0.85 + positionSec * 1.3) * 5 + Math.cos(i * 1.4 - positionSec * 0.7) * 3)))
-          : Math.max(4, Math.min(12, Math.round(7 + Math.sin(i * 0.9) * 3)));
-        const played = i / bars <= progress;
-        return <span key={i} className={`media-moon-bar${played ? " played" : ""}`} style={{ height: h }} />;
-      })}
-    </div>
-  );
-}
-
 /** SVG sine wave progress bar (DESIGN.md 4.16): 2 px amplitude, scrolls only while playing; straight in reduced mode. */
 function WavyProgress({ progress, playing, posText, totalText, durationSec, positionSec }: {
   progress: number;
@@ -116,7 +101,6 @@ function WavyProgress({ progress, playing, posText, totalText, durationSec, posi
         <div className="media-progress-fill" style={{ width: `${pct}%` }} />
       </div>
       <StudioEqualizer progress={progress} playing={playing} positionSec={positionSec} />
-      <MoonWave progress={progress} playing={playing} positionSec={positionSec} />
       <svg className="media-progress-wave" viewBox={`0 0 ${width - 16} 8`} preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <clipPath id={clipId}>
@@ -302,16 +286,21 @@ export default function Media({ item }: { item: MediaItem }) {
   const playing = media?.playing === true;
   const hasLyrics = Boolean(lyrics && lyrics.lines.length > 0 && item.w >= 4 && item.h >= 2);
   const [coverBg, setCoverBg] = useState<string | null>(null);
+  const [coverShadow, setCoverShadow] = useState<string | null>(null);
 
   useEffect(() => {
     const art = media?.art;
     if (!art) {
       setCoverBg(null);
+      setCoverShadow(null);
       return;
     }
     let live = true;
     void sampleImageColor(art).then((rgb) => {
-      if (live) setCoverBg(rgb ? coverGradient(rgb) : null);
+      if (live) {
+        setCoverBg(rgb ? coverGradient(rgb) : null);
+        setCoverShadow(rgb ? `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.6)` : null);
+      }
     });
     return () => { live = false; };
   }, [media?.art]);
@@ -377,6 +366,7 @@ export default function Media({ item }: { item: MediaItem }) {
       {coverBg && <div className="media-bg" style={{ background: coverBg }} aria-hidden="true" />}
       <div
         ref={ref}
+        style={coverShadow ? ({ "--cover-shadow": coverShadow } as React.CSSProperties) : undefined}
         className={[
           stacked && !hasLyrics ? "media stacked" : "media",
           controlsBelow ? "controls-below" : "",

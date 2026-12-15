@@ -49,16 +49,17 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     }
   });
 
-  test("Moon: icon, label and accent contrast on the dark background and 14% accent surface (1.2b)", () => {
-    // Plain key: rgba(255,255,255,0.03) over #07080c -> #0e0f13
-    const plainFace = "#0e0f13";
-    expect(contrast("#e8ecf4", plainFace), "moon icon").toBeGreaterThanOrEqual(MIN);
-    expect(contrast("#aab3c5", plainFace), "moon label").toBeGreaterThanOrEqual(MIN);
-    // Panel surface: #12141a
-    expect(contrast("#e8ecf4", "#12141a"), "moon panel text").toBeGreaterThanOrEqual(MIN);
-    expect(contrast("#aab3c5", "#12141a"), "moon panel muted").toBeGreaterThanOrEqual(MIN);
-    // Default Moon accent #7fd8ff on 14% accent over #07080c (#18252e)
-    expect(contrast("#7fd8ff", "#18252e"), "moon default accent").toBeGreaterThanOrEqual(MIN);
+  test("Moon: icon, label and accent contrast on --surface and 16% accent surface (1.2b)", () => {
+    // Plain key: rgba(255,255,255,0.045) over #07080c -> #121317
+    const plainFace = "#121317";
+    expect(contrast("#eef1f7", plainFace), "moon icon").toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#9aa3b5", plainFace), "moon label").toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#eef1f7", "#111317"), "moon panel text").toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#9aa3b5", "#111317"), "moon panel muted").toBeGreaterThanOrEqual(MIN);
+    // Default Moon accent #7fd8ff on 16% accent over #07080c (#1a2933)
+    expect(contrast("#7fd8ff", "#1a2933"), "moon default accent").toBeGreaterThanOrEqual(MIN);
+    // White circle pause button
+    expect(contrast("#04121a", "#ffffff"), "moon pause button").toBeGreaterThanOrEqual(MIN);
   });
 
   // Every colour stop of every wallpaper except `album` (DESIGN.md 1.5), under the 0.35 black dimming layer (D-1) and
