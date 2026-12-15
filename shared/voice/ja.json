@@ -1307,7 +1307,6 @@
     {"tool":"dictation_translate","args":{"to":"pt"},"patterns":["音声入力をポルトガル語に翻訳して","これからポルトガル語に翻訳して","ポルトガル語への翻訳を始めて","入力をポルトガル語に翻訳して"]},
     {"tool":"dictation_translate","args":{"to":"de"},"patterns":["音声入力をドイツ語に翻訳して","これからドイツ語に翻訳して","ドイツ語への翻訳を始めて","入力をドイツ語に翻訳して"]},
     {"tool":"dictation_translate","args":{"to":"ja"},"patterns":["音声入力を日本語に翻訳して","これから日本語に翻訳して","日本語への翻訳を始めて","入力を日本語に翻訳して"]},
-    {"tool":"dictation_translate","args":{"to":"off"},"patterns":["翻訳をやめて","翻訳を止めて","音声入力の翻訳をオフ","翻訳を終了して"]},
     {"tool":"show","args":{"op":"start"},"patterns":["見ていて","よく見て","操作を見ていて","一度だけ見せるね","見始めて"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["{app}をミュート","{app}の音を消して","{app}を消音","{app}の音声をオフ","{app}を無音に","{app}を黙らせて"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["{app}の音量を{n}に","{app}のボリュームを{n}にして","{app}の音量{n}","{app}の音を{n}に設定","{app}を音量{n}に","{app}の音量を{n}へ変更"]},

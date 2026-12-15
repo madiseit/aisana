@@ -510,9 +510,6 @@
   {"say":"aisana, übersetze mein diktat auf japanisch","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"übersetze das diktat auf japanisch!","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"ab jetzt auf japanisch übersetzen.","tool":"dictation_translate","args":{"to":"ja"}},
-  {"say":"aisana, hör auf zu übersetzen","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"übersetzung ausschalten!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"diktatübersetzung aus.","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"aisana, schau zu","tool":"show","args":{"op":"start"}},
   {"say":"sieh mir zu!","tool":"show","args":{"op":"start"}},
   {"say":"schau was ich mache.","tool":"show","args":{"op":"start"}}

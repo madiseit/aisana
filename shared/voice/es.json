@@ -1398,7 +1398,6 @@
     {"tool":"dictation_translate","args":{"to":"pt"},"patterns":["traduce mi dictado al portugués","traduce el dictado al portugués","empieza a traducir al portugués","ve traduciendo al portugués"]},
     {"tool":"dictation_translate","args":{"to":"de"},"patterns":["traduce mi dictado al alemán","traduce el dictado al alemán","empieza a traducir al alemán","ve traduciendo al alemán"]},
     {"tool":"dictation_translate","args":{"to":"ja"},"patterns":["traduce mi dictado al japonés","traduce el dictado al japonés","empieza a traducir al japonés","ve traduciendo al japonés"]},
-    {"tool":"dictation_translate","args":{"to":"off"},"patterns":["deja de traducir","para de traducir","desactiva la traducción del dictado","quita la traducción del dictado"]},
     {"tool":"show","args":{"op":"start"},"patterns":["mira","mira lo que hago","fíjate bien","empieza a mirar","te lo enseño una vez"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["silencia la aplicación {app}","quita el sonido en {app}","sin sonido en {app}","apaga el sonido de {app}","enmudece {app}","volumen apagado en {app}"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["volumen de {app} al {n}","pon el volumen en {app} al {n}","sonido de {app} al {n}","ajusta {app} al volumen {n}","cambia el volumen de {app} a {n}","volumen en {app} {n}"]},
