@@ -22,7 +22,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { LANGUAGE_NAMES, LANGUAGES, locale, t, type FaceInfo, type Language } from "@decka/shared";
+import { LANGUAGE_NAMES, LANGUAGES, locale, t, type FaceInfo, type Language, type ShowState } from "@decka/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
 import { compactWidth, currentWraps } from "./compactWidth";
@@ -77,6 +77,8 @@ export interface IslandProps {
   barPosition?: "left" | "center" | "right";
   /** T30.1b: meeting note recording indicator (visible in all modes including tab bar). */
   recording?: IslandRecordingState | null;
+  /** M63 (T63.2b): "show me once" recording state (`show_state` event). */
+  showState?: ShowState | null;
   /** T30.1b: top memory-consuming processes with Close buttons. */
   memoryProcesses?: IslandMemoryProcess[];
   onCloseProcess?: (pid: number, name: string) => void;
@@ -408,6 +410,7 @@ export default function Island({
   onStopRecording,
   levels,
   face = null,
+  showState = null,
 }: IslandProps) {
   const { mode, lyrics, voice } = event;
   const externalLyricsMode = lyricsModeProp ?? event.lyricsMode;
@@ -643,6 +646,12 @@ export default function Island({
                 <span>{formatRecTimer(recording.elapsedSec)}</span>
               </span>
             )}
+            {showState?.recording && (
+              <span className="island-tab-rec" aria-label={t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}>
+                <span className="island-rec-dot" aria-hidden="true" />
+                <span>{t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}</span>
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -825,6 +834,12 @@ export default function Island({
                   )}
                 </span>
               )}
+              {showState?.recording && (
+                <span className="island-rec-pill" aria-label={t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}>
+                  <span className="island-rec-dot" aria-hidden="true" />
+                  <span>{t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}</span>
+                </span>
+              )}
               {voiceActive && slow ? (
                 <div className="island-slow">
                   <div className="island-slow-row">
@@ -978,7 +993,14 @@ export default function Island({
           isListeningCapsule ? (
             <>
               <div className="island-capsule-copy">
-                <div className="island-capsule-title">{statusLabel}</div>
+                {showState?.recording ? (
+                  <div className="island-capsule-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="island-rec-dot" aria-hidden="true" />
+                    <span>{t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}</span>
+                  </div>
+                ) : (
+                  <div className="island-capsule-title">{statusLabel}</div>
+                )}
                 <div className="island-capsule-lang">{LANGUAGE_NAMES[currentLang as Language] ?? currentLang}</div>
               </div>
               {recording?.active && (
@@ -1002,6 +1024,12 @@ export default function Island({
                   <span className="island-rec-dot" aria-hidden="true" />
                   <span>{formatRecTimer(recording.elapsedSec)}</span>
                   {stopRecording}
+                </div>
+              )}
+              {showState?.recording && (
+                <div className="island-rec-pill is-solo" aria-label={t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}>
+                  <span className="island-rec-dot" aria-hidden="true" />
+                  <span>{t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}</span>
                 </div>
               )}
             </>
@@ -1108,6 +1136,12 @@ export default function Island({
                 <span className="island-rec-dot" aria-hidden="true" />
                 <span>{t("m30.rec_label")} {formatRecTimer(recording.elapsedSec)}</span>
                 {stopRecording}
+              </div>
+            )}
+            {showState?.recording && (
+              <div className="island-rec-pill" style={{ marginBottom: 6 }} aria-label={t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}>
+                <span className="island-rec-dot" aria-hidden="true" />
+                <span>{t("show.recording", { time: formatRecTimer(showState.seconds), n: showState.steps })}</span>
               </div>
             )}
 

@@ -619,4 +619,16 @@ describe("T26.5b ParticlesOrb & Island", () => {
     expect(voiceOverSongHtml).not.toContain('class="island-song-cover"');
     expect(voiceOverSongHtml).toContain("Потише");
   });
+
+  it("T63.2b: renders show_state recording dot, timer and step count in expanded island", () => {
+    setLanguage("ru");
+    const html = renderToString(
+      <Island
+        event={{ mode: "expanded", voice: { active: true, phase: "listening", level: 0.4 } }}
+        showState={{ recording: true, seconds: 42, steps: 3 }}
+      />,
+    );
+    expect(html).toContain("island-rec-dot");
+    expect(html).toContain("Смотрю… 0:42 · шагов: 3");
+  });
 });

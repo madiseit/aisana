@@ -58,11 +58,19 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
   );
 
   // FLIP: remember where every tile was, and after the next layout slide the ones that moved from the old place to the new one.
+  // T63.2b: also animate newly added tiles on the same page (scale 0.8 -> 1, 240 ms) unless reduced motion is set.
   const inner = useRef<HTMLDivElement>(null);
   const seen = useRef(new Map<string, { left: number; top: number }>());
+  const seenPageRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     const host = inner.current;
-    if (!host || !animate) return;
+    if (!host) return;
+    const samePage = seenPageRef.current === page.id;
+    const hadTiles = seen.current.size > 0;
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const next = new Map<string, { left: number; top: number }>();
     for (const el of Array.from(host.children) as HTMLElement[]) {
       const id = el.dataset.tileId;
@@ -71,11 +79,25 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
       const now = { left: box.left, top: box.top };
       next.set(id, now);
       const before = seen.current.get(id);
-      if (before && (Math.abs(before.left - now.left) > 0.5 || Math.abs(before.top - now.top) > 0.5) && typeof el.animate === "function") {
+      if (
+        animate &&
+        before &&
+        (Math.abs(before.left - now.left) > 0.5 || Math.abs(before.top - now.top) > 0.5) &&
+        typeof el.animate === "function"
+      ) {
         el.animate([{ transform: `translate(${before.left - now.left}px, ${before.top - now.top}px)` }, { transform: "none" }], { duration: 150, easing: "ease-out" });
+      } else if (samePage && hadTiles && !before && !reduced && typeof el.animate === "function") {
+        el.animate(
+          [
+            { opacity: 0, transform: "scale(0.8)" },
+            { opacity: 1, transform: "scale(1)" },
+          ],
+          { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+        );
       }
     }
     seen.current = next;
+    seenPageRef.current = page.id;
   });
   const value = useMemo(() => ({ side: m.side, gap: m.gap, cellW: m.cellW, cellH: m.cellH }), [m.side, m.gap, m.cellW, m.cellH]);
   return (

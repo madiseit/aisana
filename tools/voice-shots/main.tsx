@@ -470,6 +470,19 @@ if (scene === "deck" || scene === "settings") {
       voice_teach: null,
       voice_phrases_open: null,
       voice_phrases_clear: null,
+      show_state_get: { recording: false, seconds: 0, steps: 0 },
+      show_pending: q.get("showCard") === "1"
+        ? {
+            name: (q.get("lang") ?? "ru") === "ru" ? "работа" : "work",
+            steps: [
+              { kind: "launch", label: "Code" },
+              { kind: "launch", label: "Chrome" },
+              { kind: "windows_layout", label: "3" },
+              { kind: "media_play", label: "" },
+              { kind: "action", label: (q.get("lang") ?? "ru") === "ru" ? "Открыть заметки" : "Open notes" },
+            ],
+          }
+        : null,
       reply_voice_get: {
         engine: "piper",
         espeakInstalled: false,
@@ -732,6 +745,7 @@ if (scene === "deck" || scene === "settings") {
             barHeight={q.get("barHeight") ? Number(q.get("barHeight")) : 10}
             barPosition={(q.get("barPos") as "left" | "center" | "right" | null) ?? "center"}
             recording={q.get("rec") === "1" ? { active: true, elapsedSec: 125 } : null}
+            showState={q.get("showRec") === "1" ? { recording: true, seconds: 42, steps: 3 } : null}
             memoryProcesses={q.get("mem") === "1" ? [
               { pid: 101, name: "Google Chrome", mb: 2450 },
               { pid: 202, name: "Visual Studio Code", mb: 1320 },
