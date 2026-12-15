@@ -40,7 +40,7 @@ Commands in Kazakh are heard by Vosk limited to a closed list of phrases made of
 | Part | Name | License | SHA-256 |
 |---|---|---|---|
 | Library | [vosk-api](https://github.com/alphacep/vosk-api) 0.3.45, `vosk-win64-0.3.45.zip` (Alpha Cephei); with `libstdc++-6.dll`, `libgcc_s_seh-1.dll` (GCC Runtime Library Exception) and `libwinpthread-1.dll` (MinGW-w64) | Apache-2.0 | `f1dcc9cca460630f81ea8f71794f69c80bed6556d2a4e6237b5785e1d2dff34b` |
-| Model | [vosk-model-small-kz-0.42](https://alphacephei.com/vosk/models) (Alpha Cephei), `vosk-model-small-kz-0.42.zip` | Apache-2.0 | `b6d6bfe6195c866805bd18b1f56723e4d2ba4866e81df1481006d0c5704fda4f` |
+| Model | [vosk-model-small-kz-0.42](https://alphacephei.com/vosk/models) (Alpha Cephei), `vosk-model-small-kz-0.42.zip` (unchanged file, mirrored in the GitHub pre-release `models-kk-1`) | Apache-2.0 | `b6d6bfe6195c866805bd18b1f56723e4d2ba4866e81df1481006d0c5704fda4f` |
 
 ## Wake word (downloaded when the user turns it on)
 

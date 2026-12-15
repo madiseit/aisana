@@ -12,10 +12,8 @@ use sha2::{Digest, Sha256};
 /// The only hosts a download (and every redirect) may go to. `*.name` allows every subdomain of `name`, not `name` itself.
 /// Hugging Face serves files from changing hosts of its own domain (`us.aws.cdn.hf.co` since 2026-11); the SHA-256 of the
 /// manifest decides whether the bytes are accepted, the host list only narrows where they may come from.
-pub const ALLOWED_HOSTS: [&str; 8] = [
+pub const ALLOWED_HOSTS: [&str; 7] = [
     "github.com",
-    // T64.5: the one place the Kazakh model of Vosk is published (the SHA-256 of the manifest decides, as for the rest).
-    "alphacephei.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "huggingface.co",
@@ -336,8 +334,6 @@ mod tests {
     fn host_list_is_enforced() {
         assert!(host_allowed("https://huggingface.co/a/b.gguf", &ALLOWED_HOSTS, false));
         assert!(host_allowed("https://github.com/x", &ALLOWED_HOSTS, false));
-        assert!(host_allowed("https://alphacephei.com/vosk/models/vosk-model-small-kz-0.42.zip", &ALLOWED_HOSTS, false));
-        assert!(!host_allowed("https://alphacephei.com.evil.example/x", &ALLOWED_HOSTS, false));
         assert!(!host_allowed("https://evil.example/x", &ALLOWED_HOSTS, false));
         assert!(!host_allowed("https://github.com.evil.example/x", &ALLOWED_HOSTS, false));
         // The CDN host of Hugging Face that broke the first real download, and the look-alikes that must stay out.

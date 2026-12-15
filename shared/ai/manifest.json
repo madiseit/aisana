@@ -172,7 +172,7 @@
     {
       "id": "vosk-model-kz",
       "kind": "vosk",
-      "url": "https://alphacephei.com/vosk/models/vosk-model-small-kz-0.42.zip",
+      "url": "https://github.com/madiseit/aisana/releases/download/models-kk-1/vosk-model-small-kz-0.42.zip",
       "sha256": "b6d6bfe6195c866805bd18b1f56723e4d2ba4866e81df1481006d0c5704fda4f",
       "size": 59697294,
       "license": "Apache-2.0"
