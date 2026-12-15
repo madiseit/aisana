@@ -4,6 +4,18 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+### Added
+- **Show me once.** Say "Aisana, watch", open programs, arrange windows, start music, then say "remember as work": Aisana saves it as one button, also on the phone. The island shows the recording with a timer and a step counter, then a card to remove steps and save. Keys and mouse are not recorded. If some windows are not found, the island says how many.
+- Dictation can translate what you say into another language with the local model of the Smart mode (setting "Translate to", voice phrases in 11 languages, 8 second limit).
+- Discord: voice phrases and catalog keys for mute and deafen; the reply says "Toggled the microphone in Discord" because the state is unknown.
+- Kazakh: more commands for music, weather, time and volume.
+
+### Changed
+- New phone design prototype (variant B) and refreshed screens of the window.
+
+### Fixed
+- The phone app uses `@capacitor/cli` with the fixed `tar`; `npm audit` is clean.
+
 ## 0.90.1 — 2026-12-14
 
 ### Changed
