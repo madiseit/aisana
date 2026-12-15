@@ -1358,3 +1358,11 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 
 Время на фразу: 141 мс → 349 мс в среднем (с первым запуском Vosk ≈ 1,5 с на 20 фраз; в работе ≈ 270 мс). Три непонятые фразы владельца — «екі минуттан кейін су ішуді еске сал» (напоминание со временем — свободный текст), «интернеттен борщ рецептін ізде» (поиск — свободный текст), «тапсырмалар диспетчерін аш» (нет такой формы в таблице); все три — «не понято», не «неверная команда». Это 85 % против 94 % в T64.1: там считали по способу «фраза ∈ списка» (15 из 20), здесь — все 20 через таблицу, включая фразы со свободным текстом, которым закрытый список не помогает.
 Не измерено: ложные срабатывания на короткой бытовой речи и на других языках при [kk, ru, en] (грамматика тянет звук к фразам списка; порог 0,7 и `[unk]` — единственная защита). Проверка с живым микрофоном владельца — в MANUAL_CHECKS после слова архитектора.
+
+## T65.3 + T65.5 - 0.92.0 draft waits for the redesign marker (2026-12-16)
+
+**Blocker.** `origin/redesign` has no commit with the message `redesign: ready for merge 0.92.0 #2` (the last marker is `efb7d28a`, without `#2`; the tip is `f519c209` T65.6b Moon and Glass v2). Per the instruction, nothing was merged or built.
+
+**Done before the stop.** T65.1 (`0753b4ee` merge of `origin/kk-vosk`, `b2706863` MANUAL_CHECKS 0.92.0) and T65.2 (`0823ea32`) are on `main` and pushed.
+
+**To continue.** When the marker appears: fetch, merge `origin/redesign` (docs conflicts: main), checks, version 0.92.0, installer and APK, draft without a tag.
