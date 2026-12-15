@@ -23,8 +23,18 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     expect(contrast("#e5e5e5", "#0c0c0f")).toBeGreaterThanOrEqual(MIN);
   });
 
-  test("Studio: white on both ends of the plain face", () => {
-    for (const end of ["#1c1c22", "#0d0d10"]) expect(contrast("#ffffff", end)).toBeGreaterThanOrEqual(MIN);
+  test("Studio: labels and icons on plain, active orange, light keys, and instrument panels (1.2a)", () => {
+    for (const end of ["#4a4a50", "#38383d"]) {
+      expect(contrast("#f2f2f2", end), `plain icon ${end}`).toBeGreaterThanOrEqual(MIN);
+      expect(contrast("#e6e6e6", end), `plain label ${end}`).toBeGreaterThanOrEqual(MIN);
+    }
+    for (const end of ["#ff9a5a", "#ff6a1f"]) {
+      expect(contrast("#1b1b1e", end), `active orange ${end}`).toBeGreaterThanOrEqual(MIN);
+    }
+    for (const end of ["#e8e4da", "#cfcabd"]) {
+      expect(contrast("#1b1b1e", end), `light face ${end}`).toBeGreaterThanOrEqual(MIN);
+    }
+    expect(contrast("#ff8a3d", "#0e0e10"), "instrument screen").toBeGreaterThanOrEqual(MIN);
   });
 
   test("Studio: a coloured key reads whatever its colour (all accents and the shipped key colours)", () => {
@@ -75,7 +85,7 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
 
   test("secondary text on the other themes: #9ca3af on the panel", () => {
     expect(contrast("#9ca3af", "#000000")).toBeGreaterThanOrEqual(MIN); // AMOLED
-    for (const end of ["#1c1c22", "#0d0d10"]) expect(contrast("#9ca3af", end), `Studio ${end}`).toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#9ca3af", "#0e0e10"), "Studio #0e0e10").toBeGreaterThanOrEqual(MIN);
   });
 });
 

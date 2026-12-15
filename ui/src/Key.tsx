@@ -4,7 +4,7 @@ import { faceLayout } from "./faceLayout";
 import Icon from "./Icon";
 import { useTile } from "./useTile";
 import { useDeckMetrics } from "./metricsContext";
-import { colorVars, parseHex } from "./theme/colors";
+import { colorVars, luminance, parseHex } from "./theme/colors";
 import { materialKeyVars } from "./theme/material";
 import { DOUBLE_TAP_MS, GESTURE_HOLD_MS, KeyGestureController, type GestureVisualPhase } from "./keyGesture";
 
@@ -45,6 +45,8 @@ export interface KeyProps {
   noData?: boolean;
   /** A red dot in the top left corner that blinks once a second: recording or on air (DESIGN.md 2.4). */
   liveDot?: boolean;
+  /** Bound boolean variable is `true` (toggled on): Studio lights up the key & indicator (DESIGN.md 1.2a). */
+  active?: boolean;
 }
 
 /** The corner mark of a `full` key sits on a dark disc of 0.2 x side (DESIGN.md 2.1). */
@@ -54,7 +56,7 @@ function discStyle(side: number, font: number): CSSProperties {
 }
 
 /** One key with the shared press states: pressed, confirming, holding, pending, ok, error. Used by buttons and widgets. */
-export default function Key({ actionId, doubleActionId, holdActionId, onTap, onPressed, confirm, icon, label, color, side: fixedSide, chevron, dots, face, noData, liveDot }: KeyProps) {
+export default function Key({ actionId, doubleActionId, holdActionId, onTap, onPressed, confirm, icon, label, color, side: fixedSide, chevron, dots, face, noData, liveDot, active }: KeyProps) {
   const element = useRef<HTMLDivElement>(null);
   const { online, onPress, onPressError, onFeedback, icons } = useDeckEnv();
   const disabled = actionId !== undefined && !online;
@@ -71,7 +73,9 @@ export default function Key({ actionId, doubleActionId, holdActionId, onTap, onP
   const mounted = useRef(true);
   const metrics = useDeckMetrics();
   const side = fixedSide ?? metrics.side;
-  const coloured = color !== undefined && parseHex(color) !== null;
+  const parsedColor = color !== undefined ? parseHex(color) : null;
+  const coloured = parsedColor !== null;
+  const lightFace = parsedColor !== null && luminance(parsedColor) > 200;
   const hash = icon?.startsWith("img:") ? icon.slice(4) : undefined;
   const iconUrl = hash !== undefined ? icons[hash] : undefined;
   const tile = useTile(face === "full" ? iconUrl : undefined);
@@ -170,7 +174,7 @@ export default function Key({ actionId, doubleActionId, holdActionId, onTap, onP
     ...(fixedSide !== undefined ? { "--side": `${fixedSide}px` } : {}),
     ...(coloured ? { ...colorVars(color), ...materialKeyVars(color as string) } : {}),
   } as CSSProperties;
-  const classes = ["key", phase, coloured ? "colored" : "", disabled ? "disabled" : "", noData ? "no-data" : "", full ? "full" : "", full?.mode === "cover" ? "tile-face" : ""].filter(Boolean).join(" ");
+  const classes = ["key", phase, active ? "active" : "", coloured ? "colored" : "", lightFace ? "light-face" : "", disabled ? "disabled" : "", noData ? "no-data" : "", full ? "full" : "", full?.mode === "cover" ? "tile-face" : ""].filter(Boolean).join(" ");
   const labelPad = 0.07 * side;
   const keyHeight = stretch ? (metrics.cellH as number) : side;
   const iconPx = Math.round(Math.min(KEY_ICON_SHARE * keyHeight, 0.6 * (stretch ? (metrics.cellW as number) : side)));
@@ -224,6 +228,7 @@ export default function Key({ actionId, doubleActionId, holdActionId, onTap, onP
           </svg>
         </div>
       )}
+      {!liveDot && <span className="key-led" aria-hidden="true" />}
       {liveDot && <span className="rec-dot key-live" style={{ top: 8, left: 8, width: 8, height: 8 }} aria-hidden="true" />}
       {(doubleActionId !== undefined || holdActionId !== undefined) && (
         <span className={`key-gesture-dot${chevron || dots ? " is-low" : ""}`} aria-hidden="true" />

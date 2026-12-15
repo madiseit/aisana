@@ -308,6 +308,45 @@ if (scene === "deck" || scene === "settings") {
       { id: "g-hold", kind: "button", x: 1, y: 0, w: 1, h: 1, label: "Mute", icon: "lucide:volume-x", actionId: "out-mute", holdActionId: "obs-record", color: "#312e81" },
       { id: "g-plain", kind: "button", x: 2, y: 0, w: 1, h: 1, label: "Next", icon: "lucide:skip-forward", actionId: "media-next" },
     ];
+  } else if (pack === "t654b-studio" || pack === "t654b-studio-land") {
+    const land = pack === "t654b-studio-land";
+    const micOn = q.get("mic") === "1";
+    (fx.vars as Record<string, unknown>)["audio.mic_muted"] = micOn;
+    (fx.vars as Record<string, unknown>)["user.lights"] = true;
+    (fx.media as Record<string, unknown>).art = SAMPLE_ART;
+    (fx.layout as Record<string, unknown>).grid = land ? { cols: 7, rows: 4 } : { cols: 4, rows: 6 };
+    if (!land) fx.layout.display = { ...fx.layout.display, orientation: "portrait" };
+    const keys: Record<string, unknown>[] = [
+      { id: "s-mic", kind: "button", x: 0, y: land ? 0 : 2, w: 1, h: 1, catalogId: "audio.mic_mute", icon: "lucide:mic", actionId: "mic-toggle", bind: { var: "audio.mic_muted", states: { true: {}, false: {} } } },
+      { id: "s-mute", kind: "button", x: 1, y: land ? 0 : 2, w: 1, h: 1, catalogId: "audio.mute", icon: "lucide:volume-x", actionId: "out-mute" },
+      { id: "s-rec", kind: "button", x: 2, y: land ? 0 : 2, w: 1, h: 1, catalogId: "obs.record", icon: "lucide:disc", actionId: "obs-record" },
+      { id: "s-shot", kind: "button", x: 3, y: land ? 0 : 2, w: 1, h: 1, catalogId: "win.screenshot", icon: "lucide:scan", actionId: "screenshot" },
+      { id: "s-light", kind: "button", x: 0, y: land ? 1 : 3, w: 1, h: 1, label: "Свет", icon: "lucide:lightbulb", actionId: "light-toggle", bind: { var: "user.lights", states: { true: {}, false: {} } } },
+      { id: "s-lock", kind: "button", x: 1, y: land ? 1 : 3, w: 1, h: 1, catalogId: "win.lock", icon: "lucide:lock", actionId: "win-lock" },
+      { id: "s-term", kind: "button", x: 2, y: land ? 1 : 3, w: 1, h: 1, catalogId: "app.terminal", icon: "lucide:terminal", actionId: "open-term" },
+      { id: "s-web", kind: "button", x: 3, y: land ? 1 : 3, w: 1, h: 1, catalogId: "app.browser", icon: "lucide:globe", actionId: "open-web" },
+      { id: "s-vdown", kind: "button", x: land ? 4 : 2, y: land ? 2 : 4, w: 1, h: 1, catalogId: "audio.vol_down", icon: "lucide:volume-1", actionId: "vol-down", color: "#e8e4da" },
+      { id: "s-vup", kind: "button", x: land ? 5 : 3, y: land ? 2 : 4, w: 1, h: 1, catalogId: "audio.vol_up", icon: "lucide:volume-2", actionId: "vol-up", color: "#e8e4da" },
+      { id: "s-cam", kind: "button", x: 0, y: land ? 2 : 4, w: 1, h: 1, label: "Камера", icon: "lucide:video", actionId: "cam-toggle", color: "#2563eb" },
+      { id: "s-stream", kind: "button", x: 1, y: land ? 2 : 4, w: 1, h: 1, catalogId: "obs.stream", icon: "lucide:radio", actionId: "obs-stream" },
+    ];
+    if (land) {
+      keys.push({ id: "s-media", kind: "media", x: 4, y: 0, w: 3, h: 2, prevAction: "media-prev", playAction: "media-play", nextAction: "media-next" });
+      keys.push({ id: "s-next", kind: "button", x: 6, y: 2, w: 1, h: 1, catalogId: "media.next", icon: "lucide:skip-forward", actionId: "media-next" });
+      keys.push({ id: "s-play", kind: "button", x: 0, y: 3, w: 1, h: 1, catalogId: "media.play", icon: "lucide:play", actionId: "media-play" });
+      keys.push({ id: "s-prev", kind: "button", x: 1, y: 3, w: 1, h: 1, catalogId: "media.prev", icon: "lucide:skip-back", actionId: "media-prev" });
+      keys.push({ id: "s-dev", kind: "button", x: 2, y: 3, w: 1, h: 1, label: "Dev", icon: "lucide:code", popup: "more" });
+    } else {
+      keys.unshift({ id: "s-media", kind: "media", x: 0, y: 0, w: 4, h: 2, prevAction: "media-prev", playAction: "media-play", nextAction: "media-next" });
+      keys.push({ id: "s-play", kind: "button", x: 0, y: 5, w: 1, h: 1, catalogId: "media.play", icon: "lucide:play", actionId: "media-play" });
+      keys.push({ id: "s-prev", kind: "button", x: 1, y: 5, w: 1, h: 1, catalogId: "media.prev", icon: "lucide:skip-back", actionId: "media-prev" });
+      keys.push({ id: "s-next", kind: "button", x: 2, y: 5, w: 1, h: 1, catalogId: "media.next", icon: "lucide:skip-forward", actionId: "media-next" });
+      keys.push({ id: "s-dev", kind: "button", x: 3, y: 5, w: 1, h: 1, label: "Dev", icon: "lucide:code", popup: "more" });
+    }
+    fx.layout.pages = [
+      { id: "main", name: "Main", items: keys },
+      { id: "more", name: "More", popup: true, items: [] },
+    ] as never;
   } else {
     (fx.media as Record<string, unknown>).art = SAMPLE_ART;
     fx.layout.pages[0]!.items.push({ id: "w-media", kind: "media", x: 2, y: 3, w: 3, h: 1, prevAction: "media-prev", playAction: "media-play", nextAction: "media-next" });

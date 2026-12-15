@@ -45,6 +45,31 @@ export function coverSide(stacked: boolean, size: { width: number; height: numbe
   return Math.max(0, stacked ? Math.min(size.width, Math.round(size.height * 0.5)) : size.height);
 }
 
+/** Studio (DESIGN.md 1.2a): 3x3 px dot-matrix equalizer driven deterministically by position and play state. */
+function StudioEqualizer({ progress, playing, positionSec }: { progress: number; playing: boolean; positionSec: number }) {
+  const cols = 20;
+  const rows = 5;
+  return (
+    <div className="media-progress-dots" aria-hidden="true">
+      {Array.from({ length: cols }, (_, i) => {
+        const level = playing
+          ? Math.max(1, Math.min(rows, Math.round(2.5 + Math.sin(i * 0.65 + positionSec * 1.4) * 1.3 + Math.cos(i * 1.15 - positionSec * 0.9) * 1.1)))
+          : Math.max(1, Math.min(2, Math.round(1.3 + 0.5 * Math.sin(i * 0.9))));
+        const played = i / cols <= progress;
+        return (
+          <div key={i} className={`media-eq-col${played ? " played" : ""}`}>
+            {Array.from({ length: rows }, (__, r) => {
+              const rowFromBottom = rows - 1 - r;
+              const lit = rowFromBottom < level;
+              return <span key={r} className={`media-eq-dot${lit ? " lit" : ""}`} />;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** SVG sine wave progress bar (DESIGN.md 4.16): 2 px amplitude, scrolls only while playing; straight in reduced mode. */
 function WavyProgress({ progress, playing, posText, totalText, durationSec, positionSec }: {
   progress: number;
@@ -75,6 +100,7 @@ function WavyProgress({ progress, playing, posText, totalText, durationSec, posi
       <div className="media-progress-straight">
         <div className="media-progress-fill" style={{ width: `${pct}%` }} />
       </div>
+      <StudioEqualizer progress={progress} playing={playing} positionSec={positionSec} />
       <svg className="media-progress-wave" viewBox={`0 0 ${width - 16} 8`} preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <clipPath id={clipId}>
