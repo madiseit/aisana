@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting } from "@decka/shared";
+import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState } from "@decka/shared";
 import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@decka/ui";
 import { applyAccent } from "./accent";
-import { call, listen, onFace } from "./ipc";
+import { call, listen, onFace, onShowState } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
 import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
 
@@ -55,6 +55,7 @@ export default function IslandApp() {
   const [guide, setGuide] = useState<GuideStepEvent | null>(null);
   // M48 (T48.4): authoritative face state for island & dictation orb (`face_get` + `face` event).
   const [face, setFace] = useState<FaceInfo | null>(null);
+  const [showState, setShowState] = useState<ShowState | null>(null);
   useApplyLanguage(language, navigator.language);
   // T32.F: the levels come 20 times a second and move the meter and the orb without a new state.
   const [levels] = useState(createLevels);
@@ -116,12 +117,26 @@ export default function IslandApp() {
       if (live) offFace = fn;
       else fn();
     });
+    call("show_state_get").then(
+      (s) => {
+        if (live) setShowState(s);
+      },
+      () => {},
+    );
+    let offShow: (() => void) | undefined;
+    void onShowState((s) => {
+      if (live) setShowState(s);
+    }).then((fn) => {
+      if (live) offShow = fn;
+      else fn();
+    });
     return () => {
       live = false;
       off?.();
       offGuide?.();
       offLevel?.();
       offFace?.();
+      offShow?.();
       media.removeEventListener("change", onTheme);
       window.removeEventListener("storage", onStorage);
     };
@@ -215,6 +230,7 @@ export default function IslandApp() {
           if (id) void call("voice_confirm", { id, yes }).catch(() => {});
         }}
         recording={event.recording}
+        showState={showState}
         onStopRecording={() => void call("notes_stop").catch(() => {})}
         memoryProcesses={event.memory ?? undefined}
         onCloseProcess={(pid) => void call("memory_close", { pid }).catch(() => {})}

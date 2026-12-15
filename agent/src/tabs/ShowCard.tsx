@@ -3,8 +3,16 @@ import { t, type ShowState, type ShowStep } from "@decka/shared";
 import { call, onShowState } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import PhIcon from "../ui/PhIcon";
 
 const MAX_NAME = 40;
+
+function stepIcon(kind: ShowStep["kind"]): string {
+  if (kind === "launch") return "app-window";
+  if (kind === "windows_layout") return "squares-four";
+  if (kind === "media_play") return "music-notes";
+  return "lightning";
+}
 
 /** The words of one line of the card (DATA_MODEL.md 21). */
 export function stepText(step: ShowStep): string {
@@ -95,49 +103,81 @@ export default function ShowCard({ initialState, initialCard = null, onSaved }: 
     });
 
   return (
-    <div className="card" id="show-once" style={{ marginBottom: 16 }}>
+    <section
+      className={`show-card${state.recording ? " is-recording" : card ? " is-review" : " is-idle"}`}
+      id="show-once"
+    >
       {error && <Banner kind="error">{error}</Banner>}
       {state.recording ? (
-        <div className="row">
-          <span style={{ flex: 1 }}>{t("show.recording", { time: clock(state.seconds), n: state.steps })}</span>
-          <Button variant="primary" onClick={() => void stop()}>
-            {t("show.done")}
-          </Button>
-          <Button onClick={() => void cancel()}>{t("show.cancel")}</Button>
+        <div className="show-bar">
+          <div className="show-bar-lead">
+            <span className="show-rec-dot" aria-hidden="true" />
+            <span className="show-rec-text">{t("show.recording", { time: clock(state.seconds), count: state.steps })}</span>
+          </div>
+          <div className="show-bar-actions">
+            <Button variant="primary" onClick={() => void stop()}>
+              {t("show.done")}
+            </Button>
+            <Button variant="secondary" onClick={() => void cancel()}>
+              {t("show.cancel")}
+            </Button>
+          </div>
         </div>
       ) : card ? (
-        <>
-          <p>
-            <strong>{t("show.card_title", { n: card.steps.length })}</strong>
-          </p>
-          <ol>
+        <div className="show-review">
+          <header className="show-review-head">
+            <h3 className="show-review-title">{t("show.card_title", { count: card.steps.length })}</h3>
+          </header>
+          <ol className="show-steps">
             {card.steps.map((step, i) => (
-              <li key={`${step.kind}-${step.label}-${i}`}>
-                <span>{stepText(step)}</span>{" "}
-                <Button aria-label={`${t("show.remove")}: ${stepText(step)}`} onClick={() => setCard({ ...card, steps: card.steps.filter((_, n) => n !== i) })}>
+              <li key={`${step.kind}-${step.label}-${i}`} className="show-step-row">
+                <span className="show-step-icon" aria-hidden="true">
+                  <PhIcon name={stepIcon(step.kind)} size={16} color="var(--accent)" />
+                </span>
+                <span className="show-step-text">{stepText(step)}</span>
+                <button
+                  type="button"
+                  className="show-step-remove"
+                  aria-label={`${t("show.remove")}: ${stepText(step)}`}
+                  onClick={() => setCard({ ...card, steps: card.steps.filter((_, n) => n !== i) })}
+                >
                   {t("show.remove")}
-                </Button>
+                </button>
               </li>
             ))}
           </ol>
-          <div className="row">
-            <input aria-label={t("show.name")} placeholder={t("show.name")} maxLength={MAX_NAME} value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} />
-            <Button variant="primary" disabled={card.name.trim() === "" || card.steps.length === 0} onClick={() => void save()}>
-              {t("show.save")}
-            </Button>
-            <Button onClick={() => void cancel()}>{t("show.cancel")}</Button>
+          <div className="show-footer">
+            <input
+              className="settings-input show-name-input"
+              aria-label={t("show.name")}
+              placeholder={t("show.name")}
+              maxLength={MAX_NAME}
+              value={card.name}
+              onChange={(e) => setCard({ ...card, name: e.target.value })}
+            />
+            <div className="show-footer-actions">
+              <Button variant="primary" disabled={card.name.trim() === "" || card.steps.length === 0} onClick={() => void save()}>
+                {t("show.save")}
+              </Button>
+              <Button variant="secondary" onClick={() => void cancel()}>
+                {t("show.cancel")}
+              </Button>
+            </div>
           </div>
-        </>
+        </div>
       ) : (
-        <div className="row">
-          <span className="muted" style={{ flex: 1 }}>
-            {t("show.hint")}
-          </span>
-          <Button variant="primary" onClick={() => void start()}>
+        <div className="show-bar">
+          <div className="show-bar-lead">
+            <span className="show-idle-icon" aria-hidden="true">
+              <PhIcon name="record" size={16} color="var(--accent)" />
+            </span>
+            <span className="show-hint-text">{t("show.hint")}</span>
+          </div>
+          <Button variant="secondary" onClick={() => void start()}>
             {t("show.button")}
           </Button>
         </div>
       )}
-    </div>
+    </section>
   );
 }

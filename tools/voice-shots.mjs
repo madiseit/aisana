@@ -490,6 +490,10 @@ const SHOTS = {
   ])),
   "s11-commands-ru-dark": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=commands"],
   "s11-commands-ru-light": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=commands"],
+  "t63-show-island-dark": [{ w: 560, h: 240, scale: 2 }, "scene=island&mode=expanded&state=listening&solo=1&showRec=1&lang=ru&theme=dark"],
+  "t63-show-island-light": [{ w: 560, h: 240, scale: 2 }, "scene=island&mode=expanded&state=listening&solo=1&showRec=1&lang=ru&theme=light"],
+  "t63-show-card-dark": [{ w: 1100, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=actions&showCard=1"],
+  "t63-show-card-light": [{ w: 1100, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=actions&showCard=1"],
   // §10.5 search highlight ("ярк"): not a baseline, for review only.
   "cmd-search-1280-dark": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&go=commands&typeIn=.commands-search-wrap%20input&type=%D1%8F%D1%80%D0%BA"],
   "cmd-search-1280-light": [{ w: 1280, h: 860, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=light&go=commands&typeIn=.commands-search-wrap%20input&type=%D1%8F%D1%80%D0%BA"],
@@ -544,7 +548,7 @@ const only = process.env.ONLY?.split(",");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The screens kept as baselines: the settings pages and the island in both schemes, the phone, its themes and the M31 screens.
-const BASELINE = /^(a2-|m31-|m32-|m33-|m49-|s11-|t44b-|t47b-|t48b-|t48f-|t48r-|t48w-|t50-|t51-|editor-|theme-|phone-)/;
+const BASELINE = /^(a2-|m31-|m32-|m33-|m49-|s11-|t44b-|t47b-|t48b-|t48f-|t48r-|t48w-|t50-|t51-|t63-|editor-|theme-|phone-)/;
 
 // Two runs must give the same picture: a fixed clock and random numbers, and animation frames that stop
 // after a second and a half of virtual time.

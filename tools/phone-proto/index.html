@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="ru" data-style="moon" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aisana Phone §13 Prototype</title>
+  <style>
+    :root {
+      --bg: #07080c;
+      --panel: #10131a;
+      --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.048), rgba(255, 255, 255, 0.018));
+      --surface-solid: #11141c;
+      --surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --text: #eef1f7;
+      --muted: #9aa3b5;
+      --faint: #636c80;
+      --line: rgba(255, 255, 255, 0.075);
+      --line-strong: rgba(255, 255, 255, 0.12);
+      --hover: rgba(255, 255, 255, 0.06);
+      --accent: #7fd8ff;
+      --on-accent: #04121a;
+      --accent-soft: rgba(127, 216, 255, 0.14);
+      --accent-line: rgba(127, 216, 255, 0.34);
+      --btn-primary: linear-gradient(180deg, #a5e6ff, #62c8f5);
+      --btn-shadow: 0 8px 24px -6px rgba(98, 200, 245, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      --ok: #4ade80;
+      --danger: #f87171;
+      --bleed:
+        radial-gradient(380px 260px at -10% -5%, rgba(56, 140, 255, 0.20), transparent 62%),
+        radial-gradient(320px 280px at 110% 10%, rgba(139, 92, 246, 0.17), transparent 62%),
+        radial-gradient(360px 240px at 100% 110%, rgba(236, 72, 153, 0.13), transparent 62%);
+      --r-tile: 16px;
+      --r-card: 18px;
+      font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f6f7fa;
+      --panel: #ffffff;
+      --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.80));
+      --surface-solid: #ffffff;
+      --surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 16px -6px rgba(15, 23, 42, 0.07);
+      --text: #12151c;
+      --muted: #525a6a;
+      --faint: #6c7486;
+      --line: rgba(15, 23, 42, 0.08);
+      --line-strong: rgba(15, 23, 42, 0.14);
+      --hover: rgba(15, 23, 42, 0.05);
+      --accent: #05648a;
+      --on-accent: #ffffff;
+      --accent-soft: rgba(5, 100, 138, 0.10);
+      --accent-line: rgba(5, 100, 138, 0.30);
+      --btn-primary: #05648a;
+      --btn-shadow: 0 8px 20px -6px rgba(5, 100, 138, 0.32);
+      --ok: #166534;
+      --danger: #b91c1c;
+      --bleed:
+        radial-gradient(380px 260px at -10% -5%, rgba(56, 140, 255, 0.09), transparent 62%),
+        radial-gradient(320px 280px at 110% 10%, rgba(139, 92, 246, 0.08), transparent 62%),
+        radial-gradient(360px 240px at 100% 110%, rgba(236, 72, 153, 0.06), transparent 62%);
+    }
+
+    :root[data-style="graphite"][data-theme="dark"] {
+      --bg: #0b0b0c;
+      --panel: #141416;
+      --surface: rgba(255, 255, 255, 0.035);
+      --surface-solid: #141416;
+      --surface-shadow: none;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.13);
+      --btn-primary: #eef1f7;
+      --btn-shadow: none;
+      --on-accent: #0b0b0c;
+      --bleed: none;
+    }
+
+    :root[data-style="graphite"][data-theme="light"] {
+      --bg: #f7f7f8;
+      --panel: #ffffff;
+      --surface: #ffffff;
+      --surface-solid: #ffffff;
+      --surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --line: rgba(15, 23, 42, 0.09);
+      --line-strong: rgba(15, 23, 42, 0.15);
+      --btn-primary: #12151c;
+      --btn-shadow: none;
+      --on-accent: #ffffff;
+      --bleed: none;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      background-image: var(--bleed);
+      color: var(--text);
+    }
+
+    .phone-shell {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px 14px;
+      gap: 10px;
+    }
+
+    /* Top bar (>=48dp touch targets) */
+    .topbar {
+      height: 48px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .ring-mini {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      flex: none;
+    }
+    .ring-mini i {
+      width: 3px;
+      height: 5px;
+      border-radius: 2px;
+      background: var(--text);
+      display: block;
+    }
+    .host-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .host-name {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .host-state {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot-ok {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+    .dot-off {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--danger);
+    }
+    .icon-btn {
+      min-width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+    .dots {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 99px;
+      background: var(--line-strong);
+    }
+    .dots span.on {
+      width: 16px;
+      background: var(--accent);
+    }
+
+    /* Grid screen */
+    .deck-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(7, 1fr);
+      gap: 8px;
+    }
+    body.land .deck-grid {
+      grid-template-columns: repeat(7, 1fr);
+      grid-template-rows: repeat(4, 1fr);
+    }
+    .tile {
+      border-radius: var(--r-tile);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 6px;
+      min-width: 48px;
+      min-height: 48px;
+      text-align: center;
+    }
+    .tile.is-pressed {
+      transform: scale(0.96);
+      background: var(--accent-soft);
+      border-color: var(--accent-line);
+    }
+    .tile svg {
+      width: 22px;
+      height: 22px;
+      stroke: var(--text);
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .tile.is-pressed svg {
+      stroke: var(--accent);
+    }
+    .tile span {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      line-height: 1.15;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tile.is-pressed span {
+      color: var(--text);
+    }
+    .tile.w-player {
+      grid-column: span 2;
+      grid-row: span 2;
+      align-items: flex-start;
+      justify-content: space-between;
+      text-align: start;
+      padding: 12px;
+    }
+    .w-player-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+    }
+    .cover {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #fb923c, #db2777 65%, #4f46e5);
+      flex: none;
+    }
+    .w-player-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .w-player-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .w-player-artist {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .w-player-bar {
+      width: 100%;
+      height: 3px;
+      border-radius: 2px;
+      background: var(--line-strong);
+      overflow: hidden;
+    }
+    .w-player-bar i {
+      display: block;
+      width: 58%;
+      height: 100%;
+      background: var(--accent);
+    }
+
+    /* Card / centered screens */
+    .center-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 460px;
+      border-radius: var(--r-card);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    body.land .card.is-row {
+      max-width: 680px;
+      flex-direction: row;
+      align-items: center;
+      gap: 22px;
+    }
+    .ring-lg {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin: 0 auto;
+      flex: none;
+    }
+    .ring-lg.is-err { border-color: var(--danger); }
+    .ring-lg i {
+      width: 7px;
+      height: 13px;
+      border-radius: 4px;
+      background: var(--text);
+      display: block;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+    .card-sub {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .btn-primary {
+      min-height: 48px;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--btn-primary);
+      box-shadow: var(--btn-shadow);
+      color: var(--on-accent);
+      font: inherit;
+      font-size: 14.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-secondary {
+      min-height: 48px;
+      padding: 0 18px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* Menu screen */
+    .menu-cols {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+    body.land .menu-cols {
+      flex-direction: row;
+      gap: 14px;
+    }
+    .menu-group {
+      flex: 1;
+      border-radius: var(--r-card);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      padding: 6px 14px;
+      display: flex;
+      flex-direction: column;
+    }
+    .menu-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--faint);
+      padding: 8px 0 4px;
+    }
+    .menu-item {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-top: 1px solid var(--line);
+      font-size: 14.5px;
+      font-weight: 500;
+    }
+    .menu-item:first-of-type { border-top: 0; }
+    .menu-item.is-active {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .menu-val {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Pairing */
+    .code-row {
+      display: flex;
+      gap: 8px;
+    }
+    .code-box {
+      flex: 1;
+      height: 48px;
+      border-radius: 12px;
+      border: 1px solid var(--line-strong);
+      background: var(--panel);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Consolas, monospace;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 3px;
+    }
+
+    /* Standalone Now Playing widget screen */
+    .np-card {
+      width: 100%;
+      max-width: 520px;
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--surface-shadow);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    body.land .np-card {
+      max-width: 640px;
+      flex-direction: row;
+      align-items: center;
+      gap: 20px;
+    }
+    .np-art {
+      width: 96px;
+      height: 96px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #fb923c, #db2777 60%, #4f46e5);
+      flex: none;
+      margin: 0 auto;
+    }
+    body.land .np-art { width: 120px; height: 120px; margin: 0; }
+    .np-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .np-controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    .np-play {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: var(--btn-primary);
+      color: var(--on-accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="phone-shell"></div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const screen = q.get("screen") || "grid";
+    const style = q.get("style") || "moon";
+    const theme = q.get("theme") || "dark";
+    const orient = q.get("orient") || "port";
+    document.documentElement.dataset.style = style;
+    document.documentElement.dataset.theme = theme;
+    if (orient === "land") document.body.classList.add("land");
+
+    const topbar = (offline = false) => `
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="ring-mini"><i></i><i></i></span>
+          <div class="host-meta">
+            <span class="host-name">DESKTOP-MAIN</span>
+            <span class="host-state"><span class="${offline ? "dot-off" : "dot-ok"}"></span>${offline ? "Нет связи" : "В сети · Wi-Fi"}</span>
+          </div>
+        </div>
+        <div class="dots"><span class="on"></span><span></span><span></span></div>
+        <div class="icon-btn" aria-label="Меню">☰</div>
+      </header>`;
+
+    const icon = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+    const icons = {
+      mic: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3",
+      mute: "M11 5L6 9H2v6h4l5 4V5z M23 9l-6 6 M17 9l6 6",
+      rec: "M23 7l-7 5 7 5V7z M1 5h15v14H1z",
+      shot: "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z M12 13a4 4 0 1 0 0 .01",
+      light: "M12 3v1 M12 20v1 M4.2 4.2l.7.7 M19.1 19.1l.7.7 M3 12h1 M20 12h1 M12 8a4 4 0 1 0 0 8",
+      lock: "M5 11h14v10H5z M7 11V7a5 5 0 0 1 10 0v4",
+      term: "M4 17l6-6-6-6 M12 19h8",
+      web: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M2 12h20",
+    };
+
+    const app = document.getElementById("app");
+    if (screen === "grid") {
+      const tiles = [
+        ["Микрофон", icons.mic, true],
+        ["Без звука", icons.mute, false],
+        ["Запись", icons.rec, false],
+        ["Скриншот", icons.shot, false],
+        ["Свет", icons.light, false],
+        ["Блок", icons.lock, false],
+        ["Терминал", icons.term, false],
+        ["Браузер", icons.web, false],
+      ];
+      let html = `${topbar()}<div class="deck-grid">
+        <div class="tile w-player">
+          <div class="w-player-top">
+            <div class="cover"></div>
+            <div class="w-player-meta">
+              <div class="w-player-title">Midnight City</div>
+              <div class="w-player-artist">M83</div>
+            </div>
+          </div>
+          <div class="w-player-bar"><i></i></div>
+        </div>`;
+      for (let i = 0; i < 24; i++) {
+        const [label, d, pressed] = tiles[i % tiles.length];
+        html += `<div class="tile${pressed ? " is-pressed" : ""}">${icon(d)}<span>${label}</span></div>`;
+      }
+      html += `</div>`;
+      app.innerHTML = html;
+    } else if (screen === "menu") {
+      app.innerHTML = `${topbar()}
+        <div class="menu-cols">
+          <div class="menu-group">
+            <div class="menu-label">Страницы</div>
+            <div class="menu-item is-active"><span>Главная</span><span class="menu-val">По умолчанию</span></div>
+            <div class="menu-item"><span>Стрим</span><span class="menu-val">OBS · Чат</span></div>
+            <div class="menu-item"><span>Работа</span><span class="menu-val">Окна · Заметки</span></div>
+          </div>
+          <div class="menu-group">
+            <div class="menu-label">ПК и настройки</div>
+            <div class="menu-item"><span>DESKTOP-MAIN</span><span class="menu-val">В сети</span></div>
+            <div class="menu-item"><span>Ноутбук</span><span class="menu-val">Не в сети</span></div>
+            <div class="menu-item"><span>Добавить ПК</span><span class="menu-val">QR / код</span></div>
+            <div class="menu-item"><span>Вид и звук</span><span class="menu-val">${style === "moon" ? "Луна" : "Графит"}</span></div>
+          </div>
+        </div>`;
+    } else if (screen === "pairing") {
+      app.innerHTML = `${topbar(true)}
+        <div class="center-wrap">
+          <div class="card is-row">
+            <div style="flex:1;display:flex;flex-direction:column;gap:8px">
+              <h1 class="card-title">Подключи компьютер</h1>
+              <p class="card-sub">Открой Aisana на ПК → «Телефон» и введи 6-значный код или отсканируй QR.</p>
+            </div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:12px">
+              <div class="code-row"><div class="code-box">4 8 2 — 9 1 7</div></div>
+              <div class="btn-row">
+                <button class="btn-primary" style="flex:1">Сканировать QR</button>
+                <button class="btn-secondary">Подключиться</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    } else if (screen === "offline") {
+      app.innerHTML = `${topbar(true)}
+        <div class="center-wrap">
+          <div class="card is-row" style="text-align:center">
+            <div class="ring-lg is-err"><i></i><i></i></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:12px">
+              <h1 class="card-title">Нет связи с ПК</h1>
+              <p class="card-sub">Проверь, что Aisana запущена на DESKTOP-MAIN и оба устройства в одной сети Wi-Fi.</p>
+              <div class="btn-row" style="justify-content:center">
+                <button class="btn-primary">Повторить</button>
+                <button class="btn-secondary">Сменить ПК</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    } else if (screen === "nowplaying") {
+      app.innerHTML = `${topbar()}
+        <div class="center-wrap">
+          <div class="np-card">
+            <div class="np-art"></div>
+            <div class="np-body">
+              <div>
+                <div style="font-size:18px;font-weight:600">Midnight City</div>
+                <div style="font-size:13.5px;color:var(--muted)">M83 · Hurry Up, We're Dreaming</div>
+              </div>
+              <div class="w-player-bar" style="height:4px"><i></i></div>
+              <div class="np-controls">
+                <div class="icon-btn">⏮</div>
+                <div class="np-play">⏸</div>
+                <div class="icon-btn">⏭</div>
+                <div class="icon-btn">🔊</div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+  </script>
+</body>
+</html>
