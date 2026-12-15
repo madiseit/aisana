@@ -1754,6 +1754,65 @@ mod tests {
         assert!(Table::parse(r#"{"lang":"en","intents":[{"tool":"x","patterns":["{"]}]}"#).is_err());
     }
 
+    /// T64.4: the frequent Kazakh commands (music, volume, windows, weather, time) are all in the table; none may be lost.
+    /// Phrases that the owner says are first. The desktop ("жұмыс үстелін көрсет") is the guard's, not the matcher's.
+    #[test]
+    fn kazakh_table_covers_the_frequent_commands() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("shared").join("voice");
+        let table = Table::parse(&std::fs::read_to_string(root.join("kk.json")).unwrap()).unwrap();
+        let cases: [(&str, &str, Value); 40] = [
+            ("музыканы қос", "media", json!({ "op": "play" })),
+            ("әнді қос", "media", json!({ "op": "play" })),
+            ("музыканы кідірт", "media", json!({ "op": "play_pause" })),
+            ("музыканы тоқтат", "media", json!({ "op": "stop" })),
+            ("музыканы өшір", "media", json!({ "op": "stop" })),
+            ("келесі ән", "media", json!({ "op": "next" })),
+            ("келесі әнді қос", "media", json!({ "op": "next" })),
+            ("алдыңғы ән", "media", json!({ "op": "prev" })),
+            ("алдыңғы әнді қос", "media", json!({ "op": "prev" })),
+            ("дыбысты көтер", "volume", json!({ "op": "up" })),
+            ("дыбысты арттыр", "volume", json!({ "op": "up" })),
+            ("дыбысты қаттырақ қой", "volume", json!({ "op": "up" })),
+            ("қаттырақ", "volume", json!({ "op": "up" })),
+            ("дыбысты азайт", "volume", json!({ "op": "down" })),
+            ("дыбысты кемит", "volume", json!({ "op": "down" })),
+            ("дыбысты түсір", "volume", json!({ "op": "down" })),
+            ("ақырынырақ", "volume", json!({ "op": "down" })),
+            ("дыбысты өшір", "volume", json!({ "op": "mute" })),
+            ("дыбысты 30 пайызға қой", "volume", json!({ "op": "set", "value": 30 })),
+            ("терезені жап", "window", json!({ "op": "close" })),
+            ("терезені үлкейт", "window", json!({ "op": "maximize" })),
+            ("терезені кішірейт", "window", json!({ "op": "minimize" })),
+            ("терезені жина", "window", json!({ "op": "minimize" })),
+            ("терезені ауыстыр", "window", json!({ "op": "switch" })),
+            ("терезені солға қой", "window", json!({ "op": "snap_left" })),
+            ("терезені оңға қой", "window", json!({ "op": "snap_right" })),
+            ("бүгін ауа райы қандай", "status", json!({ "topic": "weather" })),
+            ("бүгінгі ауа райы", "status", json!({ "topic": "weather" })),
+            ("ауа райы қандай", "status", json!({ "topic": "weather" })),
+            ("ауа райын айт", "status", json!({ "topic": "weather" })),
+            ("ертең ауа райы қандай", "status", json!({ "topic": "weather" })),
+            ("қазір ауа райы қалай", "status", json!({ "topic": "weather" })),
+            ("ауа райы", "status", json!({ "topic": "weather" })),
+            ("сағат неше", "status", json!({ "topic": "time" })),
+            ("қазір сағат неше", "status", json!({ "topic": "time" })),
+            ("уақыт қанша", "status", json!({ "topic": "time" })),
+            ("қазір уақыт қанша", "status", json!({ "topic": "time" })),
+            ("уақытты айт", "status", json!({ "topic": "time" })),
+            ("бүгін қай күн", "status", json!({ "topic": "date" })),
+            ("бүгін нешесі", "status", json!({ "topic": "date" })),
+        ];
+        let mut missed = Vec::new();
+        for (say, tool, args) in cases {
+            let want = args.as_object().unwrap();
+            match table.matches(say) {
+                Match::Hit(i) if i.tool == tool && want.iter().all(|(k, v)| i.args.get(k) == Some(v)) => {}
+                other => missed.push(format!("{say:?} -> {other:?}")),
+            }
+        }
+        assert!(missed.is_empty(), "not covered:\n{}", missed.join("\n"));
+    }
+
     /// Every `shared/voice/tests/<lang>.json` that exists runs through the matcher of its table.
     /// `en` must pass completely. The other tables were written for T21.3b against a matcher that did not exist yet; their
     /// misses (inflections, particles, number words) are listed in the output and held by a floor that may only rise.

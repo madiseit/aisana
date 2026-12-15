@@ -515,5 +515,9 @@
   {"say":"диктовка аудармасын өшір.","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"aisana, қарап тұр","tool":"show","args":{"op":"start"}},
   {"say":"мұқият қара!","tool":"show","args":{"op":"start"}},
-  {"say":"не істегенімді қара.","tool":"show","args":{"op":"start"}}
+  {"say":"не істегенімді қара.","tool":"show","args":{"op":"start"}},
+  {"say":"музыканы қос","tool":"media","args":{"op":"play"}},
+  {"say":"бүгін ауа райы қандай","tool":"status","args":{"topic":"weather"}},
+  {"say":"музыканы өшір","tool":"media","args":{"op":"stop"}},
+  {"say":"дыбысты кемит","tool":"volume","args":{"op":"down"}}
 ]
