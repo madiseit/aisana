@@ -1949,6 +1949,7 @@ export const hi: Dictionary = {
   "voice.speech_langs_desc": "अधिकतम तीन। पहली मुख्य भाषा है।",
   "voice.speech_main": "मुख्य",
   "voice.speech_weak": "ठीक से नहीं पहचानी जाती",
+  "voice.speech_kk_commands": "कमांड: अधिक सटीक (+{size} MB)",
   "voice.speech_grade": "ग्रेड {grade}",
   "voice.speech_ungraded": "मापा नहीं गया",
   "voice.speech_size": "{size} GB",

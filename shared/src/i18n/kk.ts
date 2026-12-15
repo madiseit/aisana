@@ -1956,6 +1956,7 @@ export const kk: Dictionary = {
   "voice.speech_langs_desc": "Үшке дейін. Біріншісі — негізгі.",
   "voice.speech_main": "негізгі",
   "voice.speech_weak": "нашар таниды",
+  "voice.speech_kk_commands": "Командалар: дәлірек (+{size} МБ)",
   "voice.speech_grade": "Бағасы {grade}",
   "voice.speech_ungraded": "тексерілмеген",
   "voice.speech_size": "{size} ГБ",

@@ -24,7 +24,7 @@ pub fn orphans(all: &[Seen], root: &Path, me: u32) -> Vec<u32> {
         .filter(|p| p.pid != me)
         .filter(|p| {
             let exe = p.exe.to_lowercase();
-            let worker = exe.ends_with("\\decka-agent.exe") && p.args.iter().any(|a| a == crate::voice::wake_engine::FLAG || a == crate::voice::wake_engine::SCORE_FLAG || a == crate::voice::piper_engine::FLAG || a == crate::voice::stt_engine::FLAG);
+            let worker = exe.ends_with("\\decka-agent.exe") && p.args.iter().any(|a| a == crate::voice::wake_engine::FLAG || a == crate::voice::wake_engine::SCORE_FLAG || a == crate::voice::piper_engine::FLAG || a == crate::voice::stt_engine::FLAG || a == crate::voice::vosk_engine::FLAG);
             exe.starts_with(&root) || worker
         })
         .filter(|p| !p.parent.is_some_and(|parent| all.iter().any(|o| o.pid == parent && o.started <= p.started)))

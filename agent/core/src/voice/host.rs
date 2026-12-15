@@ -2685,7 +2685,7 @@ impl Ports for Inner {
                     }
                     found
                 };
-                let said = sup.transcribe_among(&pcm, &main, &others, Some(&words), &command).await.map_err(reason)?;
+                let said = sup.transcribe_command_among(&pcm, &main, &others, Some(&words), &command).await.map_err(reason)?;
                 let found = said.language;
                 let heard = super::transcript::collapse_command(&said.text);
                 // T56.3: a recognition that is told no words cannot say them back.
@@ -3781,7 +3781,7 @@ mod tests {
         }
 
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
-        sup.configure(Some(SupervisorConfig { llama_exe: "llama-server.exe".into(), llama_model: "m".into(), mmproj: None, ngl: 0, whisper_exe: "w.exe".into(), whisper_model: "w".into(), unload_after_ms: IDLE_MS, whisper_gpu: false, commands_only: false, no_card: false, sherpa: None }));
+        sup.configure(Some(SupervisorConfig { llama_exe: "llama-server.exe".into(), llama_model: "m".into(), mmproj: None, ngl: 0, whisper_exe: "w.exe".into(), whisper_model: "w".into(), unload_after_ms: IDLE_MS, whisper_gpu: false, commands_only: false, no_card: false, sherpa: None, vosk: None }));
         let script = Script::install(&sup, vec![Behaviour::Ready(Duration::from_secs(3))]);
         sup.set_limits(Duration::from_secs(20), Duration::from_secs(60));
         let ports = Arc::new(Waiting { sup, driver: OnceLock::new(), states: Mutex::default(), ran: Mutex::default() });

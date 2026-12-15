@@ -86,6 +86,9 @@ async fn main() {
     if let Some(worker) = decka_core::voice::stt_engine::WorkerArgs::parse(&args) {
         std::process::exit(decka_core::voice::stt_engine::run_worker(&worker));
     }
+    if let Some(worker) = decka_core::voice::vosk_engine::WorkerArgs::parse(&args) {
+        std::process::exit(decka_core::voice::vosk_engine::run_worker(&worker));
+    }
     let get = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let verbose = args.iter().any(|a| a == "--verbose");
     // `--text`: the table reads the written phrase instead of the recognised one: the ceiling of the table path, the
@@ -162,6 +165,13 @@ async fn main() {
         commands_only: true,
         no_card: true,
         sherpa,
+        // T64.5: `--vosk <libvosk.dll> --vosk-model <folder>` adds the Kazakh commands of Vosk (the grammar is made here).
+        vosk: get("--vosk").map(|library| {
+            let grammar = std::env::temp_dir().join("decka-vosk-grammar.json");
+            let phrases = decka_core::voice::kk_grammar::phrases(decka_core::voice::host::table_text("kk"));
+            std::fs::write(&grammar, decka_core::voice::vosk_engine::grammar_json(&phrases)).expect("grammar written");
+            decka_core::ai::supervisor::VoskStt { exe: std::env::current_exe().expect("exe"), library: PathBuf::from(library), model: PathBuf::from(get("--vosk-model").expect("--vosk-model <folder>")), grammar }
+        }),
     }));
     let t = Instant::now();
     sup.ensure_stt().await.expect("the recognition starts");
@@ -264,7 +274,7 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
                             let ctx = decka_core::voice::tools::Context { lang: l.into(), ..eval_context() };
                             is_command(&table, &ctx, &decka_core::voice::transcript::collapse_command(text))
                         };
-                        let said = sup.transcribe_among(&pcm, main, others, Some(&words), &command).await.expect("recognised");
+                        let said = sup.transcribe_command_among(&pcm, main, others, Some(&words), &command).await.expect("recognised");
                         // Whisper does not say which of two of its languages it heard when it was not asked to choose.
                         *wrong_language.entry(lang.clone()).or_default() += u32::from(said.language != lang);
                         (said.text, said.language)

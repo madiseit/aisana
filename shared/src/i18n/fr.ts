@@ -1949,6 +1949,7 @@ export const fr: Dictionary = {
   "voice.speech_langs_desc": "Jusqu'à trois. La première est la principale.",
   "voice.speech_main": "principale",
   "voice.speech_weak": "mal reconnue",
+  "voice.speech_kk_commands": "Commandes : plus précises (+{size} Mo)",
   "voice.speech_grade": "Note {grade}",
   "voice.speech_ungraded": "non mesurée",
   "voice.speech_size": "{size} Go",

@@ -144,6 +144,7 @@ export interface VoiceStatus {
   speechLangs?: string[];          // M51, M56: the main language of speech, then at most two more; empty: the interface language
   speechUpdateBytes?: number;      // M56: still to download for these languages while voice control works with earlier files
   speechFiles?: Record<string, number>; // T58.1: chosen languages whose recognition is on the disk → bytes "Delete" frees (0: shared with another chosen one)
+  kkCommandsBytes?: number;        // T64.5: the download of "Commands: more accurate" for Kazakh (Vosk), from the manifest
   keepPhrases?: boolean;           // M51: the phrase journal of this PC (off by default)
   nameCheck?: boolean;             // T48.3b: the second check of the wake word by the text (off by default)
 }
