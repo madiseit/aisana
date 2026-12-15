@@ -54,6 +54,8 @@ const ALL = ["ru", "kk", "en", "de", "fr"];
 export const MODELS = [
   { id: "whisper-base", whisper: "ggml-base-q5_1.bin", langs: ALL },
   { id: "whisper-small", whisper: "ggml-small-q5_1.bin", langs: ALL },
+  // T64.3: akuzdeuov/whisper-base.kk converted by convert-h5-to-ggml.py of whisper.cpp, then whisper-quantize q5_1.
+  { id: "whisper-base-kk", whisper: "kk/ggml-model-q5_1.bin", langs: ["kk"] },
   { id: "whisper-turbo", whisper: "ggml-large-v3-turbo-q5_0.bin", langs: ALL },
   { id: "parakeet", kind: "parakeet", dir: "parakeet", langs: ["ru", "en", "de", "fr"] },
   { id: "parakeet+words", kind: "parakeet", dir: "parakeet", langs: ["ru", "en", "de", "fr"], hotwords: true },

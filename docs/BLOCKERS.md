@@ -1315,3 +1315,11 @@ DATA_MODEL описывает только `profile` в настройках г�
 ## M63 · T63.1: что заметить (не мешает)
 - `windows_layout`: если часть окон не нашлась, действие считается выполненным, а «N windows not found» пишется только в журнал — исполнитель действий возвращает `Result<(), String>` и не умеет отдавать сообщение при успехе.
 - Вживую проверено на одном мониторе и своём пробном окне; приложения из Store и голосовой путь «смотри → запомни как» не проверялись (проверки — в MANUAL_CHECKS).
+
+## M64 · T64.3: whisper-base.kk — замер не доведён, конвертация заблокирована (2026-12-15)
+- Лицензия по карточке kuzdeuov/whisper-base.kk (ревизия 2f0727ca): **Apache-2.0**; дообучена на KSC2 (около 1000 часов), WER 15,36 % на тесте KSC2. Скачано в C:\DEV\IQON\voice-eval-data\models\whisper-base-kk (вне git), конвертер convert-h5-to-ggml.py (whisper.cpp) и mel_filters.npz (openai/whisper) — рядом, в convert\; окружение convert-venv (torch CPU, transformers).
+- **Стоп:** запуск скачанного скрипта конвертации дважды отклонён автоматической проверкой разрешений («Undermining Oversight»). Скрипт я прочитал целиком — он только читает локальную модель и пишет ggml-model.bin. Обходить (свой конвертер и т. п.) не стал. Команда: convert-venv\Scripts\python.exe -I convert\convert-h5-to-ggml.py models\whisper-base-kk convert\whisper whisper\kk, затем whisper\Release\whisper-quantize.exe whisper\kk\ggml-model.bin whisper\kk\ggml-model-q5_1.bin q5_1, затем 
+ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и python -I -X utf8 tools/voice-eval/kk-whisper.py --work <work> --model whisper-base-kk.
+- Готово: запись whisper-base-kk в ench.mjs; 	ools/voice-eval/kk-whisper.py (способ (а) на записях модели, порог выбирается на одной половине и проверяется на другой, WER диктовки на FLEURS kk и фразах владельца). Скрипт проверен на сохранённых записях kk-ru — цифры сходятся с T64.1.
+- Для сравнения пересчитано на текущем списке (2267 фраз, после T64.4 в нём 17 из 20 фраз владельца): (а) kk-ru, порог 0,3 — 14/17, 1 не та; (а) порог 0,4 — 15/17, 1 не та; (б) Vosk small + грамматика, уверенность ≥ 0,7 — 16/17, 0 не та, 0/100 ложных на FLEURS.
+- Нужно от владельца: разрешить запуск этого скрипта конвертации (или сделать конвертацию самому и положить whisper\kk\ggml-model.bin).
