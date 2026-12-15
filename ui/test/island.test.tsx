@@ -620,7 +620,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
     expect(voiceOverSongHtml).toContain("Потише");
   });
 
-  it("T63.2b: renders show_state recording dot, timer and step count in expanded island", () => {
+  it("T63.2b: renders show_state recording dot, timer and step count in expanded island on one line without lang", () => {
     setLanguage("ru");
     const html = renderToString(
       <Island
@@ -629,6 +629,18 @@ describe("T26.5b ParticlesOrb & Island", () => {
       />,
     );
     expect(html).toContain("island-rec-dot");
-    expect(html).toContain("Смотрю… 0:42 · шагов: 3");
+    expect(html).toContain("Смотрю · 0:42 · 3 шага");
+    expect(html).not.toContain("Русский");
+
+    // Long language falls back to compact "0:42 · 3" on one line.
+    setLanguage("de");
+    const deHtml = renderToString(
+      <Island
+        event={{ mode: "expanded", voice: { active: true, phase: "listening", level: 0.4 } }}
+        showState={{ recording: true, seconds: 42, steps: 3 }}
+      />,
+    );
+    expect(deHtml).toContain("0:42 · 3");
+    setLanguage("ru");
   });
 });

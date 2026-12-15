@@ -112,7 +112,7 @@ export default function ShowCard({ initialState, initialCard = null, onSaved }: 
         <div className="show-bar">
           <div className="show-bar-lead">
             <span className="show-rec-dot" aria-hidden="true" />
-            <span className="show-rec-text">{t("show.recording", { time: clock(state.seconds), n: state.steps })}</span>
+            <span className="show-rec-text">{t("show.recording", { time: clock(state.seconds), count: state.steps })}</span>
           </div>
           <div className="show-bar-actions">
             <Button variant="primary" onClick={() => void stop()}>
@@ -126,7 +126,7 @@ export default function ShowCard({ initialState, initialCard = null, onSaved }: 
       ) : card ? (
         <div className="show-review">
           <header className="show-review-head">
-            <h3 className="show-review-title">{t("show.card_title", { n: card.steps.length })}</h3>
+            <h3 className="show-review-title">{t("show.card_title", { count: card.steps.length })}</h3>
           </header>
           <ol className="show-steps">
             {card.steps.map((step, i) => (
