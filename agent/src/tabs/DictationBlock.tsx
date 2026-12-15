@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type DictationSettings, type DictationTrigger } from "@decka/shared";
+import { LANGUAGES, LANGUAGE_NAMES, t, type DictationSettings, type DictationTrigger } from "@decka/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import ChordField from "../editor/ChordField";
@@ -22,7 +22,10 @@ export default function DictationBlock({ noAi = false, initialSettings = null }:
   const [settings, setSettings] = useState<DictationSettings | null>(initialSettings);
   const [dictionary, setDictionary] = useState(initialSettings ? toLines(initialSettings.dictionary) : "");
   const [error, setError] = useState<string | null>(null);
+  const [translateTo, setTranslateTo] = useState<string | null>(null);
   useEffect(() => {
+    // The voice phrases change it too; the window reads it when the page opens.
+    call("voice_translate_get").then(setTranslateTo, () => {});
     call("voice_dictation_get").then(
       (s) => {
         setSettings(s);
@@ -38,6 +41,14 @@ export default function DictationBlock({ noAi = false, initialSettings = null }:
     try {
       const saved = await call("voice_dictation_set", next);
       setSettings(saved);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  async function saveTranslate(to: string | null) {
+    setError(null);
+    try {
+      setTranslateTo(await call("voice_translate_set", { to }));
     } catch (e) {
       setError(String(e));
     }
@@ -86,6 +97,15 @@ export default function DictationBlock({ noAi = false, initialSettings = null }:
             ]}
             value={settings.mode}
             onChange={(val) => void save({ ...settings, mode: val })}
+          />
+        </Row>
+        <Row title={t("dict.translate")} description={t(noAi ? "dict.translate_needs_smart" : "dict.translate_hint")}>
+          <Select
+            aria-label={t("dict.translate")}
+            disabled={noAi}
+            value={noAi ? "" : (translateTo ?? "")}
+            options={[{ value: "", label: t("dict.translate_off") }, ...LANGUAGES.map((l) => ({ value: l, label: LANGUAGE_NAMES[l] }))]}
+            onChange={(val) => void saveTranslate(val === "" ? null : val)}
           />
         </Row>
         <div style={{ padding: "14px 0" }}>

@@ -11,6 +11,8 @@
     "apps": "البرامج"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord: تشغيل/إيقاف الميكروفون" },
+    "discord.deafen": { "label": "Discord", "name": "Discord: تشغيل/إيقاف الصوت" },
     "win.lock": {
       "label": "قفل",
       "name": "قفل الحاسوب"

@@ -95,6 +95,7 @@ export const VOICE_COMMAND_GROUPS: CommandGroup[] = [
       { tool: "lyrics_window", ru: "Покажи текст песни", en: "Show song lyrics", badges: ["no_ai"] },
       { tool: "media", ru: "Перемотай вперёд на 30 секунд", en: "Skip forward 30 seconds", key: "m38.cmd_seek", badges: ["no_ai"] },
       { tool: "mic", ru: "Выключи микрофон", en: "Mute the microphone", key: "m38.cmd_mic", badges: ["no_ai"] },
+      { tool: "discord", ru: "Выключи микрофон в дискорде", en: "Mute the microphone in Discord", badges: ["no_ai"] },
     ],
   },
   {

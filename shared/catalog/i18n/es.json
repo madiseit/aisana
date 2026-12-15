@@ -11,6 +11,8 @@
     "apps": "Programas"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord: micrófono sí/no" },
+    "discord.deafen": { "label": "Discord", "name": "Discord: sonido sí/no" },
     "win.lock": {
       "label": "Bloquear",
       "name": "Bloquear PC"

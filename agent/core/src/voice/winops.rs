@@ -29,6 +29,43 @@ pub const NO_WINDOW: &str = "There is no active window";
 pub const NO_SEEK: &str = "The player cannot wind the track";
 pub const NO_PLAYER: &str = "No player to wind";
 
+/// A window of a program on the desktop, as it is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopWindow {
+    pub handle: isize,
+    /// The full path of its program.
+    pub exe: String,
+    pub rect: Rect,
+    pub maximized: bool,
+    pub minimized: bool,
+}
+
+/// M63: how long a layout waits for the windows of the programs that were just started.
+pub const LAYOUT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// M63: puts the windows of a `windows_layout` in place, waiting up to 5 s for them. The number of windows not found.
+pub fn apply_layout(wanted: &[crate::model::WindowSpec]) -> usize {
+    let areas = work_areas();
+    let began = std::time::Instant::now();
+    let mut left: Vec<&crate::model::WindowSpec> = wanted.iter().collect();
+    loop {
+        let windows = desktop_windows();
+        left.retain(|spec| {
+            let file = spec.exe.to_lowercase();
+            let size = |w: &&DesktopWindow| i64::from(w.rect.width()) * i64::from(w.rect.height());
+            let Some(window) = windows.iter().filter(|w| crate::show::file_of(&w.exe) == file).max_by_key(size) else { return true };
+            if let Some(target) = crate::show::to_pixels(spec.monitor, spec.rect, &areas) {
+                place_window(window.handle, target, spec.state == crate::model::WindowState::Maximized);
+            }
+            false
+        });
+        if left.is_empty() || began.elapsed() >= LAYOUT_WAIT {
+            return left.len();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 /// The windows of the desktop and of the taskbar: they are never maximized, minimized or asked to close by voice
 /// (closing the desktop opens the "shut down" dialog of Windows).
 pub fn is_shell_window(class: &str) -> bool {
@@ -147,6 +184,8 @@ pub fn voice_step(now: u8, up: bool) -> u8 {
 
 #[cfg(windows)]
 pub use win::{allow_foreground, bring_forward, close_app, default_browser, move_to_other_monitor, program_windows, switch_app, titled_windows, which_monitor, window_op, Forward};
+#[cfg(windows)]
+pub use win::{desktop_windows, place_window, work_areas};
 
 /// The pause between two typed characters.
 #[cfg(windows)]
@@ -195,6 +234,17 @@ mod other {
 #[cfg(not(windows))]
 pub use other::{close_app, default_browser, move_to_other_monitor, switch_app, type_text, which_monitor, window_op};
 
+#[cfg(not(windows))]
+pub fn desktop_windows() -> Vec<DesktopWindow> {
+    Vec::new()
+}
+#[cfg(not(windows))]
+pub fn work_areas() -> Vec<Rect> {
+    Vec::new()
+}
+#[cfg(not(windows))]
+pub fn place_window(_: isize, _: Rect, _: bool) {}
+
 #[cfg(windows)]
 mod win {
     use windows::core::{BOOL, PWSTR};
@@ -205,7 +255,7 @@ mod win {
     };
     use windows::Win32::UI::Shell::{AssocQueryStringW, ASSOCF_NONE, ASSOCSTR_EXECUTABLE};
     use windows::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, ASFW_ANY, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
+        AllowSetForegroundWindow, ASFW_ANY, GetClassNameW, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
         SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
     };
 
@@ -381,6 +431,52 @@ mod win {
         // The same order for the handles: look each area up.
         areas.into_iter().filter_map(|a| list.iter().find(|(_, r)| rect(*r) == a).map(|(h, _)| (*h, a))).collect()
     }
+
+    // ---- desktop windows ----
+
+    /// M63: the work areas of the monitors, in the stable order.
+    pub fn work_areas() -> Vec<Rect> {
+        monitors().into_iter().map(|m| m.1).collect()
+    }
+
+    /// M63: the windows of programs: visible, with a title, not a tool window and not one of the shell.
+    pub fn desktop_windows() -> Vec<super::DesktopWindow> {
+        app_windows()
+            .into_iter()
+            .filter_map(|h| {
+                let mut class = [0u16; 64];
+                let (mut pid, mut r) = (0u32, RECT::default());
+                // SAFETY: plain queries of a window handle; the buffers live for the calls.
+                let (n, style, minimized, maximized) = unsafe {
+                    GetWindowThreadProcessId(h, Some(&mut pid));
+                    GetWindowRect(h, &mut r).ok()?;
+                    (GetClassNameW(h, &mut class), GetWindowLongW(h, GWL_EXSTYLE), IsIconic(h).as_bool(), IsZoomed(h).as_bool())
+                };
+                let shell = super::is_shell_window(&String::from_utf16_lossy(&class[..n.max(0) as usize]));
+                if shell || style as u32 & WS_EX_TOOLWINDOW.0 != 0 || r.right <= r.left || r.bottom <= r.top {
+                    return None;
+                }
+                Some(super::DesktopWindow { handle: h.0 as isize, exe: exe_path(pid)?, rect: rect(r), maximized, minimized })
+            })
+            .collect()
+    }
+
+    /// M63: moves a window to `target`; a maximized one is restored first and maximized again on its monitor.
+    pub fn place_window(handle: isize, target: Rect, maximized: bool) {
+        let hwnd = HWND(handle as *mut _);
+        // SAFETY: a window listed a moment ago; the calls only move and size it.
+        unsafe {
+            if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let _ = SetWindowPos(hwnd, None, target.left, target.top, target.width(), target.height(), SWP_NOZORDER | SWP_NOACTIVATE);
+            if maximized {
+                let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+            }
+        }
+    }
+
+    // ---- end of desktop windows ----
 
     /// T38.2: maximizes, minimizes or asks to close (`WM_CLOSE`) the window in focus.
     pub fn window_op(op: super::WindowOp) -> Result<(), String> {

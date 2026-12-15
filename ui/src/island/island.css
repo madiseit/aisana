@@ -1220,6 +1220,17 @@
   z-index: 9999;
 }
 
+.island-dictation-label {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 20, 26, 0.88);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 .island-dictation-bubble {
   padding: 6px 10px;
   border-radius: 10px;

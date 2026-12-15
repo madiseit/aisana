@@ -350,6 +350,15 @@ impl Drop for RunningGuard {
     }
 }
 
+/// M63 (DATA_MODEL.md 21).
+#[derive(Default)]
+struct ShowBook {
+    recorder: Option<crate::show::Recorder>,
+    /// The name and the lines of the last recording, until it is saved or thrown away.
+    pending: Option<(String, Vec<crate::show::Planned>)>,
+    generation: u64,
+}
+
 struct Inner {
     opts: AgentOptions,
     config_dir: PathBuf,
@@ -381,6 +390,8 @@ struct Inner {
     calendar_task: Mutex<Option<(String, JoinHandle<()>)>>,
     calendar_wake: Arc<tokio::sync::Notify>,
     calendar_links: Mutex<std::collections::HashMap<String, String>>,
+    /// M63: the running recording of "show me once" and what waits for a "Save".
+    show: Mutex<ShowBook>,
     winnotif_collector: Mutex<Option<crate::winnotif::WinNotifCollector>>,
     /// Phone notification id -> (id Windows gave the toast, AUMID of the program); at most `WIN_TARGETS` entries.
     win_targets: Mutex<std::collections::VecDeque<(String, u32, String)>>,
@@ -545,6 +556,7 @@ impl Agent {
                 calendar_task: Mutex::new(None),
                 calendar_wake: Arc::new(tokio::sync::Notify::new()),
                 calendar_links: Mutex::new(Default::default()),
+                show: Mutex::new(Default::default()),
                 winnotif_collector: Mutex::new(None),
                 win_targets: Mutex::new(std::collections::VecDeque::new()),
                 win_apps: Mutex::new(std::collections::BTreeSet::new()),
@@ -926,6 +938,23 @@ impl Agent {
             return Err(issues.first().map(|i| i.message.clone()).unwrap_or_default());
         }
         Ok(enabled)
+    }
+
+    /// `voice.dictation.translateTo` (T62.5): one of `dictation::TRANSLATE_LANGS`; a word that is not one is `None`.
+    pub fn voice_translate_to(&self) -> Option<String> {
+        self.config().voice.and_then(|v| v.dictation).and_then(|d| d.translate_to).filter(|l| crate::voice::dictation::can_translate_into(l))
+    }
+
+    pub fn set_voice_translate_to(&self, to: Option<String>) -> Result<Option<String>, String> {
+        if to.as_deref().is_some_and(|l| !crate::voice::dictation::can_translate_into(l)) {
+            return Err("Unknown language".to_string());
+        }
+        let mut config = self.config();
+        config.voice.get_or_insert_with(Default::default).dictation.get_or_insert_with(Default::default).translate_to = to.clone();
+        if let SaveResult::Rejected(issues) = self.write_config(config) {
+            return Err(issues.first().map(|i| i.message.clone()).unwrap_or_default());
+        }
+        Ok(to)
     }
 
     pub fn set_voice_context_enabled(&self, enabled: bool) -> Result<bool, String> {
@@ -2858,6 +2887,142 @@ impl Agent {
         config
     }
 
+    // ---- show me once ----
+
+    /// Starts to record (M63). It stops by itself after 5 minutes.
+    pub fn show_start(&self) -> Result<(), String> {
+        let running = crate::show::programs_of(&crate::voice::winops::desktop_windows());
+        let playing = crate::media_control::is_playing();
+        let generation = {
+            let mut book = self.inner.show.lock().unwrap();
+            if book.recorder.is_some() {
+                return Err(crate::show::ALREADY.to_string());
+            }
+            book.pending = None;
+            book.generation += 1;
+            book.recorder = Some(crate::show::Recorder::new(&running, playing, std::time::Instant::now()));
+            book.generation
+        };
+        // A thread of its own looks once a second; it ends with its recording.
+        let agent = self.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(crate::show::LOOK_EVERY);
+            match agent.show_look(generation) {
+                Some(false) => {}
+                Some(true) => {
+                    let _ = agent.show_stop("");
+                    return;
+                }
+                None => return,
+            }
+        });
+        Ok(())
+    }
+
+    /// One look of the recording `generation`: `None` when it is over, `Some(true)` when its time is up.
+    fn show_look(&self, generation: u64) -> Option<bool> {
+        let running = crate::show::programs_of(&crate::voice::winops::desktop_windows());
+        let playing = crate::media_control::is_playing();
+        let mut book = self.inner.show.lock().unwrap();
+        if book.generation != generation {
+            return None;
+        }
+        let recorder = book.recorder.as_mut()?;
+        recorder.observe(&running, playing);
+        Some(recorder.started.elapsed() >= crate::show::LIMIT)
+    }
+
+    pub fn show_state(&self) -> crate::show::ShowState {
+        let book = self.inner.show.lock().unwrap();
+        match (&book.recorder, &book.pending) {
+            (Some(r), _) => crate::show::ShowState { recording: true, seconds: r.started.elapsed().as_secs(), steps: r.count() },
+            (None, Some((_, lines))) => crate::show::ShowState { recording: false, seconds: 0, steps: lines.len() },
+            (None, None) => Default::default(),
+        }
+    }
+
+    pub fn show_recording(&self) -> bool {
+        self.inner.show.lock().unwrap().recorder.is_some()
+    }
+
+    /// A button or a phrase ran while recording.
+    fn show_note_action(&self, action_id: &str) {
+        if let Some(r) = self.inner.show.lock().unwrap().recorder.as_mut() {
+            r.note_action(action_id);
+        }
+    }
+
+    /// A voice command that is not an action of the user ran while recording.
+    pub fn show_note_call(&self, call: &crate::voice::tools::ToolCall, summary: &str) {
+        if let Some(r) = self.inner.show.lock().unwrap().recorder.as_mut() {
+            r.note_call(call.clone(), summary);
+        }
+    }
+
+    /// Ends the recording and makes its card. Nothing is saved.
+    pub fn show_stop(&self, name: &str) -> Result<Vec<crate::show::ShowStep>, String> {
+        let windows = crate::voice::winops::desktop_windows();
+        let playing = crate::media_control::is_playing();
+        let actions = self.actions();
+        let mut book = self.inner.show.lock().unwrap();
+        let Some(mut recorder) = book.recorder.take() else {
+            // Stopped before (by the voice or the time limit): the same card, with the name given now.
+            return match book.pending.as_mut() {
+                Some((kept, lines)) => {
+                    if !name.trim().is_empty() {
+                        *kept = name.trim().to_string();
+                    }
+                    Ok(lines.iter().map(|l| l.step.clone()).collect())
+                }
+                None => Err(crate::show::NOT_RECORDING.to_string()),
+            };
+        };
+        book.generation += 1;
+        recorder.observe(&crate::show::programs_of(&windows), playing);
+        let lines = crate::show::plan(&recorder, &actions, &windows, &crate::voice::winops::work_areas(), &|_| None);
+        if lines.is_empty() {
+            book.pending = None;
+            return Err(crate::show::NOTHING.to_string());
+        }
+        let steps = lines.iter().map(|l| l.step.clone()).collect();
+        book.pending = Some((name.trim().to_string(), lines));
+        Ok(steps)
+    }
+
+    /// The card that waits for "Save" (a recording stopped by the voice opens it in the window).
+    pub fn show_pending(&self) -> Option<(String, Vec<crate::show::ShowStep>)> {
+        self.inner.show.lock().unwrap().pending.as_ref().map(|(name, lines)| (name.clone(), lines.iter().map(|l| l.step.clone()).collect()))
+    }
+
+    /// Saves the card: the actions, the `sequence` and a button on the page the phone shows. `steps`: the lines of the
+    /// card, some perhaps removed. Returns the id of the sequence.
+    pub fn show_save(&self, name: &str, steps: &[crate::show::ShowStep]) -> Result<String, String> {
+        let lines = match &self.inner.show.lock().unwrap().pending {
+            Some((_, planned)) => crate::show::kept(planned, steps)?,
+            None => return Err(crate::show::NOTHING.to_string()),
+        };
+        let page = self.voice().shown_page();
+        let (actions, layout, id) = crate::show::build(name, &lines, &self.actions(), &self.layout(), page.as_deref())?;
+        let refused = |r: SaveResult| match r {
+            SaveResult::Saved => Ok(()),
+            SaveResult::Rejected(issues) => Err(format!("Not saved: {}", issues.first().map_or_else(String::new, |i| i.message.clone()))),
+        };
+        // The actions go first, the button needs them.
+        refused(self.save_actions(actions))?;
+        refused(self.save_layout(layout))?;
+        self.inner.show.lock().unwrap().pending = None;
+        Ok(id)
+    }
+
+    pub fn show_cancel(&self) {
+        let mut book = self.inner.show.lock().unwrap();
+        book.generation += 1;
+        book.recorder = None;
+        book.pending = None;
+    }
+
+    // ---- show me once ----
+
     pub fn actions(&self) -> ActionsFile {
         self.inner.actions.lock().unwrap().clone()
     }
@@ -2880,6 +3045,14 @@ impl Agent {
     /// `execute` for a press from a phone: the dangerous system actions are held back right after connecting and rate limited
     /// (DATA_MODEL.md 11.4). `None` = the PC itself (the window's test button, HTTP), without those limits.
     pub async fn execute_for(&self, action_id: &str, phone: Option<&PhoneCtx>) -> Result<(), (ErrorCode, String)> {
+        let done = self.execute_action(action_id, phone).await;
+        if done.is_ok() {
+            self.show_note_action(action_id);
+        }
+        done
+    }
+
+    async fn execute_action(&self, action_id: &str, phone: Option<&PhoneCtx>) -> Result<(), (ErrorCode, String)> {
         let action = self.inner.actions.lock().unwrap().actions.get(action_id).cloned();
         let Some(action) = action else {
             // T32.2: "Join" of an event of the calendar. The phone names the event; the address is known here only.

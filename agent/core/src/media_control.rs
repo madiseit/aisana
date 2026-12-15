@@ -79,6 +79,18 @@ pub fn try_session(op: MediaOp) -> SessionOutcome {
     }
 }
 
+/// M63: whether the current media session plays. Blocks for at most about 2 s. Other platforms: `false`.
+pub fn is_playing() -> bool {
+    #[cfg(windows)]
+    {
+        win::is_playing()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// "Play music" (T29.2): starts the current media session if it is paused; a playing one is left alone. Blocks for at most
 /// about 2 s. Anything but `Done` leaves it to the play/pause key.
 pub fn resume() -> SessionOutcome {
@@ -164,6 +176,8 @@ mod win {
 
     #[derive(Clone)]
     enum Request {
+        /// M63: whether the current session plays (`Done`) or not.
+        Playing,
         Resume,
         /// "Play" in the session of the program these hints name.
         ResumeIn(Vec<String>),
@@ -196,7 +210,7 @@ mod win {
                         for job in rx {
                             let outcome = run(&mut manager, &job.request);
                             let _ = job.reply.send(outcome);
-                            if outcome == SessionOutcome::Done {
+                            if outcome == SessionOutcome::Done && !matches!(job.request, Request::Playing) {
                                 std::thread::sleep(SETTLE);
                                 match job.request {
                                     Request::Seek(_) | Request::SeekBy(_) => crate::collectors::media::note_seek(),
@@ -236,6 +250,10 @@ mod win {
             return SessionOutcome::NoSession;
         };
         let started = match *request {
+            Request::Playing => {
+                let playing = session.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|s| s == Playback::Playing);
+                return if playing { SessionOutcome::Done } else { SessionOutcome::Refused };
+            }
             Request::ResumeIn(_) => {
                 if session.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|s| s == Playback::Playing) {
                     return SessionOutcome::Done;
@@ -327,6 +345,10 @@ mod win {
                 SessionOutcome::Error
             }
         }
+    }
+
+    pub fn is_playing() -> bool {
+        send(Request::Playing) == SessionOutcome::Done
     }
 
     pub fn try_session(op: MediaOp) -> SessionOutcome {

@@ -11,6 +11,8 @@
     "apps": "ऐप"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord: माइक चालू/बंद" },
+    "discord.deafen": { "label": "Discord", "name": "Discord: आवाज़ चालू/बंद" },
     "win.lock": {
       "label": "लॉक",
       "name": "पीसी लॉक करें"

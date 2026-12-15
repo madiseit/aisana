@@ -229,6 +229,14 @@ pub fn run() {
             commands::voice_context_pack_remove,
             commands::voice_duck_get,
             commands::voice_duck_set,
+            commands::voice_translate_get,
+            commands::voice_translate_set,
+            commands::show_start,
+            commands::show_stop,
+            commands::show_save,
+            commands::show_cancel,
+            commands::show_state_get,
+            commands::show_pending,
             commands::voice_chip,
             commands::ha_get,
             commands::ha_set_config,
@@ -267,6 +275,21 @@ pub fn run() {
                         while status.changed().await.is_ok() {
                             let snapshot = status.borrow_and_update().clone();
                             let _ = handle.emit("decka://status-changed", snapshot);
+                        }
+                    });
+
+                    // M63: `show_state` to the window while "show me once" records or waits.
+                    let handle = app.handle().clone();
+                    let watched = agent.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let mut last = watched.show_state();
+                        loop {
+                            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                            let now = watched.show_state();
+                            if now != last {
+                                let _ = handle.emit("show_state", now);
+                                last = now;
+                            }
                         }
                     });
 

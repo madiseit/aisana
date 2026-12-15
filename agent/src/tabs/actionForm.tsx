@@ -133,6 +133,7 @@ export function toDraft(id: string, action: Action): Draft {
     case "obs":
     case "twitch":
     case "youtube":
+    case "windows_layout":
     case "sequence":
       break; // edited by the library and the sequence editor (T15.4), not by this form
   }
@@ -202,6 +203,7 @@ export function fromDraft(d: Draft): { action: Action } | { error: string } {
     case "obs":
     case "twitch":
     case "youtube":
+    case "windows_layout":
     case "sequence":
       return { error: t("form.type_unsupported") };
   }

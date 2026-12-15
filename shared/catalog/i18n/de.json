@@ -11,6 +11,8 @@
     "apps": "Programme"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord: Mikrofon an/aus" },
+    "discord.deafen": { "label": "Discord", "name": "Discord: Ton an/aus" },
     "win.lock": {
       "label": "Sperren",
       "name": "PC sperren"

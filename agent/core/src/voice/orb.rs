@@ -42,6 +42,8 @@ pub struct View {
     pub bubble: Option<Bubble>,
     /// Where the caret ends (physical screen pixels); `None` until it is known.
     pub anchor: Option<(i32, i32)>,
+    /// T62.5: the pair of languages of a translated dictation (`RU -> EN`); the host fills it in.
+    pub label: Option<String>,
 }
 
 /// The state of the orb, fed with what the voice host publishes.
@@ -68,7 +70,7 @@ impl Orb {
             }
             let appeared = self.view.is_none() || self.until.is_some();
             let anchor = if appeared { None } else { self.view.as_ref().and_then(|v| v.anchor) };
-            self.view = Some(View { phase, bubble: None, anchor });
+            self.view = Some(View { phase, bubble: None, anchor, label: None });
             self.until = None;
             return appeared;
         }

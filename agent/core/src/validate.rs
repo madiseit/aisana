@@ -138,6 +138,23 @@ pub fn validate_actions(file: &ActionsFile) -> Vec<ValidationIssue> {
                 }
             }
             Action::Media { .. } | Action::System { .. } | Action::Audio { .. } | Action::Screenshot { .. } | Action::NotesRecord { .. } => {}
+            Action::WindowsLayout { windows, .. } => {
+                if !(1..=8).contains(&windows.len()) {
+                    out.push(issue(format!("{base}/windows"), "a layout has 1..8 windows"));
+                }
+                for (i, w) in windows.iter().enumerate() {
+                    let at = format!("{base}/windows/{i}");
+                    if !(1..=260).contains(&chars(&w.exe)) || w.exe.contains(['\\', '/', ':']) {
+                        out.push(issue(format!("{at}/exe"), "exe is the file of a program, without a path, 1..260 characters"));
+                    }
+                    if w.monitor > 7 {
+                        out.push(issue(format!("{at}/monitor"), "monitor is 0..7"));
+                    }
+                    if w.rect.iter().any(|v| !(0.0..=1.0).contains(v)) || w.rect[2] < 0.1 || w.rect[3] < 0.1 {
+                        out.push(issue(format!("{at}/rect"), "rect is four shares of 0..1, width and height at least 0.1"));
+                    }
+                }
+            }
             Action::Ha { entity_id, service, .. } => {
                 if !crate::homeassistant::is_entity_id(entity_id) {
                     out.push(issue(format!("{base}/entityId"), "entityId looks like light.bedroom, at most 61 characters"));

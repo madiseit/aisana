@@ -219,6 +219,10 @@ export default function ItemForm({ item, display, page, pages, grid, actions, on
   );
 }
 
+/** D-54: a key that presses one of the two shortcuts the user assigns in Discord. */
+const isDiscordAction = (action: ActionsFile["actions"][string] | undefined) =>
+  action?.type === "hotkey" && ["ctrl+shift+alt+f9", "ctrl+shift+alt+f10"].includes(action.keys.join("+").toLowerCase());
+
 function ButtonFields({ display, item, pages, inPopup, actions, patch, onChangeAction, position }: { display: DisplaySettings; item: ButtonItem; pages: Page[]; inPopup: boolean; actions: ActionsFile; patch: (p: Record<string, unknown>) => void; onChangeAction: (field?: "actionId" | "doubleActionId" | "holdActionId") => void; position: React.ReactNode }) {
   const mode = tapModeOf(item);
   const normal = normalPages(pages);
@@ -229,6 +233,7 @@ function ButtonFields({ display, item, pages, inPopup, actions, patch, onChangeA
   const doubleAction = item.doubleActionId !== undefined ? actions.actions[item.doubleActionId] : undefined;
   const holdAction = item.holdActionId !== undefined ? actions.actions[item.holdActionId] : undefined;
   const launchProgram = selectedAction?.type === "launch" ? selectedAction.program : null;
+  const discord = [selectedAction, doubleAction, holdAction].some(isDiscordAction);
 
   /** Choosing a `launch` action on a button without an icon takes the program's icon (kept until Save). */
   function selectAction(id: string) {
@@ -265,6 +270,7 @@ function ButtonFields({ display, item, pages, inPopup, actions, patch, onChangeA
         <strong title={describeAction(selectedAction)}>{describeAction(selectedAction)}</strong>
         <Button onClick={() => onChangeAction("actionId")}>{t("item.change")}</Button>
       </div>
+      {discord && <div className="hint-text">{t("item.discord_hint")}</div>}
       <Disclosure title={t("item.more_gestures")}>
         <div className="gestures-list">
           <div className="does-card">

@@ -277,6 +277,16 @@ pub fn mic_toggles(op: MicOp, muted: Option<bool>) -> bool {
     !matches!((op, muted), (MicOp::Mute, Some(true)) | (MicOp::Unmute, Some(false)))
 }
 
+/// T62.5: what is said after a dictation whose translation did not come in time. `said`: what the insertion itself has to
+/// say ("Copied: paste with Ctrl+V"), which the user needs more.
+fn not_translated(said: String, missed: bool) -> String {
+    if missed && said.is_empty() {
+        super::quick::answer(super::pipeline::key::NOT_TRANSLATED, "The translation did not come in time", &[])
+    } else {
+        said
+    }
+}
+
 /// T38.2: the window, the microphone and the winding of a track. Everything that changes something goes through the
 /// runner, so a copy started with `--dry-run` only prints it. `muted`: how the microphone is now (`None`: not known).
 pub fn run_control(runner: &dyn ActionRunner, call: &ToolCall, muted: impl FnOnce() -> Option<bool>) -> Option<Result<String, String>> {
@@ -332,7 +342,13 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
         hotkey(&["home"])?;
     }
     if let Some(keys) = q.keys() {
-        return hotkey(keys).map(|_| String::new());
+        hotkey(keys)?;
+        // D-54: the state of Discord is not known, so the answer says "toggled", never "off" or "on".
+        return Ok(match q {
+            Quick::Discord(qk::DiscordKey::Mute) => answer("voice.reply.discord_mute", "Toggled the microphone in Discord", &[]),
+            Quick::Discord(qk::DiscordKey::Deafen) => answer("voice.reply.discord_deafen", "Toggled the sound in Discord", &[]),
+            _ => String::new(),
+        });
     }
     match q {
         Quick::Browser(op) => match front.and_then(qk::browser_of) {
@@ -371,7 +387,7 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
             Ok(answer("voice.reply.shutdown_cancelled", "Shutdown cancelled", &[]))
         }
         Quick::Talk(t) => Ok(qk::talk_answer(t)),
-        Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } | Quick::ScreenRecord { .. } => Err("not an action of its own".into()),
+        Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } | Quick::ScreenRecord { .. } | Quick::Discord(_) => Err("not an action of its own".into()),
     }
 }
 
@@ -768,7 +784,7 @@ type HookWatch = (bool, Vec<(super::winkeys::Held, (u32, u32))>);
 /// text and its continuations "another variant" and "in another language". Copy, insert and read aloud need no model.
 pub fn needs_model(call: &ToolCall) -> bool {
     use super::followup::Kind;
-    matches!(call, ToolCall::Ask { .. } | ToolCall::ScreenAsk { .. } | ToolCall::TextTransform { .. } | ToolCall::ReplyAction { kind: Kind::Again | Kind::Lang(_) })
+    matches!(call, ToolCall::Ask { .. } | ToolCall::ScreenAsk { .. } | ToolCall::TextTransform { .. } | ToolCall::ReplyAction { kind: Kind::Again | Kind::Lang(_) } | ToolCall::DictationTranslate { to: Some(_) })
 }
 
 async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, answers: &Answers, kind: &super::followup::Kind, style: super::speak::Style) -> Result<String, String> {
@@ -891,6 +907,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
+        show_recording: false,
         speech_interrupted: false,
         lyrics_open: false,
         full_pages: layout.pages.iter().filter(|p| super::addbutton::free_cell(p, i32::from(layout.grid.cols), i32::from(layout.grid.rows)).is_none()).map(|p| p.id.clone()).collect(),
@@ -1027,6 +1044,8 @@ struct Inner {
     tracker: Mutex<Tracker>,
     /// Dictation (DATA_MODEL.md 13.1): the settings and whether the running request is a dictation.
     dictation: Mutex<DictationSettings>,
+    /// T62.5: the translation of the running dictation did not come: said once, after the text is in.
+    translate_missed: Arc<AtomicBool>,
     dictation_request: AtomicBool,
     /// T48.3b: the request that began with the wake word, and how many bytes of its sound are from before the recording.
     named: Mutex<Option<(String, usize)>>,
@@ -1146,6 +1165,7 @@ impl Host {
             downloading: AtomicBool::new(false),
             tracker: Mutex::new(Tracker::default()),
             dictation: Mutex::new(dictation),
+            translate_missed: Arc::default(),
             dictation_request: AtomicBool::new(false),
             named: Mutex::new(None),
             dictation_chord: Mutex::new(None),
@@ -1860,7 +1880,13 @@ impl Host {
 
     /// T29.4: the orb of a dictation, while there is one: the island window shows it at the caret instead of the panel.
     pub fn orb(&self) -> Option<super::orb::View> {
-        self.inner.orb.lock().unwrap().view(Instant::now())
+        let mut view = self.inner.orb.lock().unwrap().view(Instant::now())?;
+        // T62.5: `RU -> EN` while a dictation that will be translated is heard and worked on.
+        if matches!(view.phase, super::orb::Phase::Listening | super::orb::Phase::Thinking) && !self.inner.service.supervisor().commands_only() {
+            let from = self.inner.speech_langs().0;
+            view.label = self.inner.agent.voice_translate_to().filter(|to| *to != from).map(|to| format!("{} \u{2192} {}", from.to_uppercase(), to.to_uppercase()));
+        }
+        Some(view)
     }
 
     /// "Quit": the helpers are asked to end (T32.H.4); what does not is taken by the job objects when the process is gone.
@@ -2586,6 +2612,7 @@ impl Ports for Inner {
         ctx.current_page = self.agent.voice().shown_page().or_else(|| self.current_page.lock().unwrap().clone());
         ctx.speech_interrupted = self.interrupted.load(Ordering::SeqCst);
         ctx.lyrics_open = self.agent.lyrics_open();
+        ctx.show_recording = self.agent.show_recording();
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();
         (self.table(lang), ctx)
@@ -2603,6 +2630,10 @@ impl Ports for Inner {
         // A dictation spells the words of the dictionary and, in `clean` mode, goes through the model (13.1).
         let dictating = self.dictating();
         let settings = self.dictation.lock().unwrap().clone();
+        // T62.5: where the dictation is translated to; never without the model.
+        let translate_to = self.agent.voice_translate_to().filter(|_| !sup.commands_only());
+        let missed = self.translate_missed.clone();
+        missed.store(false, Ordering::SeqCst);
         // T32.H.2: a command is recognised with the words of frequent commands to expect (of both languages, M51).
         let words = if others.is_empty() { self.command_prompt(&main) } else { self.command_prompt_many(&main, &others) };
         let main_table = self.table(&main);
@@ -2700,6 +2731,17 @@ impl Ports for Inner {
                 Some(_) => super::namecheck::strip(&raw, &forms).ok_or_else(|| rejected(&phrases, &main, raw.clone(), journal.as_deref()))?,
                 None => raw,
             };
+            if let Some(to) = translate_to.filter(|to| to != lang && !raw.is_empty()) {
+                // One call of the model translates and tidies; without it the words go in as they were said.
+                if let Some(translated) = super::assist::translate_dictation(&sup, lang, &to, &raw, &settings.dictionary).await {
+                    return Ok(translated);
+                }
+                missed.store(true, Ordering::SeqCst);
+                return Ok(match settings.mode {
+                    Mode::Clean => super::plainclean::clean(&raw, &super::plainclean::rules(lang)),
+                    Mode::Raw => raw,
+                });
+            }
             if settings.mode == Mode::Clean && !raw.is_empty() {
                 Ok(super::assist::clean_dictation(&sup, lang, &raw, &settings.dictionary).await)
             } else {
@@ -2757,6 +2799,13 @@ impl Ports for Inner {
         let heavy = self.heavy.clone();
         let focus_timer = self.focus_timer.clone();
         let driver = self.driver().clone();
+        // T62.5: only the insertion of a dictation reports the missed translation.
+        let missed = matches!(call, ToolCall::TypeText { .. } | ToolCall::PasteText { .. }) && self.translate_missed.swap(false, Ordering::SeqCst);
+        // M63: what is said while recording is part of it (a button that runs is noted where it runs).
+        if !matches!(call, ToolCall::Show(_) | ToolCall::RunAction { .. }) && agent.show_recording() {
+            let summary = tool_action(&call).map_or_else(|_| super::intent_eval::label(&call), |(_, text)| text);
+            agent.show_note_call(&call, &summary);
+        }
         Box::pin(async move {
             // T54.1: in the mode `commands` what needs the model says so and starts nothing (no model, no screen pack).
             if sup.commands_only() && needs_model(&call) {
@@ -2984,9 +3033,10 @@ impl Ports for Inner {
                 ToolCall::TypeText { text } => {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
-                    return tokio::task::spawn_blocking(move || deliver(&focus, &text, false))
+                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, false))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
+                    return done.map(|said| not_translated(said, missed));
                 }
                 ToolCall::MemoryAdd { text } => {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -3053,9 +3103,45 @@ impl Ports for Inner {
                 ToolCall::PasteText { text } => {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
-                    return tokio::task::spawn_blocking(move || deliver(&focus, &text, true))
+                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, true))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
+                    return done.map(|said| not_translated(said, missed));
+                }
+                ToolCall::Show(op) => {
+                    use super::quick::answer;
+                    use super::tools::ShowOp;
+                    let (agent, op) = (agent.clone(), op.clone());
+                    let card = matches!(op, ShowOp::Save(_));
+                    // Looking at the windows and at the player takes a moment: not on a thread of the runtime.
+                    let said = tokio::task::spawn_blocking(move || match op {
+                        ShowOp::Start => agent.show_start().map(|()| answer("voice.reply.show_start", "Watching. Say: remember as, and a name", &[])),
+                        ShowOp::Save(name) => match agent.show_stop(&name) {
+                            Ok(steps) => Ok(answer("voice.reply.show_card", &format!("Steps remembered: {}. Check and save them in the window", steps.len()), &[("n", steps.len().to_string())])),
+                            Err(e) if e == crate::show::NOTHING => Ok(answer("voice.reply.show_nothing", "There is nothing to remember", &[])),
+                            Err(e) => Err(e),
+                        },
+                        ShowOp::Cancel => {
+                            agent.show_cancel();
+                            Ok(answer("voice.reply.show_cancelled", "Recording thrown away", &[]))
+                        }
+                    })
+                    .await
+                    .map_err(|e| format!("The action did not finish: {e}"))??;
+                    if card && said.contains("voice.reply.show_card") {
+                        if let Some(open) = settings {
+                            open("actions:show");
+                        }
+                    }
+                    return Ok(said);
+                }
+                ToolCall::DictationTranslate { to } => {
+                    use super::quick::answer;
+                    let to = agent.set_voice_translate_to(to.clone())?;
+                    return Ok(match to.as_deref().map(super::dictation::native_name) {
+                        Some(name) => answer("voice.reply.translate_on", &format!("Translating dictation into: {name}"), &[("lang", name.to_string())]),
+                        None => answer("voice.reply.translate_off", "Dictation is written as you say it", &[]),
+                    });
                 }
                 ToolCall::Dictate => {
                     *dictate.lock().unwrap() = Some(Instant::now() + DICTATE_WINDOW);
@@ -3346,7 +3432,7 @@ impl Ports for Inner {
         if state.source != Some(Source::Phone) {
             let bubble = match info.state {
                 "error" => info.reply.clone().map(|text| super::orb::Bubble { text, key: info.reply_key }),
-                "done" if info.reply_key == Some(key::COPIED_PASTE) => info.reply.clone().map(|text| super::orb::Bubble { text, key: info.reply_key }),
+                "done" if matches!(info.reply_key, Some(key::COPIED_PASTE | key::NOT_TRANSLATED)) => info.reply.clone().map(|text| super::orb::Bubble { text, key: info.reply_key }),
                 _ => None,
             };
             let appeared = self.orb.lock().unwrap().on_state(info.state, info.activity == Some("dictate"), bubble, Instant::now());
@@ -3505,10 +3591,12 @@ mod tests {
             ToolCall::TextTransform { op: Op::Explain, lang: None, text: None },
             ToolCall::ReplyAction { kind: Kind::Again },
             ToolCall::ReplyAction { kind: Kind::Lang("en".into()) },
+            // T62.5: a translation cannot be switched on without the model; switching it off needs none.
+            ToolCall::DictationTranslate { to: Some("en".into()) },
         ] {
             assert!(needs_model(&call), "{call:?}");
         }
-        for call in [ToolCall::ReplyAction { kind: Kind::Copy }, ToolCall::ReplyAction { kind: Kind::Insert }, ToolCall::ReplyAction { kind: Kind::Speak }, ToolCall::MediaPlay] {
+        for call in [ToolCall::ReplyAction { kind: Kind::Copy }, ToolCall::ReplyAction { kind: Kind::Insert }, ToolCall::ReplyAction { kind: Kind::Speak }, ToolCall::MediaPlay, ToolCall::DictationTranslate { to: None }] {
             assert!(!needs_model(&call), "{call:?}");
         }
         assert_eq!(super::super::pipeline::executor_key(super::super::pipeline::msg::SMART_ONLY), Some(super::super::pipeline::key::SMART_ONLY));
@@ -3576,6 +3664,13 @@ mod tests {
         assert_eq!(keys(&quick_ran(Quick::Edit(EditKey::Copy), None).0), "ctrl+c");
         assert_eq!(keys(&quick_ran(Quick::Edit(EditKey::SaveAs), None).0), "ctrl+shift+s");
         assert_eq!(keys(&quick_ran(Quick::WindowSwitch, None).0), "alt+tab");
+        assert_eq!(keys(&quick_ran(Quick::Discord(crate::voice::quick::DiscordKey::Mute), None).0), "ctrl+shift+alt+f9");
+        assert_eq!(keys(&quick_ran(Quick::Discord(crate::voice::quick::DiscordKey::Deafen), None).0), "ctrl+shift+alt+f10");
+        // The answer of a toggle whose state is unknown says "toggled", not "off" or "on".
+        for (k, key) in [(crate::voice::quick::DiscordKey::Mute, "voice.reply.discord_mute"), (crate::voice::quick::DiscordKey::Deafen, "voice.reply.discord_deafen")] {
+            let said = quick_ran(Quick::Discord(k), None).1;
+            assert!(said.contains(key) && said.contains("Toggled"), "{said}");
+        }
         assert_eq!(keys(&quick_ran(Quick::Browser(BrowserOp::NewTab), Some("chrome.exe")).0), "ctrl+t");
         assert_eq!(keys(&quick_ran(Quick::Browser(BrowserOp::PrivateWindow), Some("firefox.exe")).0), "ctrl+shift+p");
         let (ran, said) = quick_ran(Quick::Browser(BrowserOp::NewTab), Some("notepad.exe"));

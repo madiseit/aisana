@@ -11,6 +11,8 @@
     "apps": "程序"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord：麦克风开/关" },
+    "discord.deafen": { "label": "Discord", "name": "Discord：声音开/关" },
     "win.lock": {
       "label": "锁定",
       "name": "锁定电脑"

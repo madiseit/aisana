@@ -198,6 +198,13 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         toggle_var: Option<String>,
     },
+    /// M63 (DATA_MODEL.md 21): puts the windows of programs where they were.
+    WindowsLayout {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toggle_var: Option<String>,
+        windows: Vec<WindowSpec>,
+    },
     /// M30 (T30.8): a service on one entity of Home Assistant.
     Ha {
         name: String,
@@ -206,6 +213,25 @@ pub enum Action {
         entity_id: String,
         service: HaService,
     },
+}
+
+/// One window of a `windows_layout`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowSpec {
+    /// The file of the program, without a path.
+    pub exe: String,
+    pub monitor: u32,
+    /// `[x, y, w, h]` as shares (0..1) of the work area of the monitor.
+    pub rect: [f64; 4],
+    pub state: WindowState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowState {
+    Normal,
+    Maximized,
 }
 
 /// What a `ha` action does with its entity.
@@ -250,6 +276,7 @@ impl Action {
             | Action::Screenshot { name, .. }
             | Action::Http { name, .. }
             | Action::NotesRecord { name, .. }
+            | Action::WindowsLayout { name, .. }
             | Action::Ha { name, .. } => name,
         }
     }
@@ -269,6 +296,7 @@ impl Action {
             | Action::Screenshot { toggle_var, .. }
             | Action::Http { toggle_var, .. }
             | Action::NotesRecord { toggle_var, .. }
+            | Action::WindowsLayout { toggle_var, .. }
             | Action::Ha { toggle_var, .. } => toggle_var.as_deref(),
         }
     }
@@ -289,6 +317,7 @@ impl Action {
             Action::Screenshot { .. } => "screenshot",
             Action::Http { .. } => "http",
             Action::NotesRecord { .. } => "notes_record",
+            Action::WindowsLayout { .. } => "windows_layout",
             Action::Ha { .. } => "ha",
         }
     }
@@ -859,6 +888,17 @@ pub struct VoiceConfig {
     /// T29.3: `voice.duckMusic`, other sounds are turned down while the microphone records; absent = on.
     #[serde(default, rename = "duckMusic", skip_serializing_if = "Option::is_none")]
     pub duck_music: Option<bool>,
+    /// T62.5: `voice.dictation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dictation: Option<VoiceDictationConfig>,
+}
+
+/// `config.voice.dictation` (DATA_MODEL.md 22).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VoiceDictationConfig {
+    /// The language a dictation is translated into; absent = written as it was said.
+    #[serde(default, rename = "translateTo", skip_serializing_if = "Option::is_none")]
+    pub translate_to: Option<String>,
 }
 
 /// `config.voice.notices`: short notes of the island about the state of the PC.

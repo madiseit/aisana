@@ -67,7 +67,7 @@ pub fn can_save(calls: &[ToolCall]) -> bool {
 }
 
 /// The action of a command that is not an action of the user already.
-fn action_of(call: &ToolCall, name: String) -> Option<Action> {
+pub(crate) fn action_of(call: &ToolCall, name: String) -> Option<Action> {
     let toggle_var = None;
     Some(match call {
         ToolCall::Ha { entity_id, service, name } => Action::Ha { name: name.clone(), toggle_var, entity_id: entity_id.clone(), service: *service },

@@ -752,7 +752,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 "memory": memory,
                 "barHeight": sampled.settings.bar_height,
                 "barPosition": sampled.settings.bar_position,
-                "orb": orb.as_ref().map(|o| json!({ "phase": o.phase.name(), "level": level, "text": o.bubble.as_ref().map(|b| &b.text), "key": o.bubble.as_ref().and_then(|b| b.key) })),
+                "orb": orb.as_ref().map(|o| json!({ "phase": o.phase.name(), "level": level, "text": o.bubble.as_ref().map(|b| &b.text), "key": o.bubble.as_ref().and_then(|b| b.key), "label": o.label })),
             });
             // A new page may not listen yet: the state is repeated for a while.
             let repeat = fresh_until.is_some_and(|t| Instant::now() < t) && tick % 5 == 0;

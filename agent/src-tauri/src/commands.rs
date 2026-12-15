@@ -1156,6 +1156,54 @@ pub fn voice_duck_set(app: AppHandle, enabled: bool) -> Result<bool, String> {
     agent(&app)?.set_voice_duck_enabled(enabled)
 }
 
+/// `voice.dictation.translateTo` (T62.5): `None` writes a dictation as it was said.
+#[tauri::command]
+pub fn voice_translate_get(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(agent(&app)?.voice_translate_to())
+}
+
+#[tauri::command]
+pub fn voice_translate_set(app: AppHandle, to: Option<String>) -> Result<Option<String>, String> {
+    agent(&app)?.set_voice_translate_to(to)
+}
+
+/// M63: "show me once".
+#[tauri::command]
+pub async fn show_start(app: AppHandle) -> Result<serde_json::Value, String> {
+    let agent = agent(&app)?.clone();
+    tokio::task::spawn_blocking(move || agent.show_start()).await.map_err(|e| e.to_string())??;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+#[tauri::command]
+pub async fn show_stop(app: AppHandle, name: String) -> Result<serde_json::Value, String> {
+    let agent = agent(&app)?.clone();
+    let steps = tokio::task::spawn_blocking(move || agent.show_stop(&name)).await.map_err(|e| e.to_string())??;
+    Ok(serde_json::json!({ "steps": steps }))
+}
+
+#[tauri::command]
+pub fn show_save(app: AppHandle, name: String, steps: Vec<decka_core::show::ShowStep>) -> Result<serde_json::Value, String> {
+    let id = agent(&app)?.show_save(&name, &steps)?;
+    Ok(serde_json::json!({ "sequenceId": id }))
+}
+
+#[tauri::command]
+pub fn show_cancel(app: AppHandle) -> Result<serde_json::Value, String> {
+    agent(&app)?.show_cancel();
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+#[tauri::command]
+pub fn show_state_get(app: AppHandle) -> Result<decka_core::show::ShowState, String> {
+    Ok(agent(&app)?.show_state())
+}
+
+#[tauri::command]
+pub fn show_pending(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    Ok(agent(&app)?.show_pending().map(|(name, steps)| serde_json::json!({ "name": name, "steps": steps })))
+}
+
 /// A tap on a hint chip of the island (T26.7): `translate`, `explain`, `reply` or `error`; the PC decides what it means.
 #[tauri::command]
 pub async fn voice_chip(app: AppHandle, command: String) -> Result<(), String> {

@@ -11,6 +11,8 @@
     "apps": "プログラム"
   },
   "items": {
+    "discord.mute": { "label": "Discord", "name": "Discord：マイクのオン/オフ" },
+    "discord.deafen": { "label": "Discord", "name": "Discord：音声のオン/オフ" },
     "win.lock": {
       "label": "ロック",
       "name": "PC をロック"

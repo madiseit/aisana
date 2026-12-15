@@ -192,6 +192,18 @@ export interface LyricsStatus {
   enabled: boolean;
   pcOverlay: LyricsPcOverlay;
 }
+/** M63: one line of the card; only for showing, what runs is kept by the PC. */
+export interface ShowStep {
+  kind: "launch" | "windows_layout" | "action" | "media_play";
+  label: string;
+  icon?: string;
+}
+export interface ShowState {
+  recording: boolean;
+  seconds: number;
+  steps: number;
+}
+
 export interface DictationSettings {
   trigger: DictationTrigger;
   mode: "clean" | "raw";
@@ -351,6 +363,15 @@ export interface IpcCommands {
   voice_context_pack_remove(): VisionPack;
   voice_duck_get(): boolean;                                    // T29.3: `voice.duckMusic` (on by default)
   voice_duck_set(args: { enabled: boolean }): boolean;
+  voice_translate_get(): string | null;                         // T62.5: `voice.dictation.translateTo`
+  voice_translate_set(args: { to: string | null }): string | null;
+  // M63, "show me once" (PROTOCOL.md "IPC M63"); the event `show_state` carries `ShowState`.
+  show_start(): { ok: boolean };
+  show_stop(args: { name: string }): { steps: ShowStep[] };
+  show_save(args: { name: string; steps: ShowStep[] }): { sequenceId: string };
+  show_cancel(): { ok: boolean };
+  show_state_get(): ShowState;
+  show_pending(): { name: string; steps: ShowStep[] } | null;   // the card of a recording that the voice ended
   voice_notices_get(): boolean;                                 // T27.8: short notes of the island about the PC; on by default
   voice_notices_set(args: { enabled: boolean }): boolean;
   guide_control(args: { kind: "next" | "back" | "stop" | "done" }): void;  // T27.5: a button of the guide card; the PC decides what it means

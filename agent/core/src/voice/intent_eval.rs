@@ -159,6 +159,14 @@ pub fn context() -> Context {
     ctx
 }
 
+fn show_op(op: &super::tools::ShowOp) -> &'static str {
+    match op {
+        super::tools::ShowOp::Start => "start",
+        super::tools::ShowOp::Save(_) => "save",
+        super::tools::ShowOp::Cancel => "cancel",
+    }
+}
+
 /// The name of a command in the phrases file: the tool and the argument that matters.
 pub fn label(call: &ToolCall) -> String {
     use super::status::Topic;
@@ -197,6 +205,8 @@ pub fn label(call: &ToolCall) -> String {
         ToolCall::FindOnScreen { .. } => "find_on_screen".into(),
         ToolCall::UiAct { action, .. } => format!("ui_act:{}", action.name()),
         ToolCall::Quick(q) => q.label(),
+        ToolCall::Show(op) => format!("show:{}", show_op(op)),
+        ToolCall::DictationTranslate { to } => format!("dictation_translate:{}", to.as_deref().unwrap_or("off")),
         ToolCall::Extra(e) => e.label(),
         ToolCall::Guide { .. } => "guide".into(),
         ToolCall::GuideRecord { .. } => "guide_record".into(),
@@ -302,6 +312,11 @@ pub fn raw_of(call: &ToolCall) -> (&'static str, Value) {
         ToolCall::FindOnScreen { query } => ("find_on_screen", query.as_ref().map_or_else(|| json!({ "next": true }), |q| json!({ "query": q }))),
         ToolCall::UiAct { target, .. } => ("ui_act", json!({ "action": tail, "target": target })),
         ToolCall::Quick(q) => q.raw(),
+        ToolCall::Show(op) => ("show", match op {
+            super::tools::ShowOp::Save(name) => json!({ "op": "save", "name": name }),
+            _ => json!({ "op": show_op(op) }),
+        }),
+        ToolCall::DictationTranslate { to } => ("dictation_translate", json!({ "to": to.as_deref().unwrap_or("off") })),
         ToolCall::Extra(e) => e.raw(),
         ToolCall::Guide { goal } => ("guide", json!({ "goal": goal })),
         ToolCall::GuideRecord { goal } => ("guide_record", json!({ "goal": goal })),

@@ -66,6 +66,12 @@ const VALID_TOOLS = new Set([
   "stopwatch",
   "convert",
   "random",
+  // T62.3 (D-54): the two shortcuts of Discord, tables only.
+  "discord",
+  // T62.5: the translation of a dictation, tables only.
+  "dictation_translate",
+  // T63.1: "show me once", tables only.
+  "show",
 ]);
 
 /** The commands of M52 under tools of M50: their test phrases may be templates (T52.2 asks for three phrases only). */
@@ -143,7 +149,7 @@ describe("Voice phrase tables (T21.3b)", () => {
       expect(tests.length).toBeGreaterThanOrEqual(10);
       const table = JSON.parse(fs.readFileSync(path.join(voiceDir, `${lang}.json`), "utf-8"));
       const isM50 = (tool: string) =>
-        ["edit_keys", "browser", "brightness", "screen_record", "open_system", "smalltalk"].includes(tool);
+        ["edit_keys", "browser", "brightness", "screen_record", "open_system", "smalltalk", "discord"].includes(tool);
       for (const intent of table.intents.filter((i: { tool: string }) => isM50(i.tool))) {
         const key = JSON.stringify(intent.args ?? {});
         const own = tests.filter((t: { tool: string; args?: Record<string, unknown> }) =>

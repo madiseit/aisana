@@ -104,12 +104,13 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
     expect(render({ mode: "ai" })).not.toContain("Только команды");
   });
 
-  it("renders TrayMiniPanel with 36 px ring button and reply box (§11.3)", () => {
+  // The button stays 36 px (tray.css); its canvas is 72 px so the glow of the ring is not clipped (T60.F).
+  it("renders TrayMiniPanel with the ring button and reply box (§11.3)", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(<TrayMiniPanel theme="dark" favorites={[]} />);
     expect(html).toContain("tray-ring-btn");
     expect(html).toContain("tray-reply-box");
-    expect(html).toContain("width:36px");
+    expect(html).toContain("width:72px;height:72px");
   });
 
   it("renders greeting without name when Windows display name is missing or empty (§11.3)", () => {

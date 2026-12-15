@@ -71,6 +71,8 @@ pub mod key {
     pub const WONT: &str = "voice.reply.wont";
     pub const COMMANDS_ONLY: &str = "voice.reply.commands_only";
     pub const SMART_ONLY: &str = "voice.reply.smart_only";
+    /// T62.5: the translation of a dictation did not come in time.
+    pub const NOT_TRANSLATED: &str = "voice.reply.not_translated";
     pub const GUESS: &str = "voice.confirm.guess";
     pub const DONE: &str = "voice.reply.done";
     pub const WHICH: &str = "voice.reply.which";
@@ -155,11 +157,12 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::ReplyVoice(_) | ToolCall::StopReading => plain("voice.did.speech"),
         ToolCall::Guide { .. } | ToolCall::GuideRecord { .. } | ToolCall::GuideControl { .. } => plain("voice.did.guide"),
         ToolCall::Ask { .. } | ToolCall::Calc { .. } | ToolCall::Status { .. } | ToolCall::Calendar { .. } => plain("voice.did.question"),
-        ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } => plain("voice.did.text"),
+        ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } | ToolCall::DictationTranslate { .. } => plain("voice.did.text"),
+        ToolCall::Show(_) => plain("voice.did.button"),
         ToolCall::Quick(q) => {
             use crate::voice::quick::Quick;
             match q {
-                Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } => plain("voice.did.keys"),
+                Quick::Edit(_) | Quick::Page(_) | Quick::WindowSwitch | Quick::Snap { .. } | Quick::Discord(_) => plain("voice.did.keys"),
                 Quick::Browser(_) => plain("voice.did.browser"),
                 Quick::MediaStop => plain("voice.did.media"),
                 Quick::Brightness(_) => plain("voice.did.brightness"),
@@ -1074,6 +1077,16 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             // T29.8: "stop" said over a spoken answer: the answer is silent already, nothing else is stopped.
             if env.ctx.speech_interrupted && env.table.guide_control(&text) == Some("stop") {
                 return finish_key(s, Phase::Done(msg::DONE.into()), ReplyKey::plain(key::DONE));
+            }
+            // M63: while "show me once" records, "remember as ..." and "cancel" end it, before anything else.
+            if env.ctx.show_recording {
+                let args = match env.table.show_save_name(&text) {
+                    Some(name) => Some(serde_json::json!({ "op": "save", "name": name })),
+                    None => env.table.is_show_cancel(&text).then(|| serde_json::json!({ "op": "cancel" })),
+                };
+                if let Some(args) = args {
+                    return resolve(s, &RawCall { tool: "show".into(), args }, now_ms, env, false);
+                }
             }
             // During a guide the words "next", "back", "stop", "done" are its controls, before anything else (T27.5).
             if env.ctx.guide_running {

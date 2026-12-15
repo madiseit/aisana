@@ -431,7 +431,7 @@ mod tests {
                 let op = args["op"].as_str();
                 // The commands of M50 (window switch and restore) have their own test in the matcher.
                 let m50 = matches!((tool, op), ("window", Some("switch" | "restore" | "snap_left" | "snap_right")));
-                if m50 || !(matches!(tool, "mic" | "window" | "help") || matches!((tool, op), ("media", Some("seek")) | ("read_aloud", Some("stop")))) {
+                if m50 || !(matches!(tool, "mic" | "window" | "help" | "discord") || matches!((tool, op), ("media", Some("seek")) | ("read_aloud", Some("stop")))) {
                     continue;
                 }
                 seen.insert(match op {
@@ -449,6 +449,8 @@ mod tests {
                         ("window", Some("minimize")) => ToolCall::Window(WindowOp::Minimize),
                         ("window", _) => ToolCall::Window(WindowOp::Close),
                         ("help", _) => ToolCall::Help,
+                        ("discord", Some("mute")) => ToolCall::Quick(crate::voice::quick::Quick::Discord(crate::voice::quick::DiscordKey::Mute)),
+                        ("discord", _) => ToolCall::Quick(crate::voice::quick::Quick::Discord(crate::voice::quick::DiscordKey::Deafen)),
                         ("read_aloud", _) => ToolCall::StopReading,
                         _ => {
                             let unit = args["seconds"].as_i64().unwrap();
@@ -462,7 +464,7 @@ mod tests {
                     }
                 }
             }
-            assert_eq!(seen.len(), 9, "{lang}: {seen:?}");
+            assert_eq!(seen.len(), 11, "{lang}: {seen:?}");
         }
         assert!(wrong.is_empty(), "{}", wrong.join("
 "));
