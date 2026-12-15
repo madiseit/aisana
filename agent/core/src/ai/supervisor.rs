@@ -238,6 +238,18 @@ pub struct SupervisorConfig {
     /// T56.3: the recognition of ru and kk, when its files are there. `whisper_model` is empty when no language of
     /// speech needs whisper.
     pub sherpa: Option<SherpaStt>,
+    /// T64.5: Kazakh commands by Vosk, when Kazakh is a language of speech and its files are there.
+    pub vosk: Option<VoskStt>,
+}
+
+/// T64.5: what the worker of `voice::vosk_engine` is started with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VoskStt {
+    /// The agent itself (`--vosk-worker`).
+    pub exe: PathBuf,
+    pub library: PathBuf,
+    pub model: PathBuf,
+    pub grammar: PathBuf,
 }
 
 /// T56.3: what the worker of `voice::stt_engine` is started with.
@@ -427,6 +439,8 @@ struct Inner {
     stt: Slot,
     /// M56: sherpa-onnx (`stt-kkru`), beside whisper.
     kkru: Slot,
+    /// T64.5: Vosk, for the Kazakh commands; loaded by the first Kazakh phrase, never when Kazakh is not chosen.
+    vosk: Slot,
     /// M56: `stt-kkru` of a speaker of both recognitions is loaded at once and stays (the host asks for it).
     resident: AtomicBool,
     state: watch::Sender<SupState>,
@@ -451,6 +465,7 @@ enum Proc {
     Llm,
     Whisper,
     Kkru,
+    Vosk,
 }
 
 impl Proc {
@@ -486,6 +501,7 @@ impl Supervisor {
                 llm: Slot::default(),
                 stt: Slot::default(),
                 kkru: Slot::default(),
+                vosk: Slot::default(),
                 resident: AtomicBool::new(false),
                 state: watch::channel(SupState::Idle).0,
                 on_cpu_fallback: Mutex::new(None),
@@ -515,6 +531,7 @@ impl Supervisor {
             Proc::Llm => &self.inner.llm,
             Proc::Whisper => &self.inner.stt,
             Proc::Kkru => &self.inner.kkru,
+            Proc::Vosk => &self.inner.vosk,
         }
     }
 
@@ -588,15 +605,16 @@ impl Supervisor {
         self.slot(proc).up.load(Ordering::SeqCst)
     }
 
-    fn slots(&self) -> [&Slot; 3] {
-        [&self.inner.llm, &self.inner.stt, &self.inner.kkru]
+    fn slots(&self) -> [&Slot; 4] {
+        [&self.inner.llm, &self.inner.stt, &self.inner.kkru, &self.inner.vosk]
     }
 
     fn compute_state(&self) -> SupState {
         let slots = self.slots();
         if slots.iter().any(|s| s.starting.load(Ordering::SeqCst)) {
             SupState::Loading
-        } else if let Some(f) = slots.iter().find_map(|s| s.failure.lock().unwrap().clone()) {
+            // Vosk only sharpens the Kazakh commands: its failure is in the log, not a stopped voice control.
+        } else if let Some(f) = slots[..3].iter().find_map(|s| s.failure.lock().unwrap().clone()) {
             SupState::Stopped(f)
         } else if slots.iter().any(|s| s.up.load(Ordering::SeqCst)) {
             SupState::Ready
@@ -619,7 +637,7 @@ impl Supervisor {
         let (llm_changed, stt_changed) = {
             let mut current = self.inner.cfg.lock().unwrap();
             let llm = |c: &SupervisorConfig| (c.llama_exe.clone(), c.llama_model.clone(), c.mmproj.clone(), c.ngl, c.commands_only, c.no_card);
-            let stt = |c: &SupervisorConfig| (c.whisper_exe.clone(), c.whisper_model.clone(), c.whisper_gpu, c.sherpa.clone());
+            let stt = |c: &SupervisorConfig| (c.whisper_exe.clone(), c.whisper_model.clone(), c.whisper_gpu, c.sherpa.clone(), c.vosk.clone());
             let changed = (current.as_ref().map(llm) != cfg.as_ref().map(llm), current.as_ref().map(stt) != cfg.as_ref().map(stt));
             *current = cfg;
             changed
@@ -627,7 +645,7 @@ impl Supervisor {
         if llm_changed {
             self.inner.card_failures.store(0, Ordering::SeqCst);
         }
-        for (changed, slot) in [(llm_changed, &self.inner.llm), (stt_changed, &self.inner.stt), (stt_changed, &self.inner.kkru)] {
+        for (changed, slot) in [(llm_changed, &self.inner.llm), (stt_changed, &self.inner.stt), (stt_changed, &self.inner.kkru), (stt_changed, &self.inner.vosk)] {
             if changed {
                 *slot.failure.lock().unwrap() = None;
                 slot.crashes.lock().unwrap().clear();
@@ -808,6 +826,11 @@ impl Supervisor {
                 let args = crate::voice::stt_engine::WorkerArgs { library: s.library.clone(), model: s.model.clone(), tokens: s.tokens.clone(), port, threads: physical_cores().min(4) as i32 };
                 self.start_server(&Spec { server, exe: s.exe.clone(), args: args.to_args(), port, health: "/" }).await
             }
+            Proc::Vosk => {
+                let Some(v) = cfg.vosk.as_ref() else { return Err(plain_failure(server, NOT_INSTALLED)) };
+                let args = crate::voice::vosk_engine::WorkerArgs { library: v.library.clone(), model: v.model.clone(), grammar: v.grammar.clone(), port };
+                self.start_server(&Spec { server, exe: v.exe.clone(), args: args.to_args(), port, health: "/" }).await
+            }
             Proc::Whisper => {
                 let spec = Spec { server, exe: cfg.whisper_exe.clone(), args: whisper_args(&cfg.whisper_model, port, physical_cores()), port, health: "/" };
                 let running = self.start_server(&spec).await?;
@@ -874,12 +897,13 @@ impl Supervisor {
     pub async fn stop_speech(&self) {
         Self::unload(&self.inner.stt).await;
         Self::unload(&self.inner.kkru).await;
+        Self::unload(&self.inner.vosk).await;
         self.publish();
     }
 
     /// T58.1: a recognition is starting: its files cannot be deleted until it is up.
     pub fn speech_starting(&self) -> bool {
-        [&self.inner.stt, &self.inner.kkru].iter().any(|s| s.starting.load(Ordering::SeqCst))
+        [&self.inner.stt, &self.inner.kkru, &self.inner.vosk].iter().any(|s| s.starting.load(Ordering::SeqCst))
     }
 
     async fn unload(slot: &Slot) {
@@ -1024,7 +1048,7 @@ impl Supervisor {
         let after = self.inner.cfg.lock().unwrap().as_ref().map_or(IDLE_MS, |c| c.unload_after_ms);
         let last = *self.inner.last_used_ms.lock().unwrap();
         // Never in the middle of a start: stopping waits for it and would throw the fresh server away.
-        let leaving: Vec<&Slot> = if stays { vec![&self.inner.llm, &self.inner.stt] } else { self.slots().to_vec() };
+        let leaving: Vec<&Slot> = if stays { vec![&self.inner.llm, &self.inner.stt, &self.inner.vosk] } else { self.slots().to_vec() };
         let starting = self.slots().iter().any(|s| s.starting.load(Ordering::SeqCst));
         let idle = !starting && idle_expired(last, self.now_ms(), after, leaving.iter().any(|s| s.up.load(Ordering::SeqCst)));
         if idle {
@@ -1038,6 +1062,11 @@ impl Supervisor {
 
     /// M56: keeps `stt-kkru` of the cascade loaded, and lets it go when no language of speech needs it any more.
     async fn settle_first_recognition(&self) {
+        // T64.5: without Kazakh among the languages Vosk is not in the memory.
+        if self.inner.vosk.up.load(Ordering::SeqCst) && !self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.vosk.is_some()) {
+            Self::unload(&self.inner.vosk).await;
+            self.publish();
+        }
         let sherpa = self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.sherpa.is_some());
         let up = self.inner.kkru.up.load(Ordering::SeqCst);
         if !sherpa && up {
@@ -1273,12 +1302,48 @@ impl Supervisor {
     /// and a command of Russian or Kazakh (`command(text, language)`) is done; else whisper hears the same sound and
     /// `second_hearing` says whose words count.
     pub async fn transcribe_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync)) -> Result<Recognised, String> {
+        self.among(pcm, main, others, prompt, command, false).await
+    }
+
+    /// `transcribe_among` of a spoken command (not a dictation): a phrase of Kazakh is heard by Vosk as well, which knows
+    /// the closed list of Kazakh commands (T64.5, D-57). A phrase it is sure of (`vosk_engine::MIN_CONFIDENCE`) is the
+    /// command; below that the words of the usual recognition stay and a phrase that is none is asked for again.
+    pub async fn transcribe_command_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync)) -> Result<Recognised, String> {
+        self.among(pcm, main, others, prompt, command, true).await
+    }
+
+    /// T64.5: whether Vosk is to hear this phrase too: a command, Kazakh among the languages, its files configured.
+    fn vosk_for(&self, commands: bool, all: &[&str]) -> bool {
+        commands && all.contains(&"kk") && self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.vosk.is_some())
+    }
+
+    /// T64.5: the phrase of the closed list of Kazakh commands Vosk heard with enough confidence; `None` when it is
+    /// not sure, did not start or did not answer (its failure is in the log, the usual words stay).
+    pub async fn hear_kk_command(&self, pcm: &[u8]) -> Option<String> {
+        let (port, _) = self.ensure(Proc::Vosk).await.ok()?;
+        let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let wav = crate::voice::audio::encode_wav_pcm16(&samples, 16_000);
+        let body = self.post(port, None, wav, Duration::from_secs(5)).await.ok()?;
+        let value: serde_json::Value = serde_json::from_str(&body).ok()?;
+        let text = value.get("text").and_then(|t| t.as_str()).unwrap_or_default();
+        let conf = value.get("conf").and_then(|c| c.as_f64()).unwrap_or(0.0) as f32;
+        let phrase = crate::voice::vosk_engine::confident(text, conf);
+        tracing::debug!(target: "voice", "vosk heard {text:?} ({conf:.2}), {}", if phrase.is_some() { "taken" } else { "asked again" });
+        phrase
+    }
+
+    async fn among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync), commands: bool) -> Result<Recognised, String> {
         let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
         let whisper: Vec<&str> = all.iter().filter(|l| !self.sherpa_for(l)).copied().collect();
         let said = |text: String, language: &str| Recognised { text, language: language.to_string(), prompted: prompt.is_some() && !self.sherpa_for(language) };
         if whisper.is_empty() {
             let text = self.transcribe_prompted(pcm, main, prompt).await?;
             let language = sherpa_language(&text, &all).unwrap_or(main);
+            if language == "kk" && self.vosk_for(commands, &all) {
+                if let Some(phrase) = self.hear_kk_command(pcm).await {
+                    return Ok(said(phrase, "kk"));
+                }
+            }
             return Ok(said(text, language));
         }
         if all.len() == 1 {
@@ -1298,6 +1363,11 @@ impl Supervisor {
         if let Ok(text) = &first {
             if command(text, first_language) {
                 return Ok(said(text.clone(), first_language));
+            }
+        }
+        if self.vosk_for(commands, &all) {
+            if let Some(phrase) = self.hear_kk_command(pcm).await {
+                return Ok(said(phrase, "kk"));
             }
         }
         // `verbose_json` of a forced language has the text and the chances of every language at once.
@@ -1781,6 +1851,23 @@ mod tests {
         assert_eq!(sup.state(), SupState::Idle);
     }
 
+    /// T64.5: Vosk hears a spoken command only when Kazakh is among the languages and its files are configured; it is
+    /// never started otherwise, and a Vosk that cannot start leaves the usual words (and the state) alone.
+    #[tokio::test]
+    async fn vosk_hears_only_kazakh_commands_and_never_stops_the_voice() {
+        let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+        sup.configure(Some(missing()));
+        assert!(!sup.vosk_for(true, &["kk"]), "no files, no Vosk");
+        let vosk = VoskStt { exe: PathBuf::from("Z:\\nope\\decka-agent.exe"), library: "l".into(), model: "m".into(), grammar: "g".into() };
+        sup.configure(Some(SupervisorConfig { vosk: Some(vosk), ..missing() }));
+        assert!(sup.vosk_for(true, &["kk"]) && sup.vosk_for(true, &["ru", "kk"]));
+        assert!(!sup.vosk_for(true, &["ru", "en"]), "Kazakh is not spoken");
+        assert!(!sup.vosk_for(false, &["kk"]), "a dictation is not a command");
+        assert!(!sup.inner.vosk.up.load(Ordering::SeqCst), "nothing started it");
+        assert_eq!(sup.hear_kk_command(&vec![0u8; 3200]).await, None, "it cannot start: the words stay");
+        assert!(!matches!(sup.state(), SupState::Stopped(_)), "Vosk is no reason to stop the voice control");
+    }
+
     fn missing() -> SupervisorConfig {
         SupervisorConfig {
             llama_exe: PathBuf::from("Z:\\nope\\llama-server.exe"),
@@ -1794,6 +1881,7 @@ mod tests {
             commands_only: false,
             no_card: false,
             sherpa: None,
+            vosk: None,
         }
     }
 

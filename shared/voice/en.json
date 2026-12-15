@@ -1551,7 +1551,6 @@
     {"tool":"dictation_translate","args":{"to":"pt"},"patterns":["translate my dictation into portuguese","translate dictation into portuguese","start translating into portuguese","keep translating into portuguese"]},
     {"tool":"dictation_translate","args":{"to":"de"},"patterns":["translate my dictation into german","translate dictation into german","start translating into german","keep translating into german"]},
     {"tool":"dictation_translate","args":{"to":"ja"},"patterns":["translate my dictation into japanese","translate dictation into japanese","start translating into japanese","keep translating into japanese"]},
-    {"tool":"dictation_translate","args":{"to":"off"},"patterns":["stop translating","stop translating my dictation","turn off dictation translation","stop the translation of dictation"]},
     {"tool":"show","args":{"op":"start"},"patterns":["watch me","watch this","watch what i do","start watching","show once"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["mute the app {app}","mute sound in {app}","silence the app {app}","turn off the sound in {app}","no sound from the app {app}","volume off in {app}"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["set the volume in {app} to {n}","volume of {app} to {n}","volume in {app} {n}","make the volume in {app} {n}","change the volume of {app} to {n}","sound in {app} at {n}"]},

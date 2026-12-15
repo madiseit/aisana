@@ -510,9 +510,6 @@
   {"say":"aisana, translate my dictation into japanese","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"translate dictation into japanese!","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"start translating into japanese.","tool":"dictation_translate","args":{"to":"ja"}},
-  {"say":"aisana, stop translating","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"stop translating my dictation!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"turn off dictation translation.","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"aisana, watch me","tool":"show","args":{"op":"start"}},
   {"say":"watch this!","tool":"show","args":{"op":"start"}},
   {"say":"watch what i do.","tool":"show","args":{"op":"start"}}

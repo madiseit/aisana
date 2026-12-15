@@ -24,6 +24,7 @@ fn installed() -> SupervisorConfig {
     };
     SupervisorConfig {
         sherpa: None,
+        vosk: None,
         llama_exe: find_file(&llama, "llama-server.exe").expect("llama-server.exe"),
         llama_model: dir_starting(&root.join("models"), "Qwen3.5-").expect("a model"),
         mmproj: None,

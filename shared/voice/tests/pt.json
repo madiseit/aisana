@@ -510,9 +510,6 @@
   {"say":"aisana, traduza meu ditado para japonês","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"traduz o ditado para japonês!","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"comece a traduzir para japonês.","tool":"dictation_translate","args":{"to":"ja"}},
-  {"say":"aisana, pare de traduzir","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"para de traduzir!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"desligue a tradução do ditado.","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"aisana, olha","tool":"show","args":{"op":"start"}},
   {"say":"olha o que eu faço!","tool":"show","args":{"op":"start"}},
   {"say":"presta atenção.","tool":"show","args":{"op":"start"}}

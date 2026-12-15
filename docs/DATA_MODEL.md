@@ -405,7 +405,7 @@ export interface DeviceInfo { id: Id; name: string; createdAt: number; lastSeenA
         "sleepAfterSec": { "type": "integer", "minimum": 0, "maximum": 86400 },
         "pixelShift": { "type": "boolean" },
         "contextPages": { "type": "boolean" },
-        "theme": { "enum": ["amoled","studio","material","glass"] },
+        "theme": { "enum": ["amoled","studio","moon","glass"] },  // "material" (до 0.92.0) читается как "moon"
         "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "wallpaper": { "enum": ["aurora","sunset","ocean","graphite","album"] },
         "night": { "type": "object", "required": ["enabled","from","to"], "properties": { "enabled": { "type": "boolean" },
@@ -1307,7 +1307,7 @@ Windows перехватывает часть сочетаний (`Win+D`, `Win+
 ## 22. M62 — перевод диктовки (T62.5, D-56)
 - `config.json` `voice.dictation.translateTo`: `null` (как сказал, по умолчанию) или код одного из 11 языков интерфейса.
 - Перевод — локальной моделью режима «Умный», без облака; в режиме «Только команды» выбор недоступен с подсказкой «Нужен режим «Умный»». Перевод не уложился в 8 с → вставляется исходный текст и остров показывает «Не успела перевести».
-- Голос: «переводи на английский / казахский / …», «перестань переводить» — меняет `translateTo`. Остров во время диктовки показывает `RU → EN`.
+- Голос: «переводи на английский / казахский / …» — меняет `translateTo` (фраза «перестань переводить» убрана в 0.92.0: перевод включается только двойным Shift). Остров во время диктовки показывает `RU → EN`.
 
 ## 23. Диктовка с переводом — своё сочетание (2026-12-15, владелец)
 - Двойной Ctrl — всегда диктовка «как сказал». Диктовка с переводом — отдельный запуск: **двойной Shift** (те же правила, что у двойного Ctrl §13.1: ≤ 400 мс, нажатия < 250 мс, без других клавиш между), в окне меняется через `ChordField` или выключается; `config.json` `voice.dictation.translateHotkey`: `"double_shift"` (по умолчанию) | сочетание | `null`.

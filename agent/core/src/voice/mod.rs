@@ -50,6 +50,8 @@ pub mod wake_host;
 pub mod chain;
 pub mod savebutton;
 pub mod stt_engine;
+pub mod vosk_engine;
+pub mod kk_grammar;
 pub mod sttprompt;
 pub mod followup;
 pub mod play;

@@ -2000,6 +2000,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.speech_langs_desc": "До трёх. Первый — основной.",
   "voice.speech_main": "основной",
   "voice.speech_weak": "распознаёт слабо",
+  "voice.speech_kk_commands": "Команды: точнее (+{size} МБ)",
   "voice.speech_grade": "Оценка {grade}",
   "voice.speech_ungraded": "не проверено",
   "voice.speech_size": "{size} ГБ",

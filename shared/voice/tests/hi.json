@@ -510,9 +510,6 @@
   {"say":"aisana, डिक्टेशन का जापानी में अनुवाद करो","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"जापानी में अनुवाद करते रहो!","tool":"dictation_translate","args":{"to":"ja"}},
   {"say":"जापानी में अनुवाद शुरू करो.","tool":"dictation_translate","args":{"to":"ja"}},
-  {"say":"aisana, अनुवाद बंद करो","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"अनुवाद करना बंद करो!","tool":"dictation_translate","args":{"to":"off"}},
-  {"say":"डिक्टेशन का अनुवाद बंद करो.","tool":"dictation_translate","args":{"to":"off"}},
   {"say":"aisana, देखो","tool":"show","args":{"op":"start"}},
   {"say":"देखो मैं क्या करता हूँ!","tool":"show","args":{"op":"start"}},
   {"say":"ध्यान से देखो.","tool":"show","args":{"op":"start"}}

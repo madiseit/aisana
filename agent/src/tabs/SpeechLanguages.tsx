@@ -49,7 +49,7 @@ export function speechDeleteText(code: string, bytes: number): string {
 
 /** M56 (T56.2): "Which languages do you speak?": up to three, the first one is the main one. */
 export default function SpeechLanguages({ status, commands, disabled, onChange, onDelete }: {
-  status: Pick<VoiceStatus, "speechLangs" | "speechFiles" | "state">;
+  status: Pick<VoiceStatus, "speechLangs" | "speechFiles" | "state" | "kkCommandsBytes">;
   commands: boolean;
   disabled?: boolean;
   onChange: (speechLangs: string[]) => void;
@@ -87,6 +87,10 @@ export default function SpeechLanguages({ status, commands, disabled, onChange, 
                 {[grade ? t("voice.speech_grade", { grade }) : t("voice.speech_ungraded"), t("voice.speech_size", { size: speechSize(code, commands) })].join(" · ")}
               </span>
               {grade === "C" && <span className="warn-text speech-lang-note">{t("voice.speech_weak")}</span>}
+              {/* T64.5 (D-57): Kazakh commands by Vosk come with the language; the size is the manifest's. */}
+              {code === "kk" && status.kkCommandsBytes != null && (
+                <span className="muted speech-lang-note">{t("voice.speech_kk_commands", { size: sizeNumber(status.kkCommandsBytes / 1e6, 0) })}</span>
+              )}
             </button>
             {deletable && (
               <Button

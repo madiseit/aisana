@@ -1311,7 +1311,6 @@
     {"tool":"dictation_translate","args":{"to":"pt"},"patterns":["traduis ma dictée en portugais","traduis la dictée en portugais","commence à traduire en portugais","continue de traduire en portugais"]},
     {"tool":"dictation_translate","args":{"to":"de"},"patterns":["traduis ma dictée en allemand","traduis la dictée en allemand","commence à traduire en allemand","continue de traduire en allemand"]},
     {"tool":"dictation_translate","args":{"to":"ja"},"patterns":["traduis ma dictée en japonais","traduis la dictée en japonais","commence à traduire en japonais","continue de traduire en japonais"]},
-    {"tool":"dictation_translate","args":{"to":"off"},"patterns":["arrête de traduire","arrête la traduction","désactive la traduction de la dictée","coupe la traduction de la dictée"]},
     {"tool":"show","args":{"op":"start"},"patterns":["regarde","regarde ce que je fais","regarde bien","commence à regarder","je te montre une fois"]},
     {"tool":"app_volume","args":{"op":"mute"},"patterns":["rends muet {app}","coupe le son dans {app}","pas de son dans {app}","désactive le son de {app}","fais taire {app}","volume coupé dans {app}"]},
     {"tool":"app_volume","args":{"op":"set"},"patterns":["volume de {app} à {n}","mets le volume dans {app} à {n}","son de {app} à {n}","règle {app} au volume {n}","change le volume de {app} à {n}","volume dans {app} {n}"]},
