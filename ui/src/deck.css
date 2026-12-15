@@ -249,6 +249,8 @@
 @keyframes media-wave-slide { from { transform: translateX(0); } to { transform: translateX(-16px); } }
 .media-progress-straight { display: none; width: 100%; height: 3px; background: rgba(255, 255, 255, 0.22); border-radius: 2px; overflow: hidden; }
 .media-progress-dots { display: none; }
+.media-progress-moon { display: none; }
+.moon-cross { display: none; }
 .media-progress-fill { height: 100%; background: #ffffff; opacity: 0.85; }
 .media.controls-below { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 8px; }
 .media.controls-below .media-main { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 0; flex: 1; }

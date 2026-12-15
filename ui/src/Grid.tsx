@@ -13,10 +13,12 @@ export interface GridProps extends DeckCallbacks {
   animate?: boolean;
   /** `display.orientation` of the layout: only a landscape layout is turned on a phone held upright. */
   orientation?: Orientation | undefined;
+  /** Optional cell gap override (Moon theme uses `0`, DESIGN.md 1.2b). */
+  gap?: number | undefined;
 }
 
 /** Square keys of equal size with a small gap, centered; empty cells are not drawn. */
-export default function Grid({ page, grid, data, animate, orientation, onPress, onPressError, onNavigate, onDismiss, onOpenPopup, onFeedback, onTimerDone, onOpenPerm, onOpenPermHistory, onToggleListItem, onLyricsOffset, onVoiceTap, onVoiceConfirm }: GridProps) {
+export default function Grid({ page, grid, data, animate, orientation, gap: gapOverride, onPress, onPressError, onNavigate, onDismiss, onOpenPopup, onFeedback, onTimerDone, onOpenPerm, onOpenPermHistory, onToggleListItem, onLyricsOffset, onVoiceTap, onVoiceConfirm }: GridProps) {
   const env = useMemo(
     () => ({
       ...data,
@@ -51,7 +53,24 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
     return () => observer.disconnect();
   }, []);
 
-  const { turned, cols: effCols, rows: effRows, metrics: m } = useMemo(() => deckGeometry(viewport, grid, orientation), [viewport, grid, orientation]);
+  const [isMoonRoot, setIsMoonRoot] = useState(false);
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const check = () => {
+      const themed = el.closest("[data-theme]")?.getAttribute("data-theme") ?? document.documentElement.dataset.theme;
+      setIsMoonRoot(themed === "moon");
+    };
+    check();
+    const obs = new MutationObserver(check);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const host = el.closest("[data-theme]");
+    if (host && host !== document.documentElement) obs.observe(host, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+
+  const effGap = gapOverride ?? (isMoonRoot ? 0 : undefined);
+  const { turned, cols: effCols, rows: effRows, metrics: m } = useMemo(() => deckGeometry(viewport, grid, orientation, effGap), [viewport, grid, orientation, effGap]);
   const effItems = useMemo(
     () => (turned ? transposeItemsForGrid(page.items, grid.cols, grid.rows, effCols, effRows) : page.items),
     [turned, page.items, grid.cols, grid.rows, effCols, effRows],
@@ -117,6 +136,18 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
     }
     return out;
   }, [animate, effItems, effCols, effRows]);
+  const moonNodes = useMemo(() => {
+    if (m.gap !== 0) return [];
+    const insideSpan = (x: number, y: number) =>
+      effItems.some((i) => (i.w > 1 || i.h > 1) && x > i.x && x < i.x + i.w && y > i.y && y < i.y + i.h);
+    const out: Array<{ x: number; y: number }> = [];
+    for (let y = 0; y <= effRows; y++) {
+      for (let x = 0; x <= effCols; x++) {
+        if (!insideSpan(x, y)) out.push({ x, y });
+      }
+    }
+    return out;
+  }, [m.gap, effCols, effRows, effItems]);
   const value = useMemo(() => ({ side: m.side, gap: m.gap, cellW: m.cellW, cellH: m.cellH }), [m.side, m.gap, m.cellW, m.cellH]);
   return (
     <div ref={root} className="grid" dir="ltr">
@@ -146,6 +177,14 @@ export default function Grid({ page, grid, data, animate, orientation, onPress, 
           ))}
           {effItems.map((item) => (
             <Tile key={item.id} item={item} />
+          ))}
+          {moonNodes.map((n) => (
+            <span
+              key={`mn-${n.x}-${n.y}`}
+              className="moon-cross"
+              style={{ left: n.x * m.side, top: n.y * m.side }}
+              aria-hidden="true"
+            />
           ))}
         </div>
       </DeckMetricsContext.Provider>

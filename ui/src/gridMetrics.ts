@@ -18,12 +18,11 @@ export const GRID_PAD_BOTTOM = 22;
  * Square keys (DESIGN.md 8.4): `side = min(cellW, cellH)`, widgets span `N * side + (N - 1) * gap`,
  * and any leftover space is split equally around the grid so it sits centered.
  */
-export function gridMetrics(viewport: { w: number; h: number }, cols: number, rows: number): GridMetrics {
+export function gridMetrics(viewport: { w: number; h: number }, cols: number, rows: number, gap = GRID_GAP): GridMetrics {
   const c = Math.max(1, cols);
   const r = Math.max(1, rows);
   const w = Math.max(1, viewport.w);
   const h = Math.max(1, viewport.h);
-  const gap = GRID_GAP;
   const availW = Math.max(c, w - 2 * GRID_PAD - (c - 1) * gap);
   const availH = Math.max(r, h - GRID_PAD - GRID_PAD_BOTTOM - (r - 1) * gap);
   const side = Math.max(1, Math.min(availW / c, availH / r));
@@ -49,11 +48,11 @@ export function cellRect(m: GridMetrics, x: number, y: number, w: number, h: num
  * The grid a screen shows. A landscape layout on a phone held upright is turned (7x4 -> 4x7); a layout made for the upright
  * phone is shown as it is, also when it is wider than tall (5x4).
  */
-export function deckGeometry(viewport: { w: number; h: number }, grid: { cols: number; rows: number }, orientation?: Orientation) {
+export function deckGeometry(viewport: { w: number; h: number }, grid: { cols: number; rows: number }, orientation?: Orientation, gap?: number) {
   const turned = orientation !== "portrait" && viewport.h > viewport.w && grid.cols > grid.rows;
   const cols = turned ? grid.rows : grid.cols;
   const rows = turned ? grid.cols : grid.rows;
-  return { turned, cols, rows, metrics: gridMetrics(viewport, cols, rows) };
+  return { turned, cols, rows, metrics: gridMetrics(viewport, cols, rows, gap) };
 }
 
 /** How many tiles of a landscape page cannot keep their size (or find no place) when the phone is held upright. */

@@ -1,10 +1,10 @@
-/* Moon: blueprint grid with soft glow in the PC window's Moon style (DESIGN.md 1.2b). No backdrop-filter. */
+/* Moon: unified blueprint grid with soft edges (DESIGN.md 1.2b). No backdrop-filter. */
 [data-theme="moon"] {
   --screen-bg:
-    radial-gradient(900px 520px at -8% -10%, rgba(56, 140, 255, 0.20), transparent 60%),
-    radial-gradient(700px 600px at 108% 8%, rgba(139, 92, 246, 0.17), transparent 62%),
-    radial-gradient(800px 500px at 100% 118%, rgba(236, 72, 153, 0.13), transparent 60%),
-    #07080c;
+    radial-gradient(80% 50% at 0% 0%, rgba(56, 140, 255, 0.08), transparent 60%),
+    radial-gradient(70% 55% at 100% 10%, rgba(139, 92, 246, 0.07), transparent 60%),
+    radial-gradient(75% 50% at 100% 100%, rgba(236, 72, 153, 0.06), transparent 60%),
+    #05080b;
   --k-radius: 0;
   --ink: #e8ecf4;
   --label-color: #aab3c5;
@@ -15,52 +15,65 @@
   --moon-line: rgba(255, 255, 255, 0.09);
   --moon-accent: var(--accent, #7fd8ff);
 }
-[data-theme="moon"] .key {
-  background: rgba(255, 255, 255, 0.03);
-  border-color: var(--moon-line);
-  border-radius: 0;
-  box-shadow: none;
-  overflow: visible;
-  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+[data-theme="moon"] .grid-inner {
+  box-shadow: inset 1px 0 0 var(--moon-line), inset 0 1px 0 var(--moon-line);
 }
-/* Small 6 px '+' crosshairs at key corners (blueprint intersections). */
-[data-theme="moon"] .key::before {
+[data-theme="moon"] .moon-cross {
+  display: block;
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  transform: translate(-3.5px, -3.5px);
+  pointer-events: none;
+  z-index: 4;
+}
+[data-theme="moon"] .moon-cross::before,
+[data-theme="moon"] .moon-cross::after {
   content: "";
   position: absolute;
-  inset: -3.5px;
-  pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)),
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)),
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)),
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)),
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)),
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)),
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)),
-    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25));
-  background-size: 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px;
-  background-position:
-    0 2.5px, 2.5px 0,
-    100% 2.5px, calc(100% - 2.5px) 0,
-    0 calc(100% - 2.5px), 2.5px 100%,
-    100% calc(100% - 2.5px), calc(100% - 2.5px) 100%;
-  background-repeat: no-repeat;
+  background: rgba(255, 255, 255, 0.25);
+}
+[data-theme="moon"] .moon-cross::before {
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 1px;
+}
+[data-theme="moon"] .moon-cross::after {
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+}
+[data-theme="moon"] .key {
+  background: rgba(255, 255, 255, 0.03);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset -1px 0 0 var(--moon-line), inset 0 -1px 0 var(--moon-line);
+  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 [data-theme="moon"] .key::after {
   display: none;
 }
+[data-theme="moon"] .key-icon svg {
+  width: calc(0.24 * var(--side, 96px));
+  height: calc(0.24 * var(--side, 96px));
+  stroke-width: 1.5;
+}
 [data-theme="moon"] .key-label {
   font-weight: 500;
+  font-size: calc(0.105 * var(--side, 96px)) !important;
+  color: #aab3c5;
 }
 [data-theme="moon"] .key.active {
-  background: color-mix(in srgb, var(--moon-accent) 14%, transparent);
-  box-shadow: inset 0 -3px 0 var(--moon-accent);
+  background: color-mix(in srgb, var(--moon-accent) 12%, transparent);
+  box-shadow: inset -1px 0 0 var(--moon-line), inset 0 -1px 0 var(--moon-line), inset 0 -2px 0 var(--moon-accent);
   --ink: var(--moon-accent);
-  --label-color: #e8ecf4;
+  --label-color: #aab3c5;
 }
 [data-theme="moon"] .key.colored {
   background: var(--c-a16);
-  border-color: var(--c-a50);
+  box-shadow: inset 0 0 0 1px var(--c-a50);
   --ink: var(--c-ink);
   --label-color: #e8ecf4;
 }
@@ -74,17 +87,73 @@
   box-shadow: none;
 }
 [data-theme="moon"] .tile.panel {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
-  border-color: rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.03);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset -1px 0 0 var(--moon-line), inset 0 -1px 0 var(--moon-line);
+}
+[data-theme="moon"] .tile.panel .media-bg {
+  display: none;
+}
+[data-theme="moon"] .tile.panel .tile-head {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--moon-accent);
+  opacity: 1;
+}
+[data-theme="moon"] .tile.panel .media-art {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-theme="moon"] .tile.panel .media-progress-wave,
+[data-theme="moon"] .tile.panel .media-progress-straight {
+  display: none !important;
+}
+[data-theme="moon"] .tile.panel .media-progress {
+  height: auto;
+  min-height: 18px;
+}
+[data-theme="moon"] .tile.panel .media-progress-moon {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 3px;
+  width: 100%;
+  height: 18px;
+}
+[data-theme="moon"] .tile.panel .media-moon-bar {
+  width: 1.5px;
+  background: color-mix(in srgb, var(--moon-accent) 32%, transparent);
+  flex: none;
+}
+[data-theme="moon"] .tile.panel .media-moon-bar.played {
+  background: var(--moon-accent);
+}
+[data-theme="moon"] .tile.panel .media-keys {
+  gap: 0;
+  width: fit-content;
+  align-self: center;
+  border: 1px solid var(--moon-line);
 }
 [data-theme="moon"] .tile.panel .media-keys .key {
-  border-radius: 50%;
+  border-radius: 0;
+  box-shadow: none;
+  border-inline-end: 1px solid var(--moon-line);
+  background: transparent;
+}
+[data-theme="moon"] .tile.panel .media-keys .key:last-child {
+  border-inline-end: 0;
+}
+[data-theme="moon"] .tile.panel .media-keys .key:nth-child(2) {
+  background: var(--moon-accent);
+  color: #05080b;
+  --ink: #05080b;
 }
 [data-theme="moon"] .tile.panel .media-keys .key::before {
   inset: -4px;
-  background: none;
 }
 [data-theme="moon"] .tile.panel .media-lyric-line,
 [data-theme="moon"] .tile.panel .media-lyric-plain-line {

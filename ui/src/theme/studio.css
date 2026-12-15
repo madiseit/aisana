@@ -12,9 +12,9 @@
 }
 [data-theme="studio"] .grid-socket {
   display: block;
-  background: #161618;
+  background: #19191c;
   border-radius: calc(var(--k-radius, 0.12) * var(--side, 96px));
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
   pointer-events: none;
 }
 [data-theme="studio"] .key {
@@ -29,7 +29,7 @@
 }
 [data-theme="studio"] .key-label {
   font-weight: 500;
-  font-size: calc(0.10 * var(--side, 96px)) !important;
+  font-size: max(11px, calc(0.14 * var(--side, 96px))) !important;
 }
 [data-theme="studio"] .key-led {
   display: block;

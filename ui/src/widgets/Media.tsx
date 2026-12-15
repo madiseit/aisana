@@ -70,6 +70,21 @@ function StudioEqualizer({ progress, playing, positionSec }: { progress: number;
   );
 }
 
+function MoonWave({ progress, playing, positionSec }: { progress: number; playing: boolean; positionSec: number }) {
+  const bars = 14;
+  return (
+    <div className="media-progress-moon" aria-hidden="true">
+      {Array.from({ length: bars }, (_, i) => {
+        const h = playing
+          ? Math.max(4, Math.min(18, Math.round(10 + Math.sin(i * 0.85 + positionSec * 1.3) * 5 + Math.cos(i * 1.4 - positionSec * 0.7) * 3)))
+          : Math.max(4, Math.min(12, Math.round(7 + Math.sin(i * 0.9) * 3)));
+        const played = i / bars <= progress;
+        return <span key={i} className={`media-moon-bar${played ? " played" : ""}`} style={{ height: h }} />;
+      })}
+    </div>
+  );
+}
+
 /** SVG sine wave progress bar (DESIGN.md 4.16): 2 px amplitude, scrolls only while playing; straight in reduced mode. */
 function WavyProgress({ progress, playing, posText, totalText, durationSec, positionSec }: {
   progress: number;
@@ -101,6 +116,7 @@ function WavyProgress({ progress, playing, posText, totalText, durationSec, posi
         <div className="media-progress-fill" style={{ width: `${pct}%` }} />
       </div>
       <StudioEqualizer progress={progress} playing={playing} positionSec={positionSec} />
+      <MoonWave progress={progress} playing={playing} positionSec={positionSec} />
       <svg className="media-progress-wave" viewBox={`0 0 ${width - 16} 8`} preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <clipPath id={clipId}>
