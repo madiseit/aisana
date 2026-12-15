@@ -10,7 +10,7 @@ use decka_core::{Agent, AgentOptions};
 async fn start(runner: Arc<RecordingRunner>) -> (Agent, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let mut actions = default_actions();
-    let windows = vec![WindowSpec { exe: "a.exe".into(), monitor: 0, rect: [0.0, 0.0, 0.5, 1.0], state: WindowState::Normal }];
+    let windows = vec![WindowSpec { exe: "a.exe".into(), aumid: None, monitor: 0, rect: [0.0, 0.0, 0.5, 1.0], state: WindowState::Normal }];
     actions.actions.insert("lay".into(), Action::WindowsLayout { name: "Work".into(), toggle_var: None, windows });
     save_json_atomic(&dir.path().join("actions.json"), &actions).unwrap();
     let mut config = default_config();

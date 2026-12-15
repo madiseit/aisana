@@ -53,6 +53,8 @@ export interface Draft {
   mediaOp: MediaOp;
   systemOp: SystemOp;
   program: string;
+  /** T62.F: the AUMID of an app of Microsoft Store; kept as it is when the action is edited. */
+  aumid: string;
   argsText: string;
   cwd: string;
   hidden: boolean;
@@ -76,6 +78,7 @@ export const emptyDraft = (): Draft => ({
   mediaOp: "play_pause",
   systemOp: "lock",
   program: "",
+  aumid: "",
   argsText: "",
   cwd: "",
   hidden: false,
@@ -100,7 +103,8 @@ export function toDraft(id: string, action: Action): Draft {
       draft.mediaOp = action.op;
       break;
     case "launch":
-      draft.program = action.program;
+      draft.program = action.program ?? "";
+      draft.aumid = action.aumid ?? "";
       draft.argsText = (action.args ?? []).join("\n");
       draft.cwd = action.cwd ?? "";
       draft.hidden = action.hidden === true;
@@ -157,7 +161,7 @@ export function fromDraft(d: Draft): { action: Action } | { error: string } {
         action: {
           ...base,
           type: "launch",
-          program: d.program.trim(),
+          ...(d.aumid ? { aumid: d.aumid } : { program: d.program.trim() }),
           ...(args.length > 0 ? { args } : {}),
           ...(d.cwd.trim() ? { cwd: d.cwd.trim() } : {}),
           ...(d.hidden ? { hidden: true } : {}),

@@ -11,6 +11,7 @@ function stepIcon(kind: ShowStep["kind"]): string {
   if (kind === "launch") return "app-window";
   if (kind === "windows_layout") return "squares-four";
   if (kind === "media_play") return "music-notes";
+  if (kind === "skipped") return "warning";
   return "lightning";
 }
 
@@ -19,6 +20,7 @@ export function stepText(step: ShowStep): string {
   if (step.kind === "launch") return t("show.step_launch", { name: step.label });
   if (step.kind === "windows_layout") return t("show.step_windows", { n: step.label });
   if (step.kind === "media_play") return t("show.step_music");
+  if (step.kind === "skipped") return t("show.step_skipped", { name: step.label });
   return step.label;
 }
 
@@ -156,7 +158,7 @@ export default function ShowCard({ initialState, initialCard = null, onSaved }: 
               onChange={(e) => setCard({ ...card, name: e.target.value })}
             />
             <div className="show-footer-actions">
-              <Button variant="primary" disabled={card.name.trim() === "" || card.steps.length === 0} onClick={() => void save()}>
+              <Button variant="primary" disabled={card.name.trim() === "" || !card.steps.some((s) => s.kind !== "skipped")} onClick={() => void save()}>
                 {t("show.save")}
               </Button>
               <Button variant="secondary" onClick={() => void cancel()}>

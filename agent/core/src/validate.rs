@@ -144,8 +144,19 @@ pub fn validate_actions(file: &ActionsFile) -> Vec<ValidationIssue> {
                 }
                 for (i, w) in windows.iter().enumerate() {
                     let at = format!("{base}/windows/{i}");
-                    if !(1..=260).contains(&chars(&w.exe)) || w.exe.contains(['\\', '/', ':']) {
-                        out.push(issue(format!("{at}/exe"), "exe is the file of a program, without a path, 1..260 characters"));
+                    match &w.aumid {
+                        Some(a) => {
+                            if !crate::show::valid_aumid(a) {
+                                out.push(issue(format!("{at}/aumid"), "aumid is 1..260 characters of A-Z a-z 0-9 . _ ! -"));
+                            }
+                            if !w.exe.is_empty() {
+                                out.push(issue(format!("{at}/exe"), "exe is not allowed together with aumid"));
+                            }
+                        }
+                        None if !(1..=260).contains(&chars(&w.exe)) || w.exe.contains(['\\', '/', ':']) => {
+                            out.push(issue(format!("{at}/exe"), "exe is the file of a program, without a path, 1..260 characters"));
+                        }
+                        None => {}
                     }
                     if w.monitor > 7 {
                         out.push(issue(format!("{at}/monitor"), "monitor is 0..7"));
@@ -228,9 +239,18 @@ pub fn validate_actions(file: &ActionsFile) -> Vec<ValidationIssue> {
                     out.push(issue(format!("{base}/steps"), "the pauses add up to more than 15000 ms"));
                 }
             }
-            Action::Launch { program, args, cwd, .. } => {
-                if !(1..=500).contains(&chars(program)) {
-                    out.push(issue(format!("{base}/program"), "program must be 1..500 characters"));
+            Action::Launch { program, args, cwd, aumid, .. } => {
+                match aumid {
+                    Some(a) => {
+                        if !crate::show::valid_aumid(a) {
+                            out.push(issue(format!("{base}/aumid"), "aumid is 1..260 characters of A-Z a-z 0-9 . _ ! -"));
+                        }
+                        if !program.is_empty() {
+                            out.push(issue(format!("{base}/program"), "program is not allowed together with aumid"));
+                        }
+                    }
+                    None if !(1..=500).contains(&chars(program)) => out.push(issue(format!("{base}/program"), "program must be 1..500 characters")),
+                    None => {}
                 }
                 if let Some(args) = args {
                     if args.len() > 32 {

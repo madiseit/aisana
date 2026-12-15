@@ -562,7 +562,7 @@ export default function LayoutTab() {
   /** The program a button starts, when its action launches one (the `Refresh app icon` item is only for these). */
   const launchProgramOf = (item: ButtonItem): string | null => {
     const a = item.actionId ? actions!.actions[item.actionId] : undefined;
-    return a?.type === "launch" ? a.program : null;
+    return a?.type === "launch" ? (a.program ?? null) : null;
   };
   async function refreshIcon(id: string, program: string) {
     const r = await call("icon_from_program", { path: program }).catch(() => ({ error: "" }));

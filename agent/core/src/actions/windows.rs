@@ -136,6 +136,14 @@ impl ActionRunner for WindowsRunner {
             crate::voice::winops::allow_foreground();
         }
         match action {
+            // T62.F: an app of Microsoft Store is opened by its AUMID; a made-up one is not launched.
+            Action::Launch { aumid: Some(aumid), .. } => {
+                if !crate::show::valid_aumid(aumid) {
+                    return Err("invalid aumid".to_string());
+                }
+                let (program, args) = crate::show::aumid_command(aumid);
+                process::launch(&program, &args, None, false)
+            }
             Action::Launch { program, args, cwd, hidden, .. } => {
                 process::launch(program, args.as_deref().unwrap_or(&[]), cwd.as_deref(), hidden.unwrap_or(false))
             }

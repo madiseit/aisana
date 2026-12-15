@@ -71,7 +71,7 @@ pub fn youtube_url(query: &str) -> String {
 /// `query` (Spotify): its search, then the first result.
 pub fn app_play(runner: &dyn ActionRunner, name: &str, program: &str, query: Option<&str>) -> Result<String, String> {
     if let Some(query) = query {
-        let open = Action::Launch { name: name.to_string(), toggle_var: None, program: crate::installed::explorer(), args: Some(vec![spotify_uri(query)]), cwd: None, hidden: None };
+        let open = Action::Launch { name: name.to_string(), toggle_var: None, program: crate::installed::explorer(), args: Some(vec![spotify_uri(query)]), cwd: None, hidden: None, aumid: None };
         runner.run("voice", &open)?;
         if !runner.media(&Step::FirstSpotify { program: program.to_string() }) {
             return Ok(search_opened());

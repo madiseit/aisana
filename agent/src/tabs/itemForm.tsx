@@ -232,14 +232,14 @@ function ButtonFields({ display, item, pages, inPopup, actions, patch, onChangeA
   const selectedAction = item.actionId !== undefined ? actions.actions[item.actionId] : undefined;
   const doubleAction = item.doubleActionId !== undefined ? actions.actions[item.doubleActionId] : undefined;
   const holdAction = item.holdActionId !== undefined ? actions.actions[item.holdActionId] : undefined;
-  const launchProgram = selectedAction?.type === "launch" ? selectedAction.program : null;
+  const launchProgram = selectedAction?.type === "launch" ? (selectedAction.program ?? null) : null;
   const discord = [selectedAction, doubleAction, holdAction].some(isDiscordAction);
 
   /** Choosing a `launch` action on a button without an icon takes the program's icon (kept until Save). */
   function selectAction(id: string) {
     patch({ actionId: id });
     const chosen = actions.actions[id];
-    if (chosen?.type === "launch" && !item.icon) {
+    if (chosen?.type === "launch" && chosen.program && !item.icon) {
       call("icon_from_program", { path: chosen.program }).then((r) => "icon" in r && patch({ icon: r.icon }), () => {});
     }
   }

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage, type ShowStep } from "@decka/shared";
 import ShowCard from "../src/tabs/ShowCard";
 
 // T63.1: the temporary button and card of "show me once".
@@ -34,5 +34,22 @@ describe("Show me once (More -> Actions)", () => {
     const save = (h: string) => /<button[^>]*>Сохранить<\/button>/.exec(h)?.[0] ?? "";
     expect(save(html)).toContain("disabled");
     expect(save(card("работа"))).not.toContain("disabled");
+  });
+
+  // T62.F: a window that could not be remembered is a line of the card, not a silent gap.
+  it("says which window it could not remember, and cannot save a card of such lines only", () => {
+    const steps = [
+      { kind: "launch" as const, label: "Code" },
+      { kind: "skipped" as const, label: "Calculator" },
+    ];
+    const card = (list: typeof steps) => renderToStaticMarkup(<ShowCard initialCard={{ name: "работа", steps: list }} />);
+    const save = (h: string) => /<button[^>]*>Сохранить<\/button>/.exec(h)?.[0] ?? "";
+    setLanguage("ru");
+    expect(card(steps)).toContain("Не смогла запомнить: Calculator");
+    expect(save(card(steps))).not.toContain("disabled");
+    expect(save(card(steps.slice(1)))).toContain("disabled");
+    setLanguage("en");
+    expect(card(steps)).toContain("Could not remember: Calculator");
+    setLanguage("ru");
   });
 });

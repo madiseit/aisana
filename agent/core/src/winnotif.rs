@@ -111,6 +111,7 @@ pub fn open_action(aumid: &str) -> Option<Action> {
         args: Some(vec![format!("shell:AppsFolder\\{aumid}")]),
         cwd: None,
         hidden: None,
+        aumid: None,
     })
 }
 

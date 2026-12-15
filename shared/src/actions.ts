@@ -10,7 +10,7 @@ interface ActionBase {
 export type Action =
   | (ActionBase & { type: "hotkey"; keys: KeyName[] })                 // 1..5 keys
   | (ActionBase & { type: "media"; op: MediaOp })
-  | (ActionBase & { type: "launch"; program: string; args?: string[]; cwd?: string; hidden?: boolean })
+  | (ActionBase & { type: "launch"; program?: string; aumid?: string; args?: string[]; cwd?: string; hidden?: boolean })  // T62.F: `aumid` (an app of Microsoft Store) instead of `program`
   | (ActionBase & { type: "open_url"; url: string })
   | (ActionBase & { type: "system"; op: SystemOp })
   | (ActionBase & { type: "audio"; op: AudioOp })                                               // M15
@@ -25,7 +25,7 @@ export type Action =
   | (ActionBase & { type: "windows_layout"; windows: WindowSpec[] });                           // M63: puts windows where they were
 
 /** One window of a `windows_layout` (DATA_MODEL.md 21): `rect` = [x, y, w, h] as shares of the work area of the monitor. */
-export interface WindowSpec { exe: string; monitor: number; rect: [number, number, number, number]; state: "normal" | "maximized"; }
+export interface WindowSpec { exe?: string; aumid?: string; monitor: number; rect: [number, number, number, number]; state: "normal" | "maximized"; }
 
 /** `lock`, `sleep`; M17 (DATA_MODEL.md 10.8): the rest. */
 export type SystemOp =

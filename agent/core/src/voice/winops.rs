@@ -38,6 +38,33 @@ pub struct DesktopWindow {
     pub rect: Rect,
     pub maximized: bool,
     pub minimized: bool,
+    /// T62.F: the title of the window (only for the line "could not remember" and the log).
+    pub title: String,
+    /// T62.F: `PKEY_AppUserModel_ID` of the window; read for the windows of apps of Microsoft Store only.
+    pub aumid: Option<String>,
+}
+
+impl DesktopWindow {
+    /// The app this window belongs to: `shell:AppsFolder\<AUMID>` for an app of Store, else the path of its exe.
+    pub fn program(&self) -> String {
+        match &self.aumid {
+            Some(a) => format!("{}{a}", crate::installed::STORE_PREFIX),
+            None => self.exe.clone(),
+        }
+    }
+
+    /// Whether the window is of an app of Microsoft Store whose AUMID could not be told: the shell frame hosts it.
+    pub fn is_unknown_store_window(&self) -> bool {
+        self.aumid.is_none() && (self.exe.is_empty() || self.exe.rsplit(['\\', '/']).next().is_some_and(|f| f.eq_ignore_ascii_case("ApplicationFrameHost.exe")))
+    }
+
+    /// Whether this window is the one of `spec`: the AUMID for an app of Store, else the file of the exe.
+    pub fn matches(&self, spec: &crate::model::WindowSpec) -> bool {
+        match &spec.aumid {
+            Some(a) => self.aumid.as_deref().is_some_and(|mine| mine.eq_ignore_ascii_case(a)),
+            None => !self.exe.is_empty() && crate::show::file_of(&self.exe) == spec.exe.to_lowercase(),
+        }
+    }
 }
 
 /// M63: how long a layout waits for the windows of the programs that were just started.
@@ -51,9 +78,8 @@ pub fn apply_layout(wanted: &[crate::model::WindowSpec]) -> usize {
     loop {
         let windows = desktop_windows();
         left.retain(|spec| {
-            let file = spec.exe.to_lowercase();
             let size = |w: &&DesktopWindow| i64::from(w.rect.width()) * i64::from(w.rect.height());
-            let Some(window) = windows.iter().filter(|w| crate::show::file_of(&w.exe) == file).max_by_key(size) else { return true };
+            let Some(window) = windows.iter().filter(|w| w.matches(spec)).max_by_key(size) else { return true };
             if let Some(target) = crate::show::to_pixels(spec.monitor, spec.rect, &areas) {
                 place_window(window.handle, target, spec.state == crate::model::WindowState::Maximized);
             }
@@ -441,7 +467,11 @@ mod win {
 
     /// M63: the windows of programs: visible, with a title, not a tool window and not one of the shell.
     pub fn desktop_windows() -> Vec<super::DesktopWindow> {
-        app_windows()
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+        // The property store of a window needs COM on this thread; an error means it is set up otherwise already.
+        // SAFETY: balanced below, only when this call initialized it.
+        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let found = app_windows()
             .into_iter()
             .filter_map(|h| {
                 let mut class = [0u16; 64];
@@ -456,9 +486,70 @@ mod win {
                 if shell || style as u32 & WS_EX_TOOLWINDOW.0 != 0 || r.right <= r.left || r.bottom <= r.top {
                     return None;
                 }
-                Some(super::DesktopWindow { handle: h.0 as isize, exe: exe_path(pid)?, rect: rect(r), maximized, minimized })
+                // A suspended app of Store keeps a hidden ("cloaked") window that Windows still calls visible.
+                let mut cloaked = 0u32;
+                // SAFETY: `cloaked` outlives the call and is the size the attribute needs.
+                let _ = unsafe { windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(h, windows::Win32::Graphics::Dwm::DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4) };
+                if cloaked != 0 {
+                    return None;
+                }
+                let exe = exe_path(pid).unwrap_or_default();
+                let lower = exe.to_ascii_lowercase();
+                // Only the windows of packaged apps carry the AUMID that matters: a classic program is found by its exe.
+                let packaged = exe.is_empty() || lower.ends_with("\\applicationframehost.exe") || lower.contains("\\windowsapps\\");
+                // The window says it; a packaged process (the Notepad of Windows 11 owns its window) says it too.
+                let aumid = if packaged { window_aumid(h).or_else(|| process_aumid(pid)) } else { None };
+                let mut title = [0u16; 256];
+                // SAFETY: the buffer lives for the call.
+                let len = unsafe { GetWindowTextW(h, &mut title) };
+                let title = String::from_utf16_lossy(&title[..len.max(0) as usize]);
+                Some(super::DesktopWindow { handle: h.0 as isize, exe, rect: rect(r), maximized, minimized, title, aumid })
             })
-            .collect()
+            .collect();
+        if com {
+            // SAFETY: pairs the successful `CoInitializeEx` above.
+            unsafe { CoUninitialize() };
+        }
+        found
+    }
+
+    /// T62.F: the AUMID of a packaged process (`GetApplicationUserModelId`); `None` for a classic program.
+    fn process_aumid(pid: u32) -> Option<String> {
+        use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+        if pid == 0 {
+            return None;
+        }
+        // SAFETY: the buffer outlives the call and `len` holds its size in characters; the handle is closed here.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buffer = [0u16; 256];
+            let mut len = buffer.len() as u32;
+            let status = GetApplicationUserModelId(process, &mut len, Some(PWSTR(buffer.as_mut_ptr())));
+            let _ = CloseHandle(process);
+            // `len` counts the terminating zero.
+            (status.0 == 0 && len > 1).then(|| String::from_utf16_lossy(&buffer[..(len - 1) as usize])).filter(|s| !s.is_empty())
+        }
+    }
+
+    /// T62.F: `PKEY_AppUserModel_ID` of a window (how the taskbar groups the windows of an app of Store), if it has one.
+    fn window_aumid(h: HWND) -> Option<String> {
+        use windows::Win32::Foundation::PROPERTYKEY;
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
+        use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+        const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 5 };
+        // SAFETY: COM calls on a window handle just listed; the string and the variant are freed here.
+        unsafe {
+            let store: IPropertyStore = SHGetPropertyStoreForWindow(h).ok()?;
+            let mut value = store.GetValue(&PKEY_APP_USER_MODEL_ID).ok()?;
+            let text = PropVariantToStringAlloc(&value).ok().and_then(|p| {
+                let s = p.to_string().ok();
+                CoTaskMemFree(Some(p.0 as *const _));
+                s
+            });
+            let _ = PropVariantClear(&mut value);
+            text.filter(|s| !s.is_empty())
+        }
     }
 
     /// M63: moves a window to `target`; a maximized one is restored first and maximized again on its monitor.
