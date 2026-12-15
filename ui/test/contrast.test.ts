@@ -22,13 +22,10 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     expect(contrast("#e5e5e5", "#0c0c0f")).toBeGreaterThanOrEqual(MIN);
   });
 
-  test("Studio: labels and icons on plain, active orange, light keys, and instrument panels (1.2a)", () => {
+  test("Studio: labels and icons on plain, light keys, and instrument panels (1.2a)", () => {
     for (const end of ["#4a4a50", "#38383d"]) {
       expect(contrast("#f2f2f2", end), `plain icon ${end}`).toBeGreaterThanOrEqual(MIN);
       expect(contrast("#e6e6e6", end), `plain label ${end}`).toBeGreaterThanOrEqual(MIN);
-    }
-    for (const end of ["#ff9a5a", "#ff6a1f"]) {
-      expect(contrast("#1b1b1e", end), `active orange ${end}`).toBeGreaterThanOrEqual(MIN);
     }
     for (const end of ["#e8e4da", "#cfcabd"]) {
       expect(contrast("#1b1b1e", end), `light face ${end}`).toBeGreaterThanOrEqual(MIN);

@@ -69,6 +69,9 @@ export default function Key({ actionId, doubleActionId, holdActionId, onTap, onP
 
   const touchPos = useRef<{ x: number; y: number } | null>(null);
   const resetTimer = useRef<number | null>(null);
+  const minPressTimer = useRef<number | null>(null);
+  const downAtRef = useRef<number>(0);
+  const [depressed, setDepressed] = useState(false);
   const mounted = useRef(true);
   const metrics = useDeckMetrics();
   const side = fixedSide ?? metrics.side;
@@ -134,12 +137,36 @@ export default function Key({ actionId, doubleActionId, holdActionId, onTap, onP
       mounted.current = false;
       gestureRef.current?.dispose();
       if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
+      if (minPressTimer.current !== null) window.clearTimeout(minPressTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    const down = phase === "pressed" || phase === "holding" || phase === "confirming";
+    if (down) {
+      if (minPressTimer.current !== null) {
+        window.clearTimeout(minPressTimer.current);
+        minPressTimer.current = null;
+      }
+      setDepressed(true);
+      return;
+    }
+    if (!depressed) return;
+    const left = Math.max(0, 120 - (Date.now() - downAtRef.current));
+    if (left === 0) {
+      setDepressed(false);
+    } else {
+      minPressTimer.current = window.setTimeout(() => {
+        minPressTimer.current = null;
+        if (mounted.current) setDepressed(false);
+      }, left);
+    }
+  }, [phase, depressed]);
 
   function onDown(e: React.PointerEvent) {
     if (disabled || phaseRef.current === "pending") return;
     if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
+    downAtRef.current = Date.now();
     const box = e.currentTarget.getBoundingClientRect();
     if (box.width > 0 && box.height > 0) {
       const el = e.currentTarget as HTMLElement;
@@ -173,7 +200,7 @@ export default function Key({ actionId, doubleActionId, holdActionId, onTap, onP
     ...(fixedSide !== undefined ? { "--side": `${fixedSide}px` } : {}),
     ...(coloured ? colorVars(color) : {}),
   } as CSSProperties;
-  const classes = ["key", phase, active ? "active" : "", coloured ? "colored" : "", lightFace ? "light-face" : "", disabled ? "disabled" : "", noData ? "no-data" : "", full ? "full" : "", full?.mode === "cover" ? "tile-face" : ""].filter(Boolean).join(" ");
+  const classes = ["key", phase, depressed ? "depressed" : "", active ? "active" : "", coloured ? "colored" : "", lightFace ? "light-face" : "", disabled ? "disabled" : "", noData ? "no-data" : "", full ? "full" : "", full?.mode === "cover" ? "tile-face" : ""].filter(Boolean).join(" ");
   const labelPad = 0.07 * side;
   const keyHeight = stretch ? (metrics.cellH as number) : side;
   const iconPx = Math.round(Math.min(KEY_ICON_SHARE * keyHeight, 0.6 * (stretch ? (metrics.cellW as number) : side)));
