@@ -373,42 +373,7 @@ export default function Media({ item }: { item: MediaItem }) {
                 {cover > 0 &&
                   (media.art ? (
                     <img className="media-art" src={media.art} alt="" style={{ width: cover, height: cover }} draggable={false} />
-                  ) : controlsBelow ? (
-          <>
-            <div className="media-main">
-              {cover > 0 &&
-                (media.art ? (
-                  <img className="media-art" src={media.art} alt="" style={{ width: cover, height: cover }} draggable={false} />
-                ) : (
-                  <div className="media-art media-art-empty" style={{ width: cover, height: cover }}>
-                    <Icon icon="lucide:music" size={Math.round(0.45 * cover)} />
-                  </div>
-                ))}
-              <div className="media-text">
-                <div className="media-title two-lines">{media.title}</div>
-                {media.artist && <div className="media-artist w-m">{media.artist}</div>}
-                {media.album && <div className="media-album w-l">{media.album}</div>}
-                {progress !== null && (
-                  <>
-                    <WavyProgress
-                      progress={progress}
-                      playing={playing}
-                      posText={posText}
-                      totalText={totalText}
-                      durationSec={media.durationSec}
-                      positionSec={position ?? 0}
-                    />
-                    <div className="media-times w-l">
-                      <span>{posText}</span>
-                      <span>{totalText}</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-            {controls}
-          </>
-        ) : (
+                  ) : (
                     <div className="media-art media-art-empty" style={{ width: cover, height: cover }}>
                       <Icon icon="lucide:music" size={Math.round(0.45 * cover)} />
                     </div>

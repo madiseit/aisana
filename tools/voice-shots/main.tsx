@@ -311,6 +311,20 @@ if (scene === "deck" || scene === "settings") {
   } else if (pack === "t654b-studio" || pack === "t654b-studio-land") {
     const land = pack === "t654b-studio-land";
     const micOn = q.get("mic") === "1";
+    if (q.get("lyrics") === "1") {
+      fx.lyrics = {
+        trackKey: "m83-midnight-city",
+        synced: true,
+        offsetMs: 0,
+        lines: [
+          { t: 45_000, text: "Waiting in a car" },
+          { t: 54_000, text: "Waiting for a ride in the dark" },
+          { t: 60_500, text: "The night city grows" },
+          { t: 68_000, text: "Look at the horizon glow" },
+          { t: 75_000, text: "Waiting in a car" },
+        ],
+      };
+    }
     (fx.vars as Record<string, unknown>)["audio.mic_muted"] = micOn;
     (fx.vars as Record<string, unknown>)["user.lights"] = true;
     (fx.media as Record<string, unknown>).art = SAMPLE_ART;
