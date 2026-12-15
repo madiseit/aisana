@@ -1968,6 +1968,7 @@ export const en = {
   "voice.speech_langs_desc": "Up to three. The first one is the main language.",
   "voice.speech_main": "main",
   "voice.speech_weak": "recognised poorly",
+  "voice.speech_kk_commands": "Commands: more accurate (+{size} MB)",
   "voice.speech_grade": "Grade {grade}",
   "voice.speech_ungraded": "not measured",
   "voice.speech_size": "{size} GB",

@@ -13,7 +13,7 @@ use super::download::{extract_archive, Downloader, ManifestEntry};
 use super::failure::{Failure, Reason, Server};
 use super::gpu;
 use super::hardware::{detect_hardware, HardwareInfo};
-use super::supervisor::{SherpaStt, SupState, Supervisor, SupervisorConfig, SHERPA_LANGS};
+use super::supervisor::{SherpaStt, SupState, Supervisor, SupervisorConfig, VoskStt, SHERPA_LANGS};
 use crate::model::GpuLayers;
 
 /// With less memory than this the 4B model is a poor fit: the settings offer the light 2B one (T28.1).
@@ -124,6 +124,8 @@ pub struct VoiceStatus {
     /// T58.1: the chosen languages whose recognition is on the disk, with the bytes "Delete" frees (0: another chosen
     /// language needs the same files).
     pub speech_files: BTreeMap<String, u64>,
+    /// T64.5: the download of the more accurate Kazakh commands (Vosk), from the manifest; `None` when it lists none.
+    pub kk_commands_bytes: Option<u64>,
     /// M51: "Keep phrases to improve recognition" (off by default).
     pub keep_phrases: bool,
     /// T48.3b: the second check of the name by the recognised text.
@@ -399,7 +401,26 @@ fn url_file_name(url: &str) -> String {
 }
 
 fn is_archive(e: &ManifestEntry) -> bool {
-    e.kind == "runtime" || e.id == SHERPA_RUNTIME
+    e.kind == "runtime" || e.kind == "vosk" || e.id == SHERPA_RUNTIME
+}
+
+/// T64.5 (D-57): Vosk for Kazakh commands: its library and its model, both archives, only while `kk` is a language of
+/// speech.
+pub const VOSK_RUNTIME: &str = "vosk-runtime";
+pub const VOSK_MODEL: &str = "vosk-model-kz";
+
+/// The bytes of a folder, all its files.
+fn dir_bytes(dir: &Path) -> u64 {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| match e.metadata() {
+        Ok(m) if m.is_dir() => dir_bytes(&e.path()),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }).sum()
+}
+
+/// The folder of the unpacked Vosk model: the archive holds one folder, named as the model.
+fn vosk_model_dir(unpacked: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(unpacked).ok()?.flatten().map(|e| e.path()).find(|p| p.join("am").is_dir() || p.join("conf").is_dir())
 }
 
 /// T56.3: the files of the recognition of ru and kk: the sherpa-onnx runtime of the wake word (shared with it), the
@@ -727,6 +748,12 @@ impl VoiceService {
         Some([self.entry(SHERPA_RUNTIME)?, self.entry(SHERPA_FILES[0].0)?, self.entry(SHERPA_FILES[1].0)?])
     }
 
+    /// T64.5: the library and the model of Vosk, when Kazakh is a language of speech and the manifest lists them.
+    fn vosk_entries(&self) -> Option<[&ManifestEntry; 2]> {
+        self.speech_langs().iter().any(|l| l == "kk").then_some(())?;
+        Some([self.entry(VOSK_RUNTIME)?, self.entry(VOSK_MODEL)?])
+    }
+
     /// T56.3: the whisper model the languages of speech need; `None` when sherpa-onnx hears them all. English alone
     /// is heard by the small model in both modes (the lighter one by choice); any other language as before M56.
     fn whisper_id(&self) -> Option<&'static str> {
@@ -752,12 +779,13 @@ impl VoiceService {
             files.retain(|e| !e.id.starts_with("whisper-runtime"));
         }
         files.extend(self.sherpa_entries().into_iter().flatten());
+        files.extend(self.vosk_entries().into_iter().flatten());
         files
     }
 
     /// Whether the list of the manifest names everything `files` asks for.
     fn listed(&self) -> bool {
-        let expected = 2 + if self.whisper_id().is_some() { 2 } else { 0 } + if self.sherpa_entries().is_some() { 3 } else { 0 };
+        let expected = 2 + if self.whisper_id().is_some() { 2 } else { 0 } + if self.sherpa_entries().is_some() { 3 } else { 0 } + if self.vosk_entries().is_some() { 2 } else { 0 };
         self.files().len() == expected
     }
     /// T54.1: the mode `commands`: the model is neither downloaded nor started (a downloaded one stays on the disk).
@@ -891,6 +919,7 @@ impl VoiceService {
             }),
             None => None,
         };
+        let vosk = self.vosk_config();
         let ngl = self.gpu_layers(&llama_model, mmproj.as_deref(), whisper_gpu);
         Some(SupervisorConfig {
             llama_exe,
@@ -904,7 +933,22 @@ impl VoiceService {
             commands_only: self.commands_only(),
             no_card: self.hardware().integrated(),
             sherpa,
+            vosk,
         })
+    }
+
+    /// T64.5: what the worker of Vosk starts with, when Kazakh is a language of speech and its files are all there. The
+    /// grammar is written beside them from the table of Kazakh phrases (the same text the matcher reads).
+    fn vosk_config(&self) -> Option<VoskStt> {
+        let [runtime, model] = self.vosk_entries().filter(|v| v.iter().all(|e| is_present(&self.inner.root, e)))?;
+        let root = &self.inner.root;
+        let grammar = root.join("vosk").join("grammar.json");
+        let text = crate::voice::vosk_engine::grammar_json(&crate::voice::kk_grammar::phrases(crate::voice::host::table_text("kk")));
+        if std::fs::read_to_string(&grammar).ok().as_deref() != Some(text.as_str()) {
+            std::fs::create_dir_all(grammar.parent()?).ok()?;
+            std::fs::write(&grammar, &text).ok()?;
+        }
+        Some(VoskStt { exe: std::env::current_exe().ok()?, library: find_file(&target_of(root, runtime), "libvosk.dll")?, model: vosk_model_dir(&target_of(root, model))?, grammar })
     }
     /// `-ngl` for this model on this card: what was remembered after a failed start, else the share that fits (T28.1).
     /// M49: built-in graphics gets nothing, the model runs on the processor.
@@ -1143,6 +1187,7 @@ impl VoiceService {
             hotkey_hold: st.settings.hotkey_hold,
             speech_langs: st.settings.speech_langs.clone(),
             speech_files,
+            kk_commands_bytes: self.vosk_download_bytes(),
             keep_phrases: st.settings.keep_phrases,
             name_check: st.settings.name_check,
             state,
@@ -1249,7 +1294,7 @@ impl VoiceService {
 
     /// The languages of speech whose recognition `missing` is, when it is nothing but recognition of speech.
     fn langs_of(&self, missing: &[&ManifestEntry]) -> Vec<String> {
-        let sherpa_file = |e: &ManifestEntry| e.id == SHERPA_RUNTIME || e.kind == "stt-sherpa";
+        let sherpa_file = |e: &ManifestEntry| e.id == SHERPA_RUNTIME || e.kind == "stt-sherpa" || e.kind == "vosk";
         let whisper_file = |e: &ManifestEntry| e.kind == "stt" || e.id.starts_with("whisper-runtime");
         if missing.is_empty() || !missing.iter().all(|e| sherpa_file(e) || whisper_file(e)) {
             return Vec::new();
@@ -1355,6 +1400,17 @@ impl VoiceService {
             .collect()
     }
 
+    /// T64.5: what "Commands: more accurate" of Kazakh downloads: the library and the model of the manifest.
+    fn vosk_download_bytes(&self) -> Option<u64> {
+        Some(self.entry(VOSK_RUNTIME)?.size + self.entry(VOSK_MODEL)?.size)
+    }
+
+    /// T64.5: the unpacked model of Vosk, when `lang` is Kazakh and it is on the disk.
+    fn vosk_model_folder(&self, lang: &str) -> Option<PathBuf> {
+        (lang == "kk").then_some(())?;
+        Some(target_of(&self.inner.root, self.entry(VOSK_MODEL)?)).filter(|p| p.is_dir())
+    }
+
     /// T58.1 (`speechFiles`): every chosen language whose recognition is on the disk, with the bytes deleting it frees;
     /// 0: another chosen language needs the same files.
     fn speech_files(&self) -> BTreeMap<String, u64> {
@@ -1363,7 +1419,7 @@ impl VoiceService {
             .into_iter()
             .filter(|l| self.speech_downloaded(l))
             .map(|l| {
-                let bytes = self.speech_files_of(&l).into_iter().map(size).sum();
+                let bytes: u64 = self.speech_files_of(&l).into_iter().map(size).sum::<u64>() + self.vosk_model_folder(&l).map_or(0, |d| dir_bytes(&d));
                 (l, bytes)
             })
             .collect()
@@ -1382,7 +1438,25 @@ impl VoiceService {
             return Err("The recognition is loading".into());
         }
         let files: Vec<PathBuf> = self.speech_files_of(lang).into_iter().map(|e| target_of(&self.inner.root, e)).collect();
-        if !files.is_empty() {
+        // T64.5: the model of Vosk is Kazakh's alone; its library is small and stays, as the other runtimes do.
+        let vosk_model = self.vosk_model_folder(lang);
+        if let Some(dir) = vosk_model.as_ref() {
+            self.inner.supervisor.stop_speech().await;
+            let mut gone = false;
+            for _ in 0..10 {
+                if !dir.exists() || std::fs::remove_dir_all(dir).is_ok() {
+                    gone = true;
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            if !gone {
+                self.configure_supervisor();
+                self.emit();
+                return Err(format!("{} is in use", dir.display()));
+            }
+        }
+        if !files.is_empty() || vosk_model.is_some() {
             self.inner.supervisor.stop_speech().await;
             for f in &files {
                 let mut gone = false;
@@ -1951,8 +2025,14 @@ mod tests {
             "llama-runtime" => Some("llama-server.exe"),
             "whisper-runtime" => Some("whisper-server.exe"),
             "wake-runtime" => Some("sherpa-onnx-c-api.dll"),
+            "vosk-runtime" => Some("libvosk.dll"),
             _ => None,
         };
+        if id == VOSK_MODEL {
+            // The archive holds one folder, named as the model, with the model inside.
+            std::fs::create_dir_all(target.join("vosk-model-small-kz-0.42").join("am")).unwrap();
+            return;
+        }
         if let Some(program) = program {
             std::fs::create_dir_all(&target).unwrap();
             std::fs::write(target.join(program), b"x").unwrap();
@@ -2042,6 +2122,44 @@ mod tests {
         assert_eq!(speaks(&svc, &["de"]), ["whisper-runtime", "stt"], "the larger model in `ai`, as before");
         assert_eq!(speaks(&svc, &["en", "de", "ru"]), [&["whisper-runtime", "stt"][..], &kkru].concat());
         assert!(svc.listed());
+    }
+
+    /// T64.5 (D-57): the library and the model of Vosk belong to Kazakh alone: without `kk` among the languages they are
+    /// neither downloaded nor handed to the supervisor, even when they are on the disk, so Vosk is never loaded.
+    #[tokio::test]
+    async fn vosk_is_there_only_for_kazakh() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manifest = manifest_m56();
+        manifest.push(entry(VOSK_RUNTIME, "vosk", "http://127.0.0.1:1/vosk.zip", b"v"));
+        manifest.push(entry(VOSK_MODEL, "vosk", "http://127.0.0.1:1/kz.zip", b"kz"));
+        let (svc, _) = service_of(dir.path(), hw(None, 16.0), Arc::new(Kept::default()), manifest);
+        svc.inner.state.lock().unwrap().settings.mode = Some(VoiceMode::Commands);
+        let vosk = [VOSK_RUNTIME, VOSK_MODEL];
+        for langs in [&["ru"][..], &["en"], &["ru", "en"]] {
+            assert!(!speaks(&svc, langs).iter().any(|id| vosk.contains(&id.as_str())), "{langs:?}");
+        }
+        for langs in [&["kk"][..], &["kk", "ru"], &["ru", "en", "kk"]] {
+            let files = speaks(&svc, langs);
+            assert_eq!(files[files.len() - 2..], vosk, "{langs:?}");
+            assert!(svc.listed());
+        }
+        // Everything on the disk, Kazakh chosen: Vosk is configured, with its grammar of the table of phrases.
+        speaks(&svc, &["kk", "ru"]);
+        for id in svc.files().iter().map(|e| e.id.clone()).collect::<Vec<_>>() {
+            put(&svc, &id);
+        }
+        let cfg = svc.supervisor_config().expect("ready");
+        let vosk_cfg = cfg.vosk.expect("Kazakh is chosen");
+        assert!(vosk_cfg.library.ends_with("libvosk.dll") && vosk_cfg.model.ends_with("vosk-model-small-kz-0.42"));
+        let grammar = std::fs::read_to_string(&vosk_cfg.grammar).unwrap();
+        assert!(grammar.contains("музыканы қос") && grammar.ends_with(r#""[unk]"]"#));
+        // Kazakh is let go: the files stay, but nothing of Vosk is handed on.
+        speaks(&svc, &["ru"]);
+        assert!(svc.supervisor_config().expect("ru works").vosk.is_none());
+        // The files of Vosk missing: no Vosk, no failure.
+        speaks(&svc, &["kk"]);
+        std::fs::remove_dir_all(target_of(&svc.inner.root, svc.entry(VOSK_MODEL).unwrap())).unwrap();
+        assert!(svc.supervisor_config().is_some_and(|c| c.vosk.is_none()));
     }
 
     /// M56: a PC that had voice control keeps it while the recognition of its language is not downloaded yet; once

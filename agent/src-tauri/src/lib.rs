@@ -51,6 +51,10 @@ pub fn run() {
     if let Some(stt) = decka_core::voice::stt_engine::WorkerArgs::parse(&args) {
         std::process::exit(decka_core::voice::stt_engine::run_worker(&stt));
     }
+    // T64.5: and the Kazakh commands of Vosk.
+    if let Some(vosk) = decka_core::voice::vosk_engine::WorkerArgs::parse(&args) {
+        std::process::exit(decka_core::voice::vosk_engine::run_worker(&vosk));
+    }
     decka_core::logging::init_file_logging(&decka_core::paths::config_dir(None));
 
     let mut builder = tauri::Builder::default();
