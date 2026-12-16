@@ -14,6 +14,13 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 ### Changed
 - Translation of dictation is switched on only by a double Shift. The voice phrase "stop translating" is removed in all 11 languages; "translate into …" still changes the language.
 - A saved Material look becomes Moon on its own.
+- The island is calmer: the "Listening…" capsule is smaller and has no wave, and an error has no red stripe.
+
+### Fixed
+- The Moon look can be saved.
+- Kazakh: loudness and brightness can be set with a number said aloud; a Kazakh command is answered in Kazakh, with a short sound instead of a Russian voice.
+- The chosen interface language no longer switches back after another setting is changed.
+- In Russian Aisana speaks of herself in the feminine.
 
 ## 0.91.0 — 2026-12-15
 
