@@ -1312,6 +1312,16 @@ impl Supervisor {
         self.among(pcm, main, others, prompt, command, true).await
     }
 
+    /// T67.2: a quick first hearing of a phrase that may still go on: the first recognition alone, without the cascade,
+    /// Vosk or a prompt. `(text, language)`; `None` when it did not answer.
+    pub async fn hear_first(&self, pcm: &[u8], main: &str, others: &[String]) -> Option<(String, String)> {
+        let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
+        let first = all.iter().find(|l| self.sherpa_for(l)).copied();
+        let text = self.transcribe_prompted(pcm, first.unwrap_or(main), None).await.ok()?;
+        let language = first.and_then(|_| sherpa_language(&text, &all)).unwrap_or(main);
+        Some((text, language.to_string()))
+    }
+
     /// T64.5: whether Vosk is to hear this phrase too: a command, Kazakh among the languages, its files configured.
     fn vosk_for(&self, commands: bool, all: &[&str]) -> bool {
         commands && all.contains(&"kk") && self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.vosk.is_some())

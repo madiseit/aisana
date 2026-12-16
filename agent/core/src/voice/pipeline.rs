@@ -1334,6 +1334,11 @@ pub trait Ports: Send + Sync + 'static {
     }
     /// 16 kHz mono PCM16 -> text.
     fn transcribe(&self, pcm: Vec<u8>) -> BoxFut<Result<String, String>>;
+    /// T67.2: whether the recording so far (16 kHz mono PCM16) is already a whole command of the phrase tables, so it
+    /// may end after a short pause (default: never). Nothing of the request may change by asking.
+    fn quick_command(&self, _pcm: Vec<u8>) -> BoxFut<bool> {
+        Box::pin(async { false })
+    }
     /// The AI path; `None` = no usable answer.
     fn ask_llm(&self, text: String, ctx: Context) -> BoxFut<Option<(RawCall, Option<String>)>>;
     /// Why the model cannot answer at all, after `ask_llm` gave nothing (default: it can).
@@ -1366,6 +1371,17 @@ struct Shared {
     speech_ms: Option<u32>,
     /// T43.3: takes the start signal out of the beginning of a recording that comes from a phone.
     signal: Option<super::startsound::Cleaner>,
+    early: Early,
+}
+
+/// T67.2: the early end of a recording. A pause is told apart from the one before by the speech heard up to it.
+#[derive(Default)]
+struct Early {
+    /// The pause a hearing was started for.
+    probed: Option<u32>,
+    probing: bool,
+    /// The pause after which the recording is a whole command.
+    whole: Option<u32>,
 }
 
 /// T32.H.3: the end of a phone recording of which nothing but zeros (or less than one chunk of 100 ms) arrived: the
@@ -1410,7 +1426,7 @@ impl Driver {
     }
 
     pub fn with_confirm_timeout(handle: tokio::runtime::Handle, ports: Arc<dyn Ports>, confirm_ms: u64) -> Driver {
-        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None })), handle, t0: std::time::Instant::now(), confirm_ms }
+        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None, early: Early::default() })), handle, t0: std::time::Instant::now(), confirm_ms }
     }
 
     pub fn state(&self) -> State {
@@ -1423,6 +1439,42 @@ impl Driver {
         if sh.state.is_hearing() {
             sh.speech_ms = Some(ms);
         }
+    }
+
+    /// T67.2: the verdict about the chunk that was just pushed. While the PC listens for a command, the first moment of a
+    /// pause has the recording heard in the background, and a pause after a whole command ends it early.
+    pub fn smart_end(&self, verdict: super::endpoint::Verdict, decision: &super::endpoint::Decision) -> super::endpoint::Verdict {
+        use super::endpoint::{Verdict, EARLY_END_SILENCE_MS, MIN_SPEECH_MS, PROBE_SILENCE_MS};
+        if verdict != Verdict::Continue || decision.speech_ms < MIN_SPEECH_MS || decision.silence_ms < PROBE_SILENCE_MS || self.ports.dictating() {
+            return verdict;
+        }
+        let pause = decision.speech_ms;
+        let pcm = {
+            let mut sh = self.shared.lock().unwrap();
+            if sh.state.phase != Phase::Listening || sh.state.source != Some(Source::Pc) {
+                return verdict;
+            }
+            if sh.early.whole == Some(pause) && decision.silence_ms >= EARLY_END_SILENCE_MS {
+                return Verdict::End;
+            }
+            if sh.early.probing || sh.early.probed == Some(pause) {
+                return verdict;
+            }
+            sh.early.probing = true;
+            sh.early.probed = Some(pause);
+            sh.audio.clone()
+        };
+        let me = self.clone();
+        let id = self.state().id;
+        self.handle.spawn(async move {
+            let whole = me.ports.quick_command(pcm).await;
+            let mut sh = me.shared.lock().unwrap();
+            if sh.state.id == id && sh.early.probed == Some(pause) {
+                sh.early.probing = false;
+                sh.early.whole = whole.then_some(pause);
+            }
+        });
+        verdict
     }
 
     pub fn push_audio(&self, pcm: &[u8]) {
@@ -1497,6 +1549,7 @@ impl Driver {
                 sh.audio.clear();
                 sh.speech_ms = None;
                 sh.signal = None;
+                sh.early = Early::default();
             }
             let pcm = if effects.contains(&Effect::Transcribe) { std::mem::take(&mut sh.audio) } else { Vec::new() };
             sh.state = next;
@@ -2891,6 +2944,67 @@ mod tests {
         fn publish(&self, info: VoiceInfo) {
             self.published.lock().unwrap().push(info);
         }
+    }
+
+    /// T67.2: the chunk (100 ms) at which a recording of these levels ends, when the hearing of it so far says `whole`.
+    async fn ends_at(whole: bool, chunks: &[f32]) -> Option<usize> {
+        use crate::voice::endpoint::{Endpointer, Verdict};
+        struct Probe(bool);
+        impl Ports for Probe {
+            fn env(&self) -> (Arc<Table>, Context) {
+                (Arc::new(table()), ctx())
+            }
+            fn transcribe(&self, _: Vec<u8>) -> BoxFut<Result<String, String>> {
+                Box::pin(async { Ok(String::new()) })
+            }
+            fn ask_llm(&self, _: String, _: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
+                Box::pin(async { None })
+            }
+            fn execute(&self, _: ToolCall) -> BoxFut<Result<String, String>> {
+                Box::pin(async { Ok(String::new()) })
+            }
+            fn quick_command(&self, _: Vec<u8>) -> BoxFut<bool> {
+                let whole = self.0;
+                Box::pin(async move { whole })
+            }
+            fn capture(&self, _: bool) {}
+            fn publish(&self, _: VoiceInfo) {}
+        }
+        let d = Driver::new(tokio::runtime::Handle::current(), Arc::new(Probe(whole)));
+        d.handle_event(Event::Start { id: "0011223344556677".into(), source: Source::Pc });
+        let mut endpoint = Endpointer::new();
+        for (i, rms) in chunks.iter().enumerate() {
+            let verdict = endpoint.feed(*rms);
+            let decision = endpoint.last();
+            d.note_speech(decision.speech_ms);
+            d.push_audio(&[1u8; 3200]);
+            if d.smart_end(verdict, &decision) == Verdict::End {
+                return Some(i + 1);
+            }
+            // The hearing of a real recording has the 100 ms until the next chunk.
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        None
+    }
+
+    fn levels(parts: &[(f32, usize)]) -> Vec<f32> {
+        parts.iter().flat_map(|(level, n)| std::iter::repeat_n(*level, *n)).collect()
+    }
+
+    #[tokio::test]
+    async fn a_whole_command_ends_at_least_1200_ms_sooner() {
+        let said = levels(&[(0.002, 3), (0.1, 6), (0.002, 30)]);
+        let early = ends_at(true, &said).await.unwrap();
+        let usual = ends_at(false, &said).await.unwrap();
+        assert_eq!(usual, 3 + 6 + 20);
+        assert!((usual - early) * 100 >= 1_200, "ended at chunk {early}, usually {usual}");
+        assert!(early >= 3 + 6 + 5, "not before half a second of silence: {early}");
+    }
+
+    #[tokio::test]
+    async fn a_long_phrase_with_a_pause_in_the_middle_is_not_cut() {
+        let said = levels(&[(0.002, 3), (0.1, 15), (0.002, 12), (0.1, 15), (0.002, 30)]);
+        assert_eq!(ends_at(false, &said).await, Some(3 + 15 + 12 + 15 + 20));
     }
 
     async fn settle(f: &Fake, want: &str) {

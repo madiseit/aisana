@@ -2684,6 +2684,22 @@ impl Ports for Inner {
         self.dictation_request.load(Ordering::SeqCst) || dictation_waiting(*self.dictate_until.lock().unwrap(), Instant::now())
     }
 
+    fn quick_command(&self, pcm: Vec<u8>) -> BoxFut<bool> {
+        let sup = self.service.supervisor().clone();
+        if !sup.is_up(Server::Stt) {
+            return Box::pin(async { false });
+        }
+        let (main, others) = self.speech_langs();
+        let tables: Vec<(String, Arc<Table>)> = std::iter::once(&main).chain(&others).map(|l| (l.clone(), self.table(l))).collect();
+        let (actions, layout, installed) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone());
+        Box::pin(async move {
+            let Some((text, language)) = sup.hear_first(&pcm, &main, &others).await else { return false };
+            let heard = super::transcript::collapse_command(&text);
+            let Some((lang, table)) = tables.iter().find(|t| t.0 == language) else { return false };
+            super::safety::ends_early(&heard, table, &build_context(lang, &actions, &layout, &installed))
+        })
+    }
+
     fn transcribe(&self, pcm: Vec<u8>) -> BoxFut<Result<String, String>> {
         let (sup, driver) = (self.service.supervisor().clone(), self.driver().clone());
         // M51 (DATA_MODEL.md 12.4b): the languages of speech; a dictation is in the main one.
@@ -3401,7 +3417,8 @@ impl Ports for Inner {
                                 send_wave(move || driver.state(), pill_self.clone(), cmd, info.id.clone());
                             }
                         }
-                        let event = match fed.verdict {
+                        // T67.2: a whole command does not wait for the long pause.
+                        let event = match feed.smart_end(fed.verdict, &fed.decision) {
                             Verdict::Continue => return,
                             Verdict::End => Event::AudioEnd,
                             Verdict::NoSpeech => Event::NoSpeech,

@@ -147,6 +147,30 @@ pub fn unworded(call: &ToolCall, phrase: &str) -> bool {
     })
 }
 
+/// T67.2: whether what was heard so far is already a whole command of the tables, so the phrase may end after a short
+/// pause: no question, a hit that can be done here, and nothing a further word could belong to (a template without a
+/// slot, or the full name of a program of this PC).
+pub fn ends_early(heard: &str, table: &Table, ctx: &Context) -> bool {
+    use super::matcher::Match;
+    use super::tools::{validate, RawCall, Resolved};
+    if is_question(heard, table) || table.negated(heard, &[]) {
+        return false;
+    }
+    let Match::Hit(intent) = table.matches(heard) else { return false };
+    let name = intent.args.get("name").and_then(|n| n.as_str()).map(tokens);
+    let Resolved::Ready(v) = validate(&RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) }, ctx) else { return false };
+    if dangerous(&v.call, ctx) && one_word(heard, table) {
+        return false;
+    }
+    match &v.call {
+        ToolCall::OpenApp { name: app, .. } | ToolCall::SwitchApp { name: app, .. } | ToolCall::CloseApp { name: app, .. } => name.is_some_and(|said| said == tokens(app)),
+        _ => {
+            let bare = table.without_fillers(heard);
+            table.is_written(bare.as_deref().unwrap_or(heard))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +209,17 @@ mod tests {
         }
         for (lang, phrase) in [("ru", "громче"), ("ru", "не закрывай окно"), ("ru", "какао"), ("ru", "Что-то слишком громко"), ("en", "close chrome"), ("en", "show me how"), ("kk", "дыбысты қаттырақ"), ("de", "leiser")] {
             assert!(!is_question(phrase, &table(lang)), "{lang}: {phrase}");
+        }
+    }
+
+    #[test]
+    fn only_a_whole_command_of_the_tables_may_end_a_phrase_early() {
+        for (lang, phrase) in [("ru", "громче"), ("ru", "Айсана, громче."), ("en", "open calculator"), ("kk", "дыбысты азайт")] {
+            assert!(ends_early(phrase, &table(lang), &eval_context(lang)), "{lang}: {phrase}");
+        }
+        // A question, the beginning of a command, a free text that may go on, talk.
+        for (lang, phrase) in [("ru", "громче?"), ("ru", "сколько времени"), ("ru", "открой"), ("ru", "найди рецепт"), ("ru", "напомни через 5 минут позвонить"), ("ru", "я вчера ходил в кино"), ("en", "open calc"), ("en", "Close.")] {
+            assert!(!ends_early(phrase, &table(lang), &eval_context(lang)), "{lang}: {phrase}");
         }
     }
 

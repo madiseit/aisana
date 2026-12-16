@@ -30,6 +30,10 @@ pub const END_RATIO: f32 = 0.25;
 pub const MIN_SPEECH_MS: u32 = 300;
 /// This much silence in a row after speech ends the phrase.
 pub const END_SILENCE_MS: u32 = 2000;
+/// T67.2: after this much silence the recording so far is heard once, to see whether it is a whole command already.
+pub const PROBE_SILENCE_MS: u32 = 200;
+/// T67.2: a whole command of the phrase tables ends after this much silence; anything else waits `END_SILENCE_MS`.
+pub const EARLY_END_SILENCE_MS: u32 = 500;
 /// No speech by then: nothing was said.
 pub const NO_SPEECH_MS: u32 = 5000;
 /// A recording is never longer.

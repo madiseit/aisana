@@ -23,7 +23,7 @@ use decka_core::voice::piper_host::{Dirs, Piper, ReplySettings};
 use decka_core::voice::pipeline::{BoxFut, Driver, Event, Ports, Source, VoiceInfo};
 use decka_core::voice::tools::{Context, RawCall, ToolCall};
 use decka_core::voice::transcript::collapse_command;
-use decka_core::voice::{ask, assist, calc, endpoint::Verdict, llm};
+use decka_core::voice::{ask, assist, calc, endpoint::Verdict, llm, safety};
 use serde_json::{json, Value};
 
 /// A 16-bit WAV of any rate as 16 kHz mono samples.
@@ -129,6 +129,17 @@ impl Ports for Bench {
         })
     }
 
+    fn quick_command(&self, pcm: Vec<u8>) -> BoxFut<bool> {
+        let sup = self.service.supervisor().clone();
+        let (tables, contexts) = (self.tables.clone(), self.contexts.clone());
+        Box::pin(async move {
+            let langs: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
+            let Some((text, language)) = sup.hear_first(&pcm, &langs[0], &langs[1..]).await else { return false };
+            let heard = collapse_command(&text);
+            tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&heard, &t.1, &c.1))
+        })
+    }
+
     fn ask_llm(&self, text: String, ctx: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
         let (sup, lang) = (self.service.supervisor().clone(), self.spoken.lock().unwrap().clone());
         self.marks.lock().unwrap().model = true;
@@ -188,7 +199,7 @@ impl Ports for Bench {
                 for fed in capture.feed(frame) {
                     driver.note_speech(fed.decision.speech_ms);
                     driver.push_audio(&fed.pcm);
-                    let event = match fed.verdict {
+                    let event = match driver.smart_end(fed.verdict, &fed.decision) {
                         Verdict::Continue => continue,
                         Verdict::End => Event::AudioEnd,
                         Verdict::NoSpeech => Event::NoSpeech,

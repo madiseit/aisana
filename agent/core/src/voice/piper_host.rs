@@ -177,7 +177,8 @@ pub struct Piper {
     settings: Settings,
     /// The executable that runs as the worker: this one.
     worker_exe: PathBuf,
-    worker: Mutex<Option<Worker>>,
+    /// The loaded voices, the one used last at the end.
+    workers: Mutex<Vec<Worker>>,
     ids: AtomicU64,
     /// The voice being downloaded and how far it is.
     download: Mutex<Option<(String, u8)>>,
@@ -186,7 +187,7 @@ pub struct Piper {
 impl Piper {
     pub fn new(dirs: Dirs, manifest: Vec<ManifestEntry>, downloader: Downloader, settings: Settings) -> Piper {
         let worker_exe = std::env::current_exe().unwrap_or_else(|_| "decka-agent.exe".into());
-        Piper { dirs, manifest, downloader, settings, worker_exe, worker: Mutex::new(None), ids: AtomicU64::new(0), download: Mutex::new(None) }
+        Piper { dirs, manifest, downloader, settings, worker_exe, workers: Mutex::new(Vec::new()), ids: AtomicU64::new(0), download: Mutex::new(None) }
     }
 
     pub fn voices(&self) -> Vec<Voice> {
@@ -324,21 +325,20 @@ impl Piper {
         let Some(id) = self.voice_for(lang) else { return };
         let me = self.clone();
         std::thread::spawn(move || {
-            let Ok(mut slot) = me.worker.try_lock() else { return };
-            if slot.as_mut().is_some_and(|w| w.voice == id && matches!(w.child.try_wait(), Ok(None))) {
-                return;
-            }
-            let loaded = std::fs::read_to_string(me.dirs.voice(&id).join(CONFIG)).map_err(|e| e.to_string()).and_then(|j| parse_config(&j)).and_then(|c| me.spawn(&id, &c));
-            match loaded {
-                Ok(worker) => *slot = Some(worker),
-                Err(why) => tracing::warn!("neural voice: {why}"),
+            let Ok(mut loaded) = me.workers.try_lock() else { return };
+            let ready = last_used(&mut loaded, &id, running, || {
+                let json = std::fs::read_to_string(me.dirs.voice(&id).join(CONFIG)).map_err(|e| e.to_string())?;
+                me.spawn(&id, &parse_config(&json)?)
+            });
+            if let Err(why) = ready {
+                tracing::warn!("neural voice: {why}");
             }
         });
     }
 
-    /// Ends the worker (its memory is free at once).
+    /// Ends the workers (their memory is free at once).
     pub fn unload(&self) {
-        *self.worker.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.workers.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// Reads `text` with the voice `id` and returns when it has been heard or `alive` says no. `on_sentence` is told each
@@ -357,20 +357,14 @@ impl Piper {
         }
         let config = parse_config(&std::fs::read_to_string(self.dirs.voice(id).join(CONFIG)).map_err(|e| silent(e.to_string()))?).map_err(silent)?;
         let espeak = self.espeak_exe().ok_or_else(|| silent("espeak-ng is not there".into()))?;
-        let mut slot = self.worker.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.as_mut().is_some_and(|w| w.voice != id || !matches!(w.child.try_wait(), Ok(None))) {
-            *slot = None;
-        }
-        if slot.is_none() {
-            *slot = Some(self.spawn(id, &config).map_err(silent)?);
-        }
-        let worker = slot.as_mut().expect("just started");
+        let mut loaded = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+        let worker = last_used(&mut loaded, id, running, || self.spawn(id, &config)).map_err(silent)?;
         // Lines of an earlier reading are of no interest.
         while worker.lines.try_recv().is_ok() {}
         let reading = self.ids.fetch_add(1, Ordering::SeqCst) + 1;
         let done = drive(worker, reading, &config, &espeak, &all, &owners, speed, alive, on_sentence);
         if done.is_err() {
-            *slot = None;
+            loaded.pop();
         }
         done
     }
@@ -385,6 +379,40 @@ impl Piper {
         };
         spawn_worker(&self.worker_exe, id, &files)
     }
+}
+
+/// T67.2: how many voices stay loaded. An answer in the other language of the speaker does not wait for a load.
+const KEPT_VOICES: usize = 2;
+
+trait Loaded {
+    fn voice(&self) -> &str;
+}
+
+impl Loaded for Worker {
+    fn voice(&self) -> &str {
+        &self.voice
+    }
+}
+
+fn running(worker: &mut Worker) -> bool {
+    matches!(worker.child.try_wait(), Ok(None))
+}
+
+/// The loaded voice `id`, moved to the end of `loaded` as the one used last; loaded now when it is not there or has
+/// died. Over `KEPT_VOICES` the one not used for the longest goes.
+fn last_used<'a, W: Loaded>(loaded: &'a mut Vec<W>, id: &str, alive: impl Fn(&mut W) -> bool, load: impl FnOnce() -> Result<W, String>) -> Result<&'a mut W, String> {
+    loaded.retain_mut(|w| alive(w));
+    let worker = match loaded.iter().position(|w| w.voice() == id) {
+        Some(at) => loaded.remove(at),
+        None => {
+            if loaded.len() >= KEPT_VOICES {
+                loaded.remove(0);
+            }
+            load()?
+        }
+    };
+    loaded.push(worker);
+    Ok(loaded.last_mut().expect("just pushed"))
 }
 
 /// What is told when a sentence begins to sound: its words, the piece of the text it is of, the length of its sound.
@@ -672,6 +700,37 @@ mod tests {
         piper.remove(&id).unwrap();
         assert!(!piper.installed(&id));
         assert!(piper.remove("../x").is_err());
+    }
+
+    /// T67.2: a change of the language of the answer loads nothing, as long as two voices are enough.
+    #[test]
+    fn the_two_voices_used_last_stay_loaded() {
+        struct Fake(String);
+        impl Loaded for Fake {
+            fn voice(&self) -> &str {
+                &self.0
+            }
+        }
+        let mut loaded: Vec<Fake> = Vec::new();
+        let mut loads = Vec::new();
+        for id in ["ru", "en", "ru", "en", "ru", "de", "ru", "en"] {
+            let got = last_used(&mut loaded, id, |_| true, || {
+                loads.push(id);
+                Ok(Fake(id.to_string()))
+            })
+            .unwrap();
+            assert_eq!(got.0, id);
+            assert!(loaded.len() <= KEPT_VOICES);
+        }
+        assert_eq!(loads, ["ru", "en", "de", "en"], "the third voice takes the place of the one unused the longest");
+        // A voice whose process has died is loaded again.
+        let mut again = false;
+        last_used(&mut loaded, "en", |w| w.0 != "en", || {
+            again = true;
+            Ok(Fake("en".to_string()))
+        })
+        .unwrap();
+        assert!(again);
     }
 
     /// A stand-in for the worker: PowerShell that answers as the worker does and writes down what it was told.
