@@ -4,6 +4,8 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.92.0 — 2026-12-15
+
 ### Added
 - **Kazakh commands are more exact.** With Kazakh among the speech languages, commands are recognised by a small extra model (+75 MB, downloaded only when you pick Kazakh), and only phrases from the command table are accepted, so ordinary talk is not taken for a command.
 - **New phone looks.** The Studio look is finished (the key stays pressed, a lamp and the icon turn orange, the song text shines orange in the player). **Moon** replaces Material: dark opaque keys. A new **Glass**: glassy keys with a highlight, the player without a card, a white circle on pause.
