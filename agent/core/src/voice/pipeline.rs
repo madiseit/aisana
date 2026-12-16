@@ -470,6 +470,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::FollowEnd => "FollowEnd",
         Event::AudioEnd => "AudioEnd",
         Event::NoAudio => "NoAudio",
+        Event::TooShort => "TooShort",
         Event::Cancel => "Cancel",
         Event::ModelLoading => "ModelLoading",
         Event::ModelReady => "ModelReady",
@@ -527,6 +528,8 @@ pub enum Event {
     NoSpeech,
     /// T32.H.3: a phone recording ended without any sound.
     NoAudio,
+    /// T67.3b: a recording of the PC ended with less speech than a phrase has.
+    TooShort,
     /// The state has not changed for 30 s (the watchdog).
     Watchdog,
     /// The model's answer: a tool call (with its short text) or nothing usable.
@@ -1058,6 +1061,8 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             next.heard = None;
             (next, vec![Effect::StopCapture])
         }
+        // T67.3b: a click or a cough, not a phrase: nothing is recognised and nothing is said.
+        (Phase::Listening, Event::TooShort) => (State::idle(), vec![Effect::StopCapture]),
         (Phase::Listening, Event::NoAudio) => {
             let (mut next, _) = finish_key(s, Phase::Failed(msg::NO_AUDIO.into()), ReplyKey::plain(key::NO_AUDIO));
             next.heard = None;
@@ -1102,6 +1107,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             }
             if text.is_empty() {
                 return finish_key(s, Phase::Failed(msg::DIDNT_CATCH.into()), ReplyKey::plain(key::DIDNT_CATCH));
+            }
+            // T67.3b: what the recognition invents on silence is nobody's phrase: no answer, no model.
+            if !env.dictate && super::hallucination::is_invented(&text) {
+                return (State::idle(), Vec::new());
             }
             let mut s = s;
             s.heard = Some(text.clone());
@@ -1392,6 +1401,9 @@ struct Shared {
     /// T43.3: takes the start signal out of the beginning of a recording that comes from a phone.
     signal: Option<super::startsound::Cleaner>,
     early: Early,
+    /// Sound from before the recording is in front of it (the name of the assistant, and maybe the whole command): the
+    /// endpoint did not count its speech.
+    prepended: bool,
 }
 
 /// T67.2: the early end of a recording. A pause is told apart from the one before by the speech heard up to it.
@@ -1422,6 +1434,11 @@ pub fn audio_end_or_no_speech(event: Event, speech_ms: Option<u32>) -> Event {
     }
 }
 
+/// T67.3b: the endpoint heard speech, but less than a phrase has. No speech at all is told to the user as before.
+pub(crate) fn too_short(speech_ms: Option<u32>) -> bool {
+    speech_ms.is_some_and(|ms| ms > 0 && ms < super::endpoint::MIN_SPEECH_MS)
+}
+
 /// How a request of a phone is marked in the log: the start of its id.
 fn tag(state: &State) -> String {
     match (&state.source, &state.id) {
@@ -1446,7 +1463,7 @@ impl Driver {
     }
 
     pub fn with_confirm_timeout(handle: tokio::runtime::Handle, ports: Arc<dyn Ports>, confirm_ms: u64) -> Driver {
-        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None, early: Early::default() })), handle, t0: std::time::Instant::now(), confirm_ms }
+        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None, early: Early::default(), prepended: false })), handle, t0: std::time::Instant::now(), confirm_ms }
     }
 
     pub fn state(&self) -> State {
@@ -1531,6 +1548,7 @@ impl Driver {
         let hearing = sh.state.is_hearing();
         if hearing {
             sh.audio.splice(0..0, pcm.iter().copied());
+            sh.prepended = true;
         }
         hearing
     }
@@ -1565,6 +1583,7 @@ impl Driver {
             let event = match event {
                 // A "yes" is shorter than a phrase has to be: whatever speech there was in an answer is recognised.
                 Event::NoSpeech if matches!(sh.state.phase, Phase::Confirming { ear: Ear::Open, .. }) && sh.speech_ms.is_some_and(|ms| ms > 0) => Event::AudioEnd,
+                Event::AudioEnd if sh.state.phase == Phase::Listening && sh.state.source == Some(Source::Pc) && !env.dictate && !sh.prepended && too_short(sh.speech_ms) => Event::TooShort,
                 event if sh.state.phase == Phase::Listening => audio_end_or_no_audio(audio_end_or_no_speech(event, sh.speech_ms), sh.state.source, &sh.audio),
                 event if sh.state.is_hearing() => audio_end_or_no_speech(event, sh.speech_ms),
                 event => event,
@@ -1583,6 +1602,7 @@ impl Driver {
                 sh.speech_ms = None;
                 sh.signal = None;
                 sh.early = Early::default();
+                sh.prepended = false;
             }
             let pcm = if effects.contains(&Effect::Transcribe) { std::mem::take(&mut sh.audio) } else { Vec::new() };
             sh.state = next;

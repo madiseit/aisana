@@ -21,6 +21,7 @@ pub mod endpoint;
 pub mod extra;
 pub mod face;
 pub mod host;
+pub mod hallucination;
 pub mod guides;
 pub mod intent_eval;
 pub mod heavy;

@@ -1,0 +1,29 @@
+{
+  "comment": "T67.3b: what the recognition writes on silence or noise. Such a phrase is dropped before it is understood, whatever language of speech is set. `exact`: the whole phrase; `starts`: subtitle credits, which end in a name. Compared without case, punctuation and the dots of ё. Read by agent/core/src/voice/hallucination.rs.",
+  "exact": {
+    "ru": ["продолжение следует", "спасибо за просмотр", "спасибо за просмотр видео", "подписывайтесь на канал", "подписывайтесь на мой канал", "подписывайтесь на наш канал", "ставьте лайки и подписывайтесь на канал", "не забудьте подписаться на канал", "до новых встреч на канале", "смотрите продолжение в следующей серии"],
+    "en": ["thanks for watching", "thank you for watching", "thank you so much for watching", "thanks for watching the video", "thank you for watching this video", "please subscribe", "please subscribe to my channel", "like and subscribe", "dont forget to like and subscribe", "see you in the next video", "to be continued"],
+    "kk": ["жалғасы бар", "көргендеріңізге рахмет", "қарағаныңыз үшін рахмет", "арнаға жазылыңыз", "каналға жазылыңыз"],
+    "de": ["vielen dank fürs zuschauen", "danke fürs zuschauen", "bis zum nächsten video", "abonniert den kanal", "fortsetzung folgt"],
+    "es": ["gracias por ver el video", "gracias por ver el vídeo", "gracias por ver", "suscríbete al canal", "suscríbanse al canal", "no olvides suscribirte", "continuará"],
+    "fr": ["merci davoir regardé", "merci davoir regardé la vidéo", "merci davoir regardé cette vidéo", "abonnez vous à la chaîne", "nhésitez pas à vous abonner", "à suivre"],
+    "pt": ["obrigado por assistir", "obrigada por assistir", "obrigado por assistirem", "se inscreva no canal", "inscreva se no canal", "não se esqueça de se inscrever"],
+    "zh": ["谢谢观看", "谢谢大家观看", "感谢观看", "感谢收看", "谢谢收看", "请订阅我的频道", "请不吝点赞订阅转发打赏支持明镜与点点栏目", "未完待续"],
+    "ja": ["ご視聴ありがとうございました", "ご視聴ありがとうございます", "最後までご視聴いただきありがとうございました", "チャンネル登録お願いします", "チャンネル登録よろしくお願いします", "次の動画でお会いしましょう"],
+    "hi": ["देखने के लिए धन्यवाद", "वीडियो देखने के लिए धन्यवाद", "चैनल को सब्सक्राइब करें", "हमारे चैनल को सब्सक्राइब करें"],
+    "ar": ["شكرا على المشاهدة", "شكرا للمشاهدة", "اشتركوا في القناة", "لا تنسوا الاشتراك في القناة", "يتبع"]
+  },
+  "starts": {
+    "ru": ["субтитры создавал", "субтитры создал", "субтитры сделал", "субтитры делал", "субтитры подготовил", "субтитры подогнал", "субтитры предоставил", "субтитры добавил", "редактор субтитров", "корректор субтитров", "dimatorzok"],
+    "en": ["subtitles by", "subtitles made by", "subtitles created by", "subtitles provided by", "captions by", "transcription by", "translated by amara"],
+    "kk": ["субтитрлерді жасаған", "субтитрді жасаған"],
+    "de": ["untertitel von", "untertitel der amara", "untertitel im auftrag des", "untertitelung des", "untertitelung aufgrund"],
+    "es": ["subtítulos por", "subtítulos realizados por", "subtítulos creados por", "subtitulado por"],
+    "fr": ["sous titres réalisés par", "sous titres par", "sous titrage st", "sous titrage société radio canada", "sous titrage fr"],
+    "pt": ["legendas pela comunidade", "legendas por", "legendado por"],
+    "zh": ["字幕由", "字幕提供", "字幕制作", "字幕志愿者", "中文字幕由"],
+    "ja": ["字幕は", "字幕作成"],
+    "hi": ["उपशीर्षक द्वारा"],
+    "ar": ["ترجمة نانسي قنقر", "ترجمة نانسي قنقور"]
+  }
+}
