@@ -885,7 +885,8 @@
         "{v:turn_on} le thème sombre windows",
         "windows en mode sombre",
         "{v:play} au thème noir",
-        "{v:turn_on} le thème sombre"
+        "{v:turn_on} le thème sombre",
+        "activer le thème sombre"
       ]
     },
     {

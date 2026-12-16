@@ -1001,7 +1001,9 @@
         "{v:turn_on} el tema oscuro de windows",
         "modo oscuro en windows",
         "{v:turn_on} el tema oscuro",
-        "cambia a tema oscuro"
+        "cambia a tema oscuro",
+        "activar el tema oscuro",
+        "activar tema oscuro"
       ]
     },
     {

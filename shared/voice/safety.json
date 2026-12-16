@@ -14,6 +14,43 @@
     "ar": ["لماذا", "كيف", "ماذا", "أين", "اين", "متى", "كم", "ليش", "وين"]
   },
   "questionMarks": ["?", "？", "؟", "¿"],
+  "questionAnywhere": ["kk", "ja", "hi", "ar", "zh"],
+  "notQuestion": {
+    "zh": ["没什么", "点什么", "什么的", "什么都", "怎么都"],
+    "ja": ["何か", "何でも", "何も", "なにか", "いつも", "いつでも", "どうぞ", "どうも", "どこか", "誰か", "だれか"]
+  },
+  "requests": {
+    "ru": ["можешь", "можете", "не мог бы ты", "не могла бы ты", "мог бы ты", "могла бы ты", "не могли бы вы", "сделаешь", "поставишь", "включишь", "выключишь", "откроешь", "закроешь", "убавишь", "прибавишь"],
+    "en": ["can you", "could you", "would you", "will you"],
+    "kk": ["аласың ба", "аласыз ба", "бересің бе", "бересіз бе"],
+    "de": ["kannst du", "könntest du", "können sie", "könnten sie", "würdest du"],
+    "es": ["puedes", "podrías", "puede usted", "podría usted"],
+    "fr": ["tu peux", "tu pourrais", "peux tu", "pourrais tu", "vous pouvez", "pouvez vous", "pourriez vous"],
+    "pt": ["você pode", "você poderia", "pode", "poderia", "podes", "podias"],
+    "zh": ["你能", "你可以", "能不能", "可不可以", "能否", "麻烦你"],
+    "ja": ["てくれる", "てくれますか", "てくれない", "てくれませんか", "てもらえる", "てもらえますか", "ていただけますか"],
+    "hi": ["क्या आप", "क्या तुम", "सकते हैं", "सकते हो", "सकती हैं", "सकती हो"],
+    "ar": ["هل يمكنك", "هل تستطيع", "هل تقدر", "ممكن", "تقدر"]
+  },
+  "requestTools": ["volume", "media", "system_theme", "open_app", "switch_app", "window", "show_desktop"],
+  "requestWords": {
+    "volume:up": [
+      "громч", "прибав", "louder", "volume up", "laut", "subir", "sube", "más alto", "más fuerte", "monte", "plus fort", "augmente", "aument", "mais alto",
+      "大", "上げ", "बढ़ा", "तेज", "رفع", "ارفع", "أعلى", "اعلى", "көтер", "қаттырақ"
+    ],
+    "volume:down": [
+      "тише", "потиш", "убав", "quieter", "down", "lower", "leis", "bajar", "baja", "más bajo", "baisse", "moins fort", "diminu", "abaix", "mais baixo",
+      "小", "下げ", "कम", "धीम", "خفض", "اخفض", "أخفض", "وطي", "азайт", "ақырын", "бәсең"
+    ],
+    "media:play_pause": [
+      "пауз", "pause", "paus", "pausa", "暂停", "一時停止", "止め", "रोक", "पॉज", "إيقاف", "ايقاف", "أوقف", "اوقف", "үзіліс", "тоқтат"
+    ],
+    "media:next": ["следующ", "next", "skip", "nächst", "siguiente", "suivant", "próxim", "下一", "次", "अगला", "अगले", "التالي", "келесі"],
+    "media:prev": ["предыдущ", "previous", "vorherig", "letzt", "anterior", "précédent", "上一", "前", "पिछला", "पिछले", "السابق", "алдыңғы"],
+    "system_theme:dark": ["тёмн", "темн", "dark", "dunk", "oscur", "sombre", "escur", "深色", "暗", "ダーク", "डार्क", "الداكن", "داكن", "الغامق", "қараңғы"],
+    "system_theme:light": ["светл", "light", "hell", "claro", "clair", "浅色", "亮", "ライト", "明る", "लाइट", "الفاتح", "فاتح", "жарық"],
+    "open_app": ["откро", "запуст", "open", "launch", "öffn", "start", "abr", "ouvr", "lance", "打开", "启动", "開い", "起動", "खोल", "فتح", "افتح", "شغل", "аш", "қос"]
+  },
   "answerTools": [
     "ask", "status", "calc", "screen_ask", "find_on_screen", "reminders_show", "list_show", "day_brief", "calendar", "memory_top",
     "help", "which_monitor", "text_transform", "read_aloud", "guide", "guide_control", "web_search", "smalltalk", "info", "convert", "show"

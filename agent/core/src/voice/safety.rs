@@ -17,6 +17,11 @@ use crate::model::SystemOp;
 struct Raw {
     question_words: HashMap<String, Vec<String>>,
     question_marks: Vec<String>,
+    question_anywhere: Vec<String>,
+    not_question: HashMap<String, Vec<String>>,
+    requests: HashMap<String, Vec<String>>,
+    request_tools: Vec<String>,
+    request_words: HashMap<String, Vec<String>>,
     answer_tools: Vec<String>,
     confirm: RawConfirm,
     model_needs_word: HashMap<String, Vec<String>>,
@@ -33,22 +38,121 @@ fn data() -> &'static Raw {
     DATA.get_or_init(|| serde_json::from_str(include_str!("../../../../shared/voice/safety.json")).expect("shared/voice/safety.json parses"))
 }
 
-/// Whether the phrase asks: it has a question mark, or begins (the name of the assistant and polite words aside) with a
-/// question word of its language.
+/// Whether the phrase asks: it has a question mark, or a question word of its language.
 pub fn is_question(phrase: &str, table: &Table) -> bool {
-    let d = data();
-    if d.question_marks.iter().any(|m| phrase.contains(m.as_str())) {
+    data().question_marks.iter().any(|m| phrase.contains(m.as_str())) || has_question_word(phrase, table)
+}
+
+/// What kind of question a phrase is, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asking {
+    No,
+    /// T67.1c: a polite request, "can you pause?": a safe action it names is done.
+    Request,
+    /// A question about the world, or one that cannot be told from it: only answered.
+    World,
+}
+
+pub fn asking(phrase: &str, table: &Table) -> Asking {
+    match request_rest(phrase, table) {
+        // "Can you tell me why it is so loud" asks about the world.
+        // Without a question mark "could you start a video" is an order like any other.
+        Some(rest) if !has_question_word(&rest, table) => {
+            if is_question(phrase, table) {
+                Asking::Request
+            } else {
+                Asking::No
+            }
+        }
+        Some(_) => Asking::World,
+        None if is_question(phrase, table) => Asking::World,
+        None => Asking::No,
+    }
+}
+
+fn anywhere(table: &Table) -> bool {
+    data().question_anywhere.iter().any(|l| l == table.lang())
+}
+
+/// The words of a polite request without the words that make it one, when the phrase is one. They stand first in most
+/// languages, and anywhere (often last) in those of `questionAnywhere`.
+pub fn request_rest(phrase: &str, table: &Table) -> Option<String> {
+    let lang = table.lang();
+    let openers = data().requests.get(lang)?;
+    if matches!(lang, "zh" | "ja") {
+        let text: String = tokens(phrase).concat();
+        let found = openers.iter().filter(|o| text.contains(o.as_str())).max_by_key(|o| o.len())?;
+        // The Japanese forms begin with the "te" that belongs to the verb before them.
+        let with = if lang == "ja" { "て" } else { "" };
+        return Some(text.replacen(found.as_str(), with, 1).trim_end_matches(['吗', '嗎']).to_string());
+    }
+    let bare = table.without_fillers(phrase);
+    for said in bare.as_deref().into_iter().chain([phrase]) {
+        let mut said = tokens(said);
+        let mut found = false;
+        // Hindi puts one half of the request first and the other last: every part that is there goes.
+        for opener in openers {
+            let o = tokens(opener);
+            let at = if anywhere(table) { said.windows(o.len()).position(|w| w == o.as_slice()) } else { said.starts_with(&o).then_some(0) };
+            if let Some(at) = at {
+                said.drain(at..at + o.len());
+                found = true;
+                if !anywhere(table) {
+                    break;
+                }
+            }
+        }
+        if found && !said.is_empty() {
+            return Some(said.join(" "));
+        }
+    }
+    None
+}
+
+/// Whether a polite request may end in this call: a dangerous one (it waits for its "yes"), or a safe one of
+/// `requestTools` that the tables read or that the phrase names in so many words.
+pub fn request_allows(call: &ToolCall, phrase: &str, ctx: &Context, from_model: bool) -> bool {
+    if dangerous(call, ctx) {
         return true;
     }
+    let d = data();
+    let (tool, args) = super::intent_eval::raw_of(call);
+    if !d.request_tools.iter().any(|t| t == tool) {
+        return false;
+    }
+    if !from_model {
+        return true;
+    }
+    let what = ["op", "mode"].iter().find_map(|k| args.get(*k).and_then(|v| v.as_str()));
+    let key = what.map_or(tool.to_string(), |w| format!("{tool}:{w}"));
+    let lower = phrase.to_lowercase();
+    d.request_words.get(&key).is_some_and(|roots| roots.iter().any(|r| lower.contains(r.as_str())))
+}
+
+/// A search on the screen for words that themselves ask is a misheard question, not a search.
+pub fn asks_inside(call: &ToolCall, table: &Table) -> bool {
+    matches!(call, ToolCall::FindOnScreen { query: Some(q) } if has_question_word(q, table))
+}
+
+/// Whether a question word of the language is in the phrase: at its beginning (the name of the assistant and polite words
+/// aside), and in the languages of `questionAnywhere` at any place.
+fn has_question_word(phrase: &str, table: &Table) -> bool {
+    let d = data();
     let Some(words) = d.question_words.get(table.lang()) else { return false };
     let bare = table.without_fillers(phrase);
     let said = tokens(bare.as_deref().unwrap_or(phrase));
-    // Chinese and Japanese are written without spaces: the question word is the beginning of the text.
+    // Chinese and Japanese are written without spaces.
     if matches!(table.lang(), "zh" | "ja") {
-        let text: String = said.concat();
-        return words.iter().any(|w| text.starts_with(w.as_str()));
+        let mut text: String = said.concat();
+        for harmless in d.not_question.get(table.lang()).into_iter().flatten() {
+            text = text.replace(harmless.as_str(), "");
+        }
+        return words.iter().any(|w| text.contains(w.as_str()));
     }
     let all = tokens(phrase);
+    if anywhere(table) {
+        return words.iter().map(|w| tokens(w)).any(|w| !w.is_empty() && all.windows(w.len()).any(|have| have == w.as_slice()));
+    }
     // "Что-то слишком громко" begins with no question word: a word with a hyphen is one word.
     let lower = phrase.to_lowercase();
     if lower.split_whitespace().take(2).any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).contains('-') && all.first().is_some_and(|f| w.starts_with(f.as_str()))) {

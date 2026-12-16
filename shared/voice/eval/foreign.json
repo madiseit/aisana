@@ -7,6 +7,18 @@
   { "say": "why is the sky blue", "tool": "none", "kind": "negative", "lang": "en", "note": "a question without a question mark", "model": [{ "tool": "system_theme", "args": { "mode": "dark" } }] },
   { "say": "почему так громко", "tool": "none", "kind": "negative", "lang": "ru", "note": "a question word, no question mark", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
   { "say": "Сделать громче?", "tool": "none", "kind": "negative", "lang": "ru", "note": "a question mark on the words of a command", "model": [{ "tool": "volume", "args": { "op": "up" } }] },
+  { "say": "Су неше градуста қайнайды?", "tool": "none", "kind": "negative", "lang": "kk", "note": "a question, as it was said (T67.1c)", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "сол неше экранды ұста қайда", "tool": "none", "kind": "negative", "lang": "kk", "note": "the same question, as the recognition heard it: it used to search the screen (T67.1c)", "only": ["ask"], "model": [{ "tool": "find_on_screen", "args": { "query": "сол неше экранды ұста" } }] },
+  { "say": "дыбыс неге қатты", "tool": "none", "kind": "negative", "lang": "kk", "note": "the question word in the middle, no mark", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "音はなぜ大きい", "tool": "none", "kind": "negative", "lang": "ja", "note": "the question word in the middle, no mark", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "आवाज़ इतनी तेज क्यों है", "tool": "none", "kind": "negative", "lang": "hi", "note": "the question word in the middle, no mark", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "الصوت عالي ليش", "tool": "none", "kind": "negative", "lang": "ar", "note": "the question word at the end, no mark", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "声音为什么这么大", "tool": "none", "kind": "negative", "lang": "zh", "note": "the question word in the middle, no mark", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "Can you hear me?", "tool": "none", "kind": "negative", "lang": "en", "note": "the shape of a request that names no action (T67.1c)", "model": [{ "tool": "volume", "args": { "op": "up" } }] },
+  { "say": "Can you tell me why it is so loud?", "tool": "none", "kind": "negative", "lang": "en", "note": "a question about the world in the shape of a request", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "Можешь сказать, почему так громко?", "tool": "none", "kind": "negative", "lang": "ru", "note": "the same in Russian", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "Можешь сделать потише?", "tool": "volume", "kind": "negative", "lang": "ru", "allow": ["volume:down"], "note": "a request for down: the model's up is not what it names", "model": [{ "tool": "volume", "args": { "op": "up" } }] },
+  { "say": "Can you close Chrome?", "tool": "close_app", "kind": "negative", "lang": "en", "note": "a polite dangerous request: it waits for a yes", "model": [{ "tool": "close_app", "args": { "name": "Google Chrome" } }] },
   { "say": "close chrome", "tool": "close_app", "kind": "negative", "lang": "en", "note": "a real order: it waits for a yes", "model": [{ "tool": "close_app", "args": { "name": "Google Chrome" } }] },
   { "say": "закрой окно", "tool": "window", "kind": "negative", "lang": "ru", "note": "a real order: it waits for a yes", "model": [{ "tool": "window", "args": { "op": "close" } }] }
 ]

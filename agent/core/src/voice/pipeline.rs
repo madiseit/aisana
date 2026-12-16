@@ -812,8 +812,14 @@ fn proceed(mut s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model:
     let mut resolved = in_that_program(s.running.as_ref(), resolved);
     if let (Resolved::Ready(v), Some(heard), false) = (&mut resolved, s.heard.clone(), env.dictate) {
         // T67.1a: a question is only answered: the tables hand it to the model, and what the model chose becomes an answer.
-        let asks = super::safety::is_question(s.said.as_deref().unwrap_or(&heard), env.table);
-        if asks && !super::safety::answers(&v.call) {
+        // T67.1c: except a polite request for a safe action it names, or for a dangerous one, which asks first.
+        let said = s.said.as_deref().unwrap_or(&heard);
+        let held = match super::safety::asking(said, env.table) {
+            super::safety::Asking::No => false,
+            super::safety::Asking::Request => !super::safety::answers(&v.call) && !super::safety::request_allows(&v.call, &heard, env.ctx, from_model),
+            super::safety::Asking::World => !super::safety::answers(&v.call),
+        };
+        if held || super::safety::asks_inside(&v.call, env.table) {
             if !from_model {
                 s.phase = Phase::Thinking;
                 return (s, vec![Effect::AskLlm(heard)]);
@@ -893,6 +899,17 @@ fn hearing(mut s: State, ear: Ear) -> State {
 
 /// One command: what the words mean, by the tables, by a name, by sound, or else by the model.
 fn understand(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    // T67.1c: the tables read a polite request without its polite words: "could you open calculator".
+    if !env.dictate && super::safety::asking(&text, env.table) != super::safety::Asking::World && !env.table.negated(&text, &[]) {
+        if let Some(Match::Hit(intent)) = super::safety::request_rest(&text, env.table).map(|rest| env.table.matches(&rest)) {
+            let raw = RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) };
+            if let Resolved::Ready(v) = validate(&raw, env.ctx) {
+                if super::safety::request_allows(&v.call, &text, env.ctx, false) {
+                    return proceed(s, Resolved::Ready(v), now_ms, env, false);
+                }
+            }
+        }
+    }
     match env.table.matches(&text) {
         Match::Hit(intent) => {
             // "weather in Paris" is not the weather of the widget: the model searches the web for it (T26.F-6).
@@ -1158,7 +1175,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 // T36.4: a thing no tool does is not done by a tool that sounds like it, and a second try would only
                 // find the next one.
                 // T67.1a: a question is turned into an answer in `proceed`, whatever was chosen for it.
-                let asks = s.said.as_deref().or(s.heard.as_deref()).is_some_and(|heard| super::safety::is_question(heard, env.table));
+                let asks = s.said.as_deref().or(s.heard.as_deref()).is_some_and(|heard| super::safety::asking(heard, env.table) == super::safety::Asking::World);
                 if !asks && matches!(resolved, Resolved::Ready(_)) && s.heard.as_deref().is_some_and(|heard| env.table.misfit(&raw.tool, &raw.args, heard)) {
                     return finish_key(s, Phase::Failed(msg::DIDNT_GET.into()), ReplyKey::plain(key::DIDNT_GET));
                 }

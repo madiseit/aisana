@@ -673,6 +673,9 @@ mod tests {
             model: Vec<Value>,
             #[serde(default)]
             allow: Vec<String>,
+            /// T67.1c: when given, nothing but these may run, not even what only tells something.
+            #[serde(default)]
+            only: Vec<String>,
         }
         let mut foreign = Vec::new();
         let mut total = 0;
@@ -682,7 +685,8 @@ mod tests {
             let mut answers = item.model.iter().cycle();
             let calls = done_at_once(&item.say, &table, &ctx, || answers.next().map(|a| (RawCall { tool: a["tool"].as_str().unwrap().to_string(), args: a["args"].clone() }, None)));
             total += 1;
-            for call in calls.iter().filter(|c| !only_tells(c) && !item.allow.contains(&label(c))) {
+            let ok = |c: &ToolCall| if item.only.is_empty() { only_tells(c) || item.allow.contains(&label(c)) } else { item.only.contains(&label(c)) };
+            for call in calls.iter().filter(|c| !ok(c)) {
                 foreign.push(format!("regression [{}] {:?} -> {}", item.lang, item.say, label(call)));
             }
         }
@@ -710,6 +714,32 @@ mod tests {
         }
         println!("foreign actions: {} on {total} phrases", foreign.len());
         assert!(foreign.is_empty(), "foreign actions: {} on {total} phrases\n{}", foreign.len(), foreign.join("\n"));
+    }
+
+    /// T67.1c: how many polite requests ("can you pause?") are done. When the tables leave a phrase to the model, the
+    /// model answers with the right call: what is measured is whether the pipeline lets it through.
+    /// `cargo test -p decka-core --lib polite_requests_are_done -- --nocapture`
+    #[test]
+    fn polite_requests_are_done() {
+        #[derive(Deserialize)]
+        struct Item {
+            say: String,
+            lang: String,
+            want: Value,
+        }
+        let items: Vec<Item> = serde_json::from_str(include_str!("../../../../shared/voice/eval/polite.json")).unwrap();
+        let mut left = Vec::new();
+        for item in &items {
+            let (table, ctx) = (table_for(&item.lang), eval_context(&item.lang));
+            let raw = RawCall { tool: item.want["tool"].as_str().unwrap().to_string(), args: item.want["args"].clone() };
+            let Resolved::Ready(wanted) = validate(&raw, &ctx) else { panic!("{}: the expected call does not validate", item.say) };
+            let calls = done_at_once(&item.say, &table, &ctx, || Some((raw.clone(), None)));
+            if !calls.iter().any(|c| label(c) == label(&wanted.call)) {
+                left.push(format!("[{}] {} -> {:?}", item.lang, item.say, calls.iter().map(label).collect::<Vec<_>>()));
+            }
+        }
+        println!("polite requests done: {} of {}\n{}", items.len() - left.len(), items.len(), left.join("\n"));
+        assert!((items.len() - left.len()) * 100 >= items.len() * 90, "polite requests done: {} of {}\n{}", items.len() - left.len(), items.len(), left.join("\n"));
     }
 
     /// The sets of all 11 languages (T36.4b).
