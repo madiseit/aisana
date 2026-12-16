@@ -1,6 +1,6 @@
 """T68.1: times the voice models on this PC and records the samples the owner listens to.
 
-  python bench.py <models folder> <out folder> [model ...]
+  python bench.py <models folder> <out folder> [model | model:language ...]
 
 Python 3.12 with: onnxruntime-gpu[cuda,cudnn]==1.23.2 numpy soundfile psutil huggingface_hub phonemizer-fork espeakng-loader
 misaki ruaccent librosa, and without their dependencies: kokoro-onnx==0.6.1 supertonic==1.3.1.
@@ -49,7 +49,8 @@ REPLIES = {
 PLAN = {
     "kokoro": [("en", v, v == "af_heart") for v in ["af_heart", "af_bella", "af_sarah"]],
     "kokoro-ru": [("ru", "sveta", True), ("ru", "masha", False)],
-    "supertonic3": [(lang, f"F{n}", n == 1) for lang in ["ru", "de", "ar"] for n in range(1, 6)],
+    "supertonic3": [*((lang, f"F{n}", n == 1) for lang in ["ru", "de", "ar"] for n in range(1, 6)),
+                    *(("en", f"F{n}", n == 5) for n in range(1, 6))],  # T68.1a: English is timed with F5, the one voice for all
     "piper-raya": [("kk", "0", True)],
     "piper-iseke": [("kk", "0", True)],
     "piper-issai": [("kk", str(n), n == 4) for n in [3, 4, 5, 2]],  # its female speakers: Raya, F1, F2, F3 (0 and 1 are men)
@@ -124,7 +125,9 @@ def pitch(path):
 results_path = out / "results.json"
 results = json.loads(results_path.read_text(encoding="utf-8")) if results_path.exists() else {"runs": {}, "samples": {}}
 for model, plan in PLAN.items():
-    if only and model not in only:
+    if only:
+        plan = [p for p in plan if model in only or f"{model}:{p[0]}" in only]
+    if not plan:
         continue
     for device in ["cpu", "cuda"]:
         before = gpu_mb()
@@ -180,6 +183,15 @@ page = ["""<!doctype html><meta charset="utf-8"><title>Голоса Aisana — 1
 h2{margin:32px 0 4px}p{color:#999;margin:0 0 12px}.v{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #2a2a2a}
 .v b{flex:1}.v small{color:#999;font-weight:400;display:block}audio{height:36px}</style>
 <h1>Голоса Aisana на слух</h1>"""]
+one = [(lang, f"{lang}-supertonic3-F5.wav") for lang in ["ru", "de", "ar", "en"]]
+if all((out / f).exists() for _, f in one):
+    page.append("<h2>Один голос — четыре языка</h2><p>Supertonic 3 · F5, по очереди: русский, немецкий, арабский, английский.</p>")
+    for lang, f in one:
+        page.append(f"<div class='v'><b>{TITLES[lang]}<small dir='auto'>{html.escape(SAMPLE[lang])}</small></b><audio class='one' controls preload='none' src='{f}'></audio></div>")
+    page.append("""<p style='margin-top:12px'><button id='all'>Слушать все четыре подряд</button></p>
+<script>{const a=[...document.querySelectorAll('audio.one')];let on=false;
+document.getElementById('all').onclick=()=>{on=true;a.forEach(x=>{x.pause();x.currentTime=0});a[0].play()};
+a.forEach((x,i)=>x.addEventListener('ended',()=>{if(on&&a[i+1])a[i+1].play();else on=false}))}</script>""")
 for lang, title in TITLES.items():
     rows = [(f, s) for f, s in results["samples"].items() if s["lang"] == lang]
     if not rows:
