@@ -2652,7 +2652,7 @@ pub fn is_command(table: &Table, ctx: &Context, text: &str) -> bool {
     }
 }
 
-fn pick_language(heard: &str, found: &str, others: &[String], table: impl Fn(&str) -> Option<Arc<Table>>) -> String {
+pub fn pick_language(heard: &str, found: &str, others: &[String], table: impl Fn(&str) -> Option<Arc<Table>>) -> String {
     let knows = |l: &str| table(l).is_some_and(|t| matches!(t.matches(heard), super::matcher::Match::Hit(_)));
     std::iter::once(found).chain(others.iter().map(String::as_str).filter(|o| *o != found)).find(|l| knows(l)).unwrap_or(found).to_string()
 }
