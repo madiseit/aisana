@@ -394,6 +394,11 @@ pub struct PageTime {
     pub to: String,
 }
 
+/// `material` was replaced by `moon` in 0.92.0; layouts, backups and old windows may still send it.
+fn read_theme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.map(|t| if t == "material" { "moon".to_string() } else { t }))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplaySettings {
@@ -405,8 +410,9 @@ pub struct DisplaySettings {
     /// M11: switch to context pages automatically; absent = true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_pages: Option<bool>,
-    /// M13: `amoled` | `studio` | `material` | `glass`; absent = amoled (checked by `validate_layout`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// M13: `amoled` | `studio` | `moon` | `glass`; absent = amoled (checked by `validate_layout`).
+    /// A saved `material` (before 0.92.0) is read as `moon`.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "read_theme")]
     pub theme: Option<String>,
     /// M13: `#rrggbb`; absent = `#7c5cff`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
