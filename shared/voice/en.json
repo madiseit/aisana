@@ -135,7 +135,7 @@
       "patterns": [
         "volume up",
         "turn the volume up",
-        "louder",
+        "louder",
         "can you make it louder",
         "turn it up",
         "{v:louder} volume",
@@ -151,7 +151,7 @@
       "patterns": [
         "volume down",
         "turn the volume down",
-        "quieter",
+        "quieter",
         "make it quieter",
         "please make it quieter",
         "turn it down",
@@ -165,7 +165,7 @@
         "op": "mute"
       },
       "patterns": [
-        "mute",
+        "mute",
         "mute the sound",
         "mute the sound now",
         "unmute",
@@ -195,7 +195,7 @@
       },
       "patterns": [
         "play",
-        "pause",
+        "pause",
         "pause the playback",
         "pause the music",
         "pause music",
@@ -212,7 +212,7 @@
       },
       "patterns": [
         "next track",
-        "next song",
+        "next song",
         "skip to the next song",
         "skip track",
         "skip"
@@ -224,7 +224,7 @@
         "op": "prev"
       },
       "patterns": [
-        "previous track",
+        "previous track",
         "go back to previous track",
         "previous song",
         "prev track",
@@ -1474,7 +1474,7 @@
     {"tool":"system","args":{"op":"shutdown_in"},"patterns":["shut down in {n} minutes","shut down the computer in {n} minutes","turn off the computer in {n} minutes","shut down the pc in {n} minutes","power off in {n} minutes","schedule a shutdown in {n} minutes"]},
     {"tool":"system","args":{"op":"cancel_shutdown"},"patterns":["cancel the shutdown","cancel shutdown","abort the shutdown","stop the shutdown","cancel the planned shutdown","keep the computer on"]},
     {"tool":"system","args":{"op":"empty_recycle_bin"},"patterns":["empty recycle bin","empty the bin","clear the recycle bin","empty the trash","clear the trash","delete everything in the recycle bin"]},
-    {"tool":"open_system","args":{"target":"settings"},"patterns":["{v:open} settings","windows settings","{v:open} windows settings","show settings","settings app","{v:open} the settings app"]},
+    {"tool":"open_system","args":{"target":"settings"},"patterns":["{v:open} settings","windows settings","{v:open} windows settings","show settings","settings app","{v:open} the settings app","{v:open} the settings"]},
     {"tool":"open_system","args":{"target":"sound"},"patterns":["sound settings","{v:open} sound settings","audio settings","{v:open} audio settings","{v:show} sound settings","windows sound settings"]},
     {"tool":"open_system","args":{"target":"display"},"patterns":["display settings","{v:open} display settings","screen settings","{v:open} screen settings","monitor settings","{v:show} display settings"]},
     {"tool":"open_system","args":{"target":"night_light"},"patterns":["night light","night light settings","{v:open} night light","blue light filter","night mode settings","{v:open} night light settings"]},

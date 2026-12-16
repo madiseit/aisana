@@ -1326,6 +1326,8 @@ impl Host {
                 inner.driver().handle_event(Event::Cancel);
             }
         }
+        // T67.3: the model is warm for as long as voice control is on.
+        inner.service.supervisor().keep_model(on);
         self.register_hotkey(on.then_some(status.hotkey.as_slice()));
         self.register_dictation(on);
     }

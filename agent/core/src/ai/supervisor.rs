@@ -443,6 +443,8 @@ struct Inner {
     vosk: Slot,
     /// M56: `stt-kkru` of a speaker of both recognitions is loaded at once and stays (the host asks for it).
     resident: AtomicBool,
+    /// T67.3: voice control is on, the model stays.
+    keep_model: AtomicBool,
     state: watch::Sender<SupState>,
     on_cpu_fallback: Mutex<Option<CpuFallbackHook>>,
     t0: Instant,
@@ -503,6 +505,7 @@ impl Supervisor {
                 kkru: Slot::default(),
                 vosk: Slot::default(),
                 resident: AtomicBool::new(false),
+                keep_model: AtomicBool::new(false),
                 state: watch::channel(SupState::Idle).0,
                 on_cpu_fallback: Mutex::new(None),
                 t0: Instant::now(),
@@ -557,6 +560,18 @@ impl Supervisor {
     /// M56: from now on `stt-kkru` of the cascade is loaded at once and never leaves for being idle.
     pub fn keep_first_recognition(&self) {
         self.inner.resident.store(true, Ordering::SeqCst);
+    }
+
+    /// T67.3: while voice control is on, the model does not leave the memory for being idle. Turning it on loads the
+    /// model at once, in the background; turning it off hands the model back to the quiet time of the settings.
+    pub fn keep_model(&self, on: bool) {
+        if self.inner.keep_model.swap(on, Ordering::SeqCst) == on || !on || !self.may_start(Proc::Llm) {
+            return;
+        }
+        let sup = self.clone();
+        self.handle.spawn(async move {
+            let _ = sup.ensure_llm().await;
+        });
     }
 
     /// Why this server is down; `None` while it works or has not been asked for.
@@ -1048,7 +1063,10 @@ impl Supervisor {
         let after = self.inner.cfg.lock().unwrap().as_ref().map_or(IDLE_MS, |c| c.unload_after_ms);
         let last = *self.inner.last_used_ms.lock().unwrap();
         // Never in the middle of a start: stopping waits for it and would throw the fresh server away.
-        let leaving: Vec<&Slot> = if stays { vec![&self.inner.llm, &self.inner.stt, &self.inner.vosk] } else { self.slots().to_vec() };
+        let mut leaving: Vec<&Slot> = if stays { vec![&self.inner.llm, &self.inner.stt, &self.inner.vosk] } else { self.slots().to_vec() };
+        if self.inner.keep_model.load(Ordering::SeqCst) {
+            leaving.retain(|slot| !std::ptr::eq(*slot, &self.inner.llm));
+        }
         let starting = self.slots().iter().any(|s| s.starting.load(Ordering::SeqCst));
         let idle = !starting && idle_expired(last, self.now_ms(), after, leaving.iter().any(|s| s.up.load(Ordering::SeqCst)));
         if idle {
@@ -1955,6 +1973,33 @@ mod tests {
         assert!(!sup.unload_if_idle().await, "nothing more to unload");
         sup.stop().await;
         assert!(!sup.is_up(Server::Stt), "a stop takes all of them");
+    }
+
+    /// T67.3: with voice control on the model is loaded without a request and outlives the quiet time; the recognition
+    /// leaves as before, and with voice control off so does the model.
+    #[tokio::test]
+    async fn the_model_is_warm_while_voice_control_is_on() {
+        let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+        sup.configure(Some(SupervisorConfig { unload_after_ms: 300, ..card() }));
+        let ready = Behaviour::Ready(Duration::ZERO);
+        let _script = Script::install(&sup, vec![ready, ready]);
+        sup.keep_model(true);
+        for _ in 0..100 {
+            if sup.is_up(Server::Llm) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(sup.is_up(Server::Llm), "turning voice control on loads the model");
+        sup.ensure_stt().await.expect("the recognition");
+        sup.touch();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(sup.unload_if_idle().await, "the quiet time went by");
+        assert!(sup.is_up(Server::Llm) && !sup.is_up(Server::Stt), "only the recognition left");
+        assert!(!sup.unload_if_idle().await, "the model alone is nothing to unload");
+        sup.keep_model(false);
+        assert!(sup.unload_if_idle().await && !sup.is_up(Server::Llm), "off: the model leaves as before");
+        sup.stop().await;
     }
 
     /// M56: what whisper's words count for after `stt-kkru` heard no command.
