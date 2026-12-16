@@ -341,6 +341,14 @@ function m33Shots() {
   };
 }
 
+function m68Shots() {
+  const pc = { w: 1100, h: 760, scale: 1 };
+  return {
+    "m68-voice-ru": [pc, "scene=settings&theme=studio&lang=ru&scheme=dark&go=voice&scroll=reply"],
+    "m68-voice-en": [pc, "scene=settings&theme=studio&lang=en&scheme=dark&go=voice&scroll=reply"],
+  };
+}
+
 function m35Shots() {
   const box = { w: 520, h: 170, scale: 2 };
   const zoom4 = { w: 520, h: 170, scale: 4 };
@@ -397,6 +405,7 @@ const SHOTS = {
   ...m26Shots(),
   ...m27Shots(),
   ...m33Shots(),
+  ...m68Shots(),
   ...m35Shots(),
   ...t352bShots(),
   "t44b-editor-gestures-dark": [{ w: 1280, h: 1260, scale: 1 }, "scene=settings&theme=studio&lang=ru&scheme=dark&pack=t44-gestures&go=deck", ".editor-item::0|.disclosure-trigger::0"],

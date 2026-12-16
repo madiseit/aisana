@@ -571,7 +571,11 @@ if (scene === "deck" || scene === "settings") {
           }
         : null,
       reply_voice_get: {
-        engine: "piper",
+        engine: "aisana",
+        timbre: "F5",
+        englishVoice: "aisana",
+        aisana: { installed: true, sizeMb: 490, license: "OpenRAIL-M · CC-BY-4.0", langs: ["ru", "en", "de", "ar", "es", "fr", "pt", "hi", "ja", "kk"] },
+        heart: { installed: false, sizeMb: 302, license: "Apache-2.0", langs: ["en"] },
         espeakInstalled: false,
         selectedByLang: { ru: "ru_RU-denis-medium" },
         voices: [

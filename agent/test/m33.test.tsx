@@ -3,11 +3,15 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { setLanguage } from "@decka/shared";
-import ReplyVoiceBlock, { type ReplyVoiceState } from "../src/tabs/ReplyVoiceBlock";
+import ReplyVoiceBlock, { previewId, type ReplyVoiceState } from "../src/tabs/ReplyVoiceBlock";
 import { VOICE_COMMAND_GROUPS } from "../src/tabs/voiceCommandsData";
 
 const SAMPLE_STATE: ReplyVoiceState = {
   engine: "piper",
+  timbre: "F5",
+  englishVoice: "aisana",
+  aisana: { installed: false, sizeMb: 490, license: "OpenRAIL-M · CC-BY-4.0", langs: ["ru", "en", "de", "ar", "es", "fr", "pt", "hi", "ja", "kk"] },
+  heart: { installed: false, sizeMb: 302, license: "Apache-2.0", langs: ["en"] },
   espeakInstalled: false,
   selectedByLang: { ru: "ru_RU-irina-medium" },
   voices: [
@@ -71,6 +75,35 @@ describe("M33 reply voice", () => {
     setLanguage("en");
     // The English voice of the sample is installed: nothing to offer.
     expect(render(true)).not.toContain("Download the neural voice");
+  });
+
+  it("lists Aisana with her timbre, size, license and languages, Heart and Windows; the Piper voices are folded away (T68.2)", () => {
+    setLanguage("ru");
+    const html = renderToStaticMarkup(<ReplyVoiceBlock percent={105} onChange={() => {}} initialState={{ ...SAMPLE_STATE, engine: "aisana" }} />);
+    for (const text of ["Aisana", "Говорит на: Русский, English", "490 МБ · OpenRAIL-M · CC-BY-4.0", "Тембр F5", "Heart — только английский", "302 МБ · Apache-2.0", "Голос Windows", "Другие голоса", "Пока она не скачана, отвечает прежний голос."]) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toContain("Irina");
+    expect(html).not.toContain("Новый голос Aisana");
+    expect(html).toMatch(/id="section-reply-aisana".*?aria-checked="true"/);
+    const heart = renderToStaticMarkup(<ReplyVoiceBlock percent={105} onChange={() => {}} initialState={{ ...SAMPLE_STATE, engine: "aisana", englishVoice: "heart" }} />);
+    expect(heart).toMatch(/id="section-reply-aisana".*?aria-checked="false".*id="section-reply-heart".*?aria-checked="true"/);
+  });
+
+  it("offers Aisana to whoever reads with Piper once she is downloaded, and only then (T68.2)", () => {
+    setLanguage("ru");
+    const render = (engine: ReplyVoiceState["engine"], installed: boolean) =>
+      renderToStaticMarkup(<ReplyVoiceBlock percent={105} onChange={() => {}} initialState={{ ...SAMPLE_STATE, engine, aisana: { ...SAMPLE_STATE.aisana, installed } }} />);
+    expect(render("piper", true)).toContain("Новый голос Aisana");
+    expect(render("piper", false)).not.toContain("Новый голос Aisana");
+    expect(render("aisana", true)).not.toContain("Новый голос Aisana");
+    expect(render("windows", true)).not.toContain("Новый голос Aisana");
+  });
+
+  it("listens to a timbre in the language of the interface, or in English when the voice has not got it (T68.2)", () => {
+    expect(previewId("F2", SAMPLE_STATE.aisana, "de")).toBe("aisana:de:F2");
+    expect(previewId("F5", SAMPLE_STATE.aisana, "zh")).toBe("aisana:en:F5");
+    expect(previewId("F5", SAMPLE_STATE.aisana, "kk")).toBe("aisana-kk");
   });
 
   it("does not use localStorage or hardcoded voice tables in ReplyVoiceBlock", () => {
