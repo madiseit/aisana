@@ -1206,7 +1206,7 @@ export const ar: Dictionary = {
   "voice.reply.no_buttons": "لا أرى أي أزرار في هذه النافذة",
   "voice.reply.no_guide": "لا يوجد دليل قيد التشغيل",
   "voice.reply.guide_busy": "هناك دليل قيد التشغيل بالفعل",
-  "voice.reply.no_step": "تعذّر على المساعد اختيار خطوة",
+  "voice.reply.no_step": "تعذّر عليّ اختيار خطوة",
   "voice.reply.found_here": "هنا: {name}",
   "voice.reply.no_memory": "لا أتذكر ذلك",
   "voice.reply.memory_full": "الذاكرة ممتلئة: انسَ شيئًا أولًا",
@@ -1806,7 +1806,7 @@ export const ar: Dictionary = {
 
   "voice.reply.talk_hello_3": "أهلًا وسهلًا!",
 
-  "voice.reply.talk_how_1": "كل شيء بخير، جاهز للعمل",
+  "voice.reply.talk_how_1": "كل شيء بخير، جاهزة للعمل",
 
   "voice.reply.talk_how_2": "بخير، شكرًا! ماذا أفعل؟",
 
@@ -1814,7 +1814,7 @@ export const ar: Dictionary = {
 
   "voice.reply.talk_thanks_1": "على الرحب والسعة",
 
-  "voice.reply.talk_thanks_2": "سعيد بالمساعدة",
+  "voice.reply.talk_thanks_2": "سعيدة بالمساعدة",
 
   "voice.reply.talk_thanks_3": "في أي وقت",
 

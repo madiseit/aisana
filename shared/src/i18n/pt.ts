@@ -1158,7 +1158,7 @@ export const pt: Dictionary = {
   "voice.reply.no_buttons": "Não vejo botões nesta janela",
   "voice.reply.no_guide": "Nenhum guia em andamento",
   "voice.reply.guide_busy": "Já há um guia em andamento",
-  "voice.reply.no_step": "O assistente não conseguiu escolher um passo",
+  "voice.reply.no_step": "Não consegui escolher um passo",
   "voice.reply.found_here": "Aqui: {name}",
   "voice.reply.no_memory": "Não me lembro disso",
   "voice.reply.memory_full": "A memória está cheia: esqueça algo primeiro",
@@ -1754,9 +1754,9 @@ export const pt: Dictionary = {
 
   "voice.reply.talk_hello_3": "Oi, oi!",
 
-  "voice.reply.talk_how_1": "Tudo bem, pronto para trabalhar",
+  "voice.reply.talk_how_1": "Tudo bem, pronta para trabalhar",
 
-  "voice.reply.talk_how_2": "Bem, obrigado! O que eu faço?",
+  "voice.reply.talk_how_2": "Bem, obrigada! O que eu faço?",
 
   "voice.reply.talk_how_3": "Ótimo, o PC está tranquilo",
 
