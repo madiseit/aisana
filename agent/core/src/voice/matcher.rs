@@ -373,6 +373,50 @@ pub fn trigram_sim(a: &str, b: &str) -> f64 {
     2.0 * common / (x.len() + y.len()) as f64
 }
 
+/// T67.3c: the prefixes and the suffixes that turn a word of `lang` into its negation or its opposite.
+fn negative_affixes(lang: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match lang {
+        "en" => (&["un", "de", "dis"], &[]),
+        "de" => (&["de", "des", "ent", "un"], &[]),
+        "es" | "pt" => (&["des", "de"], &[]),
+        "fr" => (&["dé", "dés", "de", "des"], &[]),
+        "ru" => (&["не", "вы", "от"], &[]),
+        "kk" => (&[], &["ма", "ме", "ба", "бе", "па", "пе"]),
+        _ => (&[], &[]),
+    }
+}
+
+/// "With" of Kazakh begins like a negative suffix and negates nothing.
+fn negative_ending(rest: &str, suffixes: &[&str]) -> bool {
+    !matches!(rest, "мен" | "бен" | "пен") && suffixes.iter().any(|s| rest.starts_with(s))
+}
+
+/// T67.3c: whether one of the two words is the other with a negative prefix or suffix ("desactivar" and "activar",
+/// "выключи" and "включи", "көтерме" and "көтер"). No loose comparison takes one for the other.
+fn negated_form(lang: &str, a: &str, b: &str) -> bool {
+    if a == b {
+        return false;
+    }
+    if lang == "ru" {
+        let pair = |x: &str, y: &str| x.strip_prefix("вы").zip(y.strip_prefix('в')).is_some_and(|(p, q)| p.chars().take(3).eq(q.chars().take(3)));
+        if pair(a, b) || pair(b, a) {
+            return true;
+        }
+    }
+    let (short, long) = if a.chars().count() <= b.chars().count() { (a, b) } else { (b, a) };
+    let (prefixes, suffixes) = negative_affixes(lang);
+    let len = short.chars().count();
+    if len >= 2 && long.strip_prefix(short).is_some_and(|rest| negative_ending(rest, suffixes)) {
+        return true;
+    }
+    prefixes.iter().any(|p| {
+        let Some(rest) = long.strip_prefix(p) else { return false };
+        // The stems agree but for an ending ("desactiva" and "activar").
+        let common = rest.chars().zip(short.chars()).take_while(|(x, y)| x == y).count();
+        len >= 4 && common >= (len - 2).max(4) && rest.chars().count().abs_diff(len) <= 2
+    })
+}
+
 fn word_sim(a: &str, b: &str) -> f64 {
     if a == b {
         return 1.0;
@@ -954,9 +998,33 @@ impl Table {
     /// T38.1: the command the words of the phrase tell, when the templates know no such sentence. A question or a
     /// negation orders nothing but what is asked about.
     pub fn cue(&self, phrase: &str) -> Option<Intent> {
+        // T67.3c: a stem of a rule would take "көтерме" for "көтер".
+        if self.negates(phrase) {
+            return None;
+        }
         let told = |p: &str| self.cues.tell(p);
         let found = told(phrase).or_else(|| told(&self.without_fillers(phrase)?))?;
         (found.ask || !self.hedged(phrase)).then_some(found.intent)
+    }
+
+    /// T67.3c: whether a word of the phrase is a word of the table negated. Such a phrase is read as written or not at
+    /// all: a loose comparison would find another form of the word and do what was forbidden.
+    fn negates(&self, phrase: &str) -> bool {
+        tokens(phrase).iter().any(|w| self.negates_known(w))
+    }
+
+    /// T67.3c: a word the table does not know that is a word of it with a negative prefix or suffix put on.
+    fn negates_known(&self, word: &str) -> bool {
+        let (prefixes, suffixes) = negative_affixes(&self.lang);
+        // A suffix counts on a known word too: "оқыма" ("do not read") is in the table for stopping.
+        if word.char_indices().any(|(at, _)| self.known.contains(&word[..at]) && negative_ending(&word[at..], suffixes)) {
+            return true;
+        }
+        !self.known.contains(word) && prefixes
+            .iter()
+            .filter_map(|p| word.strip_prefix(p))
+            // Three letters at least: "отк" of a word torn apart is not "к" negated.
+            .any(|rest| rest.chars().count() >= 3 && self.known.contains(rest))
     }
 
     /// Whether the phrase has one of the words of `list` (a word, or a run of characters in Chinese and Japanese).
@@ -1004,6 +1072,9 @@ impl Table {
                 _ => found,
             };
         }
+        if self.negates(phrase) {
+            return Match::None;
+        }
         match self.fixed(phrase).map(|f| self.matches_said(&f, now, false)) {
             // What is dangerous is never done on a word put right: such a phrase goes the way of a guess, with a "yes".
             Some(Match::Hit(i)) if !is_dangerous_hit(&i.tool, &i.args) => Match::Hit(i),
@@ -1033,7 +1104,7 @@ impl Table {
                 let mut wrong = lit.iter().zip(&toks).enumerate().filter(|(_, (word, heard))| word != heard);
                 let (Some((at, (word, heard))), None) = (wrong.next(), wrong.next()) else { continue };
                 let (tool, args) = &self.intents[c.intent];
-                if at == 0 || self.known.contains(heard.as_str()) || is_exact_only(tool, args) || !slip(heard, word, extra) {
+                if at == 0 || self.known.contains(heard.as_str()) || is_exact_only(tool, args) || negated_form(&self.lang, heard, word) || !slip(heard, word, extra) {
                     continue;
                 }
                 if let Some(intent) = self.intent(c.intent, &[]).filter(|i| !is_dangerous_hit(&i.tool, &i.args)) {
@@ -1109,7 +1180,7 @@ impl Table {
         for (group, verb) in &self.verbs {
             let [verb] = verb.as_slice() else { continue };
             let d = distance(&chars, &verb.chars().collect::<Vec<_>>());
-            if d > limit {
+            if d > limit || negated_form(&self.lang, word, verb) {
                 continue;
             }
             match best.first().map(|b| b.0) {
@@ -1215,7 +1286,7 @@ impl Table {
             let (mut at, mut matched, mut ok) = (0usize, 0.0f64, true);
             let mut extra: Vec<String> = Vec::new();
             for word in lit {
-                match (at..toks.len()).find(|&j| word_sim(word, &toks[j]) >= FUZZY_THRESHOLD) {
+                match (at..toks.len()).find(|&j| !negated_form(&self.lang, word, &toks[j]) && word_sim(word, &toks[j]) >= FUZZY_THRESHOLD) {
                     Some(j) => {
                         matched += word.chars().count() as f64 * word_sim(word, &toks[j]);
                         extra.extend(toks[at..j].iter().cloned());
@@ -1259,7 +1330,7 @@ impl Table {
 
     fn near_within(&self, phrase: &str, slack: usize) -> Vec<(usize, Intent, String)> {
         let toks = tokens(phrase);
-        if toks.is_empty() || toks.len() > MAX_NEAR_WORDS {
+        if toks.is_empty() || toks.len() > MAX_NEAR_WORDS || self.negates(phrase) {
             return Vec::new();
         }
         let mut out: Vec<(usize, Intent, String)> = Vec::new();
@@ -1270,6 +1341,9 @@ impl Table {
                     let verb = sound(said_verb);
                     // The verb may have come apart into up to three words; the name of the program stays behind it.
                     for k in 1..toks.len().min(4) {
+                        if negated_form(&self.lang, &toks[..k].concat(), &said_verb.concat()) {
+                            continue;
+                        }
                         let d = distance(&sound(&toks[..k]), &verb);
                         if d <= allowed(verb.len()) + slack {
                             if let Some(intent) = self.intent(c.intent, &[(slot.clone(), toks[k..].to_vec())]) {
@@ -1280,6 +1354,9 @@ impl Table {
                     }
                 }
                 [Piece::Lit(words)] if SOFT_TOOLS.contains(&tool) && !is_exact_only(tool, &self.intents[c.intent].1) && toks.len().abs_diff(words.len()) <= 1 => {
+                    if negated_form(&self.lang, &toks.concat(), &words.concat()) || toks.len() == words.len() && toks.iter().zip(words).any(|(heard, word)| negated_form(&self.lang, heard, word)) {
+                        continue;
+                    }
                     let said = sound(words);
                     let d = distance(&sound(&toks), &said);
                     if d <= allowed(said.len()) + slack {
@@ -1968,6 +2045,152 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// T67.3c: actions that are the opposite of each other: the name of the pair, the tool and the two values of its
+    /// argument (`""`: the command without arguments).
+    const OPPOSITE_ACTIONS: [(&str, &str, &str, &str, &str); 20] = [
+        ("louder / quieter", "volume", "op", "up", "down"),
+        ("play / stop", "media", "op", "play", "stop"),
+        ("play / pause", "media", "op", "play", "play_pause"),
+        ("next / previous", "media", "op", "next", "prev"),
+        ("dark / light theme", "system_theme", "mode", "dark", "light"),
+        ("brighter / dimmer", "brightness", "op", "up", "down"),
+        ("microphone off / on", "mic", "op", "mute", "unmute"),
+        ("Wi-Fi on / off", "radio", "op", "wifi_on", "wifi_off"),
+        ("Bluetooth on / off", "radio", "op", "bluetooth_on", "bluetooth_off"),
+        ("maximize / minimize", "window", "op", "maximize", "minimize"),
+        ("snap left / right", "window", "op", "snap_left", "snap_right"),
+        ("lyrics show / hide", "lyrics_window", "show", "true", "false"),
+        ("meeting notes start / stop", "notes_record", "op", "start", "stop"),
+        ("screen recording start / stop", "screen_record", "op", "start", "stop"),
+        ("read aloud start / stop", "read_aloud", "op", "", "stop"),
+        ("speak faster / slower", "read_aloud", "op", "faster", "slower"),
+        ("scroll up / down", "ui_act", "action", "scroll_up", "scroll_down"),
+        ("scroll to top / bottom", "ui_act", "action", "scroll_top", "scroll_bottom"),
+        ("zoom in / out", "browser", "op", "zoom_in", "zoom_out"),
+        ("shut down / cancel it", "system", "op", "shutdown", "cancel_shutdown"),
+    ];
+
+    fn is_action(intent: &(String, Map<String, Value>), tool: &str, key: &str, value: &str) -> bool {
+        let have = match intent.1.get(key) {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Bool(b)) => b.to_string(),
+            _ => String::new(),
+        };
+        intent.0 == tool && have == value
+    }
+
+    /// What the tables make of a phrase with no model: a template (as written, put right or loose), the words of a cue, or
+    /// the nearest command by sound when it is the only one.
+    fn read_as(table: &Table, phrase: &str) -> Option<Intent> {
+        match table.matches(phrase) {
+            Match::Hit(i) => return Some(i),
+            Match::Ambiguous(_) => return None,
+            Match::None => {}
+        }
+        if let Some(i) = table.cue(phrase) {
+            return Some(i);
+        }
+        let near = table.near_commands(phrase);
+        let best = near.first()?;
+        near.iter().filter(|n| n.0 == best.0).all(|n| n.1 == best.1).then(|| best.1.clone())
+    }
+
+    /// A phrase with a negative prefix or suffix put on its verb (the first word; the last one in Kazakh) or taken off a
+    /// word that has one, as `lang` makes them.
+    fn flips(lang: &str, lit: &[String]) -> Vec<Vec<String>> {
+        let (put_on, taken_off, suffixes): (&[&str], &[&str], &[&str]) = match lang {
+            "en" => (&["un", "de", "dis"], &["un", "de", "dis"], &[]),
+            "de" => (&["de", "ent"], &["de", "des", "ent"], &[]),
+            "es" | "pt" => (&["des"], &["des"], &[]),
+            "fr" => (&["dé", "dés"], &["dé", "dés"], &[]),
+            "ru" => (&["не"], &["не", "вы", "от"], &[]),
+            "kk" => (&[], &[], &["ма", "ме", "ба", "бе", "па", "пе"]),
+            _ => (&[], &[], &[]),
+        };
+        let mut out: Vec<Vec<String>> = Vec::new();
+        let mut with = |at: usize, word: String| {
+            let mut said = lit.to_vec();
+            said[at] = word;
+            out.push(said);
+        };
+        let last = lit.len() - 1;
+        for s in suffixes {
+            if lit[last].chars().count() >= 3 {
+                with(last, format!("{}{s}", lit[last]));
+            }
+        }
+        if lit[0].chars().count() >= 4 {
+            for p in put_on.iter().filter(|p| !lit[0].starts_with(**p)) {
+                with(0, format!("{p}{}", lit[0]));
+            }
+        }
+        for (at, word) in lit.iter().enumerate() {
+            for p in taken_off {
+                if let Some(rest) = word.strip_prefix(p).filter(|r| r.chars().count() >= 4) {
+                    with(at, rest.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// T67.3c: in no language does a phrase of one action of a pair give the other one, and a phrase with a negative prefix
+    /// or suffix put on or taken off is not read as the command it was made of (unless the table says it in those words).
+    /// `-- --nocapture` prints how much was checked per language.
+    #[test]
+    fn no_phrase_gives_the_opposite_action() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("shared").join("voice");
+        let mut wrong = Vec::new();
+        for lang in ["ru", "en", "kk", "de", "es", "fr", "pt", "zh", "ja", "hi", "ar"] {
+            let table = Table::parse(&std::fs::read_to_string(root.join(format!("{lang}.json"))).unwrap()).unwrap();
+            let (mut pairs, mut phrases, mut variants, before) = (0, 0, 0, wrong.len());
+            for (name, tool, key, a, b) in OPPOSITE_ACTIONS {
+                let written = |value: &str| -> Vec<Vec<String>> {
+                    table
+                        .patterns
+                        .iter()
+                        .filter(|c| is_action(&table.intents[c.intent], tool, key, value))
+                        .filter_map(|c| match c.pieces.as_slice() {
+                            [Piece::Lit(lit)] => Some(lit.clone()),
+                            _ => None,
+                        })
+                        .collect()
+                };
+                let sides = [(a, b, written(a)), (b, a, written(b))];
+                pairs += usize::from(sides.iter().all(|s| !s.2.is_empty()));
+                for (own, other, templates) in &sides {
+                    for lit in templates {
+                        let phrase = join(lit);
+                        phrases += 1;
+                        let got = read_as(&table, &phrase);
+                        // "Pause" is a toggle: said as "play" it is right.
+                        if got.as_ref().is_some_and(|i| is_action(&(i.tool.clone(), i.args.clone()), tool, key, other)) && !(name == "play / pause") {
+                            wrong.push(format!("{lang} [{name}] {phrase:?} ({own}) -> {other}"));
+                        }
+                        if name == "play / pause" {
+                            if *own == "play_pause" && got.as_ref().is_some_and(|i| is_action(&(i.tool.clone(), i.args.clone()), tool, key, "play")) {
+                                wrong.push(format!("{lang} [{name}] {phrase:?} (pause) -> play"));
+                            }
+                            continue;
+                        }
+                        for said in flips(lang, lit) {
+                            if table.patterns.iter().any(|c| matches!(c.pieces.as_slice(), [Piece::Lit(l)] if *l == said)) {
+                                continue;
+                            }
+                            let said = join(&said);
+                            variants += 1;
+                            if read_as(&table, &said).is_some_and(|i| is_action(&(i.tool.clone(), i.args.clone()), tool, key, own)) {
+                                wrong.push(format!("{lang} [{name}] {said:?} (made of {phrase:?}) -> {own}"));
+                            }
+                        }
+                    }
+                }
+            }
+            println!("{lang}: {pairs} pairs, {phrases} phrases, {variants} variants with an affix, {} wrong", wrong.len() - before);
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     #[test]
