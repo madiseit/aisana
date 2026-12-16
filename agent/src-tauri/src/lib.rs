@@ -202,6 +202,8 @@ pub fn run() {
             commands::voice_set,
             commands::reply_voice_get,
             commands::reply_voice_set_engine,
+            commands::reply_voice_set_timbre,
+            commands::reply_voice_set_english,
             commands::reply_voice_select,
             commands::reply_voice_download,
             commands::reply_voice_preview,

@@ -758,6 +758,13 @@ fn change_reply_voice(service: &VoiceService, lang: &str, change: super::tools::
     if change == VoiceChange::Another {
         // T33.1: a neural voice reads this language: the next downloaded one of it.
         if let Some((piper, now)) = super::piper_host::current().and_then(|p| p.voice_for(lang).map(|id| (p, id))) {
+            // T68.2: the voice of Aisana has five timbres: the next one.
+            if let Some((_, timbre)) = now.strip_prefix("aisana:").and_then(|rest| rest.split_once(':')) {
+                let all = super::tts_ort::TIMBRES;
+                let next = all[(all.iter().position(|t| *t == timbre).unwrap_or(0) + 1) % all.len()];
+                service.set_reply_timbre(next)?;
+                return Ok(reply("voice.reply.voice_changed", &[], "I will speak with another voice".into()));
+            }
             let there: Vec<String> = piper.voices().into_iter().filter(|v| v.lang == lang && piper.installed(&v.id)).map(|v| v.id).collect();
             let next = there.iter().position(|id| *id == now).map(|i| there[(i + 1) % there.len()].clone()).filter(|id| *id != now);
             return Ok(match next {

@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use decka_core::ai::download::{parse_manifest, Downloader};
 use decka_core::voice::piper::{assemble, parse_config, sentences};
-use decka_core::voice::piper_engine::{run_worker, Tts, VoiceFiles};
+use decka_core::voice::piper_engine::{run_worker, Model, Tts, VoiceFiles};
 use decka_core::voice::piper_host::{phonemize, Dirs, Piper, ReplySettings};
 
 fn wav(path: &Path, samples: &[f32], rate: u32) -> std::io::Result<()> {
@@ -39,7 +39,7 @@ fn files(piper: &Piper, dirs: &Dirs, id: &str) -> (VoiceFiles, String) {
     assert!(manifest.iter().any(|v| v.id == id), "no such voice");
     let runtime = std::fs::read_dir(dirs.ai.join("tts")).expect("tts").flatten().find(|e| e.file_name().to_string_lossy().starts_with("tts-runtime-")).expect("the runtime").path();
     let library = decka_core::ai::service::find_file(&runtime, "sherpa-onnx-c-api.dll").expect("the library");
-    (VoiceFiles { library, model: dir.join("model.onnx"), tokens: dir.join("tokens.txt"), noise: [config.noise_scale, config.noise_w, config.length_scale] }, config.espeak_voice)
+    (VoiceFiles { library, model: Model::Piper { model: dir.join("model.onnx"), tokens: dir.join("tokens.txt"), noise: [config.noise_scale, config.noise_w, config.length_scale], speaker: 0 } }, config.espeak_voice)
 }
 
 fn main() {

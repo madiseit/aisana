@@ -48,6 +48,8 @@ url = "2.5.8"
 tempfile = "3.27.0"
 
 [target."cfg(windows)".dependencies]
+# T68.2: the voice of Aisana. onnxruntime.dll is the one of the downloaded speech runtime, loaded at run time.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 enigo = "0.6.1"
 windows-core = "0.62.2"
 cpal = "0.18.2"

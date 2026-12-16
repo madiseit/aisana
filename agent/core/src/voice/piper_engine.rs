@@ -1,10 +1,12 @@
-//! T33.1: the worker process of the neural voice (`decka-agent --tts-worker ...`). It loads the sherpa-onnx C API of the
-//! downloaded runtime (version pinned by the hash of the manifest, so the layout of its structs is fixed), synthesizes the
-//! phonemes it is given and plays them, sentence after sentence. It gets code points of phonemes, never text. A fault
+//! T33.1: the worker process of the neural voice (`decka-agent --tts-worker ...`). A Piper voice runs through the
+//! sherpa-onnx C API of the downloaded runtime (version pinned by the hash of the manifest, so the layout of its structs
+//! is fixed), Supertonic and Kokoro (T68.2) through the onnxruntime.dll of the same runtime (`tts_ort`). It synthesizes
+//! the codes it is given (phonemes; for Supertonic the characters of the sentence) and plays them, sentence after
+//! sentence. A fault
 //! inside the native library ends this process only. It ends after two minutes of silence, which frees its memory, and
 //! when its standard input closes.
 //!
-//! Lines on standard input: `start <id> <speed>`, `add <id> <code,code,...>`, `finish <id>`, `stop`.
+//! Lines on standard input: `start <id> <speed> [<lang> <timbre>]`, `add <id> <code,code,...>`, `finish <id>`, `stop`.
 //! Lines on standard output: `ready`, `playing <id> <index>`, `first <id> <ms>`, `done <id>`, `error <text>`.
 
 use std::path::PathBuf;
@@ -15,20 +17,41 @@ pub const FLAG: &str = "--tts-worker";
 /// Quiet time after which the worker ends and the memory of the voice is free (T33.1).
 pub const IDLE_EXIT: Duration = Duration::from_secs(120);
 
+/// What the worker speaks with.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Model {
+    /// A Piper voice through the C API of sherpa-onnx: phonemes in.
+    Piper {
+        model: PathBuf,
+        tokens: PathBuf,
+        /// `noise_scale`, `noise_w`, `length_scale` of the configuration of the voice.
+        noise: [f32; 3],
+        /// Which speaker of a model that holds several.
+        speaker: i32,
+    },
+    /// T68.2: Supertonic 3 in the folder `dir`: text in, the language and the timbre come with every reading.
+    Supertonic { dir: PathBuf },
+    /// T68.2: Kokoro-82M in the folder `dir`: phoneme ids in.
+    Kokoro { dir: PathBuf },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct VoiceFiles {
+    /// `sherpa-onnx-c-api.dll` for Piper, `onnxruntime.dll` for the others.
     pub library: PathBuf,
-    pub model: PathBuf,
-    pub tokens: PathBuf,
-    /// `noise_scale`, `noise_w`, `length_scale` of the configuration of the voice.
-    pub noise: [f32; 3],
+    pub model: Model,
 }
 
 impl VoiceFiles {
     pub fn to_args(&self) -> Vec<std::ffi::OsString> {
-        let mut out: Vec<std::ffi::OsString> = vec![FLAG.into(), "--library".into(), self.library.clone().into(), "--model".into(), self.model.clone().into(), "--tokens".into(), self.tokens.clone().into()];
-        out.push("--noise".into());
-        out.push(self.noise.map(|n| n.to_string()).join(",").into());
+        let mut out: Vec<std::ffi::OsString> = vec![FLAG.into(), "--library".into(), self.library.clone().into()];
+        match &self.model {
+            Model::Piper { model, tokens, noise, speaker } => {
+                out.extend(["--model".into(), model.clone().into(), "--tokens".into(), tokens.clone().into(), "--noise".into(), noise.map(|n| n.to_string()).join(",").into(), "--speaker".into(), speaker.to_string().into()]);
+            }
+            Model::Supertonic { dir } => out.extend(["--supertonic".into(), dir.clone().into()]),
+            Model::Kokoro { dir } => out.extend(["--kokoro".into(), dir.clone().into()]),
+        }
         out
     }
 
@@ -37,15 +60,27 @@ impl VoiceFiles {
             return None;
         }
         let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned());
-        let noise: Vec<f32> = value("--noise")?.split(',').filter_map(|n| n.parse().ok()).collect();
-        Some(VoiceFiles { library: value("--library")?.into(), model: value("--model")?.into(), tokens: value("--tokens")?.into(), noise: noise.try_into().ok()? })
+        let model = if let Some(dir) = value("--supertonic") {
+            Model::Supertonic { dir: dir.into() }
+        } else if let Some(dir) = value("--kokoro") {
+            Model::Kokoro { dir: dir.into() }
+        } else {
+            let noise: Vec<f32> = value("--noise")?.split(',').filter_map(|n| n.parse().ok()).collect();
+            let speaker = match value("--speaker") {
+                Some(n) => n.parse().ok()?,
+                None => 0,
+            };
+            Model::Piper { model: value("--model")?.into(), tokens: value("--tokens")?.into(), noise: noise.try_into().ok()?, speaker }
+        };
+        Some(VoiceFiles { library: value("--library")?.into(), model })
     }
 }
 
 /// A line of the agent to the worker.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Start { id: u64, speed: f32 },
+    /// `lang` and `timbre` are empty for a voice that needs neither.
+    Start { id: u64, speed: f32, lang: String, timbre: String },
     Add { id: u64, codes: Vec<i32> },
     Finish { id: u64 },
     Stop,
@@ -54,7 +89,8 @@ pub enum Command {
 impl Command {
     pub fn line(&self) -> String {
         match self {
-            Command::Start { id, speed } => format!("start {id} {speed}"),
+            Command::Start { id, speed, lang, timbre } if lang.is_empty() || timbre.is_empty() => format!("start {id} {speed}"),
+            Command::Start { id, speed, lang, timbre } => format!("start {id} {speed} {lang} {timbre}"),
             Command::Add { id, codes } => format!("add {id} {}", codes.iter().map(i32::to_string).collect::<Vec<_>>().join(",")),
             Command::Finish { id } => format!("finish {id}"),
             Command::Stop => "stop".into(),
@@ -69,7 +105,12 @@ impl Command {
         }
         let id = words.next()?.parse().ok()?;
         Some(match command {
-            "start" => Command::Start { id, speed: words.next()?.parse::<f32>().ok().filter(|s| (0.5..=2.0).contains(s))? },
+            "start" => Command::Start {
+                id,
+                speed: words.next()?.parse::<f32>().ok().filter(|s| (0.5..=2.0).contains(s))?,
+                lang: words.next().unwrap_or_default().to_string(),
+                timbre: words.next().unwrap_or_default().to_string(),
+            },
             "add" => {
                 let codes: Vec<i32> = words.next()?.split(',').map(str::parse).collect::<Result<_, _>>().ok()?;
                 Command::Add { id, codes }
@@ -136,7 +177,7 @@ pub fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
 }
 
 #[cfg(windows)]
-pub use engine::{run_worker, Tts};
+pub use engine::{run_worker, Speaker, Tts};
 
 #[cfg(windows)]
 mod engine {
@@ -153,6 +194,7 @@ mod engine {
     use windows::core::{HSTRING, PCSTR};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
 
+    use super::super::tts_ort::{Kokoro as KokoroModel, Supertonic};
     use super::{lift, resample, Command, VoiceFiles, IDLE_EXIT};
 
     // The structs of `c-api.h`, sherpa-onnx v2.0.3, field by field. Unused model families stay zero.
@@ -259,6 +301,7 @@ mod engine {
     /// A loaded voice.
     pub struct Tts {
         tts: *const c_void,
+        speaker: i32,
         destroy: Destroy,
         generate: Generate,
         destroy_audio: DestroyAudio,
@@ -267,6 +310,7 @@ mod engine {
     impl Tts {
         pub fn open(files: &VoiceFiles, threads: i32) -> Result<Tts, String> {
             let library: &Path = &files.library;
+            let super::Model::Piper { model, tokens, noise, speaker } = &files.model else { return Err("this is not a Piper voice".into()) };
             if !library.is_absolute() || !library.is_file() {
                 return Err("the speech library is missing".into());
             }
@@ -289,12 +333,12 @@ mod engine {
                 }
                 CString::new(p.to_string_lossy().into_owned()).map_err(|e| e.to_string())
             };
-            let (model, tokens) = (path(&files.model)?, path(&files.tokens)?);
+            let (model, tokens) = (path(model)?, path(tokens)?);
             // SAFETY: a struct of pointers and numbers; zero means "not set" for every one of them.
             let mut config: Config = unsafe { std::mem::zeroed() };
             config.model.vits.model = model.as_ptr();
             config.model.vits.tokens = tokens.as_ptr();
-            [config.model.vits.noise_scale, config.model.vits.noise_scale_w, config.model.vits.length_scale] = files.noise;
+            [config.model.vits.noise_scale, config.model.vits.noise_scale_w, config.model.vits.length_scale] = *noise;
             config.model.num_threads = threads;
             config.model.provider = c"cpu".as_ptr();
             config.max_num_sentences = 1;
@@ -304,7 +348,7 @@ mod engine {
             if tts.is_null() {
                 return Err("the voice did not load".into());
             }
-            Ok(Tts { tts, destroy, generate, destroy_audio })
+            Ok(Tts { tts, speaker: *speaker, destroy, generate, destroy_audio })
         }
 
         /// The sound of one sentence of code points: mono samples and their rate.
@@ -317,6 +361,7 @@ mod engine {
             let mut config: Generation = unsafe { std::mem::zeroed() };
             config.silence_scale = 0.2;
             config.speed = speed;
+            config.sid = self.speaker;
             config.phoneme_codepoints = codes.as_ptr();
             config.phoneme_codepoints_lens = lens.as_ptr();
             config.phoneme_codepoints_num_sentences = 1;
@@ -343,6 +388,36 @@ mod engine {
         fn drop(&mut self) {
             // SAFETY: created by this library, destroyed once.
             unsafe { (self.destroy)(self.tts) }
+        }
+    }
+
+    /// The loaded model of the worker, whichever it is.
+    pub enum Speaker {
+        Piper(Tts),
+        Supertonic(Box<Supertonic>),
+        Kokoro(Box<KokoroModel>),
+    }
+
+    impl Speaker {
+        pub fn open(files: &VoiceFiles) -> Result<Speaker, String> {
+            let cores = crate::ai::supervisor::physical_cores();
+            Ok(match &files.model {
+                // Two threads speak as fast as four here, and leave the processor to the rest.
+                super::Model::Piper { .. } => Speaker::Piper(Tts::open(files, (cores / 2).clamp(1, 2) as i32)?),
+                super::Model::Supertonic { dir } => Speaker::Supertonic(Box::new(Supertonic::open(&files.library, dir, cores.clamp(1, 6))?)),
+                super::Model::Kokoro { dir } => Speaker::Kokoro(Box::new(KokoroModel::open(&files.library, dir, cores.clamp(1, 6))?)),
+            })
+        }
+
+        pub fn say(&mut self, codes: &[i32], speed: f32, lang: &str, timbre: &str) -> Result<(Vec<f32>, u32), String> {
+            match self {
+                Speaker::Piper(t) => t.say(codes, speed),
+                Speaker::Kokoro(k) => k.say(codes, speed),
+                Speaker::Supertonic(s) => {
+                    let text: String = codes.iter().filter_map(|c| char::from_u32(*c as u32)).collect();
+                    s.say(&text, lang, timbre, speed)
+                }
+            }
         }
     }
 
@@ -426,9 +501,7 @@ mod engine {
 
     /// The body of the worker; the return value is the exit code.
     pub fn run_worker(files: &VoiceFiles) -> i32 {
-        // Two threads speak as fast as four here, and leave the processor to the rest.
-        let threads = (crate::ai::supervisor::physical_cores() / 2).clamp(1, 2) as i32;
-        let tts = match Tts::open(files, threads) {
+        let mut tts = match Speaker::open(files) {
             Ok(t) => t,
             Err(e) => {
                 say_line(&format!("error {e}"));
@@ -480,6 +553,8 @@ mod engine {
         say_line("ready");
         // The reading that is going on: id, speed, sentences taken, whether the last one has come, when it started.
         let mut reading: Option<(u64, u64, f32, usize, bool, Instant)> = None;
+        // The language and the timbre of that reading.
+        let mut manner = (String::new(), String::new());
         let mut quiet_since = Instant::now();
         loop {
             match commands.recv_timeout(Duration::from_millis(20)) {
@@ -490,10 +565,13 @@ mod engine {
                         continue;
                     }
                     match command {
-                        Command::Start { id, speed } => reading = Some((id, turn, speed, 0, false, Instant::now())),
+                        Command::Start { id, speed, lang, timbre } => {
+                            manner = (lang, timbre);
+                            reading = Some((id, turn, speed, 0, false, Instant::now()));
+                        }
                         Command::Add { id, codes } => {
                             let Some(r) = reading.as_mut().filter(|r| r.0 == id && r.1 == turn) else { continue };
-                            match tts.say(&codes, r.2) {
+                            match tts.say(&codes, r.2, &manner.0, &manner.1) {
                                 Ok((mut samples, from)) => {
                                     lift(&mut samples, from);
                                     if turn == stops.load(Ordering::SeqCst) {
@@ -562,7 +640,7 @@ mod engine {
         #[test]
         fn a_missing_library_is_an_error_not_a_crash() {
             let dir = tempfile::tempdir().unwrap();
-            let files = VoiceFiles { library: dir.path().join("sherpa-onnx-c-api.dll"), model: dir.path().join("m"), tokens: dir.path().join("t"), noise: [0.5, 0.3, 1.0] };
+            let files = VoiceFiles { library: dir.path().join("sherpa-onnx-c-api.dll"), model: super::super::Model::Piper { model: dir.path().join("m"), tokens: dir.path().join("t"), noise: [0.5, 0.3, 1.0], speaker: 0 } };
             let e = Tts::open(&files, 1).err().unwrap();
             assert!(e.contains("missing"), "{e}");
         }
@@ -575,11 +653,15 @@ mod tests {
 
     #[test]
     fn the_arguments_and_the_commands_come_back_as_they_were_sent() {
-        let a = VoiceFiles { library: "C:\\a b\\x.dll".into(), model: "C:\\m.onnx".into(), tokens: "C:\\t.txt".into(), noise: [0.5, 0.333, 1.0] };
-        let text: Vec<String> = a.to_args().iter().map(|s| s.to_string_lossy().into_owned()).collect();
-        assert_eq!(VoiceFiles::parse(&text), Some(a));
+        let models = [Model::Piper { model: "C:\\m.onnx".into(), tokens: "C:\\t.txt".into(), noise: [0.5, 0.333, 1.0], speaker: 3 }, Model::Supertonic { dir: "C:\\s".into() }, Model::Kokoro { dir: "C:\\k".into() }];
+        for model in models {
+            let a = VoiceFiles { library: "C:\\a b\\x.dll".into(), model };
+            let text: Vec<String> = a.to_args().iter().map(|s| s.to_string_lossy().into_owned()).collect();
+            assert_eq!(VoiceFiles::parse(&text), Some(a));
+        }
         assert_eq!(VoiceFiles::parse(&["--minimized".to_string()]), None);
-        for c in [Command::Start { id: 7, speed: 1.05 }, Command::Add { id: 7, codes: vec![97, 0xE000, 46] }, Command::Finish { id: 7 }, Command::Stop] {
+        let plain = Command::Start { id: 7, speed: 1.05, lang: String::new(), timbre: String::new() };
+        for c in [plain, Command::Start { id: 7, speed: 1.05, lang: "ru".into(), timbre: "F5".into() }, Command::Add { id: 7, codes: vec![97, 0xE000, 46] }, Command::Finish { id: 7 }, Command::Stop] {
             assert_eq!(Command::parse(&c.line()), Some(c));
         }
         for bad in ["", "start 1 9", "add 1 a,b", "add 1", "run calc.exe"] {

@@ -161,8 +161,9 @@ pub fn language_id(lang: &str) -> Option<&'static str> {
 /// `lang` is the language of the text (it picks a neural voice), `language` the Windows voice if that one reads;
 /// `plan` the parts of the answer on the screen that follow the voice (T53.6).
 fn read(text: &str, lang: &str, language: Option<&str>, style: Style, plan: Option<&Plan>) -> Result<(), String> {
-    // T48.3: the screen writes the name in Latin letters; the Russian and Kazakh voices are given it as it sounds.
-    let named = |text: &str| if matches!(lang, "ru" | "kk") { text.replace("Aisana", "Айсана") } else { text.to_string() };
+    let neural = super::piper_host::current().and_then(|p| p.voice_for(lang).map(|id| (p, id)));
+    let hers = neural.as_ref().is_some_and(|(_, id)| super::piper_host::is_aisana(id));
+    let named = |text: &str| named(text, lang, hers);
     // With a plan the voice gets the same sentences the screen is cut into, one by one.
     let pieces: Vec<String> = match plan {
         Some(plan) => plan.sentences().map(|s| named(&super::spoken::for_speech(s, lang))).collect(),
@@ -177,7 +178,6 @@ fn read(text: &str, lang: &str, language: Option<&str>, style: Style, plan: Opti
     }
     super::caption::clear();
     SPEAKING.fetch_add(1, Ordering::SeqCst);
-    let neural = super::piper_host::current().and_then(|p| p.voice_for(lang).map(|id| (p, id)));
     let done = match neural {
         Some((piper, id)) => match read_neural(&piper, &id, &pieces, style, turn, plan) {
             Ok(()) => Ok(()),
@@ -198,6 +198,16 @@ fn read(text: &str, lang: &str, language: Option<&str>, style: Style, plan: Opti
     }
     SPEAKING.fetch_sub(1, Ordering::SeqCst);
     done
+}
+
+/// T48.3: the screen writes the name in Latin letters; the Russian and Kazakh voices are given it as it sounds, and so
+/// is the voice of Aisana in the other languages (T68.2: "Aisana" read as English is "Asana").
+fn named(text: &str, lang: &str, hers: bool) -> String {
+    match lang {
+        "ru" | "kk" => text.replace("Aisana", "Айсана"),
+        _ if hers => text.replace("Aisana", "Aysana"),
+        _ => text.to_string(),
+    }
 }
 
 /// A reading with a neural voice; the sentences it says count as Decka's own words (T35.2).
@@ -223,10 +233,14 @@ fn read_neural(piper: &super::piper_host::Piper, id: &str, pieces: &[String], st
 
 /// "Listen" in the settings: a sample sentence in one neural voice, whatever the engine in use. Blocking.
 pub fn preview(piper: &super::piper_host::Piper, id: &str, style: Style) -> Result<(), String> {
-    let voice = piper.voices().into_iter().find(|v| v.id == id).ok_or("There is no such voice")?;
+    let lang = match super::piper_host::aisana_lang(id) {
+        Some(lang) => lang.to_string(),
+        None => piper.voices().into_iter().find(|v| v.id == id).ok_or("There is no such voice")?.lang,
+    };
+    let text = named(sample(&lang), &lang, super::piper_host::is_aisana(id));
     let turn = next_turn();
     SPEAKING.fetch_add(1, Ordering::SeqCst);
-    let done = read_neural(piper, id, &[sample(&voice.lang).to_string()], style, turn, None).map_err(|f| f.why);
+    let done = read_neural(piper, id, &[text], style, turn, None).map_err(|f| f.why);
     SPEAKING.fetch_sub(1, Ordering::SeqCst);
     done
 }
@@ -236,10 +250,13 @@ fn sample(lang: &str) -> &'static str {
     match lang {
         "ru" => "Привет! Это голос Айсаны. Так будут звучать ответы.",
         "kk" => "Сәлем! Бұл Айсананың дауысы. Жауаптар осылай естіледі.",
+        "ar" => "مرحبًا! هذا صوت Aisana. هكذا ستبدو الردود.",
+        "hi" => "नमस्ते! यह Aisana की आवाज़ है। जवाब ऐसे सुनाई देंगे।",
+        "ja" => "こんにちは。Aisana の声です。返事はこのように聞こえます。",
         "de" => "Hallo! Das ist die Stimme von Aisana. So klingen die Antworten.",
         "fr" => "Bonjour ! Voici la voix de Aisana. Les réponses sonneront ainsi.",
         "es" => "¡Hola! Esta es la voz de Aisana. Así sonarán las respuestas.",
-        "pt" => "Olá! Esta é a voz do Aisana. As respostas vão soar assim.",
+        "pt" => "Olá! Esta é a voz da Aisana. As respostas vão soar assim.",
         _ => "Hello! This is the voice of Aisana. Answers will sound like this.",
     }
 }

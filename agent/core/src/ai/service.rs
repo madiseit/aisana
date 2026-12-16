@@ -199,8 +199,12 @@ pub struct VoiceSettings {
     pub speech_percent: u32,
     /// "Change the voice": which of the installed voices of a language reads, counted round.
     pub speech_voice: u32,
-    /// T33.1: `piper` (the neural voice where one is downloaded) or `windows`.
+    /// T33.1, T68.2: `aisana` (her voice where it is downloaded), `piper` (the voices of before) or `windows`.
     pub reply_engine: String,
+    /// T68.2: `replyTimbre`: `F1`..`F5` of the voice of Aisana.
+    pub reply_timbre: String,
+    /// T68.2: `replyEnglishVoice`: `aisana` or `heart`.
+    pub reply_english_voice: String,
     /// T33.1: the chosen neural voice of a language.
     pub reply_voices: std::collections::BTreeMap<String, String>,
     pub phone_button: bool,
@@ -234,6 +238,18 @@ pub struct VoiceSettings {
     pub keep_phrases: bool,
     /// T48.3b: `nameCheck`, off by default (docs/BLOCKERS.md).
     pub name_check: bool,
+}
+
+/// The settings of `voice.json`; `None` = there is no file, a new installation. T68.2: the voice of Aisana is the
+/// default of a new installation only, a file from before it keeps the Piper voices.
+fn read_settings(file: Option<&str>) -> VoiceSettings {
+    let Some(value) = file.and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok()) else { return VoiceSettings::default() };
+    let named = value.get("replyEngine").is_some();
+    let Ok(mut settings) = serde_json::from_value::<VoiceSettings>(value) else { return VoiceSettings::default() };
+    if !named {
+        settings.reply_engine = "piper".into();
+    }
+    settings
 }
 
 /// DATA_MODEL "Профиль голоса": what "Teach Decka your voice" found.
@@ -335,7 +351,9 @@ impl Default for VoiceSettings {
             start_sound: true,
             speech_percent: crate::voice::speak::DEFAULT_SPEED,
             speech_voice: 0,
-            reply_engine: "piper".into(),
+            reply_engine: "aisana".into(),
+            reply_timbre: crate::voice::tts_ort::DEFAULT_TIMBRE.into(),
+            reply_english_voice: "aisana".into(),
             reply_voices: Default::default(),
             phone_button: true,
             mic: None,
@@ -609,8 +627,7 @@ pub type ScreenHelp = Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl VoiceService {
     pub fn new(handle: tokio::runtime::Handle, deps: VoiceDeps) -> std::io::Result<VoiceService> {
-        let mut settings: VoiceSettings =
-            std::fs::read_to_string(&deps.settings_path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut settings = read_settings(std::fs::read_to_string(&deps.settings_path).ok().as_deref());
         let config_dir = deps.settings_path.parent().map(Path::to_path_buf).unwrap_or_default();
         let threshold = crate::voice::wake::WakeSettings::load(&config_dir).sensitivity.spellings()[0].2;
         let moved = settings.profile.as_mut().is_some_and(|p| p.move_to_new_name(threshold));
@@ -1091,7 +1108,27 @@ impl VoiceService {
     pub fn reply_settings(&self) -> crate::voice::piper_host::ReplySettings {
         let st = self.inner.state.lock().unwrap();
         let engine = crate::voice::piper_host::Engine::parse(&st.settings.reply_engine).unwrap_or_default();
-        crate::voice::piper_host::ReplySettings { engine, selected: st.settings.reply_voices.clone() }
+        crate::voice::piper_host::ReplySettings { engine, selected: st.settings.reply_voices.clone(), timbre: st.settings.reply_timbre.clone(), heart: st.settings.reply_english_voice == crate::voice::piper_host::HEART }
+    }
+
+    /// T68.2: the timbre of the voice of Aisana; only one of the presets is taken.
+    pub fn set_reply_timbre(&self, timbre: &str) -> Result<(), String> {
+        if !crate::voice::tts_ort::TIMBRES.contains(&timbre) {
+            return Err("There is no such voice".into());
+        }
+        self.inner.state.lock().unwrap().settings.reply_timbre = timbre.to_string();
+        self.save_settings();
+        Ok(())
+    }
+
+    /// T68.2: who reads English: `aisana` or `heart`.
+    pub fn set_reply_english(&self, voice: &str) -> Result<(), String> {
+        if ![crate::voice::piper_host::AISANA, crate::voice::piper_host::HEART].contains(&voice) {
+            return Err("There is no such voice".into());
+        }
+        self.inner.state.lock().unwrap().settings.reply_english_voice = voice.to_string();
+        self.save_settings();
+        Ok(())
     }
 
     pub fn set_reply_engine(&self, engine: crate::voice::piper_host::Engine) {
@@ -1845,6 +1882,17 @@ mod tests {
         assert!(saved.light_stt && saved.light_stt_chosen);
         let (roomy, _) = service_of(&dir.path().join("b"), nvidia(16.0), Arc::new(Kept::default()), with_light);
         assert!(!roomy.status().suggest_light_stt, "16 GB: not offered, still selectable");
+    }
+
+    /// T68.2: a new installation speaks with the voice of Aisana, nobody is switched over to it.
+    #[test]
+    fn the_voice_of_aisana_is_the_default_of_a_new_installation_only() {
+        assert_eq!(read_settings(None).reply_engine, "aisana");
+        assert_eq!(read_settings(Some(r#"{"speak":true}"#)).reply_engine, "piper");
+        assert_eq!(read_settings(Some(r#"{"replyEngine":"piper"}"#)).reply_engine, "piper");
+        assert_eq!(read_settings(Some(r#"{"replyEngine":"windows"}"#)).reply_engine, "windows");
+        let new = read_settings(Some(r#"{"replyEngine":"aisana"}"#));
+        assert_eq!((new.reply_timbre.as_str(), new.reply_english_voice.as_str()), ("F5", "aisana"));
     }
 
     /// T47.3: the larger recognition model is off by default, only for a video card with 6 GB, and replaces the small one.

@@ -2,6 +2,33 @@
   "version": 1,
   "files": [
     {
+      "id": "tts-supertonic-3",
+      "kind": "tts-pack",
+      "url": "https://github.com/madiseit/aisana/releases/download/tts-models/supertonic-3.zip",
+      "sha256": "29e2de375f471493bf0e20b47a700994789a7d7636097157e248d83a4b4b66f8",
+      "size": 370771857,
+      "license": "OpenRAIL-M",
+      "credit": "Supertonic 3 by Supertone Inc."
+    },
+    {
+      "id": "tts-issai-kk",
+      "kind": "tts-pack",
+      "url": "https://github.com/madiseit/aisana/releases/download/tts-models/piper-kk-issai-high.zip",
+      "sha256": "45b41a227aa239999ded373c486988117dea3e0e1180f7441335f77742f050d4",
+      "size": 118861315,
+      "license": "CC-BY-4.0",
+      "credit": "Piper kk_KZ-issai-high, trained on KazakhTTS by ISSAI"
+    },
+    {
+      "id": "tts-kokoro-heart",
+      "kind": "tts-pack",
+      "url": "https://github.com/madiseit/aisana/releases/download/tts-models/kokoro-82m-heart.zip",
+      "sha256": "a75f973313b470cfedb92c7a335189897f4c9d3fa03a44356354870ca00cb34e",
+      "size": 302033572,
+      "license": "Apache-2.0",
+      "credit": "Kokoro-82M by hexgrad, ONNX export by onnx-community"
+    },
+    {
       "id": "llama-runtime",
       "kind": "runtime",
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12602/llama-b12602-bin-win-vulkan-x64.zip",

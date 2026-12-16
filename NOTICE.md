@@ -52,6 +52,18 @@ Commands in Kazakh are heard by Vosk limited to a closed list of phrases made of
 | | `tokens.txt` | Apache-2.0 | `93bbbc0bae6b78c0bbb743d4aa9fded3bb5ff3aac5f0200e3a769a5a05e0fdf6` |
 | Runtime | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3, `win-x64-shared-MT-Release-no-tts-lib` (k2-fsa) | Apache-2.0; contains ONNX Runtime (MIT, Microsoft) | `06bfa330d96cba1963fc7f43df1049db785e0662724a15ff8eb8467d3086db16` |
 
+## Voice of Aisana (downloaded when the user asks for it)
+
+Three packages from the release [`tts-models`](https://github.com/madiseit/aisana/releases/tag/tts-models) of this repository, each with its license and a card naming the source and revision. The weights are unmodified; each package is pinned by its SHA-256 in `shared/ai/manifest.json`. They run in a process of their own through the ONNX Runtime (MIT, Microsoft) of the sherpa-onnx runtime below, called with the [`ort`](https://github.com/pykeio/ort) crate (MIT or Apache-2.0).
+
+| Voice | Model | License | SHA-256 of the package |
+|---|---|---|---|
+| Aisana | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone Inc., revision `3cadd1ee` | OpenRAIL-M (with use restrictions) | `29e2de375f471493bf0e20b47a700994789a7d7636097157e248d83a4b4b66f8` |
+| Aisana, Kazakh | [Piper kk_KZ-issai-high](https://huggingface.co/rhasspy/piper-voices/tree/7d1912925c997866f80a3948d2122926c87a6058/kk/kk_KZ/issai/high), trained on [KazakhTTS](https://github.com/IS2AI/Kazakh_TTS) by ISSAI; speaker 3 "Raya" | CC-BY-4.0 | `45b41a227aa239999ded373c486988117dea3e0e1180f7441335f77742f050d4` |
+| Heart (English) | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad, ONNX export by [onnx-community](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX), revision `1939ad2a`, voice `af_heart`; phonemes from the separate program espeak-ng (below) | Apache-2.0 | `a75f973313b470cfedb92c7a335189897f4c9d3fa03a44356354870ca00cb34e` |
+
+The code that runs Supertonic 3 (`agent/core/src/voice/tts_ort.rs`) is adapted from the Rust example of [supertone-inc/supertonic](https://github.com/supertone-inc/supertonic/tree/main/rust), MIT License, Copyright (c) 2025 Supertone Inc.
+
 ## Neural voices of the answers (downloaded when the user asks for a voice)
 
 Speech synthesis: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3, `win-x64-shared-MT-Release` (k2-fsa), Apache-2.0; contains ONNX Runtime (MIT, Microsoft). SHA-256 `1d2414ac8921f718ba3188782f80475f525a3d82eeb59cef75ceb9360fbf8182`.

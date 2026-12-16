@@ -1018,6 +1018,20 @@ pub fn reply_voice_set_engine(app: AppHandle, engine: String) -> Result<ReplyVoi
     reply_voice_get(app)
 }
 
+/// T68.2: the timbre of the voice of Aisana, `F1`..`F5`.
+#[tauri::command]
+pub fn reply_voice_set_timbre(app: AppHandle, timbre: String) -> Result<ReplyVoices, String> {
+    voice(&app)?.set_reply_timbre(&timbre)?;
+    reply_voice_get(app)
+}
+
+/// T68.2: who reads English, `aisana` or `heart`.
+#[tauri::command]
+pub fn reply_voice_set_english(app: AppHandle, voice_id: String) -> Result<ReplyVoices, String> {
+    voice(&app)?.set_reply_english(&voice_id)?;
+    reply_voice_get(app)
+}
+
 #[tauri::command]
 pub fn reply_voice_select(app: AppHandle, lang: String, id: String) -> Result<ReplyVoices, String> {
     if !voice_host(&app)?.reply_voices().voices().iter().any(|v| v.id == id && v.lang == lang) {
