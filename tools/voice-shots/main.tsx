@@ -819,7 +819,7 @@ if (scene === "deck" || scene === "settings") {
             confirm: { text: isRu ? "Перезагрузить компьютер?" : "Restart the computer?" },
           } : q.get("noSpeech") === "1" ? {
             // Owner 2026-12-08: the "Heard nothing" error, as the PC sends it.
-            reply: isRu ? "Ничего не услышал" : "I didn't hear anything",
+            reply: isRu ? "Ничего не услышала" : "I didn't hear anything",
             replyKey: "voice.reply.no_speech",
           } : isSolo ? {} : {
             heard: q.get("heard") ?? (isRu ? "Что на экране?" : "What is on my screen?"),

@@ -38,8 +38,8 @@ describe("the stages of a command (T28.3)", () => {
         }}
       />,
     );
-    const heard = html.indexOf("Услышал: «громче»");
-    const understood = html.indexOf("Понял: изменить громкость");
+    const heard = html.indexOf("Услышала: «громче»");
+    const understood = html.indexOf("Поняла: изменить громкость");
     const doing = html.indexOf("Выполняю…");
     expect(heard).toBeGreaterThan(-1);
     expect(understood).toBeGreaterThan(heard);

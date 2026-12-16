@@ -41,7 +41,7 @@ describe("T51.2 Voice speech languages & UnheardBlock", () => {
         initialPhrasesInfo={{ on: true, files: 12, bytes: 1024 * 1024 * 2 }}
       />,
     );
-    expect(html).toContain("Не понял — научи");
+    expect(html).toContain("Не поняла — научи");
     expect(html).toContain("ключи свет");
     expect(html).toContain("Это была команда…");
     expect(html).toContain("Сохранять фразы для улучшения распознавания");
