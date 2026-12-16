@@ -134,7 +134,9 @@
       },
       "patterns": [
         "volume up",
-        "louder",
+        "turn the volume up",
+        "louder",
+        "can you make it louder",
         "turn it up",
         "{v:louder} volume",
         "bump up the sound",
@@ -148,7 +150,10 @@
       },
       "patterns": [
         "volume down",
-        "quieter",
+        "turn the volume down",
+        "quieter",
+        "make it quieter",
+        "please make it quieter",
         "turn it down",
         "{v:quieter} volume",
         "{v:quieter} the sound"
@@ -160,7 +165,9 @@
         "op": "mute"
       },
       "patterns": [
-        "mute",
+        "mute",
+        "mute the sound",
+        "mute the sound now",
         "unmute",
         "silence",
         "mute volume"
@@ -188,7 +195,8 @@
       },
       "patterns": [
         "play",
-        "pause",
+        "pause",
+        "pause the playback",
         "pause the music",
         "pause music",
         "{v:play} pause",
@@ -204,7 +212,8 @@
       },
       "patterns": [
         "next track",
-        "next song",
+        "next song",
+        "skip to the next song",
         "skip track",
         "skip"
       ]
@@ -215,7 +224,8 @@
         "op": "prev"
       },
       "patterns": [
-        "previous track",
+        "previous track",
+        "go back to previous track",
         "previous song",
         "prev track",
         "{v:play} the last track",

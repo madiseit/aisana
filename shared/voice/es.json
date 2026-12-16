@@ -162,6 +162,7 @@
       },
       "patterns": [
         "reproducir",
+        "pausa la reproducción",
         "pausa",
         "pausar",
         "reanudar",
@@ -194,6 +195,7 @@
       },
       "patterns": [
         "pista anterior",
+        "vuelve a la canción anterior",
         "canción anterior",
         "{v:play} la canción anterior",
         "volver a la pista anterior",
@@ -367,6 +369,7 @@
       },
       "patterns": [
         "bloquear pc",
+        "bloquea la pantalla del pc",
         "bloquear pantalla",
         "bloquear ordenador",
         "bloquea el equipo",

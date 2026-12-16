@@ -645,6 +645,11 @@ impl Table {
         &self.wake_forms
     }
 
+    /// The language of this table (`ru`, `en`, ...).
+    pub fn lang(&self) -> &str {
+        &self.lang
+    }
+
     pub fn parse(text: &str) -> Result<Table, String> {
         let raw: RawTable = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let mut patterns = Vec::new();
@@ -1145,12 +1150,16 @@ impl Table {
         if let Some(expr) = super::calc::extract(phrase, &self.calc_leads) {
             return Match::Hit(Intent { tool: "calc".into(), args: Map::from_iter([("expr".to_string(), json!(expr))]) });
         }
-        // Exact templates, skipping up to MAX_LEAD filler words in front.
+        // Exact templates. T67.1a: the whole phrase, never a piece of a longer one: up to MAX_LEAD words in front are
+        // passed over only when they carry no meaning ("please", "can you").
         let mut hits: Vec<(usize, usize, Intent)> = Vec::new(); // (weight, lead, intent)
         for c in &self.patterns {
-            // M50: a command of the PC is the whole phrase, never the end of a longer one.
+            // M50: a command of the PC gets no words in front at all.
             let leads = if self.whole_only(c) { 0 } else { MAX_LEAD.min(toks.len().saturating_sub(1)) };
             for lead in 0..=leads {
+                if lead > 0 && !self.meaningless(&toks[..lead]) {
+                    continue;
+                }
                 if let Some(slots) = match_pieces(&c.pieces, &toks[lead..]) {
                     if let Some(intent) = self.intent(c.intent, &slots) {
                         hits.push((c.weight, lead, intent));
@@ -1171,6 +1180,11 @@ impl Table {
     fn whole_only(&self, c: &Compiled) -> bool {
         let (tool, args) = &self.intents[c.intent];
         is_m50(tool, args)
+    }
+
+    /// T67.1a: words that may stand around a command without changing it: polite words and the free words of the cues.
+    fn meaningless(&self, words: &[String]) -> bool {
+        self.cues.only_free(words) || words.iter().all(|w| self.fillers.iter().any(|f| f.len() == 1 && f[0] == *w))
     }
 
     /// The phrase is a template as it is written, with no word added: nothing in it names a place (T36.1, "现在几点").
@@ -1194,14 +1208,17 @@ impl Table {
             if is_exact_only(tool, args) || matches!(tool.as_str(), "screenshot" | "reply_action") || tool == "status" && matches!(args.get("topic").and_then(Value::as_str), Some("time" | "date")) {
                 continue;
             }
+            // T67.1a: every word heard is a word of the template; a misheard one is allowed, an extra one is not.
             if toks.len() > lit.len() + MAX_EXTRA {
                 continue;
             }
             let (mut at, mut matched, mut ok) = (0usize, 0.0f64, true);
+            let mut extra: Vec<String> = Vec::new();
             for word in lit {
                 match (at..toks.len()).find(|&j| word_sim(word, &toks[j]) >= FUZZY_THRESHOLD) {
                     Some(j) => {
                         matched += word.chars().count() as f64 * word_sim(word, &toks[j]);
+                        extra.extend(toks[at..j].iter().cloned());
                         at = j + 1;
                     }
                     None => {
@@ -1210,6 +1227,9 @@ impl Table {
                     }
                 }
             }
+            extra.extend(toks[at.min(toks.len())..].iter().cloned());
+            // T67.1a: a word the template has no place for must carry no meaning.
+            ok = ok && (extra.is_empty() || self.meaningless(&extra));
             if ok {
                 if let Some(intent) = self.intent(c.intent, &[]) {
                     scored.push((matched / phrase_chars.max(1) as f64, intent));

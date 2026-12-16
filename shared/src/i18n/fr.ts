@@ -1541,6 +1541,7 @@ export const fr: Dictionary = {
   "notes.action_type": "Note de réunion",
   "voice.confirm.close_heavy": "Fermer {name} ?",
   "voice.confirm.close_force": "{name} ne s'est pas fermé. Forcer la fermeture ? Le travail non enregistré sera perdu",
+  "voice.confirm.close_window": "Fermer la fenêtre ?",
   "voice.reply.memory_top": "Plus de mémoire : {list}",
   "voice.reply.memory_none": "Aucun programme à afficher",
   "voice.reply.closed": "Fermé : {name}",

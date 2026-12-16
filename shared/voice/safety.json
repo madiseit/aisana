@@ -1,0 +1,51 @@
+{
+  "comment": "T67.1a: what keeps a misheard phrase from becoming somebody else's command. Read by agent/core/src/voice/safety.rs.",
+  "questionWords": {
+    "ru": ["почему", "сколько", "как", "что", "где", "когда", "зачем", "кто"],
+    "en": ["why", "how", "what", "where", "when", "who", "whats", "hows", "wheres", "whos"],
+    "kk": ["неге", "қанша", "қалай", "не", "қайда", "қашан", "кім", "неше"],
+    "de": ["warum", "wieso", "weshalb", "wie", "was", "wo", "wann", "wer", "wieviel"],
+    "es": ["por qué", "qué", "cómo", "dónde", "cuándo", "cuánto", "cuánta", "cuántos", "cuántas", "quién"],
+    "fr": ["pourquoi", "comment", "combien", "où", "quand", "qui"],
+    "pt": ["por que", "por quê", "porquê", "o que", "como", "onde", "quando", "quanto", "quanta", "quem"],
+    "zh": ["为什么", "为何", "怎么", "什么", "哪里", "哪儿", "谁", "多少", "何时"],
+    "ja": ["なぜ", "どうして", "どう", "何", "なに", "どこ", "いつ", "誰", "だれ", "いくら"],
+    "hi": ["क्यों", "कैसे", "क्या", "कहाँ", "कहां", "कब", "कौन", "कितना", "कितनी", "कितने"],
+    "ar": ["لماذا", "كيف", "ماذا", "أين", "اين", "متى", "كم", "ليش", "وين"]
+  },
+  "questionMarks": ["?", "？", "؟", "¿"],
+  "answerTools": [
+    "ask", "status", "calc", "screen_ask", "find_on_screen", "reminders_show", "list_show", "day_brief", "calendar", "memory_top",
+    "help", "which_monitor", "text_transform", "read_aloud", "guide", "guide_control", "web_search", "smalltalk", "info", "convert", "show"
+  ],
+  "confirm": {
+    "ms": 6000,
+    "kinds": ["close_app", "close_window", "kill_process", "shutdown", "restart", "sleep", "sign_out"]
+  },
+  "modelNeedsWord": {
+    "volume": [
+      "громк", "громч", "тише", "тихо", "потиш", "звук", "слыш", "слышн", "убав", "прибав", "приглуш", "беззвуч", "заглуш", "оглуш", "орёт", "орет", "шум",
+      "volume", "loud", "quiet", "sound", "mute", "silen", "hear", "audio", "turn it up", "turn it down", "noise", "deaf",
+      "laut", "leis", "ton", "stumm", "hör", "hor",
+      "volumen", "alto", "alta", "bajo", "baja", "sonido", "silenci", "oigo", "oye", "ruido", "fuerte", "sube", "baja",
+      "fort", "son", "sourd", "muet", "entend", "bruit", "baisse", "monte",
+      "som", "baix", "mudo", "ouç", "ouvi", "barulh", "aument", "diminu",
+      "音", "声", "静", "響", "うるさ", "聞こえ", "ミュート", "ボリューム", "吵", "听",
+      "आवाज़", "आवाज", "वॉल्यूम", "ध्वनि", "तेज़", "तेज", "धीम", "म्यूट", "सुन", "शोर",
+      "صوت", "علي", "عالي", "أعلى", "اعلى", "اخفض", "أخفض", "خفض", "كتم", "اكتم", "هادئ", "وطي", "اسمع", "أسمع", "إزعاج",
+      "дыбыс", "дауыс", "қатты", "ақырын", "бәсең", "естіл", "үн", "шу"
+    ],
+    "system_theme": [
+      "тем", "тёмн", "темн", "светл", "ночн", "оформлен",
+      "theme", "dark", "light", "night", "appearance",
+      "thema", "dunk", "hell", "design", "erschein", "nacht",
+      "tema", "oscur", "clar", "noche", "aparien",
+      "thème", "sombre", "clair", "nuit", "appar",
+      "escur", "noite", "aparên",
+      "主题", "深色", "浅色", "暗", "亮", "黑", "白", "夜", "テーマ", "ダーク", "ライト", "明る",
+      "थीम", "डार्क", "लाइट", "अंधेर", "काला", "सफ़ेद", "रोशन",
+      "سمة", "مظهر", "داكن", "فاتح", "غامق", "ليلي", "مظلم", "مضيء", "الثيم", "ثيم",
+      "тақырып", "қараңғы", "жарық", "түнгі", "безендір"
+    ]
+  }
+}

@@ -1541,6 +1541,7 @@ export const hi: Dictionary = {
   "notes.action_type": "बैठक नोट",
   "voice.confirm.close_heavy": "{name} बंद करें?",
   "voice.confirm.close_force": "{name} बंद नहीं हुआ। ज़बरदस्ती बंद करें? बिना सहेजा काम खो जाएगा",
+  "voice.confirm.close_window": "विंडो बंद करें?",
   "voice.reply.memory_top": "सबसे अधिक मेमोरी: {list}",
   "voice.reply.memory_none": "दिखाने के लिए कोई प्रोग्राम नहीं",
   "voice.reply.closed": "{name} बंद किया गया",

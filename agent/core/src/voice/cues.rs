@@ -137,6 +137,34 @@ impl Cues {
         Ok(Cues { joined: matches!(lang, "zh" | "ja"), free, rules })
     }
 
+    /// T67.1a: whether all of these words carry no command of their own (the free words of the language).
+    pub fn only_free(&self, words: &[String]) -> bool {
+        if self.joined {
+            let mut text = words.concat();
+            let mut free: Vec<String> = self.free.iter().map(|s| s.words.concat()).collect();
+            free.sort_by_key(|w| std::cmp::Reverse(w.chars().count()));
+            for w in free {
+                text = text.replace(&w, "");
+            }
+            return text.is_empty();
+        }
+        let folded: Vec<String> = words.iter().map(|w| fold(w)).collect();
+        // `reach[i]`: the first `i` words are free words.
+        let mut reach = vec![false; folded.len() + 1];
+        reach[0] = true;
+        for at in 0..folded.len() {
+            if !reach[at] {
+                continue;
+            }
+            for stem in &self.free {
+                if folded[at..].starts_with(&stem.words) {
+                    reach[at + stem.words.len()] = true;
+                }
+            }
+        }
+        reach[folded.len()]
+    }
+
     /// Every command the rules tell from the phrase, the one that explains the most of it first; two that explain as
     /// much and differ make it ambiguous, and then there is none.
     pub fn tell(&self, phrase: &str) -> Option<Cued> {

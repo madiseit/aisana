@@ -49,6 +49,7 @@ pub mod wake_engine;
 pub mod wake_host;
 pub mod chain;
 pub mod savebutton;
+pub mod safety;
 pub mod stt_engine;
 pub mod vosk_engine;
 pub mod kk_grammar;

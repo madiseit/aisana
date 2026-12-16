@@ -1541,6 +1541,7 @@ export const zh: Dictionary = {
   "notes.action_type": "会议笔记",
   "voice.confirm.close_heavy": "要关闭 {name} 吗？",
   "voice.confirm.close_force": "{name} 没有关闭。强制关闭吗？未保存的内容会丢失",
+  "voice.confirm.close_window": "要关闭窗口吗？",
   "voice.reply.memory_top": "占用内存最多：{list}",
   "voice.reply.memory_none": "没有可显示的程序",
   "voice.reply.closed": "已关闭 {name}",

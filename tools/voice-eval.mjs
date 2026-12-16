@@ -304,7 +304,8 @@ async function runEval(flags) {
     process.exit(1);
   }
 
-  let files = fs.readdirSync(EVAL_DIR).filter((f) => f.endsWith(".json") && f !== "misheard.json");
+  // `foreign.json` is the regression set of wrong actions; it is run by `cargo test` (no_foreign_action_on_any_set).
+  let files = fs.readdirSync(EVAL_DIR).filter((f) => f.endsWith(".json") && f !== "misheard.json" && f !== "foreign.json");
   if (flags.lang) {
     files = files.filter((f) => f.startsWith(flags.lang));
   }

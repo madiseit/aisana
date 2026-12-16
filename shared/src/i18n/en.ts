@@ -1552,6 +1552,7 @@ export const en = {
   "notes.action_type": "Meeting note",
   "voice.confirm.close_heavy": "Close {name}?",
   "voice.confirm.close_force": "{name} did not close. Close it by force? Unsaved work will be lost",
+  "voice.confirm.close_window": "Close the window?",
   "voice.reply.memory_top": "Using the most memory: {list}",
   "voice.reply.memory_none": "No program to show",
   "voice.reply.closed": "Closed {name}",

@@ -1541,6 +1541,7 @@ export const de: Dictionary = {
   "notes.action_type": "Besprechungsnotiz",
   "voice.confirm.close_heavy": "{name} schließen?",
   "voice.confirm.close_force": "{name} wurde nicht geschlossen. Beenden erzwingen? Ungespeichertes geht verloren",
+  "voice.confirm.close_window": "Fenster schließen?",
   "voice.reply.memory_top": "Am meisten Speicher: {list}",
   "voice.reply.memory_none": "Kein Programm anzuzeigen",
   "voice.reply.closed": "Geschlossen: {name}",

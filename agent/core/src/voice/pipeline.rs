@@ -630,7 +630,8 @@ pub fn best_guess(heard: &str, env: &Env, slack: usize) -> Option<Validated> {
 
 /// T47.4: asks the guess, or says "didn't get" when there is none.
 fn guess_or(s: State, env: &Env, now_ms: u64, otherwise: (State, Vec<Effect>)) -> (State, Vec<Effect>) {
-    match s.heard.as_deref().and_then(|h| best_guess(h, env, GUESS_SLACK)) {
+    // T67.1a: no command is guessed from a question.
+    match s.heard.as_deref().filter(|h| !super::safety::is_question(h, env.table)).and_then(|h| best_guess(h, env, GUESS_SLACK)) {
         Some(v) => {
             let mut s = s;
             s.guessing = true;
@@ -807,8 +808,29 @@ fn negated(s: &State, raw: &RawCall, env: &Env) -> bool {
     env.table.negated(heard, &free)
 }
 
-fn proceed(s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model: bool) -> (State, Vec<Effect>) {
-    match in_that_program(s.running.as_ref(), resolved) {
+fn proceed(mut s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model: bool) -> (State, Vec<Effect>) {
+    let mut resolved = in_that_program(s.running.as_ref(), resolved);
+    if let (Resolved::Ready(v), Some(heard), false) = (&mut resolved, s.heard.clone(), env.dictate) {
+        // T67.1a: a question is only answered: the tables hand it to the model, and what the model chose becomes an answer.
+        let asks = super::safety::is_question(s.said.as_deref().unwrap_or(&heard), env.table);
+        if asks && !super::safety::answers(&v.call) {
+            if !from_model {
+                s.phase = Phase::Thinking;
+                return (s, vec![Effect::AskLlm(heard)]);
+            }
+            s.say = None;
+            return match validate(&RawCall { tool: "ask".into(), args: serde_json::json!({ "question": heard }) }, env.ctx) {
+                Resolved::Ready(answer) => executing(s, &answer),
+                _ => finish_key(s, Phase::Failed(msg::DIDNT_GET.into()), ReplyKey::plain(key::DIDNT_GET)),
+            };
+        }
+        // One word is too little to close or switch off anything by; anything else of the kind waits for a "yes".
+        if super::safety::dangerous(&v.call, env.ctx) && super::safety::one_word(&heard, env.table) {
+            return finish_key(s, Phase::Failed(msg::DIDNT_GET.into()), ReplyKey::plain(key::DIDNT_GET));
+        }
+        super::safety::ask_first(v, env.ctx);
+    }
+    match resolved {
         Resolved::Ready(v) if v.confirm => confirming(s, v, now_ms, env),
         Resolved::Ready(v) => executing(s, &v),
         Resolved::Ask { question, options, apps } => {
@@ -834,7 +856,9 @@ fn proceed(s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model: boo
 /// Asks the question. A request of the PC also listens for the spoken answer, and gets half as long again to say it.
 fn confirming(mut s: State, call: Validated, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
     let pc = s.source == Some(Source::Pc);
+    // T67.1a: a dangerous call waits a short, fixed time wherever it was asked from.
     let window = if pc { env.confirm_ms + env.confirm_ms / 2 } else { env.confirm_ms };
+    let window = if super::safety::dangerous(&call.call, env.ctx) { window.min(super::safety::confirm_ms()) } else { window };
     s.phase = Phase::Confirming { call, deadline_ms: now_ms + window, ear: if pc { Ear::Open } else { Ear::Off } };
     let mut effects = vec![Effect::ScheduleTick(window)];
     if pc {
@@ -1133,11 +1157,13 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 let resolved = validate(&raw, env.ctx);
                 // T36.4: a thing no tool does is not done by a tool that sounds like it, and a second try would only
                 // find the next one.
-                if matches!(resolved, Resolved::Ready(_)) && s.heard.as_deref().is_some_and(|heard| env.table.misfit(&raw.tool, &raw.args, heard)) {
+                // T67.1a: a question is turned into an answer in `proceed`, whatever was chosen for it.
+                let asks = s.said.as_deref().or(s.heard.as_deref()).is_some_and(|heard| super::safety::is_question(heard, env.table));
+                if !asks && matches!(resolved, Resolved::Ready(_)) && s.heard.as_deref().is_some_and(|heard| env.table.misfit(&raw.tool, &raw.args, heard)) {
                     return finish_key(s, Phase::Failed(msg::DIDNT_GET.into()), ReplyKey::plain(key::DIDNT_GET));
                 }
-                if let (Resolved::Ready(v), Some(heard)) = (&resolved, s.heard.clone()) {
-                    if super::guard::refused(v, &heard, env.ctx, env.table) {
+                if let (Resolved::Ready(v), Some(heard), false) = (&resolved, s.heard.clone(), asks) {
+                    if super::guard::refused(v, &heard, env.ctx, env.table) || super::safety::unworded(&v.call, &heard) {
                         if s.retried {
                             return finish_key(s, Phase::Failed(msg::DIDNT_GET.into()), ReplyKey::plain(key::DIDNT_GET));
                         }
@@ -2488,7 +2514,7 @@ mod tests {
         let (s, fx) = run(vec![start(Source::Phone), Event::AudioEnd, said("sleep computer")]);
         assert!(matches!(s.phase, Phase::Confirming { .. }));
         assert!(!fx.iter().any(|e| matches!(e, Effect::Execute(_))), "nothing runs before the answer");
-        assert!(fx.contains(&Effect::ScheduleTick(CONFIRM_TIMEOUT_MS)));
+        assert!(fx.contains(&Effect::ScheduleTick(crate::voice::safety::confirm_ms())));
         let info = s.info();
         assert_eq!((info.state, info.confirm.map(|c| c.text)), ("confirm", Some("Put the computer to sleep".to_string())));
 
@@ -2541,7 +2567,7 @@ mod tests {
         let ask = vec![start(Source::Pc), Event::AudioEnd, said("sleep computer")];
         let (s, fx) = run(ask.clone());
         assert!(matches!(s.phase, Phase::Confirming { ear: Ear::Open, .. }) && s.is_hearing());
-        assert!(fx.ends_with(&[Effect::StartCapture, Effect::ScheduleTick(CONFIRM_TIMEOUT_MS * 3 / 2)]), "{fx:?}");
+        assert!(fx.ends_with(&[Effect::StartCapture, Effect::ScheduleTick(crate::voice::safety::confirm_ms())]), "{fx:?}");
 
         let mut yes = ask.clone();
         yes.extend([Event::AudioEnd, said("yes")]);
@@ -2664,14 +2690,14 @@ mod tests {
 
     #[test]
     fn an_unknown_phrase_goes_to_the_model_and_its_answer_is_checked_again() {
-        let (s, fx) = run(vec![start(Source::Phone), Event::AudioEnd, said("what a lovely day")]);
+        let (s, fx) = run(vec![start(Source::Phone), Event::AudioEnd, said("such a lovely day")]);
         assert_eq!(s.phase, Phase::Thinking);
-        assert!(fx.contains(&Effect::AskLlm("what a lovely day".into())));
-        let ask = |a| run(vec![start(Source::Phone), Event::AudioEnd, said("what a lovely day"), Event::LlmAnswer(a)]);
+        assert!(fx.contains(&Effect::AskLlm("such a lovely day".into())));
+        let ask = |a| run(vec![start(Source::Phone), Event::AudioEnd, said("such a lovely day"), Event::LlmAnswer(a)]);
         let good = ask(Some((RawCall { tool: "open_app".into(), args: json!({ "name": "calculator" }) }, Some("Opening it".into()))));
         assert_eq!(good.0.phase, Phase::Executing);
         // The model's own words replace the standard result.
-        let (done, _) = run(vec![start(Source::Phone), Event::AudioEnd, said("what a lovely day"), Event::LlmAnswer(Some((RawCall { tool: "open_app".into(), args: json!({ "name": "calculator" }) }, Some("Opening it".into())))), Event::Executed(Ok("Opened Calculator".into()))]);
+        let (done, _) = run(vec![start(Source::Phone), Event::AudioEnd, said("such a lovely day"), Event::LlmAnswer(Some((RawCall { tool: "open_app".into(), args: json!({ "name": "calculator" }) }, Some("Opening it".into())))), Event::Executed(Ok("Opened Calculator".into()))]);
         assert_eq!(done.phase, Phase::Done("Opening it".into()));
         // Anything the rules refuse is "Didn't get that", with no action.
         for bad in [
@@ -3005,7 +3031,7 @@ mod tests {
         let (s, _) = run(vec![start(Source::Phone), Event::AudioEnd, said("sleep pc"), Event::Confirm { id: "00112233aabbccdd".into(), yes: false }]);
         assert_eq!(s.info().reply_key, Some("voice.reply.cancelled"));
         // The model's own answer is free text: no key.
-        let (done, _) = run(vec![start(Source::Phone), Event::AudioEnd, said("what a lovely day"), Event::LlmAnswer(Some((RawCall { tool: "open_app".into(), args: json!({ "name": "calculator" }) }, Some("Opening it".into())))), Event::Executed(Ok(String::new()))]);
+        let (done, _) = run(vec![start(Source::Phone), Event::AudioEnd, said("such a lovely day"), Event::LlmAnswer(Some((RawCall { tool: "open_app".into(), args: json!({ "name": "calculator" }) }, Some("Opening it".into())))), Event::Executed(Ok(String::new()))]);
         let i = done.info();
         assert_eq!((i.reply_key, i.reply.as_deref()), (None, Some("Opening it")));
     }

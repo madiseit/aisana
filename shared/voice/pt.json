@@ -121,6 +121,7 @@
       },
       "patterns": [
         "mutar",
+        "silencia todo o áudio",
         "silenciar",
         "ativar som",
         "{v:turn_on} no mudo",
@@ -162,6 +163,7 @@
       },
       "patterns": [
         "próxima faixa",
+        "avança para a próxima música",
         "próxima música",
         "avançar",
         "{v:play} a próxima",
@@ -175,6 +177,7 @@
       },
       "patterns": [
         "faixa anterior",
+        "volta para a faixa anterior",
         "música anterior",
         "música de antes"
       ]
@@ -684,7 +687,8 @@
         "show": false
       },
       "patterns": [
-        "esconda a letra",
+        "esconda a letra",
+        "esconda a letra da música",
         "oculte a letra",
         "ocultar letras",
         "esconder letras"

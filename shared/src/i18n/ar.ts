@@ -1593,6 +1593,7 @@ export const ar: Dictionary = {
   "notes.action_type": "ملاحظة اجتماع",
   "voice.confirm.close_heavy": "هل تريد إغلاق {name}؟",
   "voice.confirm.close_force": "لم يُغلق {name}. هل تريد إغلاقه بالقوة؟ سيضيع العمل غير المحفوظ",
+  "voice.confirm.close_window": "هل تريد إغلاق النافذة؟",
   "voice.reply.memory_top": "الأكثر استهلاكًا للذاكرة: {list}",
   "voice.reply.memory_none": "لا يوجد برنامج لعرضه",
   "voice.reply.closed": "أُغلق {name}",

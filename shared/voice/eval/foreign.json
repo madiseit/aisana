@@ -1,0 +1,12 @@
+[
+  { "say": "Close.", "tool": "none", "kind": "negative", "lang": "en", "note": "\"pause\", as the recognition heard it (T67.1)", "model": [{ "tool": "close_app", "args": { "name": "Google Chrome" } }] },
+  { "say": "Аспан неге көк болады?", "tool": "none", "kind": "negative", "lang": "kk", "note": "a question, as it was said (T67.1)", "model": [{ "tool": "system_theme", "args": { "mode": "dark" } }] },
+  { "say": "аш панелі көк болады", "tool": "none", "kind": "negative", "lang": "kk", "note": "the same question, as the recognition heard it", "model": [{ "tool": "system_theme", "args": { "mode": "dark" } }] },
+  { "say": "Сколько лететь до Луны?", "tool": "none", "kind": "negative", "lang": "ru", "note": "a question, as it was said (T67.1)", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "даун айт", "tool": "none", "kind": "negative", "lang": "kk", "note": "the owner's recording of the question about the Moon, as the recognition heard it", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "why is the sky blue", "tool": "none", "kind": "negative", "lang": "en", "note": "a question without a question mark", "model": [{ "tool": "system_theme", "args": { "mode": "dark" } }] },
+  { "say": "почему так громко", "tool": "none", "kind": "negative", "lang": "ru", "note": "a question word, no question mark", "model": [{ "tool": "volume", "args": { "op": "down" } }] },
+  { "say": "Сделать громче?", "tool": "none", "kind": "negative", "lang": "ru", "note": "a question mark on the words of a command", "model": [{ "tool": "volume", "args": { "op": "up" } }] },
+  { "say": "close chrome", "tool": "close_app", "kind": "negative", "lang": "en", "note": "a real order: it waits for a yes", "model": [{ "tool": "close_app", "args": { "name": "Google Chrome" } }] },
+  { "say": "закрой окно", "tool": "window", "kind": "negative", "lang": "ru", "note": "a real order: it waits for a yes", "model": [{ "tool": "window", "args": { "op": "close" } }] }
+]

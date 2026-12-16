@@ -119,6 +119,7 @@
       "patterns": [
         "{v:turn_off} le son",
         "silence",
+        "coupe complètement le son",
         "activer le son",
         "mode muet",
         "{v:turn_on} le pc en silencieux"
@@ -142,6 +143,7 @@
       },
       "patterns": [
         "lecture",
+        "mets la lecture en pause",
         "pause",
         "reprendre",
         "arrêter",
@@ -157,6 +159,7 @@
       },
       "patterns": [
         "piste suivante",
+        "passe au morceau suivant",
         "morceau suivant",
         "chanson suivante",
         "{v:play} cette chanson"
@@ -169,6 +172,7 @@
       },
       "patterns": [
         "piste précédente",
+        "reviens à la piste précédente",
         "morceau précédent",
         "reviens à la chanson précédente",
         "reviens à la piste davant",

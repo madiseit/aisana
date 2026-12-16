@@ -1580,6 +1580,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "notes.action_type": "Заметка встречи",
   "voice.confirm.close_heavy": "Закрыть {name}?",
   "voice.confirm.close_force": "{name} не закрылась. Закрыть принудительно? Несохранённое пропадёт",
+  "voice.confirm.close_window": "Закрыть окно?",
   "voice.reply.memory_top": "Больше всего памяти: {list}",
   "voice.reply.memory_none": "Нечего показать",
   "voice.reply.closed": "Закрыто: {name}",

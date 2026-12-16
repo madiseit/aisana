@@ -1541,6 +1541,7 @@ export const ja: Dictionary = {
   "notes.action_type": "会議メモ",
   "voice.confirm.close_heavy": "{name} を閉じますか？",
   "voice.confirm.close_force": "{name} が閉じませんでした。強制終了しますか？未保存の内容は失われます",
+  "voice.confirm.close_window": "ウィンドウを閉じますか？",
   "voice.reply.memory_top": "メモリ使用量の多い順：{list}",
   "voice.reply.memory_none": "表示するプログラムはありません",
   "voice.reply.closed": "{name} を閉じました",

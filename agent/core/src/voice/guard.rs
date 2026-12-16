@@ -222,6 +222,12 @@ mod tests {
                 }
             }
         }
+        // T67.1a: a window is closed after a "yes"; what these tests tell is which command it is.
+        if let Phase::Confirming { call, .. } = &state.phase {
+            if call.call == ToolCall::Window(WindowOp::Close) {
+                calls.push(call.call.clone());
+            }
+        }
         (state, calls, asked)
     }
 

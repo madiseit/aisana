@@ -1548,6 +1548,7 @@ export const kk: Dictionary = {
   "notes.action_type": "Кездесу жазбасы",
   "voice.confirm.close_heavy": "{name} жабылсын ба?",
   "voice.confirm.close_force": "{name} жабылмады. Мәжбүрлеп жабылсын ба? Сақталмаған жұмыс жоғалады",
+  "voice.confirm.close_window": "Терезе жабылсын ба?",
   "voice.reply.memory_top": "Жадты ең көп алатындар: {list}",
   "voice.reply.memory_none": "Көрсететін бағдарлама жоқ",
   "voice.reply.closed": "{name} жабылды",
