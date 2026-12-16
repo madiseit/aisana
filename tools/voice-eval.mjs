@@ -212,7 +212,8 @@ async function runCheck() {
     process.exit(1);
   }
 
-  const files = fs.readdirSync(EVAL_DIR).filter((f) => f.endsWith(".json"));
+  // `polite.json` has its own shape and is read by `cargo test` (polite_requests_are_done).
+  const files = fs.readdirSync(EVAL_DIR).filter((f) => f.endsWith(".json") && f !== "polite.json");
   if (files.length === 0) {
     console.error(`No eval files found in ${EVAL_DIR}`);
     process.exit(1);
@@ -305,7 +306,7 @@ async function runEval(flags) {
   }
 
   // `foreign.json` is the regression set of wrong actions; it is run by `cargo test` (no_foreign_action_on_any_set).
-  let files = fs.readdirSync(EVAL_DIR).filter((f) => f.endsWith(".json") && f !== "misheard.json" && f !== "foreign.json");
+  let files = fs.readdirSync(EVAL_DIR).filter((f) => f.endsWith(".json") && f !== "misheard.json" && f !== "foreign.json" && f !== "polite.json");
   if (flags.lang) {
     files = files.filter((f) => f.startsWith(flags.lang));
   }
