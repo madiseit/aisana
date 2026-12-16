@@ -8,6 +8,9 @@
 //!   cargo run --release -p decka-core --example voice_stages -- <list.json> <copy of voice.json> [passes]
 //!
 //! list.json: [{ "lang": "ru", "kind": "simple" | "window" | "question", "wav": "...", "say": "..." }]
+//!
+//! With DECKA_STAGES_COLD=1 the model is out of the memory before every phrase and starts loading as the phrase begins,
+//! as it does after the quiet time when it is not kept warm (T67.3).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -315,6 +318,17 @@ fn main() {
             *bench.wav.lock().unwrap() = PathBuf::from(item["wav"].as_str().unwrap());
             *bench.marks.lock().unwrap() = Marks::default();
             *bench.spoken.lock().unwrap() = lang.to_string();
+            if std::env::var_os("DECKA_STAGES_COLD").is_some() {
+                runtime.block_on(async {
+                    sup.stop().await;
+                    sup.ensure_stt().await.expect("the recognition starts again");
+                });
+                tokio_sleep(&runtime, 3);
+                let sup = sup.clone();
+                runtime.spawn(async move {
+                    let _ = sup.ensure_llm().await;
+                });
+            }
             driver.handle_event(Event::Start { id: "bench".into(), source: Source::Pc });
             let began = Instant::now();
             while !bench.marks.lock().unwrap().over && began.elapsed() < Duration::from_secs(90) {
