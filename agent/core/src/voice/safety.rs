@@ -257,13 +257,17 @@ pub fn unworded(call: &ToolCall, phrase: &str) -> bool {
 pub fn ends_early(heard: &str, table: &Table, ctx: &Context) -> bool {
     use super::matcher::Match;
     use super::tools::{validate, RawCall, Resolved};
-    if is_question(heard, table) || table.negated(heard, &[]) {
+    if table.negated(heard, &[]) || data().question_marks.iter().any(|m| heard.contains(m.as_str())) {
         return false;
     }
     let Match::Hit(intent) = table.matches(heard) else { return false };
     let name = intent.args.get("name").and_then(|n| n.as_str()).map(tokens);
     let Resolved::Ready(v) = validate(&RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) }, ctx) else { return false };
     if dangerous(&v.call, ctx) && one_word(heard, table) {
+        return false;
+    }
+    // "Сағат неше" has its question word last and is a whole phrase of the tables that only tells: it ends early too.
+    if is_question(heard, table) && !(anywhere(table) && answers(&v.call) && !asks_inside(&v.call, table)) {
         return false;
     }
     match &v.call {
@@ -318,7 +322,7 @@ mod tests {
 
     #[test]
     fn only_a_whole_command_of_the_tables_may_end_a_phrase_early() {
-        for (lang, phrase) in [("ru", "громче"), ("ru", "Айсана, громче."), ("en", "open calculator"), ("kk", "дыбысты азайт")] {
+        for (lang, phrase) in [("ru", "громче"), ("ru", "Айсана, громче."), ("en", "open calculator"), ("kk", "дыбысты азайт"), ("kk", "сағат неше")] {
             assert!(ends_early(phrase, &table(lang), &eval_context(lang)), "{lang}: {phrase}");
         }
         // A question, the beginning of a command, a free text that may go on, talk.
