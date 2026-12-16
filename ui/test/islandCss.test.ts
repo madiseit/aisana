@@ -34,7 +34,10 @@ describe("island panel opacity", () => {
   it("the panel width never depends on its own window, and words never break in the middle", () => {
     // The window follows the panel (island_rect): `100vw` made each report narrow both (0.90.0: a ~250 px column).
     expect(css).not.toMatch(/calc\(100vw/);
-    expect(css).toMatch(/\.island-expanded\.is-w-420\s*\{\s*width:\s*420px;/);
+    // T65.7: the listening capsule is as wide as its content, 64 px high, without the wave; an error card has no red stripe.
+    expect(css).toMatch(/\.island-expanded\.is-solo\.is-capsule\s*\{[^}]*width:\s*max-content;\s*height:\s*64px;/s);
+    expect(css).not.toContain("island-capsule-wave");
+    expect(css).not.toMatch(/\.island-error-card\s*\{[^}]*border-(inline-start|left)/s);
     expect(css).toMatch(/\.island-expanded\.is-w-560\s*\{\s*width:\s*min\(560px, calc\(var\(--island-screen-w, 100vw\) - 8px\)\);/);
     expect(css).not.toMatch(/word-break\s*:/);
     expect(css).not.toMatch(/overflow-wrap\s*:\s*anywhere/);

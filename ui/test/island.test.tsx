@@ -95,7 +95,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
     );
     expect(soloHtml).toContain("island-expanded is-solo");
     expect(soloHtml).toContain("island-orb-slot is-solo");
-    expect(soloHtml).toContain("width:90px;height:90px");
+    expect(soloHtml).toContain("width:64px;height:64px");
     expect(soloHtml).toContain("Слушаю…");
     expect(soloHtml).not.toContain("island-content-col");
 
@@ -116,7 +116,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
 
     // Owner 2026-12-08: "Heard nothing" offers "Retry" (listen again), not another variant.
     const noSpeech = renderToString(
-      <Island event={{ mode: "expanded", voice: { active: false, phase: "error", reply: "Ничего не услышал", replyKey: "voice.reply.no_speech" } }} />,
+      <Island event={{ mode: "expanded", voice: { active: false, phase: "error", reply: "Ничего не услышала", replyKey: "voice.reply.no_speech" } }} />,
     );
     expect(noSpeech).toContain("island-error-card");
     expect(noSpeech).toContain(">Повторить<");

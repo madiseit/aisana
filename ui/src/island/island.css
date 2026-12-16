@@ -724,19 +724,21 @@
 }
 
 .island-expanded.is-solo.is-capsule {
-  width: 420px;
-  height: 76px;
-  border-radius: 38px;
+  /* DESIGN §11.3: as wide as the ring, the words and 16 px around them; never a share of the window. */
+  width: max-content;
+  height: 64px;
+  box-sizing: border-box;
+  border-radius: 32px;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  padding: 0 22px 0 14px;
-  gap: 14px;
+  padding: 0 16px;
+  gap: 12px;
 }
 
-.island-orb-slot.is-capsule {
-  width: 48px;
-  height: 48px;
+.island-orb-slot.is-solo.is-capsule {
+  width: 40px;
+  height: 40px;
 }
 
 .island-orb-slot.is-capsule::before {
@@ -753,6 +755,7 @@
   flex-direction: column;
   min-width: 0;
   gap: 1px;
+  white-space: nowrap;
 }
 
 .island-capsule-title {
@@ -768,20 +771,6 @@
   color: var(--island-faint);
 }
 
-.island-capsule-wave {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  height: 30px;
-  margin-inline-start: auto;
-  flex: none;
-}
-
-.island-capsule-wave span {
-  width: 3px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #bfe9ff, var(--island-accent));
-}
 
 .island-expanded.is-content {
   /* Not 100vw: the window follows the panel (island_rect), so a panel bound to the window shrank it step by step. */
@@ -794,9 +783,6 @@
   gap: 14px;
 }
 
-.island-expanded.is-w-420 {
-  width: 420px;
-}
 
 .island-expanded.is-w-560 {
   width: min(560px, calc(var(--island-screen-w, 100vw) - 8px));
@@ -852,8 +838,8 @@
 }
 
 .island-orb-slot.is-capsule .island-orb-wrap.expanded {
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
 }
 
 .island-orb-wrap.is-error {
@@ -1115,7 +1101,7 @@
   background: var(--island-card);
   border-radius: 14px;
   padding: 12px;
-  border-inline-start: 3px solid #ef4444;
+
   box-sizing: border-box;
   display: flex;
   flex-direction: column;

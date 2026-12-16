@@ -913,9 +913,9 @@ export default function Island({
   const menuOpen = langMenuOpen || langMenuOpenPreview;
 
   const isListeningCapsule = !isContent && !flipping && !isPreviewMid && voice?.phase === "listening";
-  const orbCanvasSize = isListeningCapsule ? 48 : !isContent || flipping || isPreviewMid ? ORB_SOLO_SIZE : ORB_CONTENT_SIZE;
+  const orbCanvasSize = isListeningCapsule ? 40 : !isContent || flipping || isPreviewMid ? ORB_SOLO_SIZE : ORB_CONTENT_SIZE;
   const orbRingDiameter = Math.round(orbCanvasSize * 0.86);
-  const orbGlowCanvasSize = orbCanvasSize === ORB_SOLO_SIZE ? 240 : orbCanvasSize === 48 ? 90 : 84;
+  const orbGlowCanvasSize = orbCanvasSize === ORB_SOLO_SIZE ? 240 : orbCanvasSize === 40 ? 64 : 84;
   const currentWidthRank: 0 | 1 | 2 = isContent ? 2 : isListeningCapsule ? 1 : 0;
   if (mode === "expanded" && !isPreviewMid && currentWidthRank > maxWidthRank) {
     setMaxWidthRank(currentWidthRank);
@@ -923,7 +923,7 @@ export default function Island({
   const effectiveWidthRank: 0 | 1 | 2 =
     mode === "expanded" && !isPreviewMid ? (Math.max(maxWidthRank, currentWidthRank) as 0 | 1 | 2) : 0;
   const widthLockClass =
-    effectiveWidthRank === 2 ? " is-w-560" : effectiveWidthRank === 1 ? " is-w-420" : "";
+    effectiveWidthRank === 2 ? " is-w-560" : "";
 
   const easeOutCurve = (p: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3);
   const previewT = isPreviewMid ? previewRatio : 0;
@@ -962,7 +962,7 @@ export default function Island({
       <div
         ref={panelRef}
         className={`island-panel island-expanded ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}${widthLockClass}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
-        style={previewPanelStyle ?? (showState?.recording && isListeningCapsule ? { width: 460 } : undefined)}
+        style={previewPanelStyle}
         role="dialog"
         aria-label={t("orb.aria")}
       >
@@ -1022,11 +1022,7 @@ export default function Island({
                   {stopRecording}
                 </div>
               )}
-              <div className="island-capsule-wave" aria-hidden="true">
-                {[6, 12, 20, 28, 18, 24, 10, 16, 26, 14, 8, 20, 12, 6].map((h, i) => (
-                  <span key={i} style={{ height: `${Math.max(4, Math.round(h * (0.55 + (ringLevel ?? 0.35) * 0.65)))}px` }} />
-                ))}
-              </div>
+
             </>
           ) : (
             <>
