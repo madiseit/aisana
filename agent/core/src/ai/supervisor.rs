@@ -443,8 +443,8 @@ struct Inner {
     vosk: Slot,
     /// M56: `stt-kkru` of a speaker of both recognitions is loaded at once and stays (the host asks for it).
     resident: AtomicBool,
-    /// T67.3: voice control is on, the model stays.
-    keep_model: AtomicBool,
+    /// T67.3a: the last request to the model; the recognition does not move it.
+    llm_used_ms: Mutex<u64>,
     state: watch::Sender<SupState>,
     on_cpu_fallback: Mutex<Option<CpuFallbackHook>>,
     t0: Instant,
@@ -505,7 +505,7 @@ impl Supervisor {
                 kkru: Slot::default(),
                 vosk: Slot::default(),
                 resident: AtomicBool::new(false),
-                keep_model: AtomicBool::new(false),
+                llm_used_ms: Mutex::new(0),
                 state: watch::channel(SupState::Idle).0,
                 on_cpu_fallback: Mutex::new(None),
                 t0: Instant::now(),
@@ -562,10 +562,11 @@ impl Supervisor {
         self.inner.resident.store(true, Ordering::SeqCst);
     }
 
-    /// T67.3: while voice control is on, the model does not leave the memory for being idle. Turning it on loads the
-    /// model at once, in the background; turning it off hands the model back to the quiet time of the settings.
-    pub fn keep_model(&self, on: bool) {
-        if self.inner.keep_model.swap(on, Ordering::SeqCst) == on || !on || !self.may_start(Proc::Llm) {
+    /// T67.3a: somebody began to speak: a model that is not in the memory starts loading beside the phrase and its
+    /// recognition. One that is there is left alone, so speech that never reaches it does not keep it loaded.
+    pub fn preload_llm(&self) {
+        let slot = &self.inner.llm;
+        if slot.up.load(Ordering::SeqCst) || slot.starting.load(Ordering::SeqCst) || !self.may_start(Proc::Llm) || self.inner.cfg.lock().unwrap().is_none() {
             return;
         }
         let sup = self.clone();
@@ -700,9 +701,22 @@ impl Supervisor {
         self.inner.t0.elapsed().as_millis() as u64
     }
 
-    /// Marks a voice request: restarts the idle clock.
+    /// Marks a voice request: restarts the idle clock of the recognition.
     pub fn touch(&self) {
         *self.inner.last_used_ms.lock().unwrap() = self.now_ms();
+    }
+
+    /// Marks a request to the model: restarts its own idle clock.
+    pub fn touch_llm(&self) {
+        *self.inner.llm_used_ms.lock().unwrap() = self.now_ms();
+    }
+
+    fn touch_of(&self, proc: Proc) {
+        if proc == Proc::Llm {
+            self.touch_llm();
+        } else {
+            self.touch();
+        }
     }
 
     /// Lazy start of both servers, one after the other (T36.3: two loads at once starve each other on a slow disk): the
@@ -759,7 +773,7 @@ impl Supervisor {
         }
         let slot = self.slot(proc);
         let mut live = slot.live.lock().await;
-        self.touch();
+        self.touch_of(proc);
         let failed = slot.failure.lock().unwrap().clone();
         if let Some(f) = failed {
             if !self.may_start(proc) {
@@ -795,7 +809,7 @@ impl Supervisor {
                 *live = Some(Live { port, key: key.clone(), stop, gone });
                 slot.last_load_ms.store(began.elapsed().as_millis().max(1) as u64, Ordering::SeqCst);
                 // The quiet time counts from the moment the server can be asked, not from the start of a slow load.
-                self.touch();
+                self.touch_of(proc);
                 Ok((port, key))
             }
             Err(f) => {
@@ -1063,12 +1077,22 @@ impl Supervisor {
         let after = self.inner.cfg.lock().unwrap().as_ref().map_or(IDLE_MS, |c| c.unload_after_ms);
         let last = *self.inner.last_used_ms.lock().unwrap();
         // Never in the middle of a start: stopping waits for it and would throw the fresh server away.
-        let mut leaving: Vec<&Slot> = if stays { vec![&self.inner.llm, &self.inner.stt, &self.inner.vosk] } else { self.slots().to_vec() };
-        if self.inner.keep_model.load(Ordering::SeqCst) {
-            leaving.retain(|slot| !std::ptr::eq(*slot, &self.inner.llm));
-        }
+        let speech: Vec<&Slot> = if stays { vec![&self.inner.stt, &self.inner.vosk] } else { vec![&self.inner.stt, &self.inner.kkru, &self.inner.vosk] };
         let starting = self.slots().iter().any(|s| s.starting.load(Ordering::SeqCst));
-        let idle = !starting && idle_expired(last, self.now_ms(), after, leaving.iter().any(|s| s.up.load(Ordering::SeqCst)));
+        let mut leaving = Vec::new();
+        if !starting {
+            let now = self.now_ms();
+            if idle_expired(last, now, after, speech.iter().any(|s| s.up.load(Ordering::SeqCst))) {
+                leaving.extend(speech);
+            }
+            // T67.3a: the model counts from the last request to it and never waits longer than ten minutes, unless the
+            // settings keep everything loaded.
+            let asked = *self.inner.llm_used_ms.lock().unwrap();
+            if idle_expired(asked, now, after.min(IDLE_MS), self.inner.llm.up.load(Ordering::SeqCst)) {
+                leaving.push(&self.inner.llm);
+            }
+        }
+        let idle = !leaving.is_empty();
         if idle {
             for slot in leaving {
                 Self::unload(slot).await;
@@ -1975,30 +1999,28 @@ mod tests {
         assert!(!sup.is_up(Server::Stt), "a stop takes all of them");
     }
 
-    /// T67.3: with voice control on the model is loaded without a request and outlives the quiet time; the recognition
-    /// leaves as before, and with voice control off so does the model.
+    /// T67.3a: speech loads the model without a request; the model leaves by its own clock, which neither the recognition
+    /// nor more speech moves.
     #[tokio::test]
-    async fn the_model_is_warm_while_voice_control_is_on() {
+    async fn speech_loads_the_model_and_only_requests_to_it_keep_it() {
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
         sup.configure(Some(SupervisorConfig { unload_after_ms: 300, ..card() }));
         let ready = Behaviour::Ready(Duration::ZERO);
         let _script = Script::install(&sup, vec![ready, ready]);
-        sup.keep_model(true);
+        sup.preload_llm();
         for _ in 0..100 {
             if sup.is_up(Server::Llm) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        assert!(sup.is_up(Server::Llm), "turning voice control on loads the model");
+        assert!(sup.is_up(Server::Llm), "speech loads the model");
         sup.ensure_stt().await.expect("the recognition");
-        sup.touch();
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert!(sup.unload_if_idle().await, "the quiet time went by");
-        assert!(sup.is_up(Server::Llm) && !sup.is_up(Server::Stt), "only the recognition left");
-        assert!(!sup.unload_if_idle().await, "the model alone is nothing to unload");
-        sup.keep_model(false);
-        assert!(sup.unload_if_idle().await && !sup.is_up(Server::Llm), "off: the model leaves as before");
+        sup.touch();
+        sup.preload_llm();
+        assert!(sup.unload_if_idle().await, "no request to the model for the quiet time");
+        assert!(!sup.is_up(Server::Llm) && sup.is_up(Server::Stt), "only the model left");
         sup.stop().await;
     }
 

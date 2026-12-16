@@ -539,7 +539,7 @@ pub async fn ask(sup: &Supervisor, lang: &str, text: &str, ctx: &Context) -> Opt
     if answer.is_some() {
         sup.note_llm_answer();
     }
-    sup.touch();
+    sup.touch_llm();
     answer
 }
 

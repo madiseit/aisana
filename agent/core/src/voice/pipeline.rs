@@ -1373,6 +1373,9 @@ pub trait Ports: Send + Sync + 'static {
     /// T54.2: a new request begins to listen (the wake word, the key, a phone): the recognition may load meanwhile, so
     /// a model that was unloaded is ready about when the phrase ends (default: nothing to do).
     fn hearing_started(&self) {}
+    /// T67.3a: the first sound of speech of a request, on the PC (the endpoint) or from a phone (its first chunk)
+    /// (default: nothing to do).
+    fn speech_began(&self) {}
     /// T43.F: a continuation that was waited for has begun (default: nothing to do).
     fn speech_heard(&self) {}
     /// T44.2: the request that was done last; it is forgotten when another command starts to run (default: not kept).
@@ -1452,9 +1455,17 @@ impl Driver {
 
     /// The endpoint's count of speech so far in the running recording.
     pub fn note_speech(&self, ms: u32) {
-        let mut sh = self.shared.lock().unwrap();
-        if sh.state.is_hearing() {
+        let began = {
+            let mut sh = self.shared.lock().unwrap();
+            if !sh.state.is_hearing() {
+                return;
+            }
+            let began = ms > 0 && sh.speech_ms.unwrap_or(0) == 0 && sh.state.phase == Phase::Listening;
             sh.speech_ms = Some(ms);
+            began
+        };
+        if began && !self.ports.dictating() {
+            self.ports.speech_began();
         }
     }
 
@@ -1497,6 +1508,7 @@ impl Driver {
     pub fn push_audio(&self, pcm: &[u8]) {
         let mut guard = self.shared.lock().unwrap();
         let sh = &mut *guard;
+        let began = sh.audio.is_empty() && !pcm.is_empty() && sh.state.phase == Phase::Listening && sh.state.source == Some(Source::Phone);
         if sh.state.is_hearing() {
             match &mut sh.signal {
                 Some(signal) => {
@@ -1506,6 +1518,10 @@ impl Driver {
                 }
                 None => sh.audio.extend_from_slice(pcm),
             }
+        }
+        drop(guard);
+        if began && !self.ports.dictating() {
+            self.ports.speech_began();
         }
     }
 

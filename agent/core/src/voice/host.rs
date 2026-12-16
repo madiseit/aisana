@@ -1326,8 +1326,6 @@ impl Host {
                 inner.driver().handle_event(Event::Cancel);
             }
         }
-        // T67.3: the model is warm for as long as voice control is on.
-        inner.service.supervisor().keep_model(on);
         self.register_hotkey(on.then_some(status.hotkey.as_slice()));
         self.register_dictation(on);
     }
@@ -2081,7 +2079,7 @@ impl super::screenrun::StepAsker for LlamaAsker {
                     return None;
                 }
                 let v: Value = serde_json::from_str(&answer.text().await.ok()?).ok()?;
-                sup.touch();
+                sup.touch_llm();
                 v.pointer("/choices/0/message/content")?.as_str().map(str::to_string)
             }
             .await;
@@ -3322,6 +3320,10 @@ impl Ports for Inner {
         self.ducker.heard_speech(self.agent.voice_duck_enabled());
     }
 
+    fn speech_began(&self) {
+        self.service.supervisor().preload_llm();
+    }
+
     fn hearing_started(&self) {
         // T54.2: the recognition loads while the phrase is said; the recording keeps every word until it is ready.
         let sup = self.service.supervisor().clone();
@@ -3500,12 +3502,13 @@ impl Ports for Inner {
         if info.state == "listening" && !was_listening && self.service.settings().speak {
             self.piper.warm(self.language());
         }
-        // Warm-up: the servers start while the phrase is still being recorded (a no-op when they run already).
+        // Warm-up: the recognition starts while the phrase is still being recorded (a no-op when it runs already). The
+        // model waits for the first sound of speech (T67.3a, `speech_began`).
         if info.state == "listening" && !was_listening {
             let sup = self.service.supervisor().clone();
             self.handle.spawn(async move {
-                if let Err(e) = sup.ensure_started().await {
-                    mic::log_line(&format!("warm-up failed: {e}"));
+                if let Err(e) = sup.ensure_stt().await {
+                    mic::log_line(&format!("warm-up failed: {}", e.detail));
                 }
             });
         }

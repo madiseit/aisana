@@ -33,7 +33,7 @@ pub async fn chat_text_at(port: u16, key: &str, body: &Value, timeout: Duration)
 pub async fn chat_text(sup: &Supervisor, body: &Value, timeout: Duration) -> Option<String> {
     let (port, key) = sup.ensure_llm().await.map_err(|f| tracing::warn!("assistant model: {}", f.detail)).ok()?;
     let answer = chat_text_at(port, &key, body, timeout).await;
-    sup.touch();
+    sup.touch_llm();
     answer
 }
 

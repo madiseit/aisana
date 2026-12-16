@@ -9,8 +9,9 @@
 //!
 //! list.json: [{ "lang": "ru", "kind": "simple" | "window" | "question", "wav": "...", "say": "..." }]
 //!
-//! With DECKA_STAGES_COLD=1 the model is out of the memory before every phrase and starts loading as the phrase begins,
-//! as it does after the quiet time when it is not kept warm (T67.3).
+//! With DECKA_STAGES_COLD=1 the model is out of the memory before every phrase and starts loading at the first sound of
+//! speech, as in the agent (T67.3a). With DECKA_STAGES_IDLE=<seconds> the servers are left alone for that long after the
+//! last phrase, so their memory can be read from outside.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -130,6 +131,10 @@ impl Ports for Bench {
             m.heard = heard.clone();
             Ok(heard)
         })
+    }
+
+    fn speech_began(&self) {
+        self.service.supervisor().preload_llm();
     }
 
     fn quick_command(&self, pcm: Vec<u8>) -> BoxFut<bool> {
@@ -324,10 +329,6 @@ fn main() {
                     sup.ensure_stt().await.expect("the recognition starts again");
                 });
                 tokio_sleep(&runtime, 3);
-                let sup = sup.clone();
-                runtime.spawn(async move {
-                    let _ = sup.ensure_llm().await;
-                });
             }
             driver.handle_event(Event::Start { id: "bench".into(), source: Source::Pc });
             let began = Instant::now();
@@ -369,6 +370,10 @@ fn main() {
         }
     }
     piper.unload();
+    if let Some(seconds) = std::env::var("DECKA_STAGES_IDLE").ok().and_then(|s| s.parse().ok()) {
+        eprintln!("idle for {seconds} s");
+        tokio_sleep(&runtime, seconds);
+    }
     runtime.block_on(sup.stop());
 }
 
