@@ -985,6 +985,9 @@ impl Table {
     /// right ([`Table::fixed`]); only a hit of that counts. Otherwise the phrase stays as it was ("найди ключи" is a
     /// search) and only then is matched loosely.
     pub fn matches_at(&self, phrase: &str, now: &crate::assistant::Local) -> Match {
+        // T65.7: a loudness or a brightness said in Kazakh words ("дыбысты елу пайыз") is matched with digits.
+        let digits = (self.lang == "kk").then(|| super::kk_grammar::level_digits(phrase)).flatten();
+        let phrase = digits.as_deref().unwrap_or(phrase);
         let found = self.matches_said(phrase, now, false);
         if found != Match::None {
             // T56: "открой настройке" fits "open {name}" too; only an ending is put right there ("фотошоп" is no "фото").
