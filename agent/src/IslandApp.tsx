@@ -9,13 +9,13 @@ import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
 const HIDDEN: IslandEvent = { mode: "hidden" };
 
 /** A reply or a question of the agent as text: the i18n key of a fixed phrase when there is one, else the text itself. */
-function localized(event: IslandEvent): IslandEvent {
+export function localized(event: IslandEvent): IslandEvent {
   const v = event.voice;
   if (!v) return event;
-  const reply = v.phase === "confirm" ? tVoice(v.confirm?.key, v.confirm?.args, v.confirm?.text) : tVoice(v.replyKey, v.replyArgs, v.reply);
+  const reply = v.phase === "confirm" ? tVoice(v.confirm?.key, v.confirm?.args, v.confirm?.text, v.lang) : tVoice(v.replyKey, v.replyArgs, v.reply, v.lang);
   // Hint chips carry an i18n key as their label.
   const chips = v.chips?.map((c) => ({ ...c, label: c.label.startsWith("voice.chip.") ? (tVoice(c.label, undefined, c.label) ?? c.label) : c.label }));
-  const understood = v.understood && { ...v.understood, text: tVoice(v.understood.key, v.understood.args, v.understood.text) ?? v.understood.text };
+  const understood = v.understood && { ...v.understood, text: tVoice(v.understood.key, v.understood.args, v.understood.text, v.lang) ?? v.understood.text };
   return { ...event, voice: { ...v, reply: reply || v.reply, chips, understood } };
 }
 

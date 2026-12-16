@@ -33,10 +33,10 @@ export function replyOf(voice: IslandVoiceState | null | undefined) {
   // 0.81.0: the PC sends a finished answer and an error with `active: false`; going by `active` the field stayed empty.
   if (!voice.active && phase !== "done" && phase !== "error") return null;
   if (phase === "confirm") {
-    return { mode: "confirm" as const, text: tVoice(voice.confirm?.key, voice.confirm?.args, voice.confirm?.text) ?? "", id: voice.confirmId ?? "" };
+    return { mode: "confirm" as const, text: tVoice(voice.confirm?.key, voice.confirm?.args, voice.confirm?.text, voice.lang) ?? "", id: voice.confirmId ?? "" };
   }
   const heard = phase === "listening" || phase === "recognizing" || phase === "thinking";
-  const text = heard ? voice.heard : (tVoice(voice.replyKey, voice.replyArgs, voice.reply) ?? voice.reply);
+  const text = heard ? voice.heard : (tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang) ?? voice.reply);
   if (!text) return null;
   const mode = phase === "error" ? ("error" as const) : phase === "listening" ? ("listen" as const) : heard ? ("think" as const) : ("reply" as const);
   // T53.6: while an answer is read the field shows the part that sounds; `text` stays the whole answer.

@@ -75,6 +75,8 @@ export interface IslandVoiceState {
   speakingPart?: string;
   /** T43.2: `listening` for a continuation: this long from now; `reply` is the answer before it, still on show. */
   followMs?: number;
+  /** T65.7: the fixed phrases of this request are shown in this language (a command said in Kazakh); absent = the interface language. */
+  lang?: "kk";
 }
 
 export interface IslandLyricsState {

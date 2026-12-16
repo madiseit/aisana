@@ -16,9 +16,12 @@ const FADE_MS: u32 = 25;
 
 /// The signal, mono, 16 bit.
 pub fn samples() -> Vec<i16> {
+    tones(TONES_HZ)
+}
+
+fn tones(hz: [f32; 2]) -> Vec<i16> {
     let (length, fade) = ((RATE * TONE_MS / 1000) as usize, (RATE * FADE_MS / 1000) as usize);
-    TONES_HZ
-        .iter()
+    hz.iter()
         .flat_map(|hz| {
             (0..length).map(move |i| {
                 let edge = (i.min(length - 1 - i) as f32 / fade as f32).min(1.0);
@@ -32,7 +35,11 @@ pub fn samples() -> Vec<i16> {
 
 /// The signal as a WAV file in memory.
 pub fn wav() -> Vec<u8> {
-    let data: Vec<u8> = samples().iter().flat_map(|s| s.to_le_bytes()).collect();
+    wav_of(&samples())
+}
+
+fn wav_of(samples: &[i16]) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
     let mut out = Vec::with_capacity(44 + data.len());
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
@@ -52,12 +59,22 @@ pub fn wav() -> Vec<u8> {
 
 /// Plays the signal without waiting for its end.
 pub fn play() {
+    static WAV: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    play_wav(WAV.get_or_init(wav));
+}
+
+/// T65.7: "done" for an answer in a language no voice reads (Kazakh): the two tones coming down.
+pub fn play_done() {
+    static WAV: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    play_wav(WAV.get_or_init(|| wav_of(&tones([TONES_HZ[1], TONES_HZ[0]]))));
+}
+
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn play_wav(wav: &'static [u8]) {
     #[cfg(windows)]
     {
         use windows::core::PCWSTR;
         use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-        static WAV: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-        let wav = WAV.get_or_init(wav);
         // SAFETY: with SND_MEMORY the pointer is the WAV file itself; the buffer lives as long as the program, as an
         // asynchronous sound needs.
         let _ = unsafe { PlaySoundW(PCWSTR(wav.as_ptr().cast()), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };

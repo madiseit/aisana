@@ -165,6 +165,15 @@ fn player_to_open(outcome: crate::media_control::SessionOutcome, installed: &Opt
     installed.as_ref().filter(|_| outcome == crate::media_control::SessionOutcome::NoSession).map(|(name, program)| (name.as_str(), program.as_str()))
 }
 
+/// T65.7: the language the answer of a request is given in: a phrase said in Kazakh is answered in Kazakh, everything
+/// else in the language of the interface.
+fn answer_language<'a>(heard: Option<&str>, speech: &str, interface: &'a str) -> &'a str {
+    match heard {
+        Some(_) if speech == "kk" => "kk",
+        _ => interface,
+    }
+}
+
 /// The pill belongs to requests of the PC; a phone shows its own sheet. `idle` takes the window away.
 pub fn pill_cmd(info: &VoiceInfo, hotkey: &[String], level: f32) -> Option<PillCmd> {
     match (info.state, info.source) {
@@ -1887,6 +1896,11 @@ impl Host {
         if text.is_empty() {
             return;
         }
+        // T65.7: there is no Kazakh voice, and a Russian one must not read Kazakh: a short sound instead.
+        if answer_language(state.heard.as_deref(), &inner.speech_language(), lang) == "kk" {
+            super::startsound::play_done();
+            return;
+        }
         let style = inner.service.speech_style();
         std::thread::spawn(move || {
             inner.ducker.hold(super::duck::Who::Speech, inner.agent.voice_duck_enabled());
@@ -2383,7 +2397,12 @@ impl Inner {
 
     fn show(&self, info: &VoiceInfo, level: f32) {
         let hotkey = self.service.settings().hotkey;
-        if let Some(cmd) = pill_cmd(info, &hotkey, level) {
+        if let Some(mut cmd) = pill_cmd(info, &hotkey, level) {
+            if let PillCmd::Show(Value::Object(payload)) = &mut cmd {
+                if answer_language(info.heard.as_deref(), &self.speech_language(), self.language()) == "kk" {
+                    payload.insert("lang".into(), json!("kk"));
+                }
+            }
             let pill = self.pill.clone();
             pill_worker(Box::new(move || pill(cmd)));
         }
@@ -3975,6 +3994,15 @@ mod tests {
         assert_eq!((said(VoiceChange::Slower), service.speech_style().speed), (("voice.reply.speed_min", None), 80));
         // The choice is kept.
         assert!(std::fs::read_to_string(dir.path().join("voice.json")).unwrap().contains("\"speechPercent\": 80"));
+    }
+
+    /// T65.7: the island and the voice follow the language of the phrase only for Kazakh.
+    #[test]
+    fn a_kazakh_phrase_is_answered_in_kazakh() {
+        assert_eq!(answer_language(Some("дыбысты елу пайыз"), "kk", "ru"), "kk");
+        assert_eq!(answer_language(Some("сделай громче"), "ru", "ru"), "ru");
+        assert_eq!(answer_language(None, "kk", "ru"), "ru", "no phrase was said: a chip, a notice");
+        assert_eq!(answer_language(Some("louder"), "en", "ru"), "ru");
     }
 
     #[test]
