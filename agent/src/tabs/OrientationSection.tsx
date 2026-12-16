@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { rotateLayout, t, tn, type LayoutFile, type Orientation } from "@decka/shared";
 import { EMPTY_DATA, GlassLayer, Grid, resolveTheme } from "@decka/ui";
 import { call } from "../ipc";
+import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Modal from "../ui/Modal";
@@ -63,7 +64,7 @@ export default function OrientationSection({ orientation, onChanged }: Props) {
       e.preventDefault();
       const before = undoRef.current;
       undoRef.current = null;
-      const result = await call("save_layout", { layout: before });
+      const result = await saveLayoutKeepingLanguage(before);
       if (result.ok) {
         onChanged(before);
         setMessage(t("orientation.undone"));
@@ -86,7 +87,7 @@ export default function OrientationSection({ orientation, onChanged }: Props) {
   async function confirm() {
     if (!pending) return;
     const before = await call("get_layout");
-    const result = await call("save_layout", { layout: pending.layout });
+    const result = await saveLayoutKeepingLanguage(pending.layout);
     if (result.ok) {
       undoRef.current = before;
       onChanged(pending.layout);

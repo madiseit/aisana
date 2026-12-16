@@ -1,5 +1,17 @@
-import type { LanguageSetting } from "@decka/shared";
+import type { LanguageSetting, LayoutFile } from "@decka/shared";
 import { call } from "./ipc";
+
+/**
+ * `save_layout` for every screen that is not the language picker (T65.7). A screen holds the layout or its `display` as it
+ * was when the screen was opened; saving that would put the old language back, so the language is always the saved one.
+ */
+export async function saveLayoutKeepingLanguage(layout: LayoutFile) {
+  const fresh = await call("get_layout");
+  const display = { ...layout.display };
+  if (fresh.display.language === undefined) delete display.language;
+  else display.language = fresh.display.language;
+  return call("save_layout", { layout: { ...layout, display } });
+}
 
 /** Fired on `window` after the language setting was saved; the root of the window applies it at once. */
 export const LANGUAGE_EVENT = "decka:language";

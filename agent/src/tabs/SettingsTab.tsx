@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { t, type ConfigFile, type DisplaySettings, type LanguageSetting, type LayoutFile, type ValidationIssue, type WindowStyle, type WindowTheme } from "@decka/shared";
 import { applyAccent } from "../accent";
 import { call } from "../ipc";
-import { saveLanguage } from "../language";
+import { saveLanguage, saveLayoutKeepingLanguage } from "../language";
 import { applyWindowTheme } from "../windowTheme";
 import { applyWindowStyle, normalizeWindowStyle } from "../windowStyle";
 import { languageSelectOptions } from "./LanguageOptions";
@@ -43,7 +43,7 @@ export default function SettingsTab() {
     setDisplay((prev) => {
       if (!prev) return prev;
       const next = { ...prev, ...patch };
-      void call("get_layout").then((fresh: LayoutFile) => call("save_layout", { layout: { ...fresh, display: next } }), () => {});
+      void call("get_layout").then((fresh: LayoutFile) => saveLayoutKeepingLanguage({ ...fresh, display: next }), () => {});
       return next;
     });
   };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Action, ActionsFile, Answer, ButtonItem, CatalogItem, CatalogSet, InsertOutcome, LayoutFile, LayoutItem, Page, SequenceStep, ValidationIssue } from "@decka/shared";
 import { SETS, catalogItem, getLanguage, pickText, insertItem, insertSet, previewSet, makeActionId, sizeAllowed, t, tn, validateLayout } from "@decka/shared";
 import { call, navigate } from "../ipc";
+import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Field from "../ui/Field";
@@ -308,7 +309,7 @@ export default function LayoutTab() {
         setSavedActions(JSON.stringify(actionsNow));
       }
       if (JSON.stringify(layoutNow) !== saved) {
-        const result = await call("save_layout", { layout: layoutNow });
+        const result = await saveLayoutKeepingLanguage(layoutNow);
         if (!result.ok) return setServerIssues(result.issues);
         setServerIssues([]);
         setSaved(JSON.stringify(layoutNow));

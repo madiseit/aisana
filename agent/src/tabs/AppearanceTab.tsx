@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { resolveFaceGlow, t, tn, type DisplaySettings, type FaceGlow, type LayoutFile, type ValidationIssue, type WindowTheme } from "@decka/shared";
 import { RingFace } from "@decka/ui";
 import { call } from "../ipc";
+import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Field from "../ui/Field";
@@ -58,7 +59,7 @@ export default function AppearanceTab() {
     onSave: async (currentDisplay) => {
       if (!currentDisplay) return { ok: true };
       const fresh: LayoutFile = await call("get_layout");
-      const result = await call("save_layout", { layout: { ...fresh, display: currentDisplay } });
+      const result = await saveLayoutKeepingLanguage({ ...fresh, display: currentDisplay });
       if (result && result.ok) {
         setSaved(JSON.stringify(currentDisplay));
         setIssues([]);
@@ -122,7 +123,7 @@ export default function AppearanceTab() {
           items: p.items.filter((i) => i.kind !== "assistant"),
         })),
       };
-      const result = await call("save_layout", { layout: cleaned });
+      const result = await saveLayoutKeepingLanguage(cleaned);
       if (result && result.ok) {
         setDisplay(nextDisplay);
         setSaved(JSON.stringify(nextDisplay));
