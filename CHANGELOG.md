@@ -4,6 +4,17 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.93.0 — 2026-12-18
+
+### Added
+- **A new Aisana voice** in 9 languages, chosen in the voice list of the settings window ("Voice" downloads it, "Listen" plays a sample). A Kazakh voice, Raya, and the English voice Heart (optional) are included.
+
+### Changed
+- Quick commands are answered about 0.5 s faster.
+
+### Fixed
+- Aisana no longer carries out commands she was not given: a question is not turned into an action, "don't make it quieter" does not make it quieter, and closing a program or turning the PC off happens only after you say "yes".
+
 ## 0.92.0 — 2026-12-15
 
 ### Added
