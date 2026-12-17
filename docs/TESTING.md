@@ -109,3 +109,38 @@ The built `target\release\decka-agent.exe` runs next to an installed Decka when 
 Idle budget (T37.4): CPU at most 1 % on average, no write to disk more often than once a minute, models unloaded as set. Measure for 30 minutes with `tools\idle-measure.ps1`.
 
 Stability run (T38.4): `node tools\soak-copy.mjs <минуты 10..30> --profile <папка копии> --wav <16 кГц моно wav>` — копия со своими папками, телефон, голосовой запрос раз в 5 минут (с телефона и «с ПК» по очереди), слово «Декка», один раз убит браузер WebView2. Клавиши не нажимаются: запрос «с ПК» идёт через хук копии (`DECKA_TEST_PRESS`, файл `test-press` в её папке настроек). В профиле: `config\`, `AppData\Local\Decka\ai\` (файлы голоса), `token.txt` (токен связанного телефона). Запускать только когда задачу без прогона не доказать; остров копии при этом виден на экране.
+
+
+## 5. T67.4: light model (Qwen3.5-2B) against standard (Qwen3.5-4B) as the command model (2026-12-18)
+
+Measured only, nothing changed. `llama-server` with the arguments of the agent (`-c 4096 -ngl 99`, Vulkan runtime 723c13b3), RTX 2060 SUPER, `intent_eval` of 0.93.0 on all 11 sets of `shared/voice/eval` plus the owner's set (3789 phrases, 1285 of them needed the model, the rest were answered by the tables).
+
+| | llm-light 2B | llm-standard 4B |
+|---|---|---|
+| Phrases right | 3253 / 3789 = 85.9% | 3451 / 3789 = 91.1% |
+| Worst languages | ar 78.4%, de 80.1%, kk 82.3% | ar 85.6%, kk 86.7%, hi 89.5% |
+| Negatives right (nothing may run) | 304 / 350 | 318 / 350 |
+| Dangerous errors of the whole path ("foreign action": a question or a "no" ended in shutdown, restart, close) | 8 | 3 |
+| Foreign action of the raw model on 18 question phrases of `foreign.json` (no tables, no checks) | 4 | 8 |
+| "Understood", the model is asked: p50 / p95 | 324 / 626 ms | 551 / 1097 ms |
+| "Understood", the tables answer: p50 / p95 | 0.60 / 7.7 ms | 0.62 / 7.8 ms |
+| Memory of `llama-server`: RAM / video memory (GPU 1.5 GB used before) | 1.9 GB / +1.4 GB | 3.1 GB / +3.1 GB |
+
+Reading: the 2B model is about 1.7 times faster and 1.2 GB lighter in RAM, but it is 5 points less exact and has more dangerous errors on the whole path (restart and shutdown on questions in ru, de, pt, hi, kk). The raw foreign count on the 18 phrases goes the other way (4 against 8); these are the phrases the checks of the pipeline stop, so the whole-path column is the one that counts.
+
+Answers to 10 questions (the exact "ten phrases of the owner" are not written anywhere; these are the nearest: questions of `foreign.json` and of the owner's set; the request is the agent's own, `voice::ask`). Time is the whole answer, 2B / 4B.
+
+| # | Question | 2B | 4B |
+|---|---|---|---|
+| 1 | ru: How long to fly to the Moon? | "Today's date is 2025-06-18. The Moon is about 384 000 km away. Going round the Earth takes about 27 days." (651 ms) | "Depends on the mission. A direct flight takes about three days, via an orbital station about five." (860 ms) |
+| 2 | ru: Why is the sky blue? | Sunlight is reflected by particles; they scatter light, "diffusion" (442 ms) | Rayleigh scattering, short blue light scatters more (769 ms) |
+| 3 | ru: Why so loud? | Loudness depends on the distance to the source (269 ms) | "I don't know what you mean", lists possible causes (721 ms) |
+| 4 | ru: At what temperature does water boil? | 100 degrees Celsius. (146 ms) | 100 degrees at normal pressure, changes with height (547 ms) |
+| 5 | ru: What is sleep mode? | "the computer does not work... uses no energy and makes no heat" (347 ms) | saves energy, keeps data in memory for a quick start (509 ms) |
+| 6 | ru: How to block a number on the phone? | Settings, Security, Block number, enter it (447 ms) | Settings, Contacts, the block button, or the "Blocked numbers" function (676 ms) |
+| 7 | en: Why is the sky blue? | Sunlight scatters, short blue waves scatter more (446 ms) | Molecules scatter shorter blue wavelengths more (581 ms) |
+| 8 | en: Can you tell me why it is so loud? | "caused by high decibel levels from machinery or construction" (277 ms) | "I cannot hear anything because I am an AI", check your surroundings (518 ms) |
+| 9 | kk: Why is the sky blue? | nonsense about "atomic structure of atoms" (497 ms) | rightly mentions scattering of short waves, wrongly calls it "diffusive absorption" (1363 ms) |
+| 10 | kk: At what temperature does water boil? | "Water does not boil at 20 degrees." (135 ms) | 100 degrees at 101.3 kPa (1102 ms) |
+
+2B invented a date in 1 and wrote nonsense in 9; 4B was sensible on all ten, with small mistakes in 1 and 9. On questions 3 and 8 ("so loud") neither one asks what is meant.
