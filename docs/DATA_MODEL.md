@@ -1312,3 +1312,10 @@ Windows перехватывает часть сочетаний (`Win+D`, `Win+
 ## 23. Диктовка с переводом — своё сочетание (2026-12-15, владелец)
 - Двойной Ctrl — всегда диктовка «как сказал». Диктовка с переводом — отдельный запуск: **двойной Shift** (те же правила, что у двойного Ctrl §13.1: ≤ 400 мс, нажатия < 250 мс, без других клавиш между), в окне меняется через `ChordField` или выключается; `config.json` `voice.dictation.translateHotkey`: `"double_shift"` (по умолчанию) | сочетание | `null`.
 - `voice.dictation.translateTo` — язык перевода для этого запуска (по умолчанию `en`; больше не включает перевод для двойного Ctrl). Остров при запуске показывает `RU → EN`. Голос «переводи на …» меняет `translateTo`.
+
+## 24. Голос ответа (M68, D-59; T68.2 cb084e9f)
+- `replyEngine`: `"aisana"` (по умолчанию для новых установок) | `"piper"` | `"windows"`. У кого было `"piper"` — не переключается молча: окно предлагает «Новый голос Aisana» после скачивания.
+- `replyTimbre`: `"F1"`…`"F5"`, по умолчанию `"F5"` (Supertonic 3).
+- `replyEnglishVoice`: `"aisana"` (по умолчанию) | `"heart"` (Kokoro-82M af_heart, только en).
+- `replyVoices`: язык → голос Piper; остаётся для kk (issai, F1 Raya) и запасных голосов.
+- Кто говорит: Supertonic F5 — ru, en, de, ar, es, fr, pt, hi, ja; kk — Piper issai Raya; zh — голос Windows. Модели (`shared/ai/manifest.json`, релиз `tts-models`, SHA-256): `supertonic-3` (OpenRAIL-M), `piper-kk-issai-high` (CC-BY-4.0), `kokoro-82m-heart` (Apache-2.0).

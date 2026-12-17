@@ -322,6 +322,7 @@ Decka превращает старый Android-телефон в настоль
 | | `@capacitor/haptics` (MIT; виброотклик, M13) | 8.0.2 |
 | | `@capacitor/screen-orientation` (MIT; блокировка ориентации, M14) | 8.0.2 |
 | | `@capacitor/barcode-scanner` (MIT) | 3.1.3 |
+| Голос Aisana (M68, D-59) | `ort` (MIT/Apache; `load-dynamic`, `onnxruntime.dll` 1.28.2 из рантайма sherpa-onnx 2.0.3; только процессор, DirectML не используется — решение архитектора 2026-12-17) | 2.0.0-rc.15 |
 | Внешние инструменты | Node.js ≥ 22.12, Rust stable, Android Studio + JDK для Capacitor 8 `[unverified: версия JDK]`, WebView2 (есть в Windows 11), adb (опционально) | — |
 
 Не используются сознательно: Tailwind и UI-киты, менеджеры состояния, clap, Socket.io, библиотеки JSON Schema в Rust, service worker, плагин PWA, mDNS-библиотеки, ESLint (проверка — `tsc --noEmit` и тесты).
