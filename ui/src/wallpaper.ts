@@ -1,4 +1,12 @@
 import type { WallpaperId } from "@decka/shared";
+import interiorPortrait from "./theme/wallpapers/interior-portrait.webp";
+import interiorLandscape from "./theme/wallpapers/interior-landscape.webp";
+import morningPortrait from "./theme/wallpapers/morning-portrait.webp";
+import morningLandscape from "./theme/wallpapers/morning-landscape.webp";
+import waterPortrait from "./theme/wallpapers/water-portrait.webp";
+import waterLandscape from "./theme/wallpapers/water-landscape.webp";
+import linenPortrait from "./theme/wallpapers/linen-portrait.webp";
+import linenLandscape from "./theme/wallpapers/linen-landscape.webp";
 
 /**
  * The wallpaper of the Glass theme, drawn once into a canvas of a quarter of the screen with the blur already applied
@@ -17,7 +25,31 @@ export interface GradientLayer {
   end: number;
 }
 
-export type GradientWallpaper = Exclude<WallpaperId, "album">;
+export type GradientWallpaper = "interior" | "morning" | "water" | "linen";
+
+export const WALLPAPER_URLS: Record<GradientWallpaper, { portrait: string; landscape: string }> = {
+  interior: { portrait: interiorPortrait, landscape: interiorLandscape },
+  morning: { portrait: morningPortrait, landscape: morningLandscape },
+  water: { portrait: waterPortrait, landscape: waterLandscape },
+  linen: { portrait: linenPortrait, landscape: linenLandscape },
+};
+
+const LEGACY_TO_V3: Record<string, GradientWallpaper> = {
+  aurora: "interior",
+  sunset: "morning",
+  ocean: "water",
+  graphite: "linen",
+};
+
+export function normalizeGlassWallpaper(id: WallpaperId): GradientWallpaper {
+  if (id === "interior" || id === "morning" || id === "water" || id === "linen") return id;
+  return LEGACY_TO_V3[id] ?? "interior";
+}
+
+export function wallpaperUrl(id: WallpaperId, width: number, height: number): string {
+  const key = normalizeGlassWallpaper(id);
+  return height > width ? WALLPAPER_URLS[key].portrait : WALLPAPER_URLS[key].landscape;
+}
 
 /** Colour under the gradients (the CSS `background-color` of the default interior wallpaper). */
 export const WALLPAPER_BASE = "#dfd5c7";
@@ -201,8 +233,8 @@ function paintGradients(ctx: CanvasRenderingContext2D, w: number, h: number, id:
 }
 
 /** The cover scaled 1.3x about the centre, `cover`-fitted (the central square, as the keys' album art). */
-function paintCover(ctx: CanvasRenderingContext2D, w: number, h: number, img: CanvasImageSource, iw: number, ih: number): void {
-  const k = Math.max(w / iw, h / ih) * 1.3;
+function paintCover(ctx: CanvasRenderingContext2D, w: number, h: number, img: CanvasImageSource, iw: number, ih: number, zoom = 1.3): void {
+  const k = Math.max(w / iw, h / ih) * zoom;
   const dw = iw * k;
   const dh = ih * k;
   ctx.fillStyle = WALLPAPER_BASE;
@@ -253,9 +285,14 @@ export async function renderWallpaper(id: WallpaperId, art: string | undefined, 
       }
     }
   } else {
-    const gradient: GradientWallpaper = id === "album" ? "interior" : id;
-    paintGradients(base.ctx, w, h, gradient);
-    result = filtered(base.canvas, `blur(${blur}px)`, blur) ?? base.canvas; // the gradients are smooth by themselves
+    const photo = normalizeGlassWallpaper(id);
+    const img = await loadImage(wallpaperUrl(photo, w, h));
+    if (img && img.naturalWidth > 0) {
+      paintCover(base.ctx, w, h, img, img.naturalWidth, img.naturalHeight, 1);
+      return base.canvas;
+    }
+    paintGradients(base.ctx, w, h, photo);
+    result = filtered(base.canvas, `blur(${blur}px)`, blur) ?? base.canvas;
   }
   if (!result) return null;
   noisy(result, 7);

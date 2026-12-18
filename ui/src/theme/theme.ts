@@ -29,8 +29,15 @@ export function resolveTheme(display: Pick<DisplaySettings, "theme" | "accent" |
   const theme = THEMES.find((t) => t === raw) ?? "amoled";
   const defaultAccent = theme === "glass" ? "#ff9f0a" : DEFAULT_ACCENT;
   const accent = display?.accent && /^#[0-9a-fA-F]{6}$/.test(display.accent) ? display.accent : defaultAccent;
-  const rawWall = display?.wallpaper ? (LEGACY_WALLPAPERS[display.wallpaper] ?? display.wallpaper) : undefined;
-  const wallpaper = WALLPAPERS.find((w) => w === rawWall) ?? "interior";
+  const rawWall = display?.wallpaper;
+  let wallpaper: WallpaperId;
+  if (theme === "glass") {
+    const mapped = rawWall ? (LEGACY_WALLPAPERS[rawWall] ?? rawWall) : undefined;
+    wallpaper = WALLPAPERS.find((w) => w === mapped) ?? "interior";
+  } else {
+    const isKnown = rawWall !== undefined && (WALLPAPERS.includes(rawWall) || rawWall in LEGACY_WALLPAPERS);
+    wallpaper = isKnown ? rawWall : "aurora";
+  }
   return { theme, accent, wallpaper };
 }
 

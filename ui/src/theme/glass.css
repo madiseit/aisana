@@ -163,7 +163,8 @@
   z-index: 0;
   overflow: hidden;
   background-color: #dfd5c7;
-  background-size: 100% 100%;
+  background-size: cover;
+  background-position: center;
   background-repeat: no-repeat;
   animation: wall-drift 240s linear infinite;
   pointer-events: none;
@@ -181,29 +182,13 @@
 }
 [data-theme="glass"][data-wallpaper="interior"] .wallpaper {
   background-color: #dfd5c7;
-  background-image:
-    radial-gradient(65% 75% at 18% 22%, #f3ede3 0%, transparent 70%),
-    radial-gradient(55% 70% at 82% 28%, #d6c8b4 0%, transparent 70%),
-    radial-gradient(75% 60% at 45% 90%, #c5b49b 0%, transparent 75%);
 }
 [data-theme="glass"][data-wallpaper="morning"] .wallpaper {
   background-color: #eae0cc;
-  background-image:
-    radial-gradient(65% 75% at 22% 18%, #fbf5e8 0%, transparent 70%),
-    radial-gradient(55% 70% at 78% 32%, #e2d4bc 0%, transparent 70%),
-    radial-gradient(75% 65% at 50% 92%, #cbbba0 0%, transparent 75%);
 }
 [data-theme="glass"][data-wallpaper="water"] .wallpaper {
   background-color: #b3dce5;
-  background-image:
-    radial-gradient(65% 75% at 25% 20%, #dcf1f5 0%, transparent 70%),
-    radial-gradient(60% 70% at 80% 35%, #9dd0db 0%, transparent 70%),
-    radial-gradient(75% 65% at 40% 90%, #78bccb 0%, transparent 75%);
 }
 [data-theme="glass"][data-wallpaper="linen"] .wallpaper {
   background-color: #e3dfd8;
-  background-image:
-    radial-gradient(65% 75% at 20% 22%, #f4f2ee 0%, transparent 70%),
-    radial-gradient(60% 70% at 82% 30%, #dcd7ce 0%, transparent 70%),
-    radial-gradient(75% 65% at 48% 92%, #ccc5ba 0%, transparent 75%);
 }

@@ -51,7 +51,7 @@ export type Orientation = "landscape" | "portrait";
 export type LanguageSetting = "auto" | Language;
 export type KeyFace = "standard" | "full";
 export type ThemeId = "amoled" | "studio" | "moon" | "glass";
-export type WallpaperId = "interior" | "morning" | "water" | "linen" | "album";
+export type WallpaperId = "interior" | "morning" | "water" | "linen" | "album" | "aurora" | "sunset" | "ocean" | "graphite";
 
 interface ItemBase { id: Id; x: number; y: number; w: number; h: number; }
 
