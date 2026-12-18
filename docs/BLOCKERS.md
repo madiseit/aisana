@@ -1380,3 +1380,10 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 - Для видеокарты нужны ещё две библиотеки: `onnxruntime.dll` из пакета `Microsoft.ML.OnnxRuntime.DirectML` и `DirectML.dll` (отдельная загрузка, своя лицензия Microsoft, второй ONNX Runtime рядом с первым). По условию задачи («только если собирается без лишних зависимостей») не делал.
 - На процессоре первый звук короткого ответа 0,55–0,78 с (p50). Если видеокарта всё же нужна — решение архитектора: добавлять ли эти две библиотеки в `tts-models`.
 - Для архитектора в docs (не редактировал): версия `ort` в ARCHITECTURE; поля `replyTimbre`, `replyEnglishVoice` и значение `replyEngine: "aisana"` в DATA_MODEL; команды `reply_voice_set_timbre`, `reply_voice_set_english` в PROTOCOL.
+
+## T69.4 (2026-12-18): FPS в Glass v3 при замедлении CPU ×4 и отсутствие эмулятора Android 8
+- **Эмулятор Android 8:** в окружении отсутствует (`adb devices` пуст, `emulator.exe` не установлен) — замер на Android 8 не выполнен.
+- **Chrome 360×800 (DPR 2, CPU ×4):**
+  - полный Glass v3 (`reduced=0`): нажатия **30.0 fps** (< 50 fps), прокрутка/свайп **86.3 fps**;
+  - режим «меньше эффектов» (`reduced=1`, подложка `rgba(255,255,255,.78)` без размытия): нажатия **149.5 fps**, свайп **136.3 fps**.
+- **Предложение (DESIGN §1.4b не менялся):** при падении частоты ниже 50 к/с или на слабых устройствах отключать SVG-линзу `#aisana-lens` и `backdrop-filter: blur(24px) saturate(140%) brightness(1.08)` (автопереход в `reduced=1` `rgba(255,255,255,.78)`).

@@ -414,7 +414,7 @@ if (scene === "deck" || scene === "settings") {
   }
   if (scene === "deck") {
     await import("../../client/src/styles.css");
-    localStorage.setItem("decka.glass.reduced.v1", "0");
+    localStorage.setItem("decka.glass.reduced.v1", q.get("reduced") === "1" ? "1" : "0");
     document.body.style.background = "#000";
     const { default: DeckScreen } = await import("../../client/src/screens/DeckScreen");
     setState({ conn: "online", state: fx as never });
@@ -1326,7 +1326,7 @@ if (scene === "deck" || scene === "settings") {
   document.body.style.margin = "0";
   if (clip === "phone-press" || clip === "phone-player") {
     await import("../../client/src/styles.css");
-    localStorage.setItem("decka.glass.reduced.v1", "0");
+    localStorage.setItem("decka.glass.reduced.v1", q.get("reduced") === "1" ? "1" : "0");
     document.body.style.background = "#1b1b1e";
     document.documentElement.dataset.theme = "studio";
     const { Grid } = await import("../../ui/src");
