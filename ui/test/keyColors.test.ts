@@ -37,15 +37,17 @@ describe("colorVars", () => {
 
 describe("resolveTheme", () => {
   test("a missing theme is amoled, the accent and wallpaper have defaults", () => {
-    expect(resolveTheme(undefined)).toEqual({ theme: "amoled", accent: DEFAULT_ACCENT, wallpaper: "aurora" });
-    expect(resolveTheme({})).toEqual({ theme: "amoled", accent: "#49C9F4", wallpaper: "aurora" });
+    expect(resolveTheme(undefined)).toEqual({ theme: "amoled", accent: DEFAULT_ACCENT, wallpaper: "interior" });
+    expect(resolveTheme({})).toEqual({ theme: "amoled", accent: "#49C9F4", wallpaper: "interior" });
   });
 
-  test("known values are kept, saved material maps to moon, unknown ones fall back", () => {
+  test("known values are kept, saved material maps to moon, glass defaults to #ff9f0a & interior, legacy wallpapers map", () => {
     expect(resolveTheme({ theme: "glass", accent: "#16a34a", wallpaper: "album" })).toEqual({ theme: "glass", accent: "#16a34a", wallpaper: "album" });
-    expect(resolveTheme({ theme: "moon", accent: "#7fd8ff" })).toEqual({ theme: "moon", accent: "#7fd8ff", wallpaper: "aurora" });
-    expect(resolveTheme({ theme: "material" as never, accent: "#7c5cff" })).toEqual({ theme: "moon", accent: "#7c5cff", wallpaper: "aurora" });
-    expect(resolveTheme({ theme: "neon" as never, accent: "green", wallpaper: "forest" as never })).toEqual({ theme: "amoled", accent: "#49C9F4", wallpaper: "aurora" });
+    expect(resolveTheme({ theme: "glass" })).toEqual({ theme: "glass", accent: "#ff9f0a", wallpaper: "interior" });
+    expect(resolveTheme({ theme: "moon", accent: "#7fd8ff" })).toEqual({ theme: "moon", accent: "#7fd8ff", wallpaper: "interior" });
+    expect(resolveTheme({ theme: "material" as never, accent: "#7c5cff" })).toEqual({ theme: "moon", accent: "#7c5cff", wallpaper: "interior" });
+    expect(resolveTheme({ theme: "glass", wallpaper: "aurora" as never })).toEqual({ theme: "glass", accent: "#ff9f0a", wallpaper: "interior" });
+    expect(resolveTheme({ theme: "neon" as never, accent: "green", wallpaper: "forest" as never })).toEqual({ theme: "amoled", accent: "#49C9F4", wallpaper: "interior" });
   });
 
   test("applyTheme writes data attributes and the accent variable", () => {
@@ -53,7 +55,7 @@ describe("resolveTheme", () => {
     const root = { dataset: {} as Record<string, string>, style: { setProperty: (k: string, v: string) => attrs.set(k, v) } } as unknown as HTMLElement;
     applyTheme(root, { theme: "studio", accent: "#3b82f6" });
     expect(root.dataset.theme).toBe("studio");
-    expect(root.dataset.wallpaper).toBe("aurora");
+    expect(root.dataset.wallpaper).toBe("interior");
     expect(attrs.get("--accent")).toBe("#3b82f6");
   });
 });

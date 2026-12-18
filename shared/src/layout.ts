@@ -24,7 +24,7 @@ export interface DisplaySettings {
   contextPages?: boolean; // M11: switch to context pages automatically; absent = true
   theme?: ThemeId;        // M13: DESIGN.md 1; absent = "amoled"; new installs get "studio"
   accent?: string;        // M13: "#rrggbb", accent of the Material theme and of the settings window; absent = "#7c5cff"
-  wallpaper?: WallpaperId; // M13: Glass theme only; absent = "aurora"
+  wallpaper?: WallpaperId; // M13: Glass theme only; absent = "interior"
   keyFace?: KeyFace;       // M14: key style by default, DESIGN.md 2.1; absent = "standard"
   keyLabels?: boolean;     // M14: show the labels of keys by default; absent = true
   language?: LanguageSetting; // M14: interface language, DESIGN.md 6; absent = "auto"
@@ -51,7 +51,7 @@ export type Orientation = "landscape" | "portrait";
 export type LanguageSetting = "auto" | Language;
 export type KeyFace = "standard" | "full";
 export type ThemeId = "amoled" | "studio" | "moon" | "glass";
-export type WallpaperId = "aurora" | "sunset" | "ocean" | "graphite" | "album";
+export type WallpaperId = "interior" | "morning" | "water" | "linen" | "album";
 
 interface ItemBase { id: Id; x: number; y: number; w: number; h: number; }
 

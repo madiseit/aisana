@@ -107,9 +107,9 @@ describe("gradient data of DESIGN.md 1.5", () => {
     }
   });
   test("the colour stops are the ones the contrast test checks", () => {
-    expect(WALLPAPER_LAYERS.aurora.map((l) => l.color)).toEqual(["#6d28d9", "#0ea5e9", "#10b981"]);
-    expect(WALLPAPER_LAYERS.sunset.map((l) => l.color)).toEqual(["#f97316", "#db2777", "#7c3aed"]);
-    expect(WALLPAPER_LAYERS.ocean.map((l) => l.color)).toEqual(["#1d4ed8", "#0891b2", "#0f766e"]);
-    expect(WALLPAPER_LAYERS.graphite.map((l) => l.color)).toEqual(["#3f3f46", "#27272a"]);
+    expect(WALLPAPER_LAYERS.interior.map((l) => l.color)).toEqual(["#f3ede3", "#d6c8b4", "#c5b49b"]);
+    expect(WALLPAPER_LAYERS.morning.map((l) => l.color)).toEqual(["#fbf5e8", "#e2d4bc", "#cbbba0"]);
+    expect(WALLPAPER_LAYERS.water.map((l) => l.color)).toEqual(["#dcf1f5", "#9dd0db", "#78bccb"]);
+    expect(WALLPAPER_LAYERS.linen.map((l) => l.color)).toEqual(["#f4f2ee", "#dcd7ce", "#ccc5ba"]);
   });
 });

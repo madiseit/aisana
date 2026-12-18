@@ -25,7 +25,7 @@ import { applyWindowTheme } from "../windowTheme";
 const sampleKey = () => ({ id: "sample", kind: "button", x: 0, y: 0, w: 1, h: 1, label: t("look.sample_key"), icon: "lucide:music", actionId: "sample" }) as const;
 
 export const ACCENTS = ["#49C9F4", "#7c5cff", "#3b82f6", "#06b6d4", "#16a34a", "#eab308", "#f97316", "#ef4444", "#ec4899"];
-const WALLPAPERS = ["aurora", "sunset", "ocean", "graphite", "album"] as const;
+const WALLPAPERS = ["interior", "morning", "water", "linen", "album"] as const;
 
 /** Look of the deck: theme, accent, wallpaper, context pages and the display (dimming, screen saver). */
 export default function AppearanceTab() {
@@ -221,7 +221,7 @@ export default function AppearanceTab() {
             <div style={{ padding: "12px 0" }}>
               <RadioGroup
                 aria-label={t("look.wallpaper")}
-                value={display.wallpaper ?? "aurora"}
+                value={display.wallpaper ?? "interior"}
                 options={WALLPAPERS.map((w) => ({ value: w, label: t(`wallpaper.${w}`) }))}
                 onChange={(w) => set({ wallpaper: w })}
               />
