@@ -20,6 +20,8 @@ pub const RESTART_DELAYS_MS: [u64; 3] = [2_000, 5_000, 15_000];
 pub const CRASH_WINDOW_MS: u64 = 10 * 60 * 1000;
 /// More crashes than this inside `CRASH_WINDOW_MS` stop the server until a manual retry.
 pub const MAX_CRASHES: usize = 3;
+/// The context window the server is started with, tokens (`-c`); the prompts are made to fit it (T68.4).
+pub const CONTEXT_TOKENS: usize = 4096;
 pub const IDLE_MS: u64 = 10 * 60 * 1000;
 /// T36.3: a start is given up when the server has written nothing for this long (a slow disk is slow, not dead) ...
 pub const START_SILENCE: Duration = Duration::from_secs(60);
@@ -83,7 +85,8 @@ pub fn llama_args(model: &Path, mmproj: Option<&Path>, port: u16, key: &str, ngl
     let ngl = ngl.to_string();
     // T29.A, memory: by default llama-server keeps up to 8 GB of old prompts in the RAM and 32 checkpoints per slot. No
     // prompt cache and 4 checkpoints are as fast for our few long prompts and take about half a gigabyte less (measured).
-    for s in ["-c", "4096", "-ngl", ngl.as_str(), "--cache-ram", "0", "--ctx-checkpoints", "4", "--jinja", "--no-webui", "--host", "127.0.0.1", "--port"] {
+    let context = CONTEXT_TOKENS.to_string();
+    for s in ["-c", context.as_str(), "-ngl", ngl.as_str(), "--cache-ram", "0", "--ctx-checkpoints", "4", "--jinja", "--no-webui", "--host", "127.0.0.1", "--port"] {
         a.push(s.to_string());
     }
     a.push(port.to_string());
