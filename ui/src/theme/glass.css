@@ -137,6 +137,18 @@
   opacity: 1;
   text-shadow: none;
 }
+[data-theme="glass"] .tile.panel:has(.media) {
+  padding: 11px 14px;
+}
+[data-theme="glass"] .tile.panel:has(.media) .tile-head {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-times {
+  display: flex;
+  font-size: 12px;
+}
 [data-theme="glass"] .tile.panel:has(.media) .media-title {
   font-size: max(16px, calc(0.16 * var(--side, 96px)));
   font-weight: 600;
@@ -148,7 +160,7 @@
   opacity: 0.72;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-text {
-  gap: 6px;
+  gap: 2px;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-wave-track {
   stroke: rgba(29, 29, 31, 0.18);
