@@ -1041,8 +1041,10 @@ if (scene === "deck" || scene === "settings") {
   );
 } else if (scene === "service") {
   await import("../../client/src/styles.css");
-  const { applyTheme } = await import("../../ui/src");
-  applyTheme(document.documentElement, { theme: (q.get("theme") ?? "studio") as "studio", accent: "#49C9F4", wallpaper: "interior" });
+  const { applyTheme, GlassLayer } = await import("../../ui/src");
+  const svcTheme = q.get("theme") ?? "studio";
+  const svcWall = q.get("wallpaper") ?? "interior";
+  applyTheme(document.documentElement, { theme: svcTheme as "studio", accent: "#49C9F4", wallpaper: svcWall as "interior" });
   const screen = q.get("screen") ?? "pair";
   if (screen === "pair" || screen === "qr") {
     const { default: PairScreen } = await import("../../client/src/screens/PairScreen");
@@ -1051,7 +1053,7 @@ if (scene === "deck" || scene === "settings") {
       state: null,
       lastError: q.get("err") === "1" ? (q.get("lang") === "en" ? "Wrong or expired code. Create a new one on PC." : "Код неверный или устарел. Создайте новый на ПК.") : null,
     });
-    root.render(<PairScreen showQrFrame={screen === "qr"} />);
+    root.render(<>{svcTheme === "glass" && <GlassLayer wallpaper={svcWall as "interior"} art={undefined} />}<PairScreen showQrFrame={screen === "qr"} /></>);
   } else if (screen === "saver") {
     const [stateFx] = await Promise.all([import("../../shared/fixtures/state.m15.json")]);
     const fx = JSON.parse(JSON.stringify(stateFx.default));

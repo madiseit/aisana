@@ -113,6 +113,43 @@
   box-shadow: 0 10px 28px -12px rgba(60, 40, 20, 0.22);
   color: #1d1d1f;
 }
+[data-theme="glass"] .tile-head,
+[data-theme="glass"] .clock-date,
+[data-theme="glass"] .sys-label,
+[data-theme="glass"] .sys-net,
+[data-theme="glass"] .notif-body,
+[data-theme="glass"] .notif-meta,
+[data-theme="glass"] .weather-side,
+[data-theme="glass"] .weather-dow,
+[data-theme="glass"] .weather-hour-time,
+[data-theme="glass"] .calendar-s-title,
+[data-theme="glass"] .obs-scene,
+[data-theme="glass"] .widget-empty-text,
+[data-theme="glass"] .widget-empty-hint {
+  color: #1d1d1f;
+  opacity: 0.78;
+}
+[data-theme="glass"] .key-caption { color: #1d1d1f; }
+[data-theme="glass"] .key-sub { color: #3a3a3c; }
+[data-theme="glass"] .sys-graph-head .cpu { color: #1d4ed8; }
+[data-theme="glass"] .sys-graph-head .ram { color: #7e22ce; }
+[data-theme="glass"] .calendar-time { color: #b45309; }
+[data-theme="glass"] .timer.running .timer-time { color: #b45309; }
+[data-theme="glass"] .timer-presets button {
+  border-color: rgba(29, 29, 31, 0.16);
+  background: rgba(29, 29, 31, 0.06);
+  color: #1d1d1f;
+}
+[data-theme="glass"] .timer-presets button.on {
+  background: var(--accent, #ff9f0a);
+  color: #1d1d1f;
+}
+[data-theme="glass"] .weather-days,
+[data-theme="glass"] .weather-hourly {
+  border-top-color: rgba(29, 29, 31, 0.10);
+}
+[data-theme="glass"] .media-lyric-line { color: #1d1d1f; opacity: 0.65; }
+[data-theme="glass"] .media-lyric-line.active { color: #1d1d1f; opacity: 1; font-weight: 600; }
 /* "Now playing": light .72 backing without glass; only transport buttons are glass, pause is dark #1d1d1f. */
 [data-theme="glass"] .tile.panel:has(.media) .media {
   align-items: center;
@@ -137,30 +174,35 @@
   opacity: 1;
   text-shadow: none;
 }
-[data-theme="glass"] .tile.panel:has(.media) {
-  padding: 11px 14px;
-}
 [data-theme="glass"] .tile.panel:has(.media) .tile-head {
   font-size: 12px;
   font-weight: 600;
   margin-bottom: 2px;
 }
-[data-theme="glass"] .tile.panel:has(.media) .media-times {
-  display: flex;
-  font-size: 12px;
+@container tile (min-height: 110px) {
+  [data-theme="glass"] .tile.panel:has(.media) {
+    padding: 11px 14px;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-times {
+    display: flex;
+    font-size: 12px;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-title {
+    font-size: max(16px, calc(0.16 * var(--side, 96px)));
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-artist,
+  [data-theme="glass"] .tile.panel:has(.media) .media-album {
+    font-size: max(13px, calc(0.13 * var(--side, 96px)));
+    opacity: 0.72;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-text {
+    gap: 2px;
+  }
 }
-[data-theme="glass"] .tile.panel:has(.media) .media-title {
-  font-size: max(16px, calc(0.16 * var(--side, 96px)));
-  font-weight: 600;
-  line-height: 1.2;
-}
-[data-theme="glass"] .tile.panel:has(.media) .media-artist,
-[data-theme="glass"] .tile.panel:has(.media) .media-album {
-  font-size: max(13px, calc(0.13 * var(--side, 96px)));
-  opacity: 0.72;
-}
-[data-theme="glass"] .tile.panel:has(.media) .media-text {
-  gap: 2px;
+[data-theme="glass"] .volume-inside {
+  color: #1d1d1f;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-wave-track {
   stroke: rgba(29, 29, 31, 0.18);
