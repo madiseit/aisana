@@ -658,7 +658,8 @@ pub fn best_guess(heard: &str, env: &Env, slack: usize) -> Option<Validated> {
 /// T47.4: asks the guess, or says "didn't get" when there is none.
 fn guess_or(s: State, env: &Env, now_ms: u64, otherwise: (State, Vec<Effect>)) -> (State, Vec<Effect>) {
     // T67.1a: no command is guessed from a question.
-    match s.heard.as_deref().filter(|h| !super::safety::is_question(h, env.table)).and_then(|h| best_guess(h, env, GUESS_SLACK)) {
+    // T68.3: nor from a phrase that says not to do it.
+    match s.heard.as_deref().filter(|h| !super::safety::is_question(h, env.table) && !env.table.negated(h, &[])).and_then(|h| best_guess(h, env, GUESS_SLACK)) {
         Some(v) => {
             let mut s = s;
             s.guessing = true;
@@ -992,6 +993,10 @@ fn understand(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec
                 return resolve(s, &raw, now_ms, env, false);
             }
             if let Some((raw, resolved)) = repaired(&text, env) {
+                // T68.3: "не делай тише" sounds like "сделай тише": this way past `resolve` holds a negation too.
+                if negated(&s, &raw, env) {
+                    return finish_key(s, Phase::Done(msg::WONT.into()), ReplyKey::plain(key::WONT));
+                }
                 if !cfg!(test) {
                     super::mic::log_line(&format!("command heard by sound: {}", raw.tool));
                 }
@@ -1828,6 +1833,9 @@ mod tests {
         let rows = [
             ("en", "do not play anything on youtube", "play lofi on youtube"),
             ("ru", "не включай ничего на ютубе", "включи на ютубе lofi"),
+            // T68.3: these two are commands only by sound.
+            ("ru", "не делай тише", "сделай тише"),
+            ("ru", "не делай громче", "сделай громче"),
             ("es", "no subas el volumen", "sube el volumen"),
             ("de", "nicht lauter", "lauter"),
             ("fr", "ne monte pas le son", "monte le son"),
