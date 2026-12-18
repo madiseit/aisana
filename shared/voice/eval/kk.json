@@ -1,5 +1,13 @@
 [
   {
+    "say": "дыбыты елу пайыз",
+    "tool": "volume",
+    "args": {
+      "op": "set"
+    },
+    "kind": "positive"
+  },
+  {
     "say": "дыбысты көтеріңіз",
     "tool": "volume",
     "args": {

@@ -165,13 +165,34 @@ fn player_to_open(outcome: crate::media_control::SessionOutcome, installed: &Opt
     installed.as_ref().filter(|_| outcome == crate::media_control::SessionOutcome::NoSession).map(|(name, program)| (name.as_str(), program.as_str()))
 }
 
-/// T65.7: the language the answer of a request is given in: a phrase said in Kazakh is answered in Kazakh, everything
-/// else in the language of the interface.
-fn answer_language<'a>(heard: Option<&str>, speech: &str, interface: &'a str) -> &'a str {
+/// T65.7, T68.3: the language the answer of a request is given in: the one the phrase was said in; without a phrase (a
+/// chip, a notice) the language of the interface.
+fn answer_language<'a>(heard: Option<&str>, speech: &'a str, interface: &'a str) -> &'a str {
     match heard {
-        Some(_) if speech == "kk" => "kk",
-        _ => interface,
+        Some(_) => speech,
+        None => interface,
     }
+}
+
+/// T68.3: one reading of an answer: every request is spoken once, in one language.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Speech {
+    pub text: String,
+    pub lang: String,
+}
+
+/// The reading the answer of `state` calls for, if any; `spoken` remembers the request it was given out for. `interface`
+/// and `speech` are the two languages of `answer_language`.
+fn speech_for(state: &State, spoken: &mut Option<String>, on: bool, text: &str, speech: &str, interface: &str) -> Option<Speech> {
+    if !on || state.source != Some(Source::Pc) || !matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) {
+        return None;
+    }
+    let text = text.trim();
+    if text.is_empty() || *spoken == state.id {
+        return None;
+    }
+    spoken.clone_from(&state.id);
+    Some(Speech { text: text.to_string(), lang: answer_language(state.heard.as_deref(), speech, interface).to_string() })
 }
 
 /// The pill belongs to requests of the PC; a phone shows its own sheet. `idle` takes the window away.
@@ -1161,7 +1182,7 @@ impl Host {
         if !cfg!(test) {
             super::piper_host::set_current(Some(piper.clone()));
         }
-        let wake = Wake::new(handle.clone(), WakeDeps { config_dir: config_dir.clone(), root, manifest, downloader, exe });
+        let wake = Wake::new(handle.clone(), WakeDeps { config_dir: config_dir.clone(), root, manifest, downloader, exe, only_one: Some(super::wake_host::ONE_LISTENER) });
         let inner = Arc::new(Inner {
             handle: handle.clone(),
             dictate_until: Arc::new(Mutex::new(None)),
@@ -1889,22 +1910,11 @@ impl Host {
     pub fn speak_answer(&self, text: &str) {
         let inner = self.inner.clone();
         let state = inner.driver().state();
-        if !inner.service.status().speak || state.source != Some(Source::Pc) || !matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) {
-            return;
-        }
-        {
-            let mut spoken = inner.spoken.lock().unwrap();
-            if *spoken == state.id {
-                return;
-            }
-            *spoken = state.id;
-        }
-        let (text, lang) = (text.trim().to_string(), inner.language());
-        if text.is_empty() {
-            return;
-        }
-        // T65.7: there is no Kazakh voice, and a Russian one must not read Kazakh: a short sound instead.
-        if answer_language(state.heard.as_deref(), &inner.speech_language(), lang) == "kk" {
+        let (on, speech, interface) = (inner.service.status().speak, inner.speech_language(), inner.language());
+        let Some(Speech { text, lang }) = speech_for(&state, &mut inner.spoken.lock().unwrap(), on, text, &speech, interface) else { return };
+        // T65.7: a Russian voice must not read Kazakh: without a Kazakh one (hers, Piper or Windows) a short sound.
+        if lang == "kk" && inner.piper.voice_for("kk").is_none() && super::speak::voices_of("kk") == 0 {
+            mic::log_line("speak: no Kazakh voice, a short sound");
             super::startsound::play_done();
             return;
         }
@@ -1916,7 +1926,7 @@ impl Host {
             if let Some(h) = inner.hotkeys.lock().unwrap().as_ref() {
                 h.set_aux(true, false);
             }
-            if let Err(e) = super::speak::answer(&text, lang, style) {
+            if let Err(e) = super::speak::answer(&text, &lang, style) {
                 tracing::warn!("speaking the answer: {e}");
             }
             inner.set_aux(&inner.driver().state());
@@ -1988,12 +1998,20 @@ impl Host {
         self.inner.wake.on_wake(Arc::new(move |sound| {
             let Some(inner) = weak.upgrade() else { return };
             // T43.2: while a continuation is waited for the name is part of what is being recorded: starting again
-            // would cut off the beginning of the command.
-            if matches!(inner.driver().state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
+            // would cut off the beginning of the command. T68.3: otherwise the name while the PC listens restarts that
+            // same request; there is never a second one.
+            let state = inner.driver().state();
+            let again = state.phase == Phase::Listening && state.follow.is_none() && state.source == Some(Source::Pc) && !inner.dictating();
+            if again || matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
                 mic::log_line("wake word");
-                inner.dictation_request.store(false, Ordering::SeqCst);
-                inner.dictation_translate.store(false, Ordering::SeqCst);
-                inner.pressed(Pressed::Main);
+                if again {
+                    *inner.named.lock().unwrap() = None;
+                    inner.driver().handle_event(Event::NameAgain);
+                } else {
+                    inner.dictation_request.store(false, Ordering::SeqCst);
+                    inner.dictation_translate.store(false, Ordering::SeqCst);
+                    inner.pressed(Pressed::Main);
+                }
                 // T48.3b: the sound with the name goes in front of the command and is recognised with it.
                 if inner.service.settings().name_check && !sound.is_empty() && inner.driver().prepend(&sound) {
                     *inner.named.lock().unwrap() = inner.driver().state().id.map(|id| (id, sound.len()));
@@ -2406,8 +2424,10 @@ impl Inner {
         let hotkey = self.service.settings().hotkey;
         if let Some(mut cmd) = pill_cmd(info, &hotkey, level) {
             if let PillCmd::Show(Value::Object(payload)) = &mut cmd {
-                if answer_language(info.heard.as_deref(), &self.speech_language(), self.language()) == "kk" {
-                    payload.insert("lang".into(), json!("kk"));
+                let (speech, interface) = (self.speech_language(), self.language());
+                let lang = answer_language(info.heard.as_deref(), &speech, interface);
+                if lang != interface {
+                    payload.insert("lang".into(), json!(lang));
                 }
             }
             let pill = self.pill.clone();
@@ -4031,7 +4051,36 @@ mod tests {
         assert_eq!(answer_language(Some("дыбысты елу пайыз"), "kk", "ru"), "kk");
         assert_eq!(answer_language(Some("сделай громче"), "ru", "ru"), "ru");
         assert_eq!(answer_language(None, "kk", "ru"), "ru", "no phrase was said: a chip, a notice");
-        assert_eq!(answer_language(Some("louder"), "en", "ru"), "ru");
+        assert_eq!(answer_language(Some("louder"), "en", "ru"), "en", "an English command is answered in English");
+    }
+
+    /// T68.3: one phrase, one call of the voice, in the language of the command, however often the window hands the
+    /// answer over (its translated text may change on the way).
+    #[test]
+    fn one_phrase_is_read_once() {
+        let done = State { phase: Phase::Done("Volume 50%".into()), id: Some("1".into()), source: Some(Source::Pc), heard: Some("дыбысты елу пайыз".into()), ..State::idle() };
+        let mut spoken = None;
+        let first = speech_for(&done, &mut spoken, true, "Дыбыс деңгейі 50%", "kk", "ru");
+        assert_eq!(first, Some(Speech { text: "Дыбыс деңгейі 50%".into(), lang: "kk".into() }));
+        assert_eq!(speech_for(&done, &mut spoken, true, "Дыбыс деңгейі 50%", "kk", "ru"), None);
+        assert_eq!(speech_for(&done, &mut spoken, true, "Громкость 50%", "ru", "ru"), None, "the same request");
+        let next = State { id: Some("2".into()), ..done.clone() };
+        assert!(speech_for(&next, &mut spoken, false, "x", "kk", "ru").is_none(), "answers aloud are off");
+        assert!(speech_for(&next, &mut spoken, true, "x", "kk", "ru").is_some());
+    }
+
+    /// T68.3: the owner's Kazakh phrases without a letter only Kazakh has are Kazakh commands also when Russian is first.
+    #[test]
+    fn a_kazakh_command_without_kazakh_letters_goes_by_the_kazakh_table() {
+        let (ru, kk) = (Arc::new(Table::parse(table_text("ru")).unwrap()), Arc::new(Table::parse(table_text("kk")).unwrap()));
+        let of = |l: &str| match l {
+            "ru" => Some(ru.clone()),
+            "kk" => Some(kk.clone()),
+            _ => None,
+        };
+        for say in ["дыбысты елу пайыз", "дыбыты елу пайыз", "айсана дыбысты елу пайыз"] {
+            assert_eq!(pick_language(say, "ru", &["kk".to_string()], of), "kk", "{say}");
+        }
     }
 
     #[test]
