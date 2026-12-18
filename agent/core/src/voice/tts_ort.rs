@@ -10,6 +10,16 @@ pub const SUPERTONIC_LANGS: [&str; 9] = ["ru", "en", "de", "ar", "es", "fr", "pt
 pub const TIMBRES: [&str; 5] = ["F1", "F2", "F3", "F4", "F5"];
 pub const DEFAULT_TIMBRE: &str = "F5";
 
+/// T68.5: seconds of room on top of the length the model predicts for a text. It predicts too little for some (numbers
+/// above all), and at a higher speed the last words were left out: "22:45" was heard as "22:40". Measured with whisper on
+/// speeds 1.05 to 1.2: 0.25 s was enough.
+const SPARE_SEC: f32 = 0.3;
+
+/// How long the sound of a part is made: what the model predicts, at the speed asked for, and the spare.
+pub fn length_sec(predicted: f32, speed: f32) -> f32 {
+    predicted / speed + SPARE_SEC
+}
+
 /// The longest text given to Supertonic at once, characters; its authors cut Japanese shorter.
 fn longest(lang: &str) -> usize {
     if lang == "ja" {
@@ -87,7 +97,7 @@ mod run {
     use ort::value::Tensor;
     use serde_json::Value;
 
-    use super::{ids, marked, parts, TIMBRES};
+    use super::{ids, length_sec, marked, parts, TIMBRES};
 
     /// ONNX Runtime allows one environment in a process.
     fn runtime(library: &Path) -> Result<&'static Environment, String> {
@@ -227,11 +237,12 @@ mod run {
             let style_ttl = tensor(style.ttl.0.clone(), style.ttl.1.clone())?;
 
             let out = self.duration.run(ort::inputs! { "text_ids" => &ids_t, "style_dp" => &style_dp, "text_mask" => &text_mask }).map_err(gone)?;
-            let seconds = out["duration"].try_extract_tensor::<f32>().map_err(gone)?.1.first().copied().unwrap_or(0.0) / speed;
+            let seconds = out["duration"].try_extract_tensor::<f32>().map_err(gone)?.1.first().copied().unwrap_or(0.0);
             drop(out);
             if !(seconds.is_finite() && seconds > 0.0 && seconds < 120.0) {
                 return Err("the voice gave no sound".into());
             }
+            let seconds = length_sec(seconds, speed);
             let samples = (seconds * self.rate as f32) as usize;
             let length = samples.div_ceil(self.chunk).max(1);
 
@@ -317,6 +328,17 @@ mod run {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T68.5: no speed leaves a text without its room.
+    #[test]
+    fn the_sound_has_room_for_its_last_words_at_every_speed() {
+        for speed in [0.8, 1.0, 1.05, 1.2, 1.3] {
+            for predicted in [0.4, 1.5, 6.0] {
+                let got = length_sec(predicted, speed);
+                assert!(got >= predicted / speed + 0.25 && got <= predicted / speed + 0.35, "{predicted} at {speed}: {got}");
+            }
+        }
+    }
 
     #[test]
     fn a_text_is_marked_with_its_language_and_ends_with_a_sign() {

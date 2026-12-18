@@ -3,6 +3,7 @@
 //!   aisana_say <folder> unpacked <zips folder>  the same from zip files on this disk, without the network for them
 //!   aisana_say <folder> wav <out folder>        the sample phrase of T68.1 in every language of the voice
 //!   aisana_say <folder> measure                 first sound and whole answer on ru en de ar kk and Heart, memory
+//!   aisana_say <folder> whole                   T68.5: a short and a long answer on ru en kk are played to their end
 //! `<folder>` stands for `%LOCALAPPDATA%\Decka`: the files go into its `ai` and `tools`. A measurement is silent.
 
 #[cfg(not(windows))]
@@ -108,7 +109,8 @@ mod win {
                 }
             }
             Some("measure") => measure(&folder),
-            _ => panic!("install | unpacked | wav | measure"),
+            Some("whole") => whole(&folder),
+            _ => panic!("install | unpacked | wav | measure | whole"),
         }
     }
 
@@ -145,6 +147,43 @@ mod win {
     fn median(mut values: Vec<u128>) -> u128 {
         values.sort();
         values[values.len() / 2]
+    }
+
+    /// T68.5: what the worker says each sentence sounds is what was synthesized (+-50 ms), and the reading does not end
+    /// before that has passed. Silent; the speed is the owner's 120 %, where words were lost.
+    fn whole(folder: &Path) {
+        std::env::set_var("DECKA_TTS_SILENT", "1");
+        let voices = piper(folder, false);
+        let mut failed = false;
+        for (lang, long) in [
+            ("ru", "Процессор загружен на шестьдесят четыре процента. Память занята на сорок один процент. Сейчас двадцать два часа сорок пять минут."),
+            ("en", "The processor is at sixty four percent. Memory is at forty one percent. It is twenty-two forty-five."),
+            ("kk", "Процессор алпыс төрт пайызға жүктелген. Жад қырық бір пайыз бос емес. Қазір сағат жиырма екі қырық бес."),
+        ] {
+            let id = voices.voice_for(lang).expect("the voice is installed");
+            for text in [replies(lang)[0], long] {
+                // The pause the renderer and the worker put after every sentence is not speech.
+                let mut say = voices.renderer(&id, 1.2).unwrap();
+                let (samples, rate) = say(text).unwrap();
+                let sentences = decka_core::voice::piper::sentences(text).len();
+                let made = samples.len() as f64 / f64::from(rate) - 0.125 * sentences as f64;
+                drop(say);
+                let (mut told, mut first) = (0.0, None);
+                voices
+                    .read_pieces(&id, &[text], 1.2, &|| true, &mut |_, _, length| {
+                        first.get_or_insert_with(Instant::now);
+                        told += length.map_or(0.0, |l| l.as_secs_f64());
+                    })
+                    .unwrap_or_else(|f| panic!("{id}: {}", f.why));
+                let played = first.expect("a sound").elapsed().as_secs_f64();
+                // Piper (kk) varies its pace from one synthesis to the next; Supertonic does not.
+                let allowed = if lang == "kk" { 0.15 * made } else { 0.05 };
+                let ok = (told - made).abs() <= allowed && played >= told - 0.05;
+                failed |= !ok;
+                println!("{} {lang} {sentences} sentence(s): made {made:.2} s, played {told:.2} s, reading ended {played:.2} s after the first sound", if ok { "ok  " } else { "FAIL" });
+            }
+        }
+        assert!(!failed, "a reading did not sound whole");
     }
 
     fn measure(folder: &Path) {
