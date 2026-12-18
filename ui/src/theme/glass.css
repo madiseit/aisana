@@ -46,6 +46,11 @@
   box-shadow: var(--key-shadow);
   transition: transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+[data-theme="glass"] .key-label,
+[data-theme="glass"] .key-full-label {
+  font-size: max(11px, calc(0.14 * var(--side, 96px))) !important;
+  font-weight: 600;
+}
 /* Active key: accent fill inside glass (default #ff9f0a), white icon & label. */
 [data-theme="glass"] .key.active:not(.colored) {
   background: color-mix(in srgb, var(--accent, #ff9f0a) 88%, transparent);
@@ -109,6 +114,17 @@
   color: #1d1d1f;
 }
 /* "Now playing": light .72 backing without glass; only transport buttons are glass, pause is dark #1d1d1f. */
+[data-theme="glass"] .tile.panel:has(.media) .media {
+  align-items: center;
+  gap: 12px;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-art {
+  width: 38% !important;
+  max-width: 40%;
+  max-height: 100%;
+  height: auto !important;
+  aspect-ratio: 1;
+}
 [data-theme="glass"] .tile.panel:has(.media) .media-bg {
   display: none;
 }
@@ -120,6 +136,19 @@
   color: #1d1d1f;
   opacity: 1;
   text-shadow: none;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-title {
+  font-size: max(16px, calc(0.16 * var(--side, 96px)));
+  font-weight: 600;
+  line-height: 1.2;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-artist,
+[data-theme="glass"] .tile.panel:has(.media) .media-album {
+  font-size: max(13px, calc(0.13 * var(--side, 96px)));
+  opacity: 0.72;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-text {
+  gap: 6px;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-wave-track {
   stroke: rgba(29, 29, 31, 0.18);
