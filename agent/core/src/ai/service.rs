@@ -908,6 +908,7 @@ impl VoiceService {
     fn configure_supervisor(&self) {
         let cfg = self.supervisor_config();
         self.inner.supervisor.configure(cfg);
+        self.inner.supervisor.set_recognition_after(self.settings().unload_after_ms());
     }
 
     fn supervisor_config(&self) -> Option<SupervisorConfig> {
@@ -1674,6 +1675,7 @@ impl VoiceService {
         self.save_settings();
         let unload_after_ms = self.quiet_ms();
         self.inner.supervisor.set_unload_after(unload_after_ms);
+        self.inner.supervisor.set_recognition_after(self.settings().unload_after_ms());
         if switch_model {
             let sup = self.inner.supervisor.clone();
             let me = self.clone();

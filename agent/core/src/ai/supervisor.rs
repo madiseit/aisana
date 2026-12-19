@@ -7,7 +7,7 @@
 //! calls are thin.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -85,8 +85,9 @@ pub fn llama_args(model: &Path, mmproj: Option<&Path>, port: u16, key: &str, ngl
     let ngl = ngl.to_string();
     // T29.A, memory: by default llama-server keeps up to 8 GB of old prompts in the RAM and 32 checkpoints per slot. No
     // prompt cache and 4 checkpoints are as fast for our few long prompts and take about half a gigabyte less (measured).
+    // T70.4: one conversation is asked at a time, so one slot (the server takes four by itself).
     let context = CONTEXT_TOKENS.to_string();
-    for s in ["-c", context.as_str(), "-ngl", ngl.as_str(), "--cache-ram", "0", "--ctx-checkpoints", "4", "--jinja", "--no-webui", "--host", "127.0.0.1", "--port"] {
+    for s in ["-c", context.as_str(), "--parallel", "1", "-ngl", ngl.as_str(), "--cache-ram", "0", "--ctx-checkpoints", "4", "--jinja", "--no-webui", "--host", "127.0.0.1", "--port"] {
         a.push(s.to_string());
     }
     a.push(port.to_string());
@@ -444,8 +445,11 @@ struct Inner {
     kkru: Slot,
     /// T64.5: Vosk, for the Kazakh commands; loaded by the first Kazakh phrase, never when Kazakh is not chosen.
     vosk: Slot,
-    /// M56: `stt-kkru` of a speaker of both recognitions is loaded at once and stays (the host asks for it).
+    /// M56: `stt-kkru` of a speaker of both recognitions is loaded at the start (the host asks for it); T70.4: once it
+    /// has left for being idle, it comes back with the next phrase only.
     resident: AtomicBool,
+    /// T70.4: `voice.unloadAfterMin` as the settings have it, for `stt-kkru`; 0 = never.
+    recognition_after_ms: AtomicU64,
     /// T67.3a: the last request to the model; the recognition does not move it.
     llm_used_ms: Mutex<u64>,
     state: watch::Sender<SupState>,
@@ -508,6 +512,7 @@ impl Supervisor {
                 kkru: Slot::default(),
                 vosk: Slot::default(),
                 resident: AtomicBool::new(false),
+                recognition_after_ms: AtomicU64::new(IDLE_MS),
                 llm_used_ms: Mutex::new(0),
                 state: watch::channel(SupState::Idle).0,
                 on_cpu_fallback: Mutex::new(None),
@@ -560,7 +565,7 @@ impl Supervisor {
         self.inner.stt.up.load(Ordering::SeqCst)
     }
 
-    /// M56: from now on `stt-kkru` of the cascade is loaded at once and never leaves for being idle.
+    /// M56: `stt-kkru` of the cascade is loaded at once, before the first phrase.
     pub fn keep_first_recognition(&self) {
         self.inner.resident.store(true, Ordering::SeqCst);
     }
@@ -675,6 +680,11 @@ impl Supervisor {
 
     pub fn set_cpu_fallback_hook(&self, hook: CpuFallbackHook) {
         *self.inner.on_cpu_fallback.lock().unwrap() = Some(hook);
+    }
+
+    /// T70.4: the quiet time of `stt-kkru` (`set_unload_after` is shorter when only commands are recognized).
+    pub fn set_recognition_after(&self, ms: u64) {
+        self.inner.recognition_after_ms.store(ms, Ordering::SeqCst);
     }
 
     pub fn set_unload_after(&self, ms: u64) {
@@ -1075,18 +1085,23 @@ impl Supervisor {
 
     /// Stops the servers when the quiet time of the settings has gone by; `true` when it did.
     async fn unload_if_idle(&self) -> bool {
-        // M56: in the cascade `stt-kkru` stays; only the model and whisper leave.
-        let stays = self.cascade() && self.inner.resident.load(Ordering::SeqCst);
         let after = self.inner.cfg.lock().unwrap().as_ref().map_or(IDLE_MS, |c| c.unload_after_ms);
         let last = *self.inner.last_used_ms.lock().unwrap();
         // Never in the middle of a start: stopping waits for it and would throw the fresh server away.
-        let speech: Vec<&Slot> = if stays { vec![&self.inner.stt, &self.inner.vosk] } else { vec![&self.inner.stt, &self.inner.kkru, &self.inner.vosk] };
+        // T70.4: the recognition never stays longer than the model does.
+        let speech = [&self.inner.stt, &self.inner.vosk];
+        let kept = self.inner.recognition_after_ms.load(Ordering::SeqCst).min(IDLE_MS);
         let starting = self.slots().iter().any(|s| s.starting.load(Ordering::SeqCst));
         let mut leaving = Vec::new();
         if !starting {
             let now = self.now_ms();
-            if idle_expired(last, now, after, speech.iter().any(|s| s.up.load(Ordering::SeqCst))) {
+            if idle_expired(last, now, after.min(IDLE_MS), speech.iter().any(|s| s.up.load(Ordering::SeqCst))) {
                 leaving.extend(speech);
+            }
+            if idle_expired(last, now, kept, self.inner.kkru.up.load(Ordering::SeqCst)) {
+                // Or `settle_first_recognition` would load it again at once.
+                self.inner.resident.store(false, Ordering::SeqCst);
+                leaving.push(&self.inner.kkru);
             }
             // T67.3a: the model counts from the last request to it and never waits longer than ten minutes, unless the
             // settings keep everything loaded.
@@ -1691,13 +1706,13 @@ mod tests {
         let a = llama_args(Path::new("m.gguf"), None, 5555, "k", 99, false);
         assert_eq!(
             a.join(" "),
-            "-m m.gguf -c 4096 -ngl 99 --cache-ram 0 --ctx-checkpoints 4 --jinja --no-webui --host 127.0.0.1 --port 5555 --api-key k"
+            "-m m.gguf -c 4096 --parallel 1 -ngl 99 --cache-ram 0 --ctx-checkpoints 4 --jinja --no-webui --host 127.0.0.1 --port 5555 --api-key k"
         );
         let with = llama_args(Path::new("m.gguf"), Some(Path::new("p.gguf")), 5555, "k", 99, false);
-        assert_eq!(with.join(" "), "-m m.gguf --mmproj p.gguf -c 4096 -ngl 99 --cache-ram 0 --ctx-checkpoints 4 --jinja --no-webui --host 127.0.0.1 --port 5555 --api-key k");
+        assert_eq!(with.join(" "), "-m m.gguf --mmproj p.gguf -c 4096 --parallel 1 -ngl 99 --cache-ram 0 --ctx-checkpoints 4 --jinja --no-webui --host 127.0.0.1 --port 5555 --api-key k");
         // T28.1: a part of the layers (or none) puts the projector on the processor.
         let part = llama_args(Path::new("m.gguf"), Some(Path::new("p.gguf")), 5555, "k", 18, false);
-        assert_eq!(part.join(" "), "-m m.gguf --mmproj p.gguf --no-mmproj-offload -c 4096 -ngl 18 --cache-ram 0 --ctx-checkpoints 4 --jinja --no-webui --host 127.0.0.1 --port 5555 --api-key k");
+        assert_eq!(part.join(" "), "-m m.gguf --mmproj p.gguf --no-mmproj-offload -c 4096 --parallel 1 -ngl 18 --cache-ram 0 --ctx-checkpoints 4 --jinja --no-webui --host 127.0.0.1 --port 5555 --api-key k");
         assert!(!llama_args(Path::new("m.gguf"), None, 5555, "k", 0, false).contains(&"--no-mmproj-offload".to_string()));
         // M49: on the processor the threads are the physical cores; built-in graphics uses no device at all.
         let cores = physical_cores();
@@ -1984,24 +1999,27 @@ mod tests {
 
     /// T54.2: in `commands` the recognition leaves the memory after 60 s without speech, and the next command starts it
     /// again: its phrase is recognised, nothing of it is lost.
-    /// M56: both recognitions are in the memory together, and the first one stays when the quiet time goes by.
+    /// M56: both recognitions are in the memory together; T70.4: the first one leaves too, after its own quiet time, and
+    /// is not loaded again until a phrase.
     #[tokio::test]
-    async fn in_the_cascade_the_first_recognition_stays_and_the_second_leaves() {
+    async fn in_the_cascade_both_recognitions_leave_each_after_its_quiet_time() {
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
         let sherpa = SherpaStt { exe: "a.exe".into(), library: "l.dll".into(), model: "m.onnx".into(), tokens: "t.txt".into() };
         sup.configure(Some(SupervisorConfig { commands_only: true, unload_after_ms: 300, sherpa: Some(sherpa), ..card() }));
         let ready = Behaviour::Ready(Duration::ZERO);
         let _script = Script::install(&sup, vec![ready, ready]);
+        sup.set_recognition_after(900);
         sup.keep_first_recognition();
         sup.ensure_stt().await.expect("stt-kkru");
         sup.stt_of(Proc::Whisper).await.expect("whisper beside it");
         assert!(sup.cascade() && sup.is_up(Server::Stt) && sup.second_is_up(), "two in the memory");
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert!(sup.unload_if_idle().await, "the quiet time went by");
-        assert!(sup.is_up(Server::Stt) && !sup.second_is_up(), "stt-kkru stays");
-        assert!(!sup.unload_if_idle().await, "nothing more to unload");
-        sup.stop().await;
-        assert!(!sup.is_up(Server::Stt), "a stop takes all of them");
+        assert!(sup.is_up(Server::Stt) && !sup.second_is_up(), "the time of stt-kkru has not gone by");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(sup.unload_if_idle().await && !sup.is_up(Server::Stt), "now it has");
+        sup.settle_first_recognition().await;
+        assert!(!sup.is_up(Server::Stt), "and it is not loaded again without a phrase");
     }
 
     /// T67.3a: speech loads the model without a request; the model leaves by its own clock, which neither the recognition

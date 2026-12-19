@@ -1252,6 +1252,16 @@ impl Host {
         host.start_wake();
         // M56: a speaker of languages of both recognitions has `stt-kkru` in the memory from the start.
         host.inner.service.supervisor().keep_first_recognition();
+        // T70.4: the neural voice leaves the memory by the same setting as the model.
+        let weak = Arc::downgrade(&host.inner);
+        host.inner.handle.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                let Some(inner) = weak.upgrade() else { return };
+                let after = inner.service.settings().unload_after_ms().min(crate::ai::supervisor::IDLE_MS);
+                inner.piper.unload_if_idle(Duration::from_millis(after));
+            }
+        });
         // M48 (T48.4): the face follows the request 20 times a second (and at once with every change of it, and with every
         // level of the microphone).
         let weak = Arc::downgrade(&host.inner);

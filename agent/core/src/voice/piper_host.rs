@@ -264,6 +264,8 @@ pub struct Piper {
     worker_exe: PathBuf,
     /// The loaded voices, the one used last at the end.
     workers: Mutex<Vec<Worker>>,
+    /// T70.4: when a voice was last asked for or finished reading.
+    used: Mutex<Instant>,
     ids: AtomicU64,
     /// The voice being downloaded and how far it is.
     download: Mutex<Option<(String, u8)>>,
@@ -272,7 +274,7 @@ pub struct Piper {
 impl Piper {
     pub fn new(dirs: Dirs, manifest: Vec<ManifestEntry>, downloader: Downloader, settings: Settings) -> Piper {
         let worker_exe = std::env::current_exe().unwrap_or_else(|_| "aisana-agent.exe".into());
-        Piper { dirs, manifest, downloader, settings, worker_exe, workers: Mutex::new(Vec::new()), ids: AtomicU64::new(0), download: Mutex::new(None) }
+        Piper { dirs, manifest, downloader, settings, worker_exe, workers: Mutex::new(Vec::new()), used: Mutex::new(Instant::now()), ids: AtomicU64::new(0), download: Mutex::new(None) }
     }
 
     pub fn voices(&self) -> Vec<Voice> {
@@ -520,11 +522,27 @@ impl Piper {
         let me = self.clone();
         std::thread::spawn(move || {
             let Ok(mut loaded) = me.workers.try_lock() else { return };
+            me.touch();
             let ready = me.route(&id).and_then(|route| last_used(&mut loaded, route.key, running, || spawn_worker(&me.worker_exe, route.key, &route.files)).map(|_| ()));
             if let Err(why) = ready {
                 tracing::warn!("neural voice: {why}");
             }
         });
+    }
+
+    fn touch(&self) {
+        *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+
+    /// T70.4: ends the workers that nobody asked for during `after` (`voice.unloadAfterMin`; zero = they stay). A voice
+    /// that is reading holds the lock and is left alone; `true` when workers left.
+    pub fn unload_if_idle(&self, after: Duration) -> bool {
+        let Ok(mut loaded) = self.workers.try_lock() else { return false };
+        let idle = !loaded.is_empty() && idle(*self.used.lock().unwrap_or_else(|e| e.into_inner()), Instant::now(), after);
+        if idle {
+            loaded.clear();
+        }
+        idle
     }
 
     /// Ends the workers (their memory is free at once).
@@ -556,6 +574,7 @@ impl Piper {
         if done.is_err() {
             loaded.pop();
         }
+        self.touch();
         done
     }
 
@@ -688,6 +707,10 @@ impl Input {
         .filter(|codes| !codes.is_empty())
         .collect())
     }
+}
+
+fn idle(used: Instant, now: Instant, after: Duration) -> bool {
+    !after.is_zero() && now.saturating_duration_since(used) >= after
 }
 
 /// T67.2: how many voices stay loaded. An answer in the other language of the speaker does not wait for a load.
@@ -1171,5 +1194,14 @@ mod tests {
         assert_eq!(e, Failed { why: "no audio output".into(), heard: false });
         let broken = drive(&mut worker, 2, &piper_route(config, "Z:\\none\\espeak-ng.exe"), &sentences("Привет."), &[0], 1.0, &|| true, &mut |_, _, _| {}).unwrap_err();
         assert!(broken.why.contains("espeak-ng") && !broken.heard, "{broken:?}");
+    }
+
+    #[test]
+    fn a_voice_leaves_after_the_quiet_time_and_stays_when_it_is_zero() {
+        let used = Instant::now();
+        let after = Duration::from_secs(600);
+        assert!(!idle(used, used + Duration::from_secs(599), after));
+        assert!(idle(used, used + after, after));
+        assert!(!idle(used, used + after * 100, Duration::ZERO));
     }
 }
