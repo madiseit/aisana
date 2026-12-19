@@ -77,13 +77,14 @@ fn take(path: &Path) -> (Vec<i16>, usize) {
     let rms: Vec<f64> = file.chunks(frame).map(|f| (f.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / f.len() as f64).sqrt()).collect();
     let peak = rms.iter().fold(0.0f64, |m, v| m.max(*v));
     // Three loud frames in a row: a click after the phrase is not the end of the speech.
-    let loud = rms.windows(3).rposition(|w| w.iter().all(|v| *v > peak * 0.08));
+    // The whole file is fed: the soft end of a word ("громкость") is quieter than this and was cut off before T70.11.
+    let loud = rms.windows(3).rposition(|w| w.iter().all(|v| *v > peak * 0.04));
     let last = loud.map_or(file.len(), |i| ((i + 3) * frame).min(file.len()));
     let quiet = file.chunks_exact(1600).min_by_key(|c| c.iter().map(|s| i64::from(*s).pow(2)).sum::<i64>());
     let quiet: Vec<i16> = quiet.filter(|c| c.iter().all(|s| s.unsigned_abs() < 600)).map_or_else(|| vec![0; 1600], <[i16]>::to_vec);
     let mut out: Vec<i16> = quiet.iter().copied().cycle().take(8000).collect();
     let speech_end = out.len() + last;
-    out.extend_from_slice(&file[..last]);
+    out.extend_from_slice(&file);
     out.extend(quiet.iter().copied().cycle().take(25 * 16_000));
     (out, speech_end)
 }
@@ -165,11 +166,12 @@ impl Ports for Bench {
             let langs: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
             let Some((text, language)) = sup.hear_first(&pcm, &langs[0], &langs[1..]).await else { return false };
             let heard = without_name(wake, collapse_command(&text), &tables);
+            eprintln!("probe: '{heard}' ({language})");
             tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&heard, &t.1, &c.1))
         })
     }
 
-    fn after_name(&self, pcm: Vec<u8>) -> BoxFut<Option<bool>> {
+    fn after_name(&self, pcm: Vec<u8>, again: bool) -> BoxFut<Option<bool>> {
         let sup = self.service.supervisor().clone();
         let (tables, contexts) = (self.tables.clone(), self.contexts.clone());
         Box::pin(async move {
@@ -178,15 +180,30 @@ impl Ports for Bench {
             let (text, language) = sup.hear_first(&pcm, &langs[0], &langs[1..]).await?;
             let heard = collapse_command(&text);
             let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
-            let command = match namecheck::strip(&heard, &forms) {
-                Some(command) => command,
-                None if heard.split_whitespace().count() > 1 => return Some(false),
-                None => return None,
+            eprintln!("probe after name: '{heard}' ({language})");
+            let read = |heard: &str, language: &str| -> Option<bool> {
+                let command = match namecheck::strip(heard, &forms) {
+                    Some(command) => command,
+                    None if heard.split_whitespace().count() > 1 => return Some(false),
+                    None => return None,
+                };
+                if command.is_empty() {
+                    return None;
+                }
+                Some(tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&command, &t.1, &c.1)))
             };
-            if command.is_empty() {
-                return None;
+            let found = read(&heard, &language);
+            eprintln!("after name: {found:?} again={again}");
+            if again && found != Some(true) && langs.len() > 1 {
+                let command = |text: &str, language: &str| read(&collapse_command(text), language) == Some(true);
+                if let Ok(said) = sup.transcribe_command_among(&pcm, &langs[0], &langs[1..], None, &command).await {
+                    eprintln!("all languages: '{}' ({})", said.text, said.language);
+                    if read(&collapse_command(&said.text), &said.language) == Some(true) {
+                        return Some(true);
+                    }
+                }
             }
-            Some(tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&command, &t.1, &c.1)))
+            found
         })
     }
 
@@ -284,7 +301,7 @@ impl Ports for Bench {
 /// The worker of the wake word on a file, in real time, and then the agent's reading of its stream.
 fn wake_capture(library: &Path, model: &Path, path: &Path, driver: Driver, marks: Arc<Mutex<Marks>>, alive: &Arc<AtomicBool>, detected: impl FnOnce()) {
     let (samples, speech_end) = take(path);
-    let sensitivity = Sensitivity::Medium;
+    let sensitivity = if std::env::var_os("AISANA_STAGES_HIGH").is_some() { Sensitivity::High } else { Sensitivity::Medium };
     let mut spotter = Spotter::open(library, model, &wake::keywords(sensitivity), sensitivity.active_paths()).expect("the spotter");
     let (mut gate, mut roll) = (Gate::default(), PreRoll::default());
     let began = Instant::now();

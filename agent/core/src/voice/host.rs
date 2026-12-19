@@ -2803,7 +2803,7 @@ impl Ports for Inner {
         })
     }
 
-    fn after_name(&self, pcm: Vec<u8>) -> BoxFut<Option<bool>> {
+    fn after_name(&self, pcm: Vec<u8>, again: bool) -> BoxFut<Option<bool>> {
         let sup = self.service.supervisor().clone();
         let (main, others) = self.speech_langs();
         let tables: Vec<(String, Arc<Table>)> = std::iter::once(&main).chain(&others).map(|l| (l.clone(), self.table(l))).collect();
@@ -2815,17 +2815,30 @@ impl Ports for Inner {
             }
             let (text, language) = sup.hear_first(&pcm, &main, &others).await?;
             let heard = super::transcript::collapse_command(&text);
-            // A name that was heard as something else: two words or more still hold a command.
-            let command = match super::namecheck::strip(&heard, &forms) {
-                Some(command) => command,
-                None if heard.split_whitespace().count() > 1 => return Some(false),
-                None => return None,
+            let read = |heard: &str, language: &str| -> Option<bool> {
+                // A name that was heard as something else: two words or more still hold a command.
+                let command = match super::namecheck::strip(heard, &forms) {
+                    Some(command) => command,
+                    None if heard.split_whitespace().count() > 1 => return Some(false),
+                    None => return None,
+                };
+                if command.is_empty() {
+                    return None;
+                }
+                Some(tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(&command, table, &build_context(lang, &actions, &layout, &installed))))
             };
-            if command.is_empty() {
-                return None;
+            let found = read(&heard, &language);
+            // T70.11: the first recognition hears the main language only ("volume up" as Russian words). The second look
+            // goes through all the languages, as the recognition of the finished phrase does.
+            if again && found != Some(true) && !others.is_empty() {
+                let command = |text: &str, language: &str| read(&super::transcript::collapse_command(text), language) == Some(true);
+                if let Ok(said) = sup.transcribe_command_among(&pcm, &main, &others, None, &command).await {
+                    if read(&super::transcript::collapse_command(&said.text), &said.language) == Some(true) {
+                        return Some(true);
+                    }
+                }
             }
-            let whole = tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(&command, table, &build_context(lang, &actions, &layout, &installed)));
-            Some(whole)
+            found
         })
     }
 

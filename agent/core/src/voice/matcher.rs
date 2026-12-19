@@ -1048,7 +1048,7 @@ impl Table {
             Match::Hit(i) if i.tool == "volume" && Table::has(&self.microphone_words, phrase) => Match::None,
             Match::Hit(i) if i.tool == "media" && i.args.get("op").and_then(Value::as_str) != Some("seek") && Table::has(&self.seek_words, phrase) => Match::None,
             // "Explain why the sky is blue" is a question for the model, not work on the selected text.
-            Match::Hit(i) if i.tool == "text_transform" && self.hedged(phrase) => Match::None,
+            Match::Hit(i) if i.tool == "text_transform" && self.hedged(phrase) && !self.is_written_bare(phrase) => Match::None,
             _ => found,
         }
     }
@@ -1262,6 +1262,11 @@ impl Table {
     pub fn is_written(&self, phrase: &str) -> bool {
         let toks = tokens(phrase);
         self.patterns.iter().any(|c| matches!(c.pieces.as_slice(), [Piece::Lit(lit)] if *lit == toks))
+    }
+
+    /// T70.11: `is_written`, the name of the assistant and polite words aside.
+    pub fn is_written_bare(&self, phrase: &str) -> bool {
+        self.is_written(phrase) || self.without_fillers(phrase).is_some_and(|bare| self.is_written(&bare))
     }
 
     fn fuzzy(&self, toks: &[String]) -> Match {

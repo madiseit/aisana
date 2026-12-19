@@ -851,7 +851,9 @@ fn proceed(mut s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model:
             super::safety::Asking::Request => !super::safety::answers(&v.call) && !super::safety::request_allows(&v.call, &heard, env.ctx, from_model),
             super::safety::Asking::World => !super::safety::answers(&v.call),
         };
-        if held || super::safety::asks_inside(&v.call, env.table) {
+        // T70.11: a question the tables write out in full ("what is in the recycle bin") is their command, not a guess.
+        let written = !from_model && env.table.is_written_bare(said) && !super::safety::dangerous(&v.call, env.ctx);
+        if (held && !written) || super::safety::asks_inside(&v.call, env.table) {
             if !from_model {
                 s.phase = Phase::Thinking;
                 return (s, vec![Effect::AskLlm(heard)]);
@@ -969,7 +971,18 @@ fn understand(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec
             if let Some(own) = super::guard::named(&text, env.ctx, env.table).filter(|c| (built_in || alike) && c.tool == "run_action") {
                 return resolve(s, &own, now_ms, env, false);
             }
-            let raw = RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) };
+            let mut args = intent.args;
+            // T70.11: what a written phrase leaves unsaid is filled in here, the model is not needed for it: the screen is
+            // asked about in the user's own words, and the "main page" is the first one.
+            if intent.tool == "screen_ask" && !args.contains_key("question") {
+                args.insert("question".into(), text.clone().into());
+            }
+            if intent.tool == "go_page" && !args.contains_key("name") {
+                if let Some(page) = env.ctx.pages.first() {
+                    args.insert("name".into(), page.name.clone().into());
+                }
+            }
+            let raw = RawCall { tool: intent.tool, args: serde_json::Value::Object(args) };
             // A template can swallow a phrase meant for another tool ("open main page" is no program): the
             // model gets the phrase before it is given up on. Not T44.2: why nothing can be saved is the answer.
             if matches!(validate(&raw, env.ctx), Resolved::Reject(why) if super::savebutton::reason_key(&why).is_none()) {
@@ -1403,7 +1416,7 @@ pub trait Ports: Send + Sync + 'static {
     /// T70.10: whether the recording of a request of the wake word says something after the name: `None` = the name alone,
     /// `Some(whole)` = a command, `whole` when it is one of the phrase tables that ends early (T67.2). It waits for the
     /// recognition while that still starts.
-    fn after_name(&self, _pcm: Vec<u8>) -> BoxFut<Option<bool>> {
+    fn after_name(&self, _pcm: Vec<u8>, _again: bool) -> BoxFut<Option<bool>> {
         Box::pin(async { None })
     }
     /// The AI path; `None` = no usable answer.
@@ -1456,7 +1469,7 @@ struct Early {
     /// The pause after which the recording is a whole command.
     whole: Option<u32>,
     /// T70.10: what was found after the name (`Ports::after_name`), and the speech heard when it was asked.
-    after: Option<(u32, Option<bool>)>,
+    after: Option<(u32, u32, Option<bool>)>,
 }
 
 /// T32.H.3: the end of a phone recording of which nothing but zeros (or less than one chunk of 100 ms) arrived: the
@@ -1574,14 +1587,17 @@ impl Driver {
     /// would; the name alone waits for the command as before.
     fn said_with_name(&self, verdict: super::endpoint::Verdict, decision: &super::endpoint::Decision) -> super::endpoint::Verdict {
         use super::endpoint::{Verdict, EARLY_END_SILENCE_MS, END_SILENCE_MS, PROBE_SILENCE_MS};
-        let key = decision.speech_ms;
-        let pcm = {
+        const SECOND_LOOK_MS: u32 = 300;
+        let (key, quiet) = (decision.speech_ms, decision.quiet_ms);
+        let (pcm, again) = {
             let mut sh = self.shared.lock().unwrap();
             if !sh.prepended || sh.state.phase != Phase::Listening || sh.state.source != Some(Source::Pc) {
                 return verdict;
             }
             match sh.early.after {
-                Some((asked, found)) if asked == key => {
+                // T70.11: the first look can fall inside a word that fades: one more after a slightly longer pause. It starts
+                // before the pause that ends the phrase is over, so its answer is there by then.
+                Some((asked, at, found)) if asked == key && (found == Some(true) || at >= SECOND_LOOK_MS || quiet < SECOND_LOOK_MS || sh.early.probing) => {
                     return match found {
                         Some(whole) if decision.quiet_ms >= if whole { EARLY_END_SILENCE_MS } else { END_SILENCE_MS } => Verdict::End,
                         // A command is there: the silence that ends it is still to come.
@@ -1594,19 +1610,19 @@ impl Driver {
                 _ => {}
             }
             sh.early.probing = true;
-            sh.audio.clone()
+            (sh.audio.clone(), matches!(sh.early.after, Some((asked, ..)) if asked == key))
         };
         let me = self.clone();
         let id = self.state().id;
         self.handle.spawn(async move {
-            let found = me.ports.after_name(pcm).await;
+            let found = me.ports.after_name(pcm, again).await;
             {
                 let mut sh = me.shared.lock().unwrap();
                 if sh.state.id != id {
                     return;
                 }
                 sh.early.probing = false;
-                sh.early.after = Some((key, found));
+                sh.early.after = Some((key, quiet, found));
             }
             if found == Some(false) {
                 me.ports.speech_began();
@@ -1678,7 +1694,7 @@ impl Driver {
                 Event::NoSpeech if matches!(sh.state.phase, Phase::Confirming { ear: Ear::Open, .. }) && sh.speech_ms.is_some_and(|ms| ms > 0) => Event::AudioEnd,
                 Event::AudioEnd if sh.state.phase == Phase::Listening && sh.state.source == Some(Source::Pc) && !env.dictate && !sh.prepended && too_short(sh.speech_ms) => Event::TooShort,
                 // T70.10: the command was said before the recording heard any speech of its own.
-                event @ Event::AudioEnd if sh.state.phase == Phase::Listening && matches!(sh.early.after, Some((_, Some(_)))) => event,
+                event @ Event::AudioEnd if sh.state.phase == Phase::Listening && matches!(sh.early.after, Some((_, _, Some(_)))) => event,
                 event if sh.state.phase == Phase::Listening => audio_end_or_no_audio(audio_end_or_no_speech(event, sh.speech_ms), sh.state.source, &sh.audio),
                 event if sh.state.is_hearing() => audio_end_or_no_speech(event, sh.speech_ms),
                 event => event,
@@ -1834,6 +1850,74 @@ mod tests {
             Effect::Execute(call) => Some(call),
             _ => None,
         })
+    }
+
+    /// Whether the phrase is left to the model, from a fresh request of the PC.
+    fn asks_model(table: &Table, ctx: &Context, say: &str) -> bool {
+        let env = Env { table, ctx, confirm_ms: 8000, dictate: false };
+        let listening = State { phase: Phase::Transcribing, id: Some("1".into()), source: Some(Source::Pc), ..State::idle() };
+        let (_, effects) = step(&listening, Event::Transcript(Ok(say.to_string())), 0, &env);
+        effects.iter().any(|e| matches!(e, Effect::AskLlm(_) | Effect::AskAgain { .. }))
+    }
+
+    /// T70.11: every command the tables write out in full is done without the model.
+    #[test]
+    fn no_phrase_of_the_tables_needs_the_model() {
+        let mut lost = Vec::new();
+        for lang in ["ru", "kk", "en"] {
+            let text = super::super::host::table_text(lang);
+            let raw: serde_json::Value = serde_json::from_str(text).unwrap();
+            let table = Table::parse(text).unwrap();
+            let mut ctx = pc(lang);
+            ctx.pages = vec![crate::voice::tools::PageRef { id: "main".into(), name: "Main".into() }];
+            let mut count = 0;
+            for intent in raw["intents"].as_array().unwrap() {
+                for pattern in intent["patterns"].as_array().unwrap() {
+                    for say in Table::expand_raw(&raw, pattern.as_str().unwrap()) {
+                        if say.contains('{') {
+                            continue;
+                        }
+                        count += 1;
+                        if asks_model(&table, &ctx, &say) {
+                            lost.push(format!("{lang} {} {} {say}", intent["tool"].as_str().unwrap(), intent["args"]));
+                        }
+                    }
+                }
+            }
+            assert!(count > 200, "{lang}: {count}");
+        }
+        assert!(lost.is_empty(), "{} phrases go to the model:\n{}", lost.len(), lost.join("\n"));
+    }
+
+    /// T70.11: what the owner says most often (the phrase journal) and the everyday commands of the tables.
+    #[test]
+    fn the_most_frequent_commands_need_no_model() {
+        let often: &[(&str, &[&str])] = &[
+            ("ru", &["сколько времени", "который час", "что есть память", "громче", "тише", "включи музыку", "поставь музыку", "открой калькулятор", "открой браузер", "что ты умеешь", "выключи компьютер через пять минут", "открой настройки", "пауза", "какая сегодня погода", "закрой хром", "поставь громкость пятьдесят", "покажи рабочий стол", "прибавь громкость", "сделай тише", "следующий трек"]),
+            ("en", &["what time is it", "open the browser", "open the settings", "how are you", "volume up", "play music", "pause"]),
+            ("kk", &["дыбысты елу пайыз", "дыбысты елу пайызға қой", "сағат неше", "дыбысты отыз пайыз", "жарықтықты жетпіс пайыз"]),
+        ];
+        let mut lost = Vec::new();
+        for (lang, said) in often {
+            let table = Table::parse(super::super::host::table_text(lang)).unwrap();
+            let ctx = pc(lang);
+            lost.extend(said.iter().filter(|say| asks_model(&table, &ctx, say)).map(|say| format!("{lang} {say}")));
+        }
+        assert!(often.iter().map(|o| o.1.len()).sum::<usize>() >= 30);
+        assert!(lost.is_empty(), "{lost:?}");
+    }
+
+    /// T70.11: "I saw the" is how the name is heard in English; said in ordinary speech it runs nothing.
+    #[test]
+    fn i_saw_the_is_a_name_but_not_a_command() {
+        let table = Table::parse(super::super::host::table_text("en")).unwrap();
+        let forms = table.wake_forms().to_vec();
+        assert_eq!(super::super::namecheck::strip("I saw the volume up.", &forms).map(|s| s.trim_end_matches('.').to_lowercase()), Some("volume up".into()));
+        for say in ["I saw the movie yesterday", "I saw the new volume of the book", "I saw the door open"] {
+            let heard = super::super::namecheck::strip(say, &forms).expect("the name is stripped");
+            assert!(without_model(&table, &pc("en"), &heard).is_none(), "{heard}");
+            assert!(without_model(&table, &pc("en"), say).is_none(), "{say}");
+        }
     }
 
     /// The calls of a phrase in their order, when every command succeeds; and the state at the end.
@@ -3166,8 +3250,13 @@ mod tests {
     /// T70.10: a recording of a request of the wake word with these levels after the detection; `found` is what the
     /// recognition hears after the name. Returns the chunk at which it ended, and how.
     async fn ends_after_name(found: Option<bool>, chunks: &[f32]) -> Option<(usize, crate::voice::endpoint::Verdict)> {
+        ends_after_looks(&[found], chunks).await
+    }
+
+    /// The same, when one look after another hears something else.
+    async fn ends_after_looks(looks: &[Option<bool>], chunks: &[f32]) -> Option<(usize, crate::voice::endpoint::Verdict)> {
         use crate::voice::endpoint::{Endpointer, Verdict};
-        struct Named(Option<bool>);
+        struct Named(Mutex<Vec<Option<bool>>>);
         impl Ports for Named {
             fn env(&self) -> (Arc<Table>, Context) {
                 (Arc::new(table()), ctx())
@@ -3181,14 +3270,15 @@ mod tests {
             fn execute(&self, _: ToolCall) -> BoxFut<Result<String, String>> {
                 Box::pin(async { Ok(String::new()) })
             }
-            fn after_name(&self, _: Vec<u8>) -> BoxFut<Option<bool>> {
-                let found = self.0;
+            fn after_name(&self, _: Vec<u8>, _: bool) -> BoxFut<Option<bool>> {
+                let mut looks = self.0.lock().unwrap();
+                let found = if looks.len() > 1 { looks.remove(0) } else { looks[0] };
                 Box::pin(async move { found })
             }
             fn capture(&self, _: bool) {}
             fn publish(&self, _: VoiceInfo) {}
         }
-        let d = Driver::new(tokio::runtime::Handle::current(), Arc::new(Named(found)));
+        let d = Driver::new(tokio::runtime::Handle::current(), Arc::new(Named(Mutex::new(looks.to_vec()))));
         d.handle_event(Event::Start { id: "0011223344556677".into(), source: Source::Pc });
         assert!(d.prepend(&[1u8; 3200]));
         let mut endpoint = Endpointer::new();
@@ -3217,6 +3307,8 @@ mod tests {
         // A whole command: half a second of quiet. Another one: the usual two seconds.
         assert_eq!(ends_after_name(Some(true), &quiet).await, Some((5, Verdict::End)));
         assert_eq!(ends_after_name(Some(false), &quiet).await, Some((20, Verdict::End)));
+        // T70.11: the first look fell inside a word that fades: the second, a little later, hears it whole.
+        assert_eq!(ends_after_looks(&[Some(false), Some(true)], &quiet).await, Some((5, Verdict::End)));
         // The name alone: the command is waited for as before.
         assert_eq!(ends_after_name(None, &quiet).await, Some((50, Verdict::NoSpeech)));
         // Said after a pause of two seconds, it ends as any command does.

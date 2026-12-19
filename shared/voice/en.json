@@ -1,6 +1,6 @@
 {
   "lang": "en",
-  "wakeForms": ["aisana","isana","eizana","alzani","айсана","айсаны","айсане","айсану","айсаной","ай сана"],
+  "wakeForms": ["aisana","isana","i saw the","eizana","alzani","айсана","айсаны","айсане","айсану","айсаной","ай сана"],
   "then_words": ["and then","and after that","after that","then","and also","and"],
   "fold_words": ["hide","hide it","hide that","hide this","collapse","collapse it","minimize","minimise","put it away","remove","remove it","remove that","dismiss"],
   "show_save": ["remember as {name}","save this as {name}","remember it as {name}"],
@@ -1103,9 +1103,17 @@
     },
     {
       "tool": "mode_run",
+      "args": {
+        "name": "work"
+      },
       "patterns": [
         "work mode",
-        "start work mode",
+        "start work mode"
+      ]
+    },
+    {
+      "tool": "mode_run",
+      "patterns": [
         "start mode {name}",
         "enable mode {name}"
       ]

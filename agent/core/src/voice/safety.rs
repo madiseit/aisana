@@ -260,7 +260,16 @@ pub fn ends_early(heard: &str, table: &Table, ctx: &Context) -> bool {
     if table.negated(heard, &[]) || data().question_marks.iter().any(|m| heard.contains(m.as_str())) {
         return false;
     }
-    let Match::Hit(intent) = table.matches(heard) else { return false };
+    let intent = match table.matches(heard) {
+        Match::Hit(intent) => intent,
+        // T70.11: the full name of an action or a button, or a phrase that shows the desktop.
+        Match::None => {
+            let Some(raw) = super::guard::named(heard, ctx, table) else { return false };
+            let Resolved::Ready(v) = validate(&raw, ctx) else { return false };
+            return !dangerous(&v.call, ctx) && !is_question(heard, table);
+        }
+        Match::Ambiguous(_) => return false,
+    };
     let name = intent.args.get("name").and_then(|n| n.as_str()).map(tokens);
     let Resolved::Ready(v) = validate(&RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) }, ctx) else { return false };
     if dangerous(&v.call, ctx) && one_word(heard, table) {
@@ -291,6 +300,22 @@ mod tests {
 
     fn table(lang: &str) -> Table {
         Table::parse(table_text(lang)).unwrap()
+    }
+
+    /// T70.11: the full name of a button, and the phrase that shows the desktop, are whole commands.
+    #[test]
+    fn a_button_said_in_full_ends_early() {
+        use crate::voice::tools::ActionRef;
+        let table = Table::parse(table_text("ru")).unwrap();
+        let mut ctx = eval_context("ru");
+        ctx.actions.push(ActionRef { id: "show-desktop".into(), name: "Рабочий стол".into() });
+        ctx.show_desktop = Some("show-desktop".into());
+        for whole in ["покажи рабочий стол", "рабочий стол", "прибавь громкость", "пауза"] {
+            assert!(ends_early(whole, &table, &ctx), "{whole}");
+        }
+        for part in ["покажи рабочий", "прибавь гром", "покажи рабочий стол?"] {
+            assert!(!ends_early(part, &table, &ctx), "{part}");
+        }
     }
 
     #[test]
