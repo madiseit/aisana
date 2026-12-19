@@ -1,41 +1,44 @@
-/* Glass v2: "Liquid Glass" (DESIGN.md 1.4a, 1.5). Transparent lens keys over a bright wallpaper; widgets follow Apple's
-   rule: glass only on controls, never on content or nested inside glass. */
+/* Glass v3: Light milky glass over bright photo wallpapers (DESIGN.md 1.4b, 1.5). */
 [data-theme="glass"] {
-  --screen-bg: #05060a;
+  --screen-bg: #dfd5c7;
   --k-radius: 0.28;
-  --ink: #ffffff;
-  --label-color: #ffffff;
-  --text-color: #ffffff;
-  --muted: #f9fafb;
+  --ink: #1d1d1f;
+  --label-color: #1d1d1f;
+  --text-color: #1d1d1f;
+  --muted: #3a3a3c;
   --label-weight: 600;
-  --label-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-  --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -12px 24px -14px rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.10), 0 12px 32px -14px rgba(0, 0, 0, 0.50);
-  --glass-blur: url(#aisana-lens) blur(8px) saturate(170%) brightness(1.06);
+  --label-shadow: none;
+  --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), 0 10px 28px -12px rgba(60, 40, 20, 0.28);
+  --glass-blur: blur(24px) saturate(140%) brightness(1.08);
 }
-[data-theme="glass"][data-wallpaper="album"] {
-  --glass-blur: url(#aisana-lens) blur(3px) saturate(170%) brightness(1.06);
+
+/* Empty cell: subtle white outline, no fill (DESIGN.md 1.4b). */
+[data-theme="glass"] .grid-socket {
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: calc(0.28 * var(--side, 96px));
+  background: transparent;
+  pointer-events: none;
 }
-/* `reduced` (slow device or `Reduce effects`, D-2; DESIGN.md 1.4): no backdrop-filter at all. */
+
+/* `reduced` (slow device or `Reduce effects`, D-2; DESIGN.md 1.4b): no backdrop-filter, milky .78 fill. */
 [data-theme="glass"][data-reduced="1"] .key {
-  background-color: transparent;
-  background-image: linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)), var(--frost-image, none);
-  background-size: 100% 100%, var(--frost-size, cover);
-  background-position: 0 0, var(--frost-pos, 0 0);
-  background-repeat: no-repeat;
+  background: rgba(255, 255, 255, 0.78);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 [data-theme="glass"][data-reduced="1"] .key.colored {
-  background-image: linear-gradient(var(--c-a22, var(--c-a32)), var(--c-a22, var(--c-a32))), linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)), var(--frost-image, none);
-  background-size: 100% 100%, 100% 100%, var(--frost-size, cover);
-  background-position: 0 0, 0 0, var(--frost-pos, 0 0);
+  background: linear-gradient(color-mix(in srgb, var(--c) 30%, transparent), color-mix(in srgb, var(--c) 30%, transparent)), rgba(255, 255, 255, 0.78);
+}
+[data-theme="glass"][data-reduced="1"] .key.active:not(.colored) {
+  background: color-mix(in srgb, var(--accent, #ff9f0a) 88%, transparent);
 }
 [data-theme="glass"][data-reduced="1"] .wallpaper { animation: none; }
 [data-theme="glass"] .deck { background: transparent; }
 
-/* Keys: clear lens + adaptive dark tone + specular bevel edge. */
+/* Keys: milky translucent glass + 1px bevel edge + warm shadow. */
 [data-theme="glass"] .key {
-  background: linear-gradient(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.18)), rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.42);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border-color: transparent;
@@ -43,36 +46,44 @@
   box-shadow: var(--key-shadow);
   transition: transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-/* Active key: accent tint 22% + inner glow (accent is reserved for active state). */
+[data-theme="glass"] .key-label,
+[data-theme="glass"] .key-full-label {
+  font-size: max(11px, calc(0.14 * var(--side, 96px))) !important;
+  font-weight: 600;
+}
+/* Active key: accent fill inside glass (default #ff9f0a), white icon & label. */
 [data-theme="glass"] .key.active:not(.colored) {
-  background: linear-gradient(color-mix(in srgb, var(--accent, #7fd8ff) 22%, transparent), color-mix(in srgb, var(--accent, #7fd8ff) 22%, transparent)), rgba(255, 255, 255, 0.03);
-  box-shadow: inset 0 0 18px color-mix(in srgb, var(--accent, #7fd8ff) 35%, transparent), var(--key-shadow);
+  background: color-mix(in srgb, var(--accent, #ff9f0a) 88%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 10px 28px -12px rgba(60, 40, 20, 0.35);
+  color: #ffffff;
   --ink: #ffffff;
+  --label-color: #ffffff;
 }
-/* Coloured key: subtle 22% colour tint, keeping glass transparency. */
+/* Coloured key: 30% colour tint over milky fill. */
 [data-theme="glass"] .key.colored {
-  background: linear-gradient(color-mix(in srgb, var(--c) 22%, transparent), color-mix(in srgb, var(--c) 22%, transparent)), rgba(255, 255, 255, 0.03);
+  background: linear-gradient(color-mix(in srgb, var(--c) 30%, transparent), color-mix(in srgb, var(--c) 30%, transparent)), rgba(255, 255, 255, 0.42);
 }
-/* 1.5 px specular rim */
+/* 1 px specular rim */
 [data-theme="glass"] .key::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.5px;
-  background: linear-gradient(var(--glass-angle, 135deg), rgba(255, 255, 255, 0.90), rgba(255, 255, 255, 0.15) 45%, rgba(255, 255, 255, 0.45));
+  padding: 1px;
+  background: linear-gradient(var(--glass-angle, 135deg), rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.25));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   pointer-events: none;
 }
-/* Jelly press: grows slightly toward the touch, brightens rim & touch spot. */
+/* Jelly press: animates ONLY transform and opacity (no backdrop-filter, filter, box-shadow, size, or border changes). */
 [data-theme="glass"] .key::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: radial-gradient(circle at var(--tx, 50%) var(--ty, 50%), rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 60%);
+  background: radial-gradient(circle at var(--tx, 50%) var(--ty, 50%), rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 60%);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.90), 0 14px 34px -12px rgba(60, 40, 20, 0.36);
   opacity: 0;
   transition: opacity 300ms ease-out;
   pointer-events: none;
@@ -81,31 +92,74 @@
 [data-theme="glass"] .key.confirming {
   transform: scale(1.06);
   transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  filter: none;
-  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.80), inset 0 -12px 24px -14px rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 14px 36px -14px rgba(0, 0, 0, 0.55);
 }
 [data-theme="glass"] .key.pressed::after,
 [data-theme="glass"] .key.confirming::after { opacity: 1; transition: opacity 0ms; }
 [data-theme="glass"] .key.disabled { box-shadow: none; }
-[data-theme="glass"] .key .key-icon { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45)); }
-[data-theme="glass"] .page-dots .dot { background: rgba(255, 255, 255, 0.25); }
-[data-theme="glass"] .page-dots .dot.active { background: #ffffff; }
+[data-theme="glass"] .key .key-icon { filter: none; }
+[data-theme="glass"] .page-dots .dot { background: rgba(29, 29, 31, 0.25); }
+[data-theme="glass"] .page-dots .dot.active { background: #1d1d1f; }
 
-/* Non-media widgets: dark matte backing, NO backdrop-filter, NO nested glass. */
+/* Widgets: light .72 backing, NO backdrop-filter, NO nested glass. */
 [data-theme="glass"] .tile.panel {
   position: relative;
-  background: rgba(10, 12, 18, 0.55);
+  background: rgba(255, 255, 255, 0.72);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border-color: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.65);
   border-radius: calc(0.28 * var(--side, 96px));
-  box-shadow: none;
+  padding: clamp(14px, calc(0.16 * var(--side, 96px)), 20px);
+  box-shadow: 0 10px 28px -12px rgba(60, 40, 20, 0.22);
+  color: #1d1d1f;
 }
-/* "Now playing": NOT a glass card — cover, title & artist sit directly on the dimmed wallpaper; only 40/52/40 transport buttons are glass. */
-[data-theme="glass"] .tile.panel:has(.media) {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+[data-theme="glass"] .tile-head,
+[data-theme="glass"] .clock-date,
+[data-theme="glass"] .sys-label,
+[data-theme="glass"] .sys-net,
+[data-theme="glass"] .notif-body,
+[data-theme="glass"] .notif-meta,
+[data-theme="glass"] .weather-side,
+[data-theme="glass"] .weather-dow,
+[data-theme="glass"] .weather-hour-time,
+[data-theme="glass"] .calendar-s-title,
+[data-theme="glass"] .obs-scene,
+[data-theme="glass"] .widget-empty-text,
+[data-theme="glass"] .widget-empty-hint {
+  color: #1d1d1f;
+  opacity: 0.78;
+}
+[data-theme="glass"] .key-caption { color: #1d1d1f; }
+[data-theme="glass"] .key-sub { color: #3a3a3c; }
+[data-theme="glass"] .sys-graph-head .cpu { color: #1d4ed8; }
+[data-theme="glass"] .sys-graph-head .ram { color: #7e22ce; }
+[data-theme="glass"] .calendar-time { color: #b45309; }
+[data-theme="glass"] .timer.running .timer-time { color: #b45309; }
+[data-theme="glass"] .timer-presets button {
+  border-color: rgba(29, 29, 31, 0.16);
+  background: rgba(29, 29, 31, 0.06);
+  color: #1d1d1f;
+}
+[data-theme="glass"] .timer-presets button.on {
+  background: var(--accent, #ff9f0a);
+  color: #1d1d1f;
+}
+[data-theme="glass"] .weather-days,
+[data-theme="glass"] .weather-hourly {
+  border-top-color: rgba(29, 29, 31, 0.10);
+}
+[data-theme="glass"] .media-lyric-line { color: #1d1d1f; opacity: 0.65; }
+[data-theme="glass"] .media-lyric-line.active { color: #1d1d1f; opacity: 1; font-weight: 600; }
+/* "Now playing": light .72 backing without glass; only transport buttons are glass, pause is dark #1d1d1f. */
+[data-theme="glass"] .tile.panel:has(.media) .media {
+  align-items: center;
+  gap: 12px;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-art {
+  width: 38% !important;
+  max-width: 40%;
+  max-height: 100%;
+  height: auto !important;
+  aspect-ratio: 1;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-bg {
   display: none;
@@ -115,31 +169,78 @@
 [data-theme="glass"] .tile.panel:has(.media) .media-artist,
 [data-theme="glass"] .tile.panel:has(.media) .media-album,
 [data-theme="glass"] .tile.panel:has(.media) .media-times {
-  color: #ffffff;
+  color: #1d1d1f;
   opacity: 1;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  text-shadow: none;
+}
+[data-theme="glass"] .tile.panel:has(.media) .tile-head {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+@container tile (min-height: 110px) {
+  [data-theme="glass"] .tile.panel:has(.media) {
+    padding: 11px 14px;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-times {
+    display: flex;
+    font-size: 12px;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-title {
+    font-size: max(16px, calc(0.16 * var(--side, 96px)));
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-artist,
+  [data-theme="glass"] .tile.panel:has(.media) .media-album {
+    font-size: max(13px, calc(0.13 * var(--side, 96px)));
+    opacity: 0.72;
+  }
+  [data-theme="glass"] .tile.panel:has(.media) .media-text {
+    gap: 2px;
+  }
+}
+[data-theme="glass"] .volume-inside {
+  color: #1d1d1f;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-wave-track {
+  stroke: rgba(29, 29, 31, 0.18);
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-wave-fill,
+[data-theme="glass"] .tile.panel:has(.media) .media.has-cover-bg .media-wave-fill {
+  stroke: var(--accent, #ff9f0a);
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-keys {
   gap: 8px;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-keys .key {
-  -webkit-backdrop-filter: url(#aisana-lens-player) blur(8px) saturate(170%) brightness(1.06);
-  backdrop-filter: url(#aisana-lens-player) blur(8px) saturate(170%) brightness(1.06);
+  background: rgba(255, 255, 255, 0.42);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   border-radius: 50%;
+  color: #1d1d1f;
+  --ink: #1d1d1f;
 }
-[data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2) {
+[data-theme="glass"][data-reduced="1"] .tile.panel:has(.media) .media-keys .key:not(:nth-child(2)):not(:only-child) {
+  background: rgba(255, 255, 255, 0.78);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2),
+[data-theme="glass"] .tile.panel:has(.media) .media-keys .key:only-child {
   width: 52px !important;
   height: 52px !important;
-  background: rgba(255, 255, 255, 0.90);
-  color: #0b0b0f;
-  --ink: #0b0b0f;
+  background: #1d1d1f;
+  color: #ffffff;
+  --ink: #ffffff;
   --label-shadow: none;
 }
-[data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2) .key-icon {
+[data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2) .key-icon,
+[data-theme="glass"] .tile.panel:has(.media) .media-keys .key:only-child .key-icon {
   filter: none;
 }
 
-/* Wallpapers (DESIGN.md 1.4a, 1.5). */
+/* Wallpapers (DESIGN.md 1.4b, 1.5). */
 .wallpaper { display: none; }
 [data-theme="glass"] .wallpaper.contained { position: absolute; }
 [data-theme="glass"] .wallpaper {
@@ -148,17 +249,11 @@
   inset: -8%;
   z-index: 0;
   overflow: hidden;
-  background-color: #05060a;
-  background-size: 100% 100%;
+  background-color: #dfd5c7;
+  background-size: cover;
+  background-position: center;
   background-repeat: no-repeat;
   animation: wall-drift 240s linear infinite;
-  pointer-events: none;
-}
-[data-theme="glass"][data-wallpaper="album"] .wallpaper::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.28);
   pointer-events: none;
 }
 @keyframes wall-drift {
@@ -172,26 +267,15 @@
   87.5%, 99.167% { transform: translate(2.1%, -2.1%); }
   100% { transform: translate(3%, 0); }
 }
-[data-theme="glass"][data-wallpaper="aurora"] .wallpaper {
-  background-image:
-    radial-gradient(60% 80% at 15% 20%, rgba(109, 40, 217, 0.82) 0%, transparent 60%),
-    radial-gradient(50% 70% at 85% 30%, rgba(14, 165, 233, 0.82) 0%, transparent 60%),
-    radial-gradient(70% 60% at 50% 100%, rgba(16, 185, 129, 0.82) 0%, transparent 65%);
+[data-theme="glass"][data-wallpaper="interior"] .wallpaper {
+  background-color: #dfd5c7;
 }
-[data-theme="glass"][data-wallpaper="sunset"] .wallpaper {
-  background-image:
-    radial-gradient(60% 80% at 20% 30%, rgba(249, 115, 22, 0.82), transparent 60%),
-    radial-gradient(60% 80% at 80% 20%, rgba(219, 39, 119, 0.82), transparent 60%),
-    radial-gradient(80% 60% at 50% 100%, rgba(124, 58, 237, 0.82), transparent 65%);
+[data-theme="glass"][data-wallpaper="morning"] .wallpaper {
+  background-color: #eae0cc;
 }
-[data-theme="glass"][data-wallpaper="ocean"] .wallpaper {
-  background-image:
-    radial-gradient(60% 80% at 20% 20%, rgba(29, 78, 216, 0.82), transparent 60%),
-    radial-gradient(60% 70% at 80% 60%, rgba(8, 145, 178, 0.82), transparent 60%),
-    radial-gradient(70% 60% at 40% 100%, rgba(15, 118, 110, 0.82), transparent 65%);
+[data-theme="glass"][data-wallpaper="water"] .wallpaper {
+  background-color: #b3dce5;
 }
-[data-theme="glass"][data-wallpaper="graphite"] .wallpaper {
-  background-image:
-    radial-gradient(70% 90% at 30% 20%, rgba(63, 63, 70, 0.82), transparent 60%),
-    radial-gradient(60% 80% at 80% 80%, rgba(39, 39, 42, 0.82), transparent 60%);
+[data-theme="glass"][data-wallpaper="linen"] .wallpaper {
+  background-color: #e3dfd8;
 }

@@ -10,7 +10,7 @@ const theme = (q.get("theme") ?? "amoled") as ThemeId;
 const show = (q.get("show") ?? "both") as "both" | "claude" | "codex";
 setLanguage((q.get("lang") ?? "en") as Language);
 resetAiHistory();
-applyTheme(document.documentElement, { theme, accent: "#7c5cff", wallpaper: "aurora" });
+applyTheme(document.documentElement, { theme, accent: "#7c5cff", wallpaper: "interior" });
 
 const now = Date.now();
 const ai: AiInfo = {

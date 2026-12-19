@@ -59,30 +59,34 @@ describe("labels are readable in every theme (WCAG AA, >= 4.5:1)", () => {
     expect(contrast("#04121a", "#ffffff"), "moon pause button").toBeGreaterThanOrEqual(MIN);
   });
 
-  // Every colour stop of every wallpaper except `album` (DESIGN.md 1.5), under the 0.35 black dimming layer (D-1) and
-  // the 7% white of the glass layer. This is the worst case: a key sits over a stop at full strength.
+  // Glass v3 (§1.4b): lightest and darkest spots of all 4 photo/gradient wallpapers,
+  // both directly on the wallpaper and under milky .42 white glass, with #1d1d1f label/icon.
   const STOPS: Record<string, string[]> = {
-    aurora: ["#6d28d9", "#0ea5e9", "#10b981"],
-    sunset: ["#f97316", "#db2777", "#7c3aed"],
-    ocean: ["#1d4ed8", "#0891b2", "#0f766e"],
-    graphite: ["#3f3f46", "#27272a"],
+    interior: ["#f3ede3", "#d6c8b4", "#c5b49b"],
+    morning: ["#fbf5e8", "#e2d4bc", "#cbbba0"],
+    water: ["#dcf1f5", "#9dd0db", "#78bccb"],
+    linen: ["#f4f2ee", "#dcd7ce", "#ccc5ba"],
   };
-  const MUTED_GLASS = "#f9fafb"; // `--muted` in glass.css
-  // Glass v2 (§1.4a): 0.18 wallpaper dim + 0.18 adaptive dark tone + 0.03 white glass.
+  const MUTED_GLASS = "#3a3a3c"; // `--muted` in glass.css
   const glassOver = (stop: string): string => {
-    const dimmed = shade(parseHex(stop)!, -0.18);
-    const adaptive = shade(dimmed.split(",").map(Number) as [number, number, number], -0.18);
-    return hexOfRgb(shade(adaptive.split(",").map(Number) as [number, number, number], 0.03));
+    const [r, g, b] = parseHex(stop)!;
+    return hexOfRgb(`${Math.round(0.42 * 255 + 0.58 * r)},${Math.round(0.42 * 255 + 0.58 * g)},${Math.round(0.42 * 255 + 0.58 * b)}`);
   };
 
-  test("Glass: white labels on the dimmed glass over every wallpaper stop, strictly >= 4.5", () => {
-    for (const [name, stops] of Object.entries(STOPS))
-      for (const stop of stops) expect(contrast("#ffffff", glassOver(stop)), `${name} ${stop}`).toBeGreaterThanOrEqual(MIN);
+  test("Glass v3: #1d1d1f labels on milky .42 glass and directly on every wallpaper stop, strictly >= 4.5", () => {
+    for (const [name, stops] of Object.entries(STOPS)) {
+      for (const stop of stops) {
+        expect(contrast("#1d1d1f", stop), `${name} direct ${stop}`).toBeGreaterThanOrEqual(MIN);
+        expect(contrast("#1d1d1f", glassOver(stop)), `${name} glass ${stop}`).toBeGreaterThanOrEqual(MIN);
+      }
+    }
   });
 
-  test("Glass: secondary text (--muted) on the glass over every wallpaper stop", () => {
+  test("Glass v3: secondary text (--muted) on .72 widget backing and milky glass >= 4.5", () => {
     for (const [name, stops] of Object.entries(STOPS))
       for (const stop of stops) expect(contrast(MUTED_GLASS, glassOver(stop)), `${name} ${stop}`).toBeGreaterThanOrEqual(MIN);
+    expect(contrast(MUTED_GLASS, "#ffffff")).toBeGreaterThanOrEqual(MIN);
+    expect(contrast("#ffffff", "#1d1d1f"), "glass pause button").toBeGreaterThanOrEqual(MIN);
   });
 
   test("secondary text on the other themes: #9ca3af on the panel", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WallpaperId } from "@decka/shared";
-import { bitmapSize, canvasToObjectUrl, renderFrost, renderWallpaper } from "./wallpaper";
+import { bitmapSize, canvasToObjectUrl, normalizeGlassWallpaper, renderFrost, renderWallpaper, wallpaperUrl } from "./wallpaper";
 
 /** Custom property on the root that holds the frosted picture for the keys in `reduced` (glass.css). */
 export const FROST_IMAGE_VAR = "--frost-image";
@@ -52,26 +52,20 @@ function LensFilter({ id, scale, mapUrl }: { id: string; scale: number; mapUrl: 
   return (
     <filter id={id} x="0%" y="0%" width="100%" height="100%" colorInterpolationFilters="sRGB">
       <feImage href={mapUrl} result="map" preserveAspectRatio="none" />
-      <feDisplacementMap in="SourceGraphic" in2="map" scale={scale + 2} xChannelSelector="R" yChannelSelector="G" result="dispR" />
-      <feColorMatrix in="dispR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r" />
-      <feDisplacementMap in="SourceGraphic" in2="map" scale={scale} xChannelSelector="R" yChannelSelector="G" result="dispG" />
-      <feColorMatrix in="dispG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g" />
-      <feDisplacementMap in="SourceGraphic" in2="map" scale={scale - 2} xChannelSelector="R" yChannelSelector="G" result="dispB" />
-      <feColorMatrix in="dispB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b" />
-      <feBlend in="r" in2="g" mode="screen" result="rg" />
-      <feBlend in="rg" in2="b" mode="screen" />
+      <feDisplacementMap in="SourceGraphic" in2="map" scale={scale} xChannelSelector="R" yChannelSelector="G" />
     </filter>
   );
 }
 
 /**
- * What the Glass theme needs behind the keys (DESIGN.md 1.4, 1.4a, 1.5): the SVG lens filters `#aisana-lens` (scale 30)
- * and `#aisana-lens-player` (scale 48) plus the wallpaper.
+ * What the Glass theme needs behind the keys (DESIGN.md 1.4b, 1.5): the SVG lens filter `#aisana-lens` (scale 12,
+ * rim-only, no RGB dispersion) plus the wallpaper.
  */
 export default function GlassLayer({ wallpaper, art, frost = false }: { wallpaper: WallpaperId; art: string | undefined; frost?: boolean }) {
   const album = wallpaper === "album" && art !== undefined;
-  // `album` without a cover is `aurora`.
-  const id = wallpaper === "album" && !album ? "aurora" : wallpaper;
+  // `album` without a cover is `interior`.
+  const id: WallpaperId = album ? "album" : normalizeGlassWallpaper(wallpaper);
+  const fallbackUrl = !album ? wallpaperUrl(id, typeof window !== "undefined" ? window.innerWidth : 800, typeof window !== "undefined" ? window.innerHeight : 360) : undefined;
   const layer = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("pending");
   const [url, setUrl] = useState<string | null>(null);
@@ -143,8 +137,7 @@ export default function GlassLayer({ wallpaper, art, frost = false }: { wallpape
     <>
       {lensMap && (
         <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
-          <LensFilter id="aisana-lens" scale={30} mapUrl={lensMap} />
-          <LensFilter id="aisana-lens-player" scale={48} mapUrl={lensMap} />
+          <LensFilter id="aisana-lens" scale={12} mapUrl={lensMap} />
         </svg>
       )}
       <div
@@ -152,7 +145,7 @@ export default function GlassLayer({ wallpaper, art, frost = false }: { wallpape
         className="wallpaper"
         data-wallpaper={id}
         data-status={status}
-        style={url && status === "ready" ? { backgroundImage: `url("${url}")` } : undefined}
+        style={url && status === "ready" ? { backgroundImage: `url("${url}")` } : fallbackUrl ? { backgroundImage: `url("${fallbackUrl}")` } : undefined}
         aria-hidden="true"
       />
     </>

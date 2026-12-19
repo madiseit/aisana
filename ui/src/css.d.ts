@@ -5,3 +5,8 @@ declare module "*.svg?raw" {
   const text: string;
   export default text;
 }
+// Photo wallpapers for Glass v3 (DESIGN.md 1.4b).
+declare module "*.webp" {
+  const src: string;
+  export default src;
+}

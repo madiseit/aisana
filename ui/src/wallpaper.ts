@@ -1,4 +1,12 @@
 import type { WallpaperId } from "@decka/shared";
+import interiorPortrait from "./theme/wallpapers/interior-portrait.webp";
+import interiorLandscape from "./theme/wallpapers/interior-landscape.webp";
+import morningPortrait from "./theme/wallpapers/morning-portrait.webp";
+import morningLandscape from "./theme/wallpapers/morning-landscape.webp";
+import waterPortrait from "./theme/wallpapers/water-portrait.webp";
+import waterLandscape from "./theme/wallpapers/water-landscape.webp";
+import linenPortrait from "./theme/wallpapers/linen-portrait.webp";
+import linenLandscape from "./theme/wallpapers/linen-landscape.webp";
 
 /**
  * The wallpaper of the Glass theme, drawn once into a canvas of a quarter of the screen with the blur already applied
@@ -17,33 +25,64 @@ export interface GradientLayer {
   end: number;
 }
 
-export type GradientWallpaper = Exclude<WallpaperId, "album">;
+export type GradientWallpaper = "interior" | "morning" | "water" | "linen";
 
-/** Colour under the gradients (the CSS `background-color` of the layer). */
-export const WALLPAPER_BASE = "#05060a";
-/** The solid dimming layer over the gradients (Glass v2 §1.4a); `album` dims by 0.28. */
-export const WALLPAPER_DIM = 0.18;
+export const WALLPAPER_URLS: Record<GradientWallpaper, { portrait: string; landscape: string }> = {
+  interior: { portrait: interiorPortrait, landscape: interiorLandscape },
+  morning: { portrait: morningPortrait, landscape: morningLandscape },
+  water: { portrait: waterPortrait, landscape: waterLandscape },
+  linen: { portrait: linenPortrait, landscape: linenLandscape },
+};
 
-/** The definitions of DESIGN.md 1.5, in CSS order (the first layer is the topmost). */
+const LEGACY_TO_V3: Record<string, GradientWallpaper> = {
+  aurora: "interior",
+  sunset: "morning",
+  ocean: "water",
+  graphite: "linen",
+};
+
+export function normalizeGlassWallpaper(id: WallpaperId): GradientWallpaper {
+  if (id === "interior" || id === "morning" || id === "water" || id === "linen") return id;
+  return LEGACY_TO_V3[id] ?? "interior";
+}
+
+export function wallpaperUrl(id: WallpaperId, width: number, height: number): string {
+  const key = normalizeGlassWallpaper(id);
+  return height > width ? WALLPAPER_URLS[key].portrait : WALLPAPER_URLS[key].landscape;
+}
+
+/** Colour under the gradients (the CSS `background-color` of the default interior wallpaper). */
+export const WALLPAPER_BASE = "#dfd5c7";
+export const WALLPAPER_BASES: Record<GradientWallpaper, string> = {
+  interior: "#dfd5c7",
+  morning: "#eae0cc",
+  water: "#b3dce5",
+  linen: "#e3dfd8",
+};
+/** Glass v3 (§1.4b): no dark dimming overlay on photo/gradient wallpapers. */
+export const WALLPAPER_DIM = 0;
+
+/** Placeholders in the tones of DESIGN.md 1.4b until the 4 photo wallpapers land. */
 export const WALLPAPER_LAYERS: Record<GradientWallpaper, GradientLayer[]> = {
-  aurora: [
-    { cx: 0.15, cy: 0.2, rx: 0.6, ry: 0.8, color: "#6d28d9", end: 0.6 },
-    { cx: 0.85, cy: 0.3, rx: 0.5, ry: 0.7, color: "#0ea5e9", end: 0.6 },
-    { cx: 0.5, cy: 1, rx: 0.7, ry: 0.6, color: "#10b981", end: 0.65 },
+  interior: [
+    { cx: 0.18, cy: 0.22, rx: 0.65, ry: 0.75, color: "#f3ede3", end: 0.7 },
+    { cx: 0.82, cy: 0.28, rx: 0.55, ry: 0.70, color: "#d6c8b4", end: 0.7 },
+    { cx: 0.45, cy: 0.90, rx: 0.75, ry: 0.60, color: "#c5b49b", end: 0.75 },
   ],
-  sunset: [
-    { cx: 0.2, cy: 0.3, rx: 0.6, ry: 0.8, color: "#f97316", end: 0.6 },
-    { cx: 0.8, cy: 0.2, rx: 0.6, ry: 0.8, color: "#db2777", end: 0.6 },
-    { cx: 0.5, cy: 1, rx: 0.8, ry: 0.6, color: "#7c3aed", end: 0.65 },
+  morning: [
+    { cx: 0.22, cy: 0.18, rx: 0.65, ry: 0.75, color: "#fbf5e8", end: 0.7 },
+    { cx: 0.78, cy: 0.32, rx: 0.55, ry: 0.70, color: "#e2d4bc", end: 0.7 },
+    { cx: 0.50, cy: 0.92, rx: 0.75, ry: 0.65, color: "#cbbba0", end: 0.75 },
   ],
-  ocean: [
-    { cx: 0.2, cy: 0.2, rx: 0.6, ry: 0.8, color: "#1d4ed8", end: 0.6 },
-    { cx: 0.8, cy: 0.6, rx: 0.6, ry: 0.7, color: "#0891b2", end: 0.6 },
-    { cx: 0.4, cy: 1, rx: 0.7, ry: 0.6, color: "#0f766e", end: 0.65 },
+  water: [
+    { cx: 0.25, cy: 0.20, rx: 0.65, ry: 0.75, color: "#dcf1f5", end: 0.7 },
+    { cx: 0.80, cy: 0.35, rx: 0.60, ry: 0.70, color: "#9dd0db", end: 0.7 },
+    { cx: 0.40, cy: 0.90, rx: 0.75, ry: 0.65, color: "#78bccb", end: 0.75 },
   ],
-  graphite: [
-    { cx: 0.3, cy: 0.2, rx: 0.7, ry: 0.9, color: "#3f3f46", end: 0.6 },
-    { cx: 0.8, cy: 0.8, rx: 0.6, ry: 0.8, color: "#27272a", end: 0.6 },
+  linen: [
+    { cx: 0.20, cy: 0.22, rx: 0.65, ry: 0.75, color: "#f4f2ee", end: 0.7 },
+    { cx: 0.82, cy: 0.30, rx: 0.60, ry: 0.70, color: "#dcd7ce", end: 0.7 },
+    { cx: 0.48, cy: 0.92, rx: 0.75, ry: 0.65, color: "#ccc5ba", end: 0.75 },
   ],
 };
 
@@ -171,7 +210,7 @@ function filtered(src: Canvas, filter: string, blurPx: number): Canvas | null {
 
 /** The gradients of DESIGN.md 1.5 painted by `createRadialGradient` (an ellipse is a circle under a scale), then dimmed. */
 function paintGradients(ctx: CanvasRenderingContext2D, w: number, h: number, id: GradientWallpaper): void {
-  ctx.fillStyle = WALLPAPER_BASE;
+  ctx.fillStyle = WALLPAPER_BASES[id];
   ctx.fillRect(0, 0, w, h);
   // CSS draws the first layer on top: paint from the last.
   for (const layer of [...WALLPAPER_LAYERS[id]].reverse()) {
@@ -187,13 +226,15 @@ function paintGradients(ctx: CanvasRenderingContext2D, w: number, h: number, id:
     ctx.fillRect(-layer.cx / layer.rx, -layer.cy / layer.ry, 1 / layer.rx, 1 / layer.ry);
     ctx.restore();
   }
-  ctx.fillStyle = `rgba(0,0,0,${WALLPAPER_DIM})`;
-  ctx.fillRect(0, 0, w, h);
+  if (WALLPAPER_DIM > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${WALLPAPER_DIM})`;
+    ctx.fillRect(0, 0, w, h);
+  }
 }
 
 /** The cover scaled 1.3x about the centre, `cover`-fitted (the central square, as the keys' album art). */
-function paintCover(ctx: CanvasRenderingContext2D, w: number, h: number, img: CanvasImageSource, iw: number, ih: number): void {
-  const k = Math.max(w / iw, h / ih) * 1.3;
+function paintCover(ctx: CanvasRenderingContext2D, w: number, h: number, img: CanvasImageSource, iw: number, ih: number, zoom = 1.3): void {
+  const k = Math.max(w / iw, h / ih) * zoom;
   const dw = iw * k;
   const dh = ih * k;
   ctx.fillStyle = WALLPAPER_BASE;
@@ -244,9 +285,14 @@ export async function renderWallpaper(id: WallpaperId, art: string | undefined, 
       }
     }
   } else {
-    const gradient: GradientWallpaper = id === "album" ? "aurora" : id;
-    paintGradients(base.ctx, w, h, gradient);
-    result = filtered(base.canvas, `blur(${blur}px)`, blur) ?? base.canvas; // the gradients are smooth by themselves
+    const photo = normalizeGlassWallpaper(id);
+    const img = await loadImage(wallpaperUrl(photo, w, h));
+    if (img && img.naturalWidth > 0) {
+      paintCover(base.ctx, w, h, img, img.naturalWidth, img.naturalHeight, 1);
+      return base.canvas;
+    }
+    paintGradients(base.ctx, w, h, photo);
+    result = filtered(base.canvas, `blur(${blur}px)`, blur) ?? base.canvas;
   }
   if (!result) return null;
   noisy(result, 7);

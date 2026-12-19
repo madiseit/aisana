@@ -6,7 +6,7 @@ import ItemForm from "../src/tabs/itemForm";
 const DISPLAY: DisplaySettings = {
   theme: "studio",
   accent: "#7c5cff",
-  wallpaper: "aurora",
+  wallpaper: "interior",
   dimAfterSec: 60,
   dimLevel: 0.3,
   sleepAfterSec: 600,

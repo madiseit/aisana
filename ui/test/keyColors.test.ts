@@ -41,10 +41,13 @@ describe("resolveTheme", () => {
     expect(resolveTheme({})).toEqual({ theme: "amoled", accent: "#49C9F4", wallpaper: "aurora" });
   });
 
-  test("known values are kept, saved material maps to moon, unknown ones fall back", () => {
+  test("known values are kept, saved material maps to moon, glass defaults to #ff9f0a & interior, legacy wallpapers map only in glass", () => {
     expect(resolveTheme({ theme: "glass", accent: "#16a34a", wallpaper: "album" })).toEqual({ theme: "glass", accent: "#16a34a", wallpaper: "album" });
+    expect(resolveTheme({ theme: "glass" })).toEqual({ theme: "glass", accent: "#ff9f0a", wallpaper: "interior" });
     expect(resolveTheme({ theme: "moon", accent: "#7fd8ff" })).toEqual({ theme: "moon", accent: "#7fd8ff", wallpaper: "aurora" });
     expect(resolveTheme({ theme: "material" as never, accent: "#7c5cff" })).toEqual({ theme: "moon", accent: "#7c5cff", wallpaper: "aurora" });
+    expect(resolveTheme({ theme: "glass", wallpaper: "aurora" })).toEqual({ theme: "glass", accent: "#ff9f0a", wallpaper: "interior" });
+    expect(resolveTheme({ theme: "studio", wallpaper: "sunset" })).toEqual({ theme: "studio", accent: "#49C9F4", wallpaper: "sunset" });
     expect(resolveTheme({ theme: "neon" as never, accent: "green", wallpaper: "forest" as never })).toEqual({ theme: "amoled", accent: "#49C9F4", wallpaper: "aurora" });
   });
 

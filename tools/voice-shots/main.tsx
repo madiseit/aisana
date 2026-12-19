@@ -90,7 +90,7 @@ const root = createRoot(document.getElementById("root")!);
 if (scene === "deck" || scene === "settings") {
   const [stateFx, actionsFx] = await Promise.all([import("../../shared/fixtures/state.m15.json"), import("../../shared/fixtures/actions.default.json")]);
   const fx = JSON.parse(JSON.stringify(stateFx.default)) as { layout: { display: Record<string, unknown>; pages: { items: unknown[] }[] }; [k: string]: unknown };
-  fx.layout.display = { ...fx.layout.display, theme: q.get("theme") ?? "glass", wallpaper: q.get("wallpaper") ?? "aurora", orientation: "landscape" };
+  fx.layout.display = { ...fx.layout.display, theme: q.get("theme") ?? "glass", wallpaper: q.get("wallpaper") ?? "interior", orientation: "landscape" };
   if (q.get("lang")) fx.layout.display = { ...fx.layout.display, language: q.get("lang") };
   const pack = q.get("pack");
   if (q.get("m22")) {
@@ -414,7 +414,7 @@ if (scene === "deck" || scene === "settings") {
   }
   if (scene === "deck") {
     await import("../../client/src/styles.css");
-    localStorage.setItem("decka.glass.reduced.v1", "0");
+    localStorage.setItem("decka.glass.reduced.v1", q.get("reduced") === "1" ? "1" : "0");
     document.body.style.background = "#000";
     const { default: DeckScreen } = await import("../../client/src/screens/DeckScreen");
     setState({ conn: "online", state: fx as never });
@@ -1000,7 +1000,7 @@ if (scene === "deck" || scene === "settings") {
   const { DeckEnvContext, EMPTY_DATA } = await import("../../ui/src/deckEnv");
   const { default: Calendar } = await import("../../ui/src/widgets/Calendar");
   const themeMode = (q.get("theme") ?? "dark") as "light" | "dark";
-  applyTheme(document.documentElement, { theme: themeMode === "light" ? "material" : "studio", accent: "#49C9F4", wallpaper: "aurora" });
+  applyTheme(document.documentElement, { theme: themeMode === "light" ? "material" : "studio", accent: "#49C9F4", wallpaper: "interior" });
   const bg = themeMode === "light" ? "#eef1f7" : "#101218";
   const fg = themeMode === "light" ? "#14161c" : "#f4f6fa";
   document.documentElement.style.background = bg;
@@ -1041,8 +1041,10 @@ if (scene === "deck" || scene === "settings") {
   );
 } else if (scene === "service") {
   await import("../../client/src/styles.css");
-  const { applyTheme } = await import("../../ui/src");
-  applyTheme(document.documentElement, { theme: (q.get("theme") ?? "studio") as "studio", accent: "#49C9F4", wallpaper: "aurora" });
+  const { applyTheme, GlassLayer } = await import("../../ui/src");
+  const svcTheme = q.get("theme") ?? "studio";
+  const svcWall = q.get("wallpaper") ?? "interior";
+  applyTheme(document.documentElement, { theme: svcTheme as "studio", accent: "#49C9F4", wallpaper: svcWall as "interior" });
   const screen = q.get("screen") ?? "pair";
   if (screen === "pair" || screen === "qr") {
     const { default: PairScreen } = await import("../../client/src/screens/PairScreen");
@@ -1051,7 +1053,7 @@ if (scene === "deck" || scene === "settings") {
       state: null,
       lastError: q.get("err") === "1" ? (q.get("lang") === "en" ? "Wrong or expired code. Create a new one on PC." : "Код неверный или устарел. Создайте новый на ПК.") : null,
     });
-    root.render(<PairScreen showQrFrame={screen === "qr"} />);
+    root.render(<>{svcTheme === "glass" && <GlassLayer wallpaper={svcWall as "interior"} art={undefined} />}<PairScreen showQrFrame={screen === "qr"} /></>);
   } else if (screen === "saver") {
     const [stateFx] = await Promise.all([import("../../shared/fixtures/state.m15.json")]);
     const fx = JSON.parse(JSON.stringify(stateFx.default));
@@ -1062,7 +1064,7 @@ if (scene === "deck" || scene === "settings") {
     root.render(<Screensaver />);
   } else if (screen === "holdring") {
     const { applyTheme } = await import("../../ui/src");
-    applyTheme(document.documentElement, { theme: "studio", accent: "#49C9F4", wallpaper: "aurora" });
+    applyTheme(document.documentElement, { theme: "studio", accent: "#49C9F4", wallpaper: "interior" });
     document.body.style.cssText = "margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0d10;";
     root.render(
       <div className="key colored confirming" style={{ width: 108, height: 108, ["--c-top" as string]: "#7f1d1d", ["--c-bottom" as string]: "#450a0a", ["--c-on" as string]: "#ffffff" }}>
@@ -1324,7 +1326,7 @@ if (scene === "deck" || scene === "settings") {
   document.body.style.margin = "0";
   if (clip === "phone-press" || clip === "phone-player") {
     await import("../../client/src/styles.css");
-    localStorage.setItem("decka.glass.reduced.v1", "0");
+    localStorage.setItem("decka.glass.reduced.v1", q.get("reduced") === "1" ? "1" : "0");
     document.body.style.background = "#1b1b1e";
     document.documentElement.dataset.theme = "studio";
     const { Grid } = await import("../../ui/src");
