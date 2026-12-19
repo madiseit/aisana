@@ -709,6 +709,20 @@ fn no_guess(s: State, env: &Env, otherwise: &str, now_ms: u64) -> (State, Vec<Ef
     guess_or(s, env, now_ms, failed)
 }
 
+/// T70.11a: the call a phrase leads to without the model, by a template as written or by one put right.
+pub(crate) fn fast_call(text: &str, table: &Table, ctx: &Context) -> Option<ToolCall> {
+    let env = Env { table, ctx, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
+    let resolved = match table.matches(text) {
+        Match::Hit(intent) => validate(&RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) }, ctx),
+        Match::None => repaired(text, &env)?.1,
+        Match::Ambiguous(_) => return None,
+    };
+    match resolved {
+        Resolved::Ready(v) => Some(v.call),
+        _ => None,
+    }
+}
+
 /// T32.H.2: the command behind a verb the recognition got wrong. Of the readings that can be done on this PC the nearest
 /// ones are taken, and they must mean one thing; otherwise nothing is guessed and the model gets the phrase.
 fn repaired(text: &str, env: &Env) -> Option<(RawCall, Resolved)> {

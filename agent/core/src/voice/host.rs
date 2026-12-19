@@ -1180,6 +1180,8 @@ struct Inner {
     /// M51 (DATA_MODEL.md 12.4b): the language the phrase of this request was understood in (one of the languages of
     /// speech); `None` before the first one.
     speech_lang: Arc<Mutex<Option<String>>>,
+    /// T70.11a: the request whose sound, heard in passing, was already a whole command: its language and its words.
+    fired: Arc<Mutex<Option<(String, String, String)>>>,
     /// M51: the request on its way for the phrase journal, and the last phrases that nothing understood.
     phrases: Arc<super::phrases::Session>,
     /// T29.6: the page the voice went to last, for when no phone has said which page it shows.
@@ -1284,6 +1286,7 @@ impl Host {
             spoken: Mutex::new(None),
             interrupted: AtomicBool::new(false),
             speech_lang: Arc::new(Mutex::new(None)),
+            fired: Arc::default(),
             phrases: Arc::default(),
             current_page: Arc::default(),
             heavy: Arc::default(),
@@ -2744,6 +2747,17 @@ pub fn is_command(table: &Table, ctx: &Context, text: &str) -> bool {
     }
 }
 
+/// T70.11a: a short word the finished recognition puts into another language ("пауза" read as "pausa", English) is
+/// still the command of the table line that ended the phrase. True when `heard` is no line as written in its language,
+/// `words` is one in `lang`, and both lead to the same call.
+pub fn fired_line(heard: &str, spoken: (&Table, &Context), words: &str, lang: (&Table, &Context)) -> bool {
+    if spoken.0.is_written_bare(heard) || !lang.0.is_written_bare(words) {
+        return false;
+    }
+    let call = |text: &str, of: (&Table, &Context)| super::pipeline::fast_call(text, of.0, of.1);
+    call(heard, spoken).is_some_and(|c| call(words, lang) == Some(c))
+}
+
 pub fn pick_language(heard: &str, found: &str, others: &[String], table: impl Fn(&str) -> Option<Arc<Table>>) -> String {
     let knows = |l: &str| table(l).is_some_and(|t| matches!(t.matches(heard), super::matcher::Match::Hit(_)));
     std::iter::once(found).chain(others.iter().map(String::as_str).filter(|o| *o != found)).find(|l| knows(l)).unwrap_or(found).to_string()
@@ -2788,6 +2802,7 @@ impl Ports for Inner {
         let id = self.driver().state().id;
         let named = self.named.lock().unwrap().as_ref().filter(|n| Some(&n.0) == id.as_ref()).map(|n| n.2);
         let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
+        let fired = self.fired.clone();
         Box::pin(async move {
             let Some((text, language)) = sup.hear_first(&pcm, &main, &others).await else { return false };
             let mut heard = super::transcript::collapse_command(&text);
@@ -2799,7 +2814,11 @@ impl Ports for Inner {
                 }
             }
             let Some((lang, table)) = tables.iter().find(|t| t.0 == language) else { return false };
-            super::safety::ends_early(&heard, table, &build_context(lang, &actions, &layout, &installed))
+            let whole = super::safety::ends_early(&heard, table, &build_context(lang, &actions, &layout, &installed));
+            if let (true, Some(id)) = (whole, id) {
+                *fired.lock().unwrap() = Some((id, language, heard));
+            }
+            whole
         })
     }
 
@@ -2809,6 +2828,7 @@ impl Ports for Inner {
         let tables: Vec<(String, Arc<Table>)> = std::iter::once(&main).chain(&others).map(|l| (l.clone(), self.table(l))).collect();
         let (actions, layout, installed) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone());
         let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
+        let (fired, id) = (self.fired.clone(), self.driver().state().id);
         Box::pin(async move {
             if !sup.is_up(Server::Stt) && sup.can_start(Server::Stt) {
                 let _ = sup.ensure_stt().await;
@@ -2825,7 +2845,11 @@ impl Ports for Inner {
                 if command.is_empty() {
                     return None;
                 }
-                Some(tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(&command, table, &build_context(lang, &actions, &layout, &installed))))
+                let whole = tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(&command, table, &build_context(lang, &actions, &layout, &installed)));
+                if let (true, Some(id)) = (whole, id.clone()) {
+                    *fired.lock().unwrap() = Some((id, language.to_string(), command));
+                }
+                Some(whole)
             };
             let found = read(&heard, &language);
             // T70.11: the first recognition hears the main language only ("volume up" as Russian words). The second look
@@ -2859,6 +2883,7 @@ impl Ports for Inner {
         let main_table = self.table(&main);
         let tables: Vec<(String, Arc<Table>)> = std::iter::once(&main).chain(&others).map(|l| (l.clone(), self.table(l))).collect();
         let chosen = self.speech_lang.clone();
+        let fired = self.fired.clone();
         // M51: the journal keeps the recording only while it is on.
         let (phrases, keep) = (self.phrases.clone(), self.service.settings().keep_phrases);
         // T48.3b: only the first recording of a request of the wake word begins with the name (not the answer to a question).
@@ -2923,7 +2948,16 @@ impl Ports for Inner {
                 // M51: the fast path tries the table of the language found first, then the other one.
                 let of = |l: &str| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone());
                 let languages: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
-                let spoken = pick_language(&heard, &found, &languages, of);
+                let mut spoken = pick_language(&heard, &found, &languages, of);
+                let mut heard = heard;
+                let id = driver.state().id;
+                if let Some((_, lang, words)) = fired.lock().unwrap().take().filter(|f| Some(&f.0) == id.as_ref()) {
+                    let ctx = |l: &str| contexts.iter().find(|c| c.0 == l).map(|c| &c.1);
+                    let side = |l: &str| of(l).zip(ctx(l));
+                    if side(&spoken).zip(side(&lang)).is_some_and(|(s, l)| fired_line(&heard, (&s.0, s.1), &words, (&l.0, l.1))) {
+                        (spoken, heard) = (lang, words);
+                    }
+                }
                 *chosen.lock().unwrap() = Some(spoken.clone());
                 let fixed = super::training::apply(&corrections, &spoken, &heard);
                 phrases.heard(super::phrases::Pending {
@@ -3871,6 +3905,12 @@ mod tests {
         assert_eq!(pick_language("открой блокнот", "ru", &["en".to_string()], of), "ru");
         assert_eq!(pick_language("как дела у тебя сегодня утром", "ru", &["en".to_string()], of), "ru");
         assert_eq!(pick_language("open notepad", "ru", &[], of), "ru");
+        // T70.11a: "пауза" that the finished recognition read as English "pausa" stays the Russian command.
+        let (ru, en) = (of("ru").unwrap(), of("en").unwrap());
+        let (cr, ce) = (crate::voice::intent_eval::eval_context("ru"), crate::voice::intent_eval::eval_context("en"));
+        assert!(fired_line("pausa.", (&en, &ce), "пауза", (&ru, &cr)));
+        assert!(!fired_line("pause.", (&en, &ce), "пауза", (&ru, &cr)), "English said as written stays English");
+        assert!(!fired_line("pausa.", (&en, &ce), "громче", (&ru, &cr)), "another command");
         // The prompt of the two: words of both tables, no longer than the prompt of one.
         let two = super::super::matcher::joined_prompt(&ru.stt_prompt(), &en.stt_prompt());
         assert!(two.contains("Открой") && two.contains("Open"), "{two}");
