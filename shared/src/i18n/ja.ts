@@ -1984,7 +1984,7 @@ export const ja: Dictionary = {
   "voice.speech_langs_desc": "3つまで。最初が主な言語です。",
   "voice.speech_main": "主",
   "voice.speech_weak": "認識精度が低い",
-  "voice.speech_kk_commands": "コマンド: より正確に (+{size} MB)",
+  "voice.speech_kk_commands": "より正確に · +{size} MB",
   "voice.speech_grade": "評価 {grade}",
   "voice.speech_ungraded": "未測定",
   "voice.speech_size": "{size} GB",

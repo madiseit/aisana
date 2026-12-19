@@ -1984,7 +1984,7 @@ export const zh: Dictionary = {
   "voice.speech_langs_desc": "最多三种。第一种是主要语言。",
   "voice.speech_main": "主要",
   "voice.speech_weak": "识别效果较差",
-  "voice.speech_kk_commands": "指令：更准确（+{size} MB）",
+  "voice.speech_kk_commands": "更准确 · +{size} MB",
   "voice.speech_grade": "评级 {grade}",
   "voice.speech_ungraded": "未测试",
   "voice.speech_size": "{size} GB",
