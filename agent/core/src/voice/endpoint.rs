@@ -54,6 +54,8 @@ pub struct Decision {
     pub threshold: f32,
     pub speech_ms: u32,
     pub silence_ms: u32,
+    /// T70.10: quiet chunks in a row, also before any speech was counted.
+    pub quiet_ms: u32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -62,6 +64,7 @@ pub struct Endpointer {
     window: std::collections::VecDeque<f32>,
     speech_ms: u32,
     silence_ms: u32,
+    quiet_ms: u32,
     speech_sum: f32,
     speech_n: u32,
     last: Decision,
@@ -101,6 +104,14 @@ impl Endpointer {
         self.tuning.map_or(END_SILENCE_MS, |t| t.end_silence_ms.clamp(super::training::MIN_END_SILENCE_MS, END_SILENCE_MS))
     }
 
+    /// T70.10: sound from before the recording (the name): it tells the noise of the room and is neither speech nor time.
+    pub fn seed(&mut self, rms: f32) {
+        self.window.push_back(rms);
+        if self.window.len() > FLOOR_WINDOW {
+            self.window.pop_front();
+        }
+    }
+
     /// The decision about the chunk fed last.
     pub fn last(&self) -> Decision {
         self.last
@@ -123,6 +134,7 @@ impl Endpointer {
         let start = start_threshold(floor);
         let in_speech = self.speech_ms >= MIN_SPEECH_MS;
         let threshold = if in_speech { start.max(END_RATIO * self.speech_sum / self.speech_n.max(1) as f32) } else { start };
+        self.quiet_ms = if rms > threshold { 0 } else { self.quiet_ms + CHUNK_MS };
         if rms > threshold {
             self.speech_ms += CHUNK_MS;
             self.silence_ms = 0;
@@ -131,7 +143,7 @@ impl Endpointer {
         } else if in_speech {
             self.silence_ms += CHUNK_MS;
         }
-        self.last = Decision { rms, floor, threshold, speech_ms: self.speech_ms, silence_ms: self.silence_ms };
+        self.last = Decision { rms, floor, threshold, speech_ms: self.speech_ms, silence_ms: self.silence_ms, quiet_ms: self.quiet_ms };
         if self.elapsed_ms >= MAX_MS || self.silence_ms >= self.end_silence_ms() {
             Verdict::End
         } else if self.speech_ms < MIN_SPEECH_MS && self.nobody_speaks() {

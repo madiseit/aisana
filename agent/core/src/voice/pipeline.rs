@@ -1400,6 +1400,12 @@ pub trait Ports: Send + Sync + 'static {
     fn quick_command(&self, _pcm: Vec<u8>) -> BoxFut<bool> {
         Box::pin(async { false })
     }
+    /// T70.10: whether the recording of a request of the wake word says something after the name: `None` = the name alone,
+    /// `Some(whole)` = a command, `whole` when it is one of the phrase tables that ends early (T67.2). It waits for the
+    /// recognition while that still starts.
+    fn after_name(&self, _pcm: Vec<u8>) -> BoxFut<Option<bool>> {
+        Box::pin(async { None })
+    }
     /// The AI path; `None` = no usable answer.
     fn ask_llm(&self, text: String, ctx: Context) -> BoxFut<Option<(RawCall, Option<String>)>>;
     /// Why the model cannot answer at all, after `ask_llm` gave nothing (default: it can).
@@ -1449,6 +1455,8 @@ struct Early {
     probing: bool,
     /// The pause after which the recording is a whole command.
     whole: Option<u32>,
+    /// T70.10: what was found after the name (`Ports::after_name`), and the speech heard when it was asked.
+    after: Option<(u32, Option<bool>)>,
 }
 
 /// T32.H.3: the end of a phone recording of which nothing but zeros (or less than one chunk of 100 ms) arrived: the
@@ -1525,6 +1533,10 @@ impl Driver {
     /// pause has the recording heard in the background, and a pause after a whole command ends it early.
     pub fn smart_end(&self, verdict: super::endpoint::Verdict, decision: &super::endpoint::Decision) -> super::endpoint::Verdict {
         use super::endpoint::{Verdict, EARLY_END_SILENCE_MS, MIN_SPEECH_MS, PROBE_SILENCE_MS};
+        // T70.10: said in one breath with the name, the command is over when the recording begins.
+        if decision.speech_ms < MIN_SPEECH_MS && !self.ports.dictating() {
+            return self.said_with_name(verdict, decision);
+        }
         if verdict != Verdict::Continue || decision.speech_ms < MIN_SPEECH_MS || decision.silence_ms < PROBE_SILENCE_MS || self.ports.dictating() {
             return verdict;
         }
@@ -1555,6 +1567,52 @@ impl Driver {
             }
         });
         verdict
+    }
+
+    /// T70.10: the verdict of a recording that began with the name and has heard no speech of its own. The first moment of
+    /// quiet has the recording looked at: a command that is already in it ends the recording as one said after the name
+    /// would; the name alone waits for the command as before.
+    fn said_with_name(&self, verdict: super::endpoint::Verdict, decision: &super::endpoint::Decision) -> super::endpoint::Verdict {
+        use super::endpoint::{Verdict, EARLY_END_SILENCE_MS, END_SILENCE_MS, PROBE_SILENCE_MS};
+        let key = decision.speech_ms;
+        let pcm = {
+            let mut sh = self.shared.lock().unwrap();
+            if !sh.prepended || sh.state.phase != Phase::Listening || sh.state.source != Some(Source::Pc) {
+                return verdict;
+            }
+            match sh.early.after {
+                Some((asked, found)) if asked == key => {
+                    return match found {
+                        Some(whole) if decision.quiet_ms >= if whole { EARLY_END_SILENCE_MS } else { END_SILENCE_MS } => Verdict::End,
+                        // A command is there: the silence that ends it is still to come.
+                        Some(_) if verdict == Verdict::NoSpeech => Verdict::Continue,
+                        Some(_) | None => verdict,
+                    };
+                }
+                _ if sh.early.probing => return if verdict == Verdict::NoSpeech { Verdict::Continue } else { verdict },
+                _ if decision.quiet_ms < PROBE_SILENCE_MS => return verdict,
+                _ => {}
+            }
+            sh.early.probing = true;
+            sh.audio.clone()
+        };
+        let me = self.clone();
+        let id = self.state().id;
+        self.handle.spawn(async move {
+            let found = me.ports.after_name(pcm).await;
+            {
+                let mut sh = me.shared.lock().unwrap();
+                if sh.state.id != id {
+                    return;
+                }
+                sh.early.probing = false;
+                sh.early.after = Some((key, found));
+            }
+            if found == Some(false) {
+                me.ports.speech_began();
+            }
+        });
+        if verdict == Verdict::NoSpeech { Verdict::Continue } else { verdict }
     }
 
     pub fn push_audio(&self, pcm: &[u8]) {
@@ -1619,6 +1677,8 @@ impl Driver {
                 // A "yes" is shorter than a phrase has to be: whatever speech there was in an answer is recognised.
                 Event::NoSpeech if matches!(sh.state.phase, Phase::Confirming { ear: Ear::Open, .. }) && sh.speech_ms.is_some_and(|ms| ms > 0) => Event::AudioEnd,
                 Event::AudioEnd if sh.state.phase == Phase::Listening && sh.state.source == Some(Source::Pc) && !env.dictate && !sh.prepended && too_short(sh.speech_ms) => Event::TooShort,
+                // T70.10: the command was said before the recording heard any speech of its own.
+                event @ Event::AudioEnd if sh.state.phase == Phase::Listening && matches!(sh.early.after, Some((_, Some(_)))) => event,
                 event if sh.state.phase == Phase::Listening => audio_end_or_no_audio(audio_end_or_no_speech(event, sh.speech_ms), sh.state.source, &sh.audio),
                 event if sh.state.is_hearing() => audio_end_or_no_speech(event, sh.speech_ms),
                 event => event,
@@ -3101,6 +3161,67 @@ mod tests {
         assert_eq!(usual, 3 + 6 + 20);
         assert!((usual - early) * 100 >= 1_200, "ended at chunk {early}, usually {usual}");
         assert!(early >= 3 + 6 + 5, "not before half a second of silence: {early}");
+    }
+
+    /// T70.10: a recording of a request of the wake word with these levels after the detection; `found` is what the
+    /// recognition hears after the name. Returns the chunk at which it ended, and how.
+    async fn ends_after_name(found: Option<bool>, chunks: &[f32]) -> Option<(usize, crate::voice::endpoint::Verdict)> {
+        use crate::voice::endpoint::{Endpointer, Verdict};
+        struct Named(Option<bool>);
+        impl Ports for Named {
+            fn env(&self) -> (Arc<Table>, Context) {
+                (Arc::new(table()), ctx())
+            }
+            fn transcribe(&self, _: Vec<u8>) -> BoxFut<Result<String, String>> {
+                Box::pin(async { Ok(String::new()) })
+            }
+            fn ask_llm(&self, _: String, _: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
+                Box::pin(async { None })
+            }
+            fn execute(&self, _: ToolCall) -> BoxFut<Result<String, String>> {
+                Box::pin(async { Ok(String::new()) })
+            }
+            fn after_name(&self, _: Vec<u8>) -> BoxFut<Option<bool>> {
+                let found = self.0;
+                Box::pin(async move { found })
+            }
+            fn capture(&self, _: bool) {}
+            fn publish(&self, _: VoiceInfo) {}
+        }
+        let d = Driver::new(tokio::runtime::Handle::current(), Arc::new(Named(found)));
+        d.handle_event(Event::Start { id: "0011223344556677".into(), source: Source::Pc });
+        assert!(d.prepend(&[1u8; 3200]));
+        let mut endpoint = Endpointer::new();
+        for (i, rms) in chunks.iter().enumerate() {
+            let verdict = endpoint.feed(*rms);
+            let decision = endpoint.last();
+            d.note_speech(decision.speech_ms);
+            d.push_audio(&[1u8; 3200]);
+            let verdict = d.smart_end(verdict, &decision);
+            if verdict != Verdict::Continue {
+                if verdict == Verdict::End {
+                    d.handle_event(Event::AudioEnd);
+                    assert!(matches!(d.state().phase, Phase::Transcribing), "the command is recognised: {:?}", d.state().phase);
+                }
+                return Some((i + 1, verdict));
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        None
+    }
+
+    #[tokio::test]
+    async fn a_command_said_in_one_breath_with_the_name_ends_at_once() {
+        use crate::voice::endpoint::Verdict;
+        let quiet = levels(&[(0.002, 60)]);
+        // A whole command: half a second of quiet. Another one: the usual two seconds.
+        assert_eq!(ends_after_name(Some(true), &quiet).await, Some((5, Verdict::End)));
+        assert_eq!(ends_after_name(Some(false), &quiet).await, Some((20, Verdict::End)));
+        // The name alone: the command is waited for as before.
+        assert_eq!(ends_after_name(None, &quiet).await, Some((50, Verdict::NoSpeech)));
+        // Said after a pause of two seconds, it ends as any command does.
+        let later = levels(&[(0.002, 20), (0.1, 8), (0.002, 30)]);
+        assert_eq!(ends_after_name(None, &later).await, Some((20 + 8 + 20, Verdict::End)));
     }
 
     #[tokio::test]

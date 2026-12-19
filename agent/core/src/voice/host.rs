@@ -14,7 +14,7 @@ use super::check::{CheckPorts, CheckStep, Recording, StepError};
 use super::dictation::{self, DictationSettings, Mode, Trigger};
 use super::target::{self, FocusMemory, Route};
 use super::endpoint::Verdict;
-use super::wake_host::{Surroundings, Wake, WakeDeps};
+use super::wake_host::{Surroundings, Wake, WakeDeps, Woken};
 use super::hotkey::{self, Pressed, Plan, Tracker};
 use super::matcher::Table;
 use super::mic;
@@ -222,6 +222,38 @@ fn rejected(phrases: &super::phrases::Session, lang: &str, heard: String, journa
     phrases.finish(super::phrases::Outcome::WakeRejected, None, journal);
     mic::log_line("wake rejected: the text does not start with the name");
     super::pipeline::WAKE_REJECTED.to_string()
+}
+
+/// T70.10: the recording of a request of the wake word: the chunks of its stream go through the same end-of-phrase rules
+/// as those of the microphone. It ends when `stop` is set; a stream that ends or stalls before that is a capture error.
+pub fn read_wake_stream(woken: Woken, listen: mic::Listen, stop: &AtomicBool, mut on_chunk: impl FnMut(mic::Fed), mut on_level: impl FnMut(f32), on_error: impl FnOnce(String)) {
+    let mut capture = mic::Capture::listening(16_000, 1, listen);
+    capture.seed(&woken.before);
+    let mut last = Instant::now();
+    while !stop.load(Ordering::SeqCst) {
+        match woken.after.recv_timeout(Duration::from_millis(100)) {
+            Ok(pcm) => {
+                last = Instant::now();
+                let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+                let chunks = capture.feed(&samples);
+                capture.take_levels().into_iter().for_each(&mut on_level);
+                for fed in chunks {
+                    // Stopped while the chunks were handled: the rest is not part of the request.
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    on_chunk(fed);
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if last.elapsed() <= mic::STALLED => {}
+            Err(_) => {
+                if !stop.load(Ordering::SeqCst) {
+                    on_error(mic::STALLED_ERROR.to_string());
+                }
+                return;
+            }
+        }
+    }
 }
 
 /// The hotkey: start, or end the recording, or cancel what is thinking. `id` is used for a new request.
@@ -1096,7 +1128,12 @@ struct Inner {
     /// The chord of the dictation with translation that is registered now.
     translate_chord: Mutex<Option<hotkey::Chord>>,
     /// T48.3b: the request that began with the wake word, and how many bytes of its sound are from before the recording.
-    named: Mutex<Option<(String, usize)>>,
+    /// The third value: the name has to be found in the text, else the request is dropped (the setting `name_check`).
+    named: Mutex<Option<(String, usize, bool)>>,
+    /// T70.10: the detection whose sound the recording that opens next takes over.
+    woken: Mutex<Option<Woken>>,
+    /// T70.10: stops the recording that reads the stream of the wake word.
+    wake_rec: Mutex<Option<Arc<AtomicBool>>>,
     /// The chord of dictation that is registered now.
     dictation_chord: Mutex<Option<hotkey::Chord>>,
     #[cfg(windows)]
@@ -1218,6 +1255,8 @@ impl Host {
             dictation_translate: AtomicBool::new(false),
             translate_chord: Mutex::new(None),
             named: Mutex::new(None),
+            woken: Mutex::new(None),
+            wake_rec: Mutex::new(None),
             dictation_chord: Mutex::new(None),
             #[cfg(windows)]
             ctrl_hook: Mutex::new(None),
@@ -2012,7 +2051,7 @@ impl Host {
             }
         });
         let weak = Arc::downgrade(&self.inner);
-        self.inner.wake.on_wake(Arc::new(move |sound| {
+        self.inner.wake.on_wake(Arc::new(move |woken| {
             let Some(inner) = weak.upgrade() else { return };
             // T43.2: while a continuation is waited for the name is part of what is being recorded: starting again
             // would cut off the beginning of the command. T68.3: otherwise the name while the PC listens restarts that
@@ -2021,6 +2060,9 @@ impl Host {
             let again = state.phase == Phase::Listening && state.follow.is_none() && state.source == Some(Source::Pc) && !inner.dictating();
             if again || matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
                 mic::log_line("wake word");
+                // T70.10: the recording that opens now goes on from the stream of the wake word.
+                let sound = woken.before.clone();
+                *inner.woken.lock().unwrap() = Some(woken);
                 if again {
                     *inner.named.lock().unwrap() = None;
                     inner.driver().handle_event(Event::NameAgain);
@@ -2030,9 +2072,14 @@ impl Host {
                     inner.pressed(Pressed::Main);
                 }
                 // T48.3b: the sound with the name goes in front of the command and is recognised with it.
-                if inner.service.settings().name_check && !sound.is_empty() && inner.driver().prepend(&sound) {
-                    *inner.named.lock().unwrap() = inner.driver().state().id.map(|id| (id, sound.len()));
+                // T70.10: always, so that no word said in one breath with the name is missing; the setting `name_check`
+                // says whether a text without the name is dropped.
+                let strict = inner.service.settings().name_check;
+                if !sound.is_empty() && inner.driver().prepend(&sound) {
+                    *inner.named.lock().unwrap() = inner.driver().state().id.map(|id| (id, sound.len(), strict));
                 }
+                // No recording was opened (no microphone is asked for): the stream is not kept for a later one.
+                inner.woken.lock().unwrap().take();
             }
         }));
         let weak = Arc::downgrade(&self.inner);
@@ -2737,11 +2784,48 @@ impl Ports for Inner {
         let (main, others) = self.speech_langs();
         let tables: Vec<(String, Arc<Table>)> = std::iter::once(&main).chain(&others).map(|l| (l.clone(), self.table(l))).collect();
         let (actions, layout, installed) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone());
+        // T70.10: a request of the wake word begins with the name, which is not part of the command.
+        let id = self.driver().state().id;
+        let named = self.named.lock().unwrap().as_ref().filter(|n| Some(&n.0) == id.as_ref()).map(|n| n.2);
+        let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
         Box::pin(async move {
             let Some((text, language)) = sup.hear_first(&pcm, &main, &others).await else { return false };
-            let heard = super::transcript::collapse_command(&text);
+            let mut heard = super::transcript::collapse_command(&text);
+            if let Some(strict) = named {
+                match super::namecheck::strip(&heard, &forms) {
+                    Some(command) => heard = command,
+                    None if strict => return false,
+                    None => {}
+                }
+            }
             let Some((lang, table)) = tables.iter().find(|t| t.0 == language) else { return false };
             super::safety::ends_early(&heard, table, &build_context(lang, &actions, &layout, &installed))
+        })
+    }
+
+    fn after_name(&self, pcm: Vec<u8>) -> BoxFut<Option<bool>> {
+        let sup = self.service.supervisor().clone();
+        let (main, others) = self.speech_langs();
+        let tables: Vec<(String, Arc<Table>)> = std::iter::once(&main).chain(&others).map(|l| (l.clone(), self.table(l))).collect();
+        let (actions, layout, installed) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone());
+        let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
+        Box::pin(async move {
+            if !sup.is_up(Server::Stt) && sup.can_start(Server::Stt) {
+                let _ = sup.ensure_stt().await;
+            }
+            let (text, language) = sup.hear_first(&pcm, &main, &others).await?;
+            let heard = super::transcript::collapse_command(&text);
+            // A name that was heard as something else: two words or more still hold a command.
+            let command = match super::namecheck::strip(&heard, &forms) {
+                Some(command) => command,
+                None if heard.split_whitespace().count() > 1 => return Some(false),
+                None => return None,
+            };
+            if command.is_empty() {
+                return None;
+            }
+            let whole = tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(&command, table, &build_context(lang, &actions, &layout, &installed)));
+            Some(whole)
         })
     }
 
@@ -2765,7 +2849,7 @@ impl Ports for Inner {
         // M51: the journal keeps the recording only while it is on.
         let (phrases, keep) = (self.phrases.clone(), self.service.settings().keep_phrases);
         // T48.3b: only the first recording of a request of the wake word begins with the name (not the answer to a question).
-        let named = self.named.lock().unwrap().take().filter(|(id, _)| driver.state().id.as_ref() == Some(id)).map(|(_, len)| len);
+        let (named, strict) = self.named.lock().unwrap().take().filter(|n| driver.state().id.as_ref() == Some(&n.0)).map_or((None, false), |(_, len, strict)| (Some(len), strict));
         let forms: Vec<String> = main_table.wake_forms().iter().chain(tables.iter().skip(1).flat_map(|t| t.1.wake_forms())).cloned().collect();
         let journal = keep.then(|| super::phrases::dir(self.agent.config_dir()));
         // M47 (T47.2): what this voice is steadily heard as is put right (a command only, never a dictation).
@@ -2795,7 +2879,7 @@ impl Ports for Inner {
                 let command = |text: &str, language: &str| {
                     let heard = super::transcript::collapse_command(text);
                     let heard = match named {
-                        Some(_) => super::namecheck::strip(&heard, &forms),
+                        Some(_) => super::namecheck::strip(&heard, &forms).or_else(|| (!strict).then_some(heard)),
                         None => Some(heard),
                     };
                     let found = heard.is_some_and(|heard| {
@@ -2816,7 +2900,9 @@ impl Ports for Inner {
                 let heard = match named {
                     Some(_) => match super::namecheck::strip(&heard, &forms).filter(|_| !echo) {
                         Some(command) => command,
-                        None => return Err(rejected(&phrases, &main, heard, journal.as_deref())),
+                        None if strict => return Err(rejected(&phrases, &main, heard, journal.as_deref())),
+                        None if echo => return Ok(String::new()),
+                        None => heard,
                     },
                     None if echo => return Ok(String::new()),
                     None => heard,
@@ -2851,7 +2937,11 @@ impl Ports for Inner {
             let raw = super::transcript::collapse_repeats(&raw);
             *chosen.lock().unwrap() = Some(found.clone());
             let raw = match named {
-                Some(_) => super::namecheck::strip(&raw, &forms).ok_or_else(|| rejected(&phrases, &main, raw.clone(), journal.as_deref()))?,
+                Some(_) => match super::namecheck::strip(&raw, &forms) {
+                    Some(rest) => rest,
+                    None if strict => return Err(rejected(&phrases, &main, raw.clone(), journal.as_deref())),
+                    None => raw,
+                },
                 None => raw,
             };
             if let Some(to) = translate_to.filter(|to| to != lang && !raw.is_empty()) {
@@ -3393,6 +3483,9 @@ impl Ports for Inner {
         #[cfg(windows)]
         {
             let mut slot = self.mic.lock().unwrap();
+            if let Some(stop) = self.wake_rec.lock().unwrap().take() {
+                stop.store(true, Ordering::SeqCst);
+            }
             if !on {
                 // Closing the device waits for the audio thread; it must never happen on the thread that handles the event
                 // (the main thread of the application in the case of `voice_stop`): a thread of its own does it.
@@ -3446,11 +3539,8 @@ impl Ports for Inner {
                 let decided = Arc::new(AtomicBool::new(false));
                 // The decisions of the first requests after the start (or all of them with `AISANA_VOICE_DEBUG`) go to voice.log.
                 let log = std::env::var_os("AISANA_VOICE_DEBUG").is_some() || LOGGED_REQUESTS.fetch_add(1, Ordering::SeqCst) < LOGGED_FIRST;
-                mic::start_as(
-                    listen,
-                    wanted,
-                    log,
-                    move |fed| {
+                let on_chunk =
+                    move |fed: mic::Fed| {
                         let line = mic::decision_line(&fed.decision, fed.verdict);
                         if log {
                             mic::log_line(&line);
@@ -3484,12 +3574,26 @@ impl Ports for Inner {
                             let driver = feed.clone();
                             std::thread::spawn(move || driver.handle_event(event));
                         }
-                    },
-                    // M48: the face listens to the level of the microphone, 20 times a second.
-                    move |level| {
-                        mic_level.store(level.to_bits(), Ordering::Relaxed);
-                        level_ready.notify_one();
-                    },
+                    };
+                // M48: the face listens to the level of the microphone, 20 times a second.
+                let on_level = move |level: f32| {
+                    mic_level.store(level.to_bits(), Ordering::Relaxed);
+                    level_ready.notify_one();
+                };
+                // T70.10: a request of the wake word goes on from its stream: no second microphone, no gap after the name.
+                if let Some(woken) = self.woken.lock().unwrap().take() {
+                    let stop = Arc::new(AtomicBool::new(false));
+                    *self.wake_rec.lock().unwrap() = Some(stop.clone());
+                    let driver = self.driver().clone();
+                    std::thread::spawn(move || read_wake_stream(woken, listen, &stop, on_chunk, on_level, |e| driver.handle_event(Event::CaptureFailed(e))));
+                    return;
+                }
+                mic::start_as(
+                    listen,
+                    wanted,
+                    log,
+                    on_chunk,
+                    on_level,
                     move |e| fail.handle_event(Event::CaptureFailed(e)),
                     move |name| {
                         // The microphone that gave sound after the silence of the first one becomes the chosen one.
@@ -3962,6 +4066,28 @@ mod tests {
             // A message nobody asked for keeps the language of the screen.
             assert!(serde_json::to_value(phone_info(&info("done", None), lang)).unwrap().get("lang").is_none());
         }
+    }
+
+    /// T70.10: the stream of the wake word goes through the end-of-phrase rules; a stream that breaks is an error, one
+    /// that is stopped is not.
+    #[test]
+    fn the_stream_of_the_wake_word_is_read_like_a_microphone() {
+        let chunk = |level: i16| (0..1600).map(|i| if i % 2 == 0 { level } else { -level }).flat_map(i16::to_le_bytes).collect::<Vec<u8>>();
+        let (to, after) = std::sync::mpsc::channel();
+        for level in [3000; 6].into_iter().chain([20; 25]) {
+            to.send(chunk(level)).unwrap();
+        }
+        drop(to);
+        let (mut verdicts, mut bytes, mut error) = (Vec::new(), 0, None);
+        read_wake_stream(Woken { before: chunk(20), after }, mic::Listen::default(), &AtomicBool::new(false), |fed| {
+            bytes += fed.pcm.len();
+            verdicts.push(fed.verdict);
+        }, |_| {}, |e| error = Some(e));
+        assert_eq!((verdicts.len(), bytes), (31, 31 * 3200), "every chunk after the name, none from before it");
+        assert_eq!(verdicts.iter().position(|v| *v == Verdict::End), Some(6 + 20 - 1));
+        assert_eq!(error.as_deref(), Some(mic::STALLED_ERROR), "the channel closed while nobody had stopped");
+        let (_to, after) = std::sync::mpsc::channel();
+        read_wake_stream(Woken { before: Vec::new(), after }, mic::Listen::default(), &AtomicBool::new(true), |_| panic!("stopped"), |_| {}, |_| panic!("stopped"));
     }
 
     /// T70.9: the fast path of "open …" and of the other frequent answers: what the pill shows is what the voice reads,

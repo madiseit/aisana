@@ -12,6 +12,11 @@
 //! With AISANA_STAGES_COLD=1 the model is out of the memory before every phrase and starts loading at the first sound of
 //! speech, as in the agent (T67.3a). With AISANA_STAGES_IDLE=<seconds> the servers are left alone for that long after the
 //! last phrase, so their memory can be read from outside.
+//!
+//! T70.10: with AISANA_STAGES_WAKE=1 every WAV begins with the name. The sound goes through the real spotter of the wake
+//! word as in its worker; from the detection on it is read as the agent reads the stream (`host::read_wake_stream`), and
+//! the name is cut from the text. A phrase the spotter misses ends as `heard: ""`, `wake: false`. With
+//! AISANA_STAGES_COLD=all the recognition is out of the memory too and starts loading at the detection.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,7 +25,11 @@ use std::time::{Duration, Instant};
 
 use aisana_core::ai::download::{parse_manifest, Downloader};
 use aisana_core::ai::service::{default_root, DetectProbe, NoLayerMemory, VoiceDeps, VoiceService};
-use aisana_core::voice::host::{build_context, is_command, pick_language, table_text};
+use aisana_core::voice::host::{build_context, is_command, pick_language, read_wake_stream, table_text};
+use aisana_core::voice::wake::{self, Gate, Gated, Keyword, PreRoll, Sensitivity};
+use aisana_core::voice::wake_engine::Spotter;
+use aisana_core::voice::wake_host::Woken;
+use aisana_core::voice::namecheck;
 use aisana_core::voice::matcher::{joined_prompt, Table};
 use aisana_core::voice::mic::{Capture, Listen};
 use aisana_core::voice::piper_host::{Dirs, Piper, ReplySettings};
@@ -91,6 +100,7 @@ struct Marks {
     call: String,
     reply: String,
     over: bool,
+    woke: bool,
 }
 
 struct Bench {
@@ -102,6 +112,17 @@ struct Bench {
     wav: Mutex<PathBuf>,
     driver: OnceLock<Driver>,
     listening: Mutex<Arc<AtomicBool>>,
+    /// The library and the model of the wake word; `None` without AISANA_STAGES_WAKE.
+    wake: Option<(PathBuf, PathBuf)>,
+}
+
+/// The names that are cut from the text of a request of the wake word.
+fn without_name(wake: bool, heard: String, tables: &[(String, Arc<Table>)]) -> String {
+    if !wake {
+        return heard;
+    }
+    let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
+    namecheck::strip(&heard, &forms).unwrap_or(heard)
 }
 
 impl Ports for Bench {
@@ -114,16 +135,16 @@ impl Ports for Bench {
     fn transcribe(&self, pcm: Vec<u8>) -> BoxFut<Result<String, String>> {
         let sup = self.service.supervisor().clone();
         let (tables, contexts) = (self.tables.clone(), self.contexts.clone());
-        let (chosen, marks) = (self.spoken.clone(), self.marks.clone());
+        let (chosen, marks, wake) = (self.spoken.clone(), self.marks.clone(), self.wake.is_some());
         Box::pin(async move {
             let langs: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
             let words = tables.iter().skip(1).fold(tables[0].1.stt_prompt(), |w, t| joined_prompt(&w, &t.1.stt_prompt()));
             let command = |text: &str, language: &str| {
-                let heard = collapse_command(text);
+                let heard = without_name(wake, collapse_command(text), &tables);
                 tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| is_command(&t.1, &c.1, &heard))
             };
             let said = sup.transcribe_command_among(&pcm, &langs[0], &langs[1..], Some(&words), &command).await?;
-            let heard = collapse_command(&said.text);
+            let heard = without_name(wake, collapse_command(&said.text), &tables);
             let spoken = pick_language(&heard, &said.language, &langs, |l| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone()));
             *chosen.lock().unwrap() = spoken;
             let mut m = marks.lock().unwrap();
@@ -139,12 +160,33 @@ impl Ports for Bench {
 
     fn quick_command(&self, pcm: Vec<u8>) -> BoxFut<bool> {
         let sup = self.service.supervisor().clone();
-        let (tables, contexts) = (self.tables.clone(), self.contexts.clone());
+        let (tables, contexts, wake) = (self.tables.clone(), self.contexts.clone(), self.wake.is_some());
         Box::pin(async move {
             let langs: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
             let Some((text, language)) = sup.hear_first(&pcm, &langs[0], &langs[1..]).await else { return false };
-            let heard = collapse_command(&text);
+            let heard = without_name(wake, collapse_command(&text), &tables);
             tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&heard, &t.1, &c.1))
+        })
+    }
+
+    fn after_name(&self, pcm: Vec<u8>) -> BoxFut<Option<bool>> {
+        let sup = self.service.supervisor().clone();
+        let (tables, contexts) = (self.tables.clone(), self.contexts.clone());
+        Box::pin(async move {
+            let _ = sup.ensure_stt().await;
+            let langs: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
+            let (text, language) = sup.hear_first(&pcm, &langs[0], &langs[1..]).await?;
+            let heard = collapse_command(&text);
+            let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
+            let command = match namecheck::strip(&heard, &forms) {
+                Some(command) => command,
+                None if heard.split_whitespace().count() > 1 => return Some(false),
+                None => return None,
+            };
+            if command.is_empty() {
+                return None;
+            }
+            Some(tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&command, &t.1, &c.1)))
         })
     }
 
@@ -192,6 +234,14 @@ impl Ports for Bench {
         let alive = Arc::new(AtomicBool::new(true));
         *slot = alive.clone();
         let (driver, marks, path) = (self.driver.get().unwrap().clone(), self.marks.clone(), self.wav.lock().unwrap().clone());
+        if let Some((library, model)) = self.wake.clone() {
+            let sup = self.service.supervisor().clone();
+            let handle = tokio::runtime::Handle::current();
+            std::thread::spawn(move || wake_capture(&library, &model, &path, driver, marks, &alive, move || {
+                handle.spawn(async move { sup.ensure_stt().await });
+            }));
+            return;
+        }
         std::thread::spawn(move || {
             let (samples, speech_end) = take(&path);
             let mut capture = Capture::listening(16_000, 1, Listen::default());
@@ -229,6 +279,77 @@ impl Ports for Bench {
             m.over = true;
         }
     }
+}
+
+/// The worker of the wake word on a file, in real time, and then the agent's reading of its stream.
+fn wake_capture(library: &Path, model: &Path, path: &Path, driver: Driver, marks: Arc<Mutex<Marks>>, alive: &Arc<AtomicBool>, detected: impl FnOnce()) {
+    let (samples, speech_end) = take(path);
+    let sensitivity = Sensitivity::Medium;
+    let mut spotter = Spotter::open(library, model, &wake::keywords(sensitivity), sensitivity.active_paths()).expect("the spotter");
+    let (mut gate, mut roll) = (Gate::default(), PreRoll::default());
+    let began = Instant::now();
+    marks.lock().unwrap().speech_end = Some(began + Duration::from_secs_f64(speech_end as f64 / 16_000.0));
+    let all: Vec<Vec<i16>> = samples.chunks(1600).map(<[i16]>::to_vec).collect();
+    let mut chunks = all.into_iter().enumerate();
+    let due = |i: usize| std::thread::sleep((began + Duration::from_millis(100 * (i as u64 + 1))).saturating_duration_since(Instant::now()));
+    let mut hit = false;
+    for (i, chunk) in chunks.by_ref() {
+        due(i);
+        if !alive.load(Ordering::SeqCst) {
+            return;
+        }
+        roll.push(&chunk);
+        let rms = (chunk.iter().map(|s| (f32::from(*s) / 32768.0).powi(2)).sum::<f32>() / chunk.len() as f32).sqrt();
+        match gate.feed(chunk, rms) {
+            Gated::Skip => {}
+            Gated::Close => spotter.reset(),
+            Gated::Feed(part) => hit = part.iter().filter_map(|c| spotter.feed(c)).any(|k| k == Keyword::Name),
+        }
+        if hit {
+            break;
+        }
+        // The name is over long ago: the spotter did not hear it.
+        if (i + 1) * 1600 > speech_end + 2 * 16_000 {
+            break;
+        }
+    }
+    if !hit {
+        marks.lock().unwrap().over = true;
+        return;
+    }
+    marks.lock().unwrap().woke = true;
+    detected();
+    let Some(wake::Line::Wake(before)) = wake::parse_line(&roll.line()) else { return };
+    driver.prepend(&before);
+    let (to, after) = std::sync::mpsc::channel();
+    let feeder = alive.clone();
+    std::thread::spawn(move || {
+        for (i, chunk) in chunks {
+            std::thread::sleep((began + Duration::from_millis(100 * (i as u64 + 1))).saturating_duration_since(Instant::now()));
+            if !feeder.load(Ordering::SeqCst) || to.send(chunk.iter().flat_map(|s| s.to_le_bytes()).collect()).is_err() {
+                return;
+            }
+        }
+    });
+    let stop = AtomicBool::new(false);
+    let mut over = false;
+    read_wake_stream(Woken { before, after }, Listen::default(), &stop, |fed| {
+        if over || !alive.load(Ordering::SeqCst) {
+            stop.store(true, Ordering::SeqCst);
+            return;
+        }
+        driver.note_speech(fed.decision.speech_ms);
+        driver.push_audio(&fed.pcm);
+        let event = match driver.smart_end(fed.verdict, &fed.decision) {
+            Verdict::Continue => return,
+            Verdict::End => Event::AudioEnd,
+            Verdict::NoSpeech => Event::NoSpeech,
+        };
+        over = true;
+        stop.store(true, Ordering::SeqCst);
+        marks.lock().unwrap().endpoint = Some(Instant::now());
+        driver.handle_event(event);
+    }, |_| {}, |_| {});
 }
 
 /// From the request for a reading to its first sound, milliseconds.
@@ -282,6 +403,7 @@ fn main() {
     )
     .expect("voice service");
     let sup = service.supervisor().clone();
+    let wake_manifest = manifest.clone();
 
     // The buttons, pages and programs of this PC, read only.
     let config = dirs_config();
@@ -312,6 +434,10 @@ fn main() {
         wav: Mutex::default(),
         driver: OnceLock::new(),
         listening: Mutex::default(),
+        wake: std::env::var_os("AISANA_STAGES_WAKE").map(|_| {
+            let files = wake::Files::of(&default_root(), &wake_manifest).expect("the wake word in the manifest");
+            (files.library().expect("the wake word is installed"), files.model)
+        }),
     });
     let driver = Driver::new(runtime.handle().clone(), bench.clone());
     let _ = bench.driver.set(driver.clone());
@@ -323,10 +449,12 @@ fn main() {
             *bench.wav.lock().unwrap() = PathBuf::from(item["wav"].as_str().unwrap());
             *bench.marks.lock().unwrap() = Marks::default();
             *bench.spoken.lock().unwrap() = lang.to_string();
-            if std::env::var_os("AISANA_STAGES_COLD").is_some() {
+            if let Some(cold) = std::env::var_os("AISANA_STAGES_COLD") {
                 runtime.block_on(async {
                     sup.stop().await;
-                    sup.ensure_stt().await.expect("the recognition starts again");
+                    if cold != "all" {
+                        sup.ensure_stt().await.expect("the recognition starts again");
+                    }
                 });
                 tokio_sleep(&runtime, 3);
             }
@@ -360,6 +488,8 @@ fn main() {
                 "action": if m.call.starts_with("Ask") { ms(m.execute, m.executed) } else { None },
                 "tts": sound.map(f64::round),
                 "timeout": !m.over,
+                "wake": m.woke,
+                "total": ms(m.speech_end, m.execute),
             });
             if pass > 0 {
                 println!("{line}");

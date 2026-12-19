@@ -333,6 +333,14 @@ impl Capture {
         capture
     }
 
+    /// T70.10: 16 kHz mono PCM16 from before the recording; the noise floor starts from it (`Endpointer::seed`).
+    pub fn seed(&mut self, pcm: &[u8]) {
+        let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+        for chunk in samples.chunks(16_000 * CHUNK_MS as usize / 1000) {
+            self.endpointer.seed(calculate_rms(chunk) / 32768.0);
+        }
+    }
+
     /// Takes interleaved frames of any length; returns every complete 100 ms chunk.
     pub fn feed(&mut self, interleaved: &[i16]) -> Vec<Fed> {
         let mono = downmix(interleaved, self.channels);

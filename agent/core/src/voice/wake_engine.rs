@@ -1,6 +1,6 @@
 //! T32.1: the worker process of the wake word (`aisana-agent --wake-worker ...`). It loads the sherpa-onnx C API of the
 //! downloaded runtime (version pinned by the hash of the manifest, so the layout of its structs is fixed), listens to the
-//! microphone and prints `ready`, `wake` or `error <text>`. A fault inside the native library ends this process only.
+//! microphone and prints `ready`, `wake`, after it the sound that goes on (`audio`, T70.10) or `error <text>`. A fault inside the native library ends this process only.
 //! It ends when its standard input closes, that is, when the agent is gone. Nothing it hears is stored: the last 1.5 s stay in memory and go to the agent with `wake`.
 
 use std::path::PathBuf;
@@ -356,11 +356,20 @@ mod engine {
         let mut gate = Gate::default();
         let mut roll = PreRoll::default();
         let (mut meter, mut reported) = (Meter::default(), Instant::now());
+        // T70.10: chunks still to be sent after a detection.
+        let mut streaming = 0u32;
         loop {
             match rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(Heard::Chunk(pcm, rms)) => {
                     meter.chunk(rms);
                     roll.push(&pcm);
+                    // Before the model: a chunk that completes the name is in the `wake` line already.
+                    if streaming > 0 {
+                        streaming -= 1;
+                        if !say(&wake::audio_line(&pcm)) {
+                            return 0;
+                        }
+                    }
                     match gate.feed(pcm, rms) {
                         Gated::Skip => {}
                         Gated::Close => spotter.reset(),
@@ -369,6 +378,9 @@ mod engine {
                             // Every chunk goes in, even after a hit.
                             let hits: Vec<Keyword> = chunks.iter().filter_map(|c| spotter.feed(c)).collect();
                             meter.hits += hits.len() as u32;
+                            if hits.contains(&Keyword::Name) {
+                                streaming = wake::STREAM_CHUNKS;
+                            }
                             for word in [Keyword::Stop, Keyword::Enough, Keyword::Name] {
                                 let line = || if word == Keyword::Name { roll.line() } else { word.line().to_string() };
                                 if hits.contains(&word) && !say(&line()) {

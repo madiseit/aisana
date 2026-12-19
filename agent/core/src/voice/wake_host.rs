@@ -5,7 +5,7 @@ use std::io::BufRead;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::Instant;
 
 use serde::Serialize;
@@ -117,7 +117,14 @@ pub struct WakeDeps {
 }
 
 type Listener = Arc<dyn Fn(&WakeStatus) + Send + Sync>;
-type OnWake = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
+type OnWake = Arc<dyn Fn(Woken) + Send + Sync>;
+
+/// T70.10: a detection: the sound that ends with the name, and the sound that goes on after it (PCM16 16 kHz mono in
+/// chunks of 100 ms). The channel closes when the worker stops sending.
+pub struct Woken {
+    pub before: Vec<u8>,
+    pub after: mpsc::Receiver<Vec<u8>>,
+}
 
 struct Worker {
     child: Child,
@@ -157,6 +164,8 @@ struct Live {
     silent: bool,
     /// M49: milliseconds of zeros in a row over the reports of the worker.
     zeros_ms: u32,
+    /// T70.10: where the sound after the last detection goes, and how many chunks it still takes.
+    stream: Option<(mpsc::Sender<Vec<u8>>, u32)>,
     /// When `voice.log` last heard of a word that is on.
     noted: Option<Instant>,
 }
@@ -298,6 +307,7 @@ impl Wake {
                 live.reason = None;
             }
             if wanted != WakeState::Starting {
+                live.stream = None;
                 live.worker = None;
                 live.ready = false;
                 live.sole = None;
@@ -527,6 +537,19 @@ impl Inner {
     /// "Aisana" end it. "Aisana" also starts a request, if the wake word itself is on; "stop" never does. T35.2: a word that
     /// `own_voice` finds in what Aisana is saying is its own voice from the speakers and does nothing.
     fn line_at(&self, id: u64, line: Line, speaking: bool, own_voice: &dyn Fn(Keyword) -> bool) -> bool {
+        // T70.10: ten times a second, and nothing else changes with it.
+        if let Line::Audio(chunk) = line {
+            let mut live = self.live.lock().unwrap();
+            if live.worker.as_ref().is_some_and(|w| w.id == id) {
+                if let Some((to, left)) = &mut live.stream {
+                    *left = left.saturating_sub(1);
+                    if to.send(chunk).is_err() || *left == 0 {
+                        live.stream = None;
+                    }
+                }
+            }
+            return false;
+        }
         let word = match line {
             Line::Wake(_) => Some(Keyword::Name),
             Line::Stop => Some(Keyword::Stop),
@@ -540,6 +563,7 @@ impl Inner {
         let enabled = self.settings.lock().unwrap().enabled;
         let mut ends_reading = false;
         let mut sound = Vec::new();
+        let mut after = None;
         let wake_now = {
             let mut live = self.live.lock().unwrap();
             if live.worker.as_ref().is_none_or(|w| w.id != id) {
@@ -580,15 +604,22 @@ impl Inner {
                         live.heard += 1;
                     }
                     ends_reading = speaking;
-                    new && enabled && !live.test_until.is_some_and(|t| now < t)
+                    let start = new && enabled && !live.test_until.is_some_and(|t| now < t);
+                    if start {
+                        let (to, from) = mpsc::channel();
+                        live.stream = Some((to, wake::STREAM_CHUNKS));
+                        after = Some(from);
+                    }
+                    start
                 }
+                Line::Audio(_) => false,
             }
         };
         self.publish();
         if wake_now {
             let on_wake = self.on_wake.lock().unwrap().clone();
-            if let Some(f) = on_wake {
-                f(sound);
+            if let (Some(f), Some(after)) = (on_wake, after) {
+                f(Woken { before: sound, after });
             }
         }
         ends_reading
@@ -602,6 +633,7 @@ impl Inner {
                 return;
             }
             live.worker = None;
+            live.stream = None;
             live.ready = false;
             let now_ms = self.started.elapsed().as_millis() as u64;
             let microphone = live.reason.as_deref().is_some_and(wake::microphone_trouble);
@@ -705,9 +737,22 @@ mod tests {
         wake.inner.line(7, Line::Wake(Vec::new()));
         wake.inner.line(7, Line::Wake(Vec::new()));
         assert_eq!((wake.status().heard, started.load(Ordering::SeqCst)), (2, 1));
+        // T70.10: the sound after the name goes to whoever took the detection, until the worker is gone.
+        let heard: Arc<Mutex<Vec<mpsc::Receiver<Vec<u8>>>>> = Arc::default();
+        let kept = heard.clone();
+        wake.on_wake(Arc::new(move |woken| kept.lock().unwrap().push(woken.after)));
+        wake.inner.live.lock().unwrap().cooldown = Cooldown::default();
+        wake.inner.line(7, Line::Wake(Vec::new()));
+        wake.inner.line(7, Line::Audio(vec![1, 0]));
+        wake.inner.line(6, Line::Audio(vec![9, 0]));
+        wake.inner.line(7, Line::Audio(vec![2, 0]));
+        let after = heard.lock().unwrap().pop().expect("a stream");
+        assert_eq!(after.try_iter().collect::<Vec<_>>(), [vec![1, 0], vec![2, 0]]);
+        wake.inner.ended(7);
+        assert_eq!(after.try_recv(), Err(mpsc::TryRecvError::Disconnected));
         // A line of an older worker is ignored.
         wake.inner.line(6, Line::Wake(Vec::new()));
-        assert_eq!(wake.status().heard, 2);
+        assert_eq!(wake.status().heard, 3);
         wake.stop();
     }
 

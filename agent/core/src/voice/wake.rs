@@ -299,6 +299,8 @@ pub enum Line {
     Ready,
     /// T48.3b: with the sound just before the detection (PCM16 16 kHz mono); empty if the line carried none.
     Wake(Vec<u8>),
+    /// T70.10: the sound that goes on after a detection, chunk by chunk.
+    Audio(Vec<u8>),
     Stop,
     Enough,
     Level(Meter),
@@ -311,6 +313,10 @@ pub fn parse_line(line: &str) -> Option<Line> {
         "wake" => Some(Line::Wake(Vec::new())),
         "stop" => Some(Line::Stop),
         "enough" => Some(Line::Enough),
+        other if other.starts_with("audio ") => {
+            let sound = base64::engine::general_purpose::STANDARD.decode(&other[6..]).ok()?;
+            (sound.len() <= 6400 && sound.len() % 2 == 0).then_some(Line::Audio(sound))
+        }
         other if other.starts_with("wake ") => {
             let sound = base64::engine::general_purpose::STANDARD.decode(&other[5..]).ok()?;
             (sound.len() <= PreRoll::CHUNKS * 3200 && sound.len() % 2 == 0).then_some(Line::Wake(sound))
@@ -320,6 +326,16 @@ pub fn parse_line(line: &str) -> Option<Line> {
             None => other.strip_prefix("error ").map(|e| Line::Failed(e.to_string())),
         },
     }
+}
+
+/// T70.10: after the name the worker keeps sending the sound for this many chunks of 100 ms (a command is at most 20 s),
+/// so that the command is recorded from the same stream and no word after the name is lost.
+pub const STREAM_CHUNKS: u32 = 250;
+
+/// T70.10: one chunk of that stream as a line of the worker.
+pub fn audio_line(chunk: &[i16]) -> String {
+    let bytes: Vec<u8> = chunk.iter().flat_map(|s| s.to_le_bytes()).collect();
+    format!("audio {}", base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 /// T48.3b: the last 1.5 s of the microphone, in memory only, so that the agent can check the name by its text.
@@ -527,6 +543,8 @@ mod tests {
         let Some(Line::Wake(sound)) = parse_line(&roll.line()) else { panic!("no wake line") };
         assert_eq!((sound.len(), i16::from_le_bytes([sound[0], sound[1]])), (48_000, 5), "the last 1.5 s");
         assert_eq!(parse_line("wake ???"), None);
+        assert_eq!(parse_line(&audio_line(&[1, -2])), Some(Line::Audio(vec![1, 0, 254, 255])));
+        assert_eq!(parse_line("audio ???"), None);
         assert_eq!(parse_line("stop"), Some(Line::Stop));
         assert_eq!(parse_line("enough"), Some(Line::Enough));
         assert_eq!(parse_line("error no library"), Some(Line::Failed("no library".into())));
