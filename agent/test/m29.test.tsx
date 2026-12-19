@@ -61,10 +61,10 @@ describe("T29.P lightweight recognition", () => {
 
   it("is a switch of the voice page, recommended on a PC with little memory", () => {
     setLanguage("ru");
-    const offered = renderToStaticMarkup(<VoiceSection initialStatus={{ ...status, suggestLightStt: true }} />);
+    const offered = renderToStaticMarkup(<VoiceSection initialStatus={{ ...status, suggestLightStt: true }} openAdvanced />);
     expect(offered).toContain("Лёгкое распознавание");
     expect(offered).toContain("Рекомендуется этому ПК");
-    const other = renderToStaticMarkup(<VoiceSection initialStatus={{ ...status, lightStt: true }} />);
+    const other = renderToStaticMarkup(<VoiceSection initialStatus={{ ...status, lightStt: true }} openAdvanced />);
     expect(other).toContain("Лёгкое распознавание");
     expect(other).not.toContain("Рекомендуется этому ПК");
   });

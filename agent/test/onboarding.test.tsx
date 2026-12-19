@@ -17,7 +17,7 @@ const mockVoice: VoiceStatus = {
   mics: [],
 };
 
-describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Voice -> Phone -> Done)", () => {
+describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Phone -> Voice -> Done)", () => {
   test("renders all 4 steps with step pills, Skip button on every step, Voice tier/download, and 3 example phrases", () => {
     setLanguage("ru");
 
@@ -28,18 +28,18 @@ describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Voice -> Phone 
     expect(step0).toContain("Начнём");
     expect(step0).toContain("Пропустить");
 
-    const step1 = renderToString(
-      createElement(FirstRun, { onClose: () => {}, startStep: 1, initialVoiceStatus: { ...mockVoice, suggestLight: true } }),
+    const voiceStep = renderToString(
+      createElement(FirstRun, { onClose: () => {}, startStep: 2, initialVoiceStatus: { ...mockVoice, suggestLight: true } }),
     );
-    expect(step1).toContain("settings-page-header");
-    expect(step1).toContain("settings-group-card");
-    expect(step1).toContain("Голос");
-    expect(step1).toContain("Рекомендуется");
-    expect(step1).toContain("Пропустить");
+    expect(voiceStep).toContain("settings-page-header");
+    expect(voiceStep).toContain("settings-group-card");
+    expect(voiceStep).toContain("Голос");
+    expect(voiceStep).toContain("Рекомендуется");
+    expect(voiceStep).toContain("Пропустить");
 
-    const step2 = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 2, initialVoiceStatus: mockVoice }));
-    expect(step2).toContain("Телефон (по желанию)");
-    expect(step2).toContain("Пропустить");
+    const phoneStep = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 1, initialVoiceStatus: mockVoice }));
+    expect(phoneStep).toContain("Подключить первый телефон");
+    expect(phoneStep).toContain("Пропустить");
 
     const step3 = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 3, initialVoiceStatus: mockVoice }));
     expect(step3).toContain("settings-page-header");

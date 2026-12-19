@@ -268,6 +268,24 @@ export default function VoiceSection({
     });
   }
 
+  /** T29.P, T47.3: the light and the larger recognition model; chosen before the download too. */
+  const sttChoices = !fixedSpeech && (
+    <Group>
+      {voiceMode(status) !== "commands" && (
+        <Row
+          id="section-voice-light-stt"
+          title={t("voice.light_stt")}
+          description={t(status.autoLightStt ? "voice.light_stt_cpu" : status.suggestLightStt ? "voice.light_stt_suggest" : "voice.light_stt_hint")}
+        >
+          <Switch checked={status.lightStt === true} onChange={(val) => void setConfig({ lightStt: val })} />
+        </Row>
+      )}
+      <Row id="section-voice-accurate-stt" title={t("voice.accurate_stt")} description={t(voiceMode(status) === "commands" ? "voice.accurate_stt_commands" : status.accurateSttOk ? "voice.accurate_stt_hint" : "voice.accurate_stt_unavailable")}>
+        <Switch checked={status.accurateStt === true} disabled={!status.accurateSttOk && status.accurateStt !== true} onChange={(val) => void setConfig({ accurateStt: val })} />
+      </Row>
+    </Group>
+  );
+
   return (
     <div className="page-container">
       <PageHeader icon="microphone" title={t("more.voice")} />
@@ -319,6 +337,7 @@ export default function VoiceSection({
                 </div>
               )}
             </Group>
+            {sttChoices}
             <Group>
               <div style={{ padding: "12px 0" }}>
                 <p style={{ margin: "0 0 6px" }}>{t("voice.desc")}</p>
@@ -520,22 +539,7 @@ export default function VoiceSection({
               </div>
             )}
           </Group>
-          {!fixedSpeech && (
-            <Group>
-              {voiceMode(status) !== "commands" && (
-                <Row
-                  id="section-voice-light-stt"
-                  title={t("voice.light_stt")}
-                  description={t(status.autoLightStt ? "voice.light_stt_cpu" : status.suggestLightStt ? "voice.light_stt_suggest" : "voice.light_stt_hint")}
-                >
-                  <Switch checked={status.lightStt === true} onChange={(val) => void setConfig({ lightStt: val })} />
-                </Row>
-              )}
-              <Row id="section-voice-accurate-stt" title={t("voice.accurate_stt")} description={t(voiceMode(status) === "commands" ? "voice.accurate_stt_commands" : status.accurateSttOk ? "voice.accurate_stt_hint" : "voice.accurate_stt_unavailable")}>
-                <Switch checked={status.accurateStt === true} disabled={!status.accurateSttOk && status.accurateStt !== true} onChange={(val) => void setConfig({ accurateStt: val })} />
-              </Row>
-            </Group>
-          )}
+          {sttChoices}
           <Group>
             <Row id="section-voice-unload" title={t("voice.unload_after")} description={t("voice.unload_after_hint")}>
               <Select

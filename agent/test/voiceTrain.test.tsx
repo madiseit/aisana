@@ -98,7 +98,7 @@ describe("T47.2b Voice Training UI", () => {
     const wizHtml = renderToString(
       <FirstRun
         onClose={() => {}}
-        startStep={1}
+        startStep={2}
         initialVoiceStatus={readyVoice}
       />,
     );

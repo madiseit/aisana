@@ -57,7 +57,7 @@ describe("M49 T49.3 UI: commands only, smart answers, quiet & silent mic", () =>
     expect(weakHtml).not.toContain("Умные ответы");
 
     const weakOffHtml = renderToStaticMarkup(
-      <VoiceSection initialStatus={{ ...WEAK_READY, state: "off" }} />,
+      <VoiceSection initialStatus={{ ...WEAK_READY, state: "off" }} openAdvanced />,
     );
     expect(weakOffHtml).toContain("— только команды (быстрее)");
     expect(active(weakOffHtml)).toBe("Только команды");

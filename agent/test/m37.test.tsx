@@ -37,12 +37,12 @@ describe("T37.1 the first ten minutes of a newcomer", () => {
 
   test("the pairing step says where the phone app comes from", () => {
     setLanguage("ru");
-    expect(wizard(2, voice)).toContain("Открыть страницу загрузки");
+    expect(wizard(1, voice)).toContain("Открыть страницу загрузки");
   });
 
   test("a running download says that the guide can go on, and can be paused", () => {
     setLanguage("ru");
-    const step = wizard(1, downloading);
+    const step = wizard(2, downloading);
     expect(step).toContain("скачивание идёт в фоне");
     expect(step).toContain("Приостановить");
     expect(step).toContain("Скачанное сохраняется");

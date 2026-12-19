@@ -26,12 +26,12 @@ describe("T31.1b Settings shell & Phosphor icons", () => {
     expect(html).toContain("Добавить");
   });
 
-  it("renders Sidebar with 20px Phosphor icons and VoiceCommands without lucide-react", () => {
+  it("renders Sidebar with 18px Phosphor icons and VoiceCommands without lucide-react", () => {
     setLanguage("ru");
     const sbHtml = renderToStaticMarkup(
       <Sidebar activePage="voice" onNavigate={() => {}} />,
     );
-    expect(sbHtml).toContain("width:20px;height:20px");
+    expect(sbHtml).toContain("width:18px;height:18px");
     expect(sbHtml).toContain("sidebar-group-title");
 
     const cmdHtml = renderToStaticMarkup(<VoiceCommands />);
