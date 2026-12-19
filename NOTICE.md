@@ -24,6 +24,16 @@ ull` when its source is absent |
 
 Voice control ideas inspired by Nixi (heynixi); no code copied. llama.cpp and whisper.cpp (MIT), Qwen3.5 (Apache-2.0), Whisper models (MIT) are downloaded at the user's request.
 
+### Ideas under review (M71–M74, 2026-12-19)
+
+Design references only. No code or media incorporated into Aisana.
+
+| Project | Source | Ideas considered |
+|---|---|---|
+| [NuboBot](https://siteglade.com/NuboBot) | Siteglade [launch film](https://siteglade.com/siteglade/marketing/nubo-film/nubobot-launch.mp4) | Call transcript alongside task results, scheduled and event-driven routines |
+| [Opensky](https://github.com/saadkamal/opensky#readme) | MIT, [shopping demo](https://saadkamal.github.io/opensky/demo/shopping.mp4) | Movable voice bar, numbered targets, action preview and approval |
+| [Freefall](https://github.com/walidboulanouar/freefall#readme) | MIT, [Directory demo](https://raw.githubusercontent.com/walidboulanouar/freefall/main/assets/freefall-hook-talk-small.gif) | Guide and dry-run modes, per-application notes, interruption and shared tool safeguards |
+
 ## Speech recognition of Russian and Kazakh (downloaded when ru or kk is a language of speech)
 
 | Part | Name | License | SHA-256 |

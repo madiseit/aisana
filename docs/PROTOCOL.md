@@ -81,7 +81,7 @@ export interface VoiceConfirmMsg { t: "voice_confirm"; id: string; yes: boolean;
 // Секция FullState.voice?: VoiceInfo | null:
 // { state: "idle"|"listening"|"loading"|"thinking"|"confirm"|"done"|"error"; id?: string; source?: "pc"|"phone";
 //   heard?: string (≤ 300); reply?: string (≤ 300); confirm?: { text: string; key?: string; args?: Record<string,string> };
-//   replyKey?: string; replyArgs?: Record<string,string> }
+//   replyKey?: string; replyArgs?: Record<string,string>; lang?: string }   // lang (0.94.0, T70.5) — язык фразы: replyKey и confirm.key переводятся на него; неизвестный язык → язык интерфейса
 // Тексты: постоянные фразы агента ("Didn't catch that", "Cancelled", вопросы подтверждения) идут ключом i18n
 // (replyKey / confirm.key + args, ключи voice.reply.* и voice.confirm.* в shared/src/i18n), интерфейс показывает t(key, args).
 // reply и confirm.text — только свободный текст (ответ модели, имена программ) и запасной вариант, если ключа нет в словаре.
@@ -650,6 +650,7 @@ export interface IpcCommands {
   test_action(args: { actionId: Id }): { ok: boolean; error?: string };
   start_pairing(): PairingInfo;                                // отменяет предыдущий активный код
   cancel_pairing(): void;
+  apk_qr(): { svg: string; url: string };                      // 0.94.0 (T70.6a): QR адреса APK из последнего выпуска с APK; без сети оба поля пустые, окно прячет QR
   list_devices(): DeviceInfo[];
   revoke_device(args: { deviceId: Id }): void;
   send_test_notification(): void;                              // title "Aisana test", level "info", source "decka"
