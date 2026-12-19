@@ -1984,7 +1984,7 @@ export const pt: Dictionary = {
   "voice.speech_langs_desc": "Até três. O primeiro é o principal.",
   "voice.speech_main": "principal",
   "voice.speech_weak": "reconhecido mal",
-  "voice.speech_kk_commands": "Comandos: mais precisos (+{size} MB)",
+  "voice.speech_kk_commands": "Mais preciso · +{size} MB",
   "voice.speech_grade": "Nota {grade}",
   "voice.speech_ungraded": "não medido",
   "voice.speech_size": "{size} GB",

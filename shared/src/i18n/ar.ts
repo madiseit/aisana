@@ -2044,7 +2044,7 @@ export const ar: Dictionary = {
   "voice.speech_langs_desc": "حتى ثلاث لغات. الأولى هي الأساسية.",
   "voice.speech_main": "الأساسية",
   "voice.speech_weak": "التعرّف عليها ضعيف",
-  "voice.speech_kk_commands": "الأوامر: أدق (+{size} ميغابايت)",
+  "voice.speech_kk_commands": "أدق · +{size} ميغابايت",
   "voice.speech_grade": "التقييم {grade}",
   "voice.speech_ungraded": "لم تُقَس",
   "voice.speech_size": "{size} غيغابايت",

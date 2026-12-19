@@ -76,6 +76,7 @@ export default function SpeechLanguages({ status, commands, disabled, onChange, 
               role="checkbox"
               aria-checked={selected}
               disabled={locked}
+              title={grade === "C" ? t("voice.speech_weak") : undefined}
               className={`speech-lang${selected ? " selected" : ""}`}
               onClick={() => onChange(selected ? chosen.filter((c) => c !== code) : [...chosen, code])}
             >
@@ -84,11 +85,15 @@ export default function SpeechLanguages({ status, commands, disabled, onChange, 
                 {chosen.length > 1 && chosen[0] === code && <span className="muted"> · {t("voice.speech_main")}</span>}
               </span>
               <span className="muted speech-lang-note">
-                {[grade ? t("voice.speech_grade", { grade }) : t("voice.speech_ungraded"), t("voice.speech_size", { size: speechSize(code, commands) })].join(" · ")}
+                {grade ? (() => {
+                  const [before, after] = t("voice.speech_grade", { grade: "\0" }).split("\0");
+                  return <>{before}<span className={grade === "C" ? "speech-grade-weak" : undefined}>{grade}</span>{after}</>;
+                })() : t("voice.speech_ungraded")}
+                {" · "}
+                {t("voice.speech_size", { size: speechSize(code, commands) })}
               </span>
-              {grade === "C" && <span className="warn-text speech-lang-note">{t("voice.speech_weak")}</span>}
-              {/* T64.5 (D-57): Kazakh commands by Vosk come with the language; the size is the manifest's. */}
-              {code === "kk" && status.kkCommandsBytes != null && (
+              {/* T64.5 (D-57): Kazakh commands by Vosk come with the language; shown only when selected (T70.8). */}
+              {selected && code === "kk" && status.kkCommandsBytes != null && (
                 <span className="muted speech-lang-note">{t("voice.speech_kk_commands", { size: sizeNumber(status.kkCommandsBytes / 1e6, 0) })}</span>
               )}
             </button>

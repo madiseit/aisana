@@ -630,19 +630,14 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 }
 .sidebar.collapsed .sidebar-collapse-btn {
   justify-content: center;
-  padding: 0 6px;
-  width: 66px;
-  height: 32px;
-  gap: 4px;
+  padding: 0;
+  width: 40px;
+  height: 34px;
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 10.5px;
 }
 .sidebar.collapsed .sidebar-collapse-btn span {
-  display: inline;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: none;
 }
 
 @keyframes search-pulse {
@@ -2242,10 +2237,11 @@ textarea:focus {
 .speech-lang:disabled { cursor: default; }
 .speech-lang:disabled:not(.selected) { opacity: 0.5; }
 .speech-lang-name { font-weight: 600; }
-.speech-lang-note { font-size: var(--font-sm); }
+.speech-lang-note { font-size: var(--font-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.speech-grade-weak { color: #f59e0b; font-weight: 600; }
 /* T58.1: "Delete" of a downloaded language sits in the corner of its card. */
-.speech-lang-cell { position: relative; display: flex; }
-.speech-lang-cell > .speech-lang { flex: 1; }
+.speech-lang-cell { position: relative; display: flex; align-items: stretch; }
+.speech-lang-cell > .speech-lang { flex: 1; height: 100%; }
 .speech-lang-cell.has-delete > .speech-lang { padding-inline-end: 40px; }
 .speech-lang-delete { position: absolute; top: 4px; inset-inline-end: 4px; }
 
