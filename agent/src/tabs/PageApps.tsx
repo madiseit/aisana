@@ -11,10 +11,13 @@ interface Props {
   /** The first page is the home page and cannot be a context page. */
   isFirst: boolean;
   onChange: (page: Page) => void;
+  onCreateAppPage?: () => void;
+  contextEnabled?: boolean;
+  onEnableContext?: () => void;
 }
 
 /** "Show this page automatically when active": the applications that open this page on the phone. */
-export default function PageApps({ page, isFirst, onChange }: Props) {
+export default function PageApps({ page, isFirst, onChange, onCreateAppPage, contextEnabled = true, onEnableContext }: Props) {
   const [text, setText] = useState("");
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const apps = page.apps ?? [];
@@ -36,6 +39,13 @@ export default function PageApps({ page, isFirst, onChange }: Props) {
       <section className="card">
         <h3>{t("pageapps.title")}</h3>
         <p className="muted">{t("pageapps.home")}</p>
+        {onCreateAppPage && (
+          <div>
+            <Button variant="primary" onClick={onCreateAppPage}>
+              {t("pageapps.create_for_app")}
+            </Button>
+          </div>
+        )}
       </section>
     );
   }
@@ -43,7 +53,19 @@ export default function PageApps({ page, isFirst, onChange }: Props) {
   const listId = `apps-${page.id}`;
   return (
     <section className="card">
-      <h3>{t("pageapps.title")}</h3>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <h3 style={{ margin: 0 }}>{t("pageapps.title")}</h3>
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
+          <span className="muted" style={{ fontSize: 12 }}>
+            {t("pageapps.auto_switch_status")} {contextEnabled ? t("tray.mic_on") : t("tray.mic_off")}
+          </span>
+          {!contextEnabled && onEnableContext && (
+            <Button variant="primary" onClick={onEnableContext}>
+              {t("pageapps.turn_on_now")}
+            </Button>
+          )}
+        </div>
+      </div>
       <div className="row wrap">
         {apps.map((app) => (
           <span key={app} className="chip">

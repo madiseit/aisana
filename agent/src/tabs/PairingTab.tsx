@@ -10,8 +10,13 @@ import Switch from "../ui/Switch";
 const fmtCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`;
 const fmtTime = (ms: number): string => new Date(ms).toLocaleString(locale());
 
+// Keep the active pairing code alive across tab switches (e.g. when opening help).
+let cachedPairing: PairingInfo | null = null;
+
 export default function PairingTab({ embedded = false }: { embedded?: boolean } = {}) {
-  const [info, setInfo] = useState<PairingInfo | null>(null);
+  const [info, setInfo] = useState<PairingInfo | null>(() =>
+    cachedPairing && cachedPairing.expiresAt > Date.now() ? cachedPairing : null,
+  );
   const [remainingMs, setRemainingMs] = useState(0);
   const [showUrl, setShowUrl] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -22,7 +27,7 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
   const [error, setError] = useState<string | null>(null);
   // Devices known when the code was issued; a new id means the pairing succeeded.
   const knownIds = useRef<Set<string>>(new Set());
-  const active = useRef(false);
+  const active = useRef(Boolean(info));
 
   const refreshDevices = useCallback(async () => {
     const list = await call("list_devices");
@@ -31,6 +36,7 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
       const fresh = list.find((d) => !knownIds.current.has(d.id));
       if (fresh) {
         active.current = false;
+        cachedPairing = null;
         setInfo(null);
         setExpired(false);
         setPairedName(fresh.name);
@@ -49,11 +55,6 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
     return () => {
       disposed = true;
       off?.();
-      // Leaving the tab with a live code cancels it.
-      if (active.current) {
-        active.current = false;
-        void call("cancel_pairing");
-      }
     };
   }, [refreshDevices]);
 
@@ -65,6 +66,7 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
       setRemainingMs(Math.max(0, left));
       if (left <= 0) {
         active.current = false;
+        cachedPairing = null;
         setInfo(null);
         setExpired(true);
       }
@@ -81,7 +83,9 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
     try {
       knownIds.current = new Set((await call("list_devices")).map((d) => d.id));
       active.current = true;
-      setInfo(await call("start_pairing"));
+      const next = await call("start_pairing");
+      cachedPairing = next;
+      setInfo(next);
     } catch (e) {
       active.current = false;
       setError(String(e));
@@ -90,6 +94,7 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
 
   async function cancel() {
     active.current = false;
+    cachedPairing = null;
     setInfo(null);
     await call("cancel_pairing");
   }
@@ -139,15 +144,19 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
               </div>
               {showUrl && <code className="pair-url">{info.url}</code>}
               <p className="muted">
-                {t("pairing.scan_hint")}
+                {t("pairing.scan_hint")} {t("pairing.help_kept_hint")}
               </p>
-              <Button onClick={() => void cancel()}>{t("common.cancel")}</Button>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <Button variant="primary" onClick={() => void start()}>{t("pairing.new_code")}</Button>
+                <Button onClick={() => void cancel()}>{t("common.cancel")}</Button>
+              </div>
             </div>
           </div>
         ) : (
           <div className="stack">
             {pairedName && <Banner kind="success">{t("pairing.paired", { name: pairedName })}</Banner>}
             {expired && <p className="muted">{t("pairing.expired")}</p>}
+            <p className="muted" style={{ margin: 0 }}>{t("pairing.network_check")}</p>
             <div>
               <Button variant="primary" onClick={() => void start()}>
                 {t("pairing.pair_new")}

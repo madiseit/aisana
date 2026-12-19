@@ -85,7 +85,7 @@ export function ProblemReport({ initialFiles }: { initialFiles?: { name: string;
 }
 
 /** The version, what is new, and the daily check for a newer release (ARCHITECTURE.md 8a). */
-function About({ updates }: { updates: Updates }) {
+function About({ updates, onNavigate }: { updates: Updates; onNavigate?: (target: string) => void }) {
   const [version, setVersion] = useState<string | null>(null);
   const [enabled, setEnabled] = useState(true);
   const { status, check, checking } = updates;
@@ -145,10 +145,17 @@ function About({ updates }: { updates: Updates }) {
             </div>
           </div>
         </div>
-        <Row title={t("sidebar.item.settings")}>
-          <Button onClick={() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: 0 } }))}>
-            {t("about.run_setup")}
-          </Button>
+        <Row title={t("sidebar.item.settings")} description={t("about.run_setup_hint")}>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <Button onClick={() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: 0 } }))}>
+              {t("about.run_setup")}
+            </Button>
+            {onNavigate && (
+              <Button variant="secondary" onClick={() => onNavigate("settings")}>
+                {t("about.backup_link")}
+              </Button>
+            )}
+          </div>
         </Row>
       </Group>
 
@@ -174,7 +181,7 @@ function About({ updates }: { updates: Updates }) {
 }
 
 /** The sections of the more group, now navigated directly from the sidebar (DESIGN.md 4.14). */
-export default function MoreTab({ section, updates }: { section: MoreSection; onSection?: (s: MoreSection) => void; updates: Updates }) {
+export default function MoreTab({ section, updates, onNavigate }: { section: MoreSection; onSection?: (s: MoreSection) => void; updates: Updates; onNavigate?: (target: string) => void }) {
   return (
     <div className="more-body">
       {section === "commands" && <CommandsTab />}
@@ -185,7 +192,7 @@ export default function MoreTab({ section, updates }: { section: MoreSection; on
       {section === "screen_help" && <ScreenHelpTab />}
       {section === "notes" && <NotesTab />}
       {section === "reminders" && <RemindersTab />}
-      {section === "about" && <About updates={updates} />}
+      {section === "about" && <About updates={updates} onNavigate={onNavigate} />}
     </div>
   );
 }

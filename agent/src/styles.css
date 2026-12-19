@@ -347,8 +347,8 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   scrollbar-color: var(--border) transparent;
 }
 .sidebar.collapsed {
-  width: 56px;
-  min-width: 56px;
+  width: 78px;
+  min-width: 78px;
   padding: 12px 6px;
   align-items: center;
 }
@@ -568,11 +568,28 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .sidebar.collapsed .sidebar-item {
   justify-content: center;
   padding: 0;
-  width: 40px;
-  height: 36px;
+  width: 44px;
+  height: 34px;
 }
 .sidebar.collapsed .sidebar-item-label {
   display: none;
+}
+.sidebar.collapsed .sidebar-item.is-main {
+  flex-direction: column;
+  width: 66px;
+  height: auto;
+  padding: 6px 4px;
+  gap: 3px;
+}
+.sidebar.collapsed .sidebar-item.is-main .sidebar-item-label {
+  display: block;
+  font-size: 10px;
+  line-height: 1.15;
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sidebar-item-dot {
   width: 6px;
@@ -613,11 +630,19 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 }
 .sidebar.collapsed .sidebar-collapse-btn {
   justify-content: center;
-  padding: 0;
-  width: 40px;
+  padding: 0 6px;
+  width: 66px;
+  height: 32px;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 10.5px;
 }
 .sidebar.collapsed .sidebar-collapse-btn span {
-  display: none;
+  display: inline;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @keyframes search-pulse {
@@ -3951,4 +3976,28 @@ button.commands-row:hover {
 .show-name-input {
   flex: 1;
   min-width: 180px;
+}
+
+.editor-cell.fit-highlight {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.theme-device-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+}
+.update-details {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.update-details summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--muted);
 }

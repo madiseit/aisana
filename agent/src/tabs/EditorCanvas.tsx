@@ -10,7 +10,7 @@ import PhIcon from "../ui/PhIcon";
 import PhoneFrame, { fitScale, phoneView } from "./PhoneFrame";
 
 /** A tall preview never grows beyond this height, so that the editor still fits the window. */
-const PORTRAIT_MAX_HEIGHT = 560;
+const PORTRAIT_MAX_HEIGHT = 430;
 import { useIconPreviews } from "./useIconPreviews";
 
 /** Plausible numbers so that widgets in the preview look alive. */
@@ -57,10 +57,12 @@ interface Props {
   onEmptyCell: (x: number, y: number, rect: DOMRect) => void;
   /** Live PC voice status (`true` = enabled/ready, `false` = off on PC). */
   voiceReady?: boolean;
+  /** Cells highlighted as valid drop/place targets (e.g., free cells or widget-fitting cells). */
+  highlightCells?: { x: number; y: number }[] | null;
 }
 
 /** The deck as it looks on the phone, in the chosen theme, with drag and drop on top of it (DESIGN.md 4.4). */
-export default function EditorCanvas({ layout, page, selectedId, availableWidth, onSelect, onChangePage, hover, draggingId, preview, shadow, cellAtRef, onItemPointerDown, onItemContextMenu, onCellContextMenu, renamingId, onRename, onEmptyCell, voiceReady = true }: Props) {
+export default function EditorCanvas({ layout, page, selectedId, availableWidth, onSelect, onChangePage, hover, draggingId, preview, shadow, cellAtRef, onItemPointerDown, onItemContextMenu, onCellContextMenu, renamingId, onRename, onEmptyCell, voiceReady = true, highlightCells = null }: Props) {
   const grid: GridSize = layout.grid;
   // A portrait deck is a tall screen: the preview is kept within an editor-sized height (DESIGN.md 2.2).
   const view = phoneView(layout.display.orientation);
@@ -113,10 +115,11 @@ export default function EditorCanvas({ layout, page, selectedId, availableWidth,
   for (let y = 0; y < grid.rows; y++) {
     for (let x = 0; x < grid.cols; x++) {
       const taken = itemAt(page, x, y);
+      const isHighlighted = highlightCells?.some((c) => c.x === x && c.y === y) ?? false;
       cells.push(
         <div
           key={`c${x}-${y}`}
-          className={`editor-cell${taken ? " taken" : " empty"}${hover && hover.x === x && hover.y === y ? (taken ? " over swap" : " over") : ""}`}
+          className={`editor-cell${taken ? " taken" : " empty"}${isHighlighted ? " fit-highlight" : ""}${hover && hover.x === x && hover.y === y ? (taken ? " over swap" : " over") : ""}`}
           style={rect(x, y, 1, 1)}
           onClick={(e) => (taken ? onSelect(taken.id) : onEmptyCell(x, y, e.currentTarget.getBoundingClientRect()))}
           onContextMenu={(e) => {

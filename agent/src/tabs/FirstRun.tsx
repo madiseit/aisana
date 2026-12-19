@@ -154,8 +154,8 @@ export default function FirstRun({
         : t("m37.done_voice_off");
   const titles = [
     t("wizard.welcome.title"),
+    t("wizard.phone.connect_first"),
     t("m31.wizard_voice_title"),
-    t("wizard.phone.optional"),
     t("m31.wizard_done_title"),
   ];
   const downloadSize = voice ? sizeNumber(voice.downloadGb, 1) : "";
@@ -202,14 +202,14 @@ export default function FirstRun({
           </div>
         )}
 
-        {step === 2 && (
+        {step === 1 && (
           <div className="wizard-body">
-            <PageHeader icon="device-mobile" title={t("wizard.phone.optional")} />
+            <PageHeader icon="device-mobile" title={t("wizard.phone.connect_first")} />
             <PairingTab embedded />
           </div>
         )}
 
-        {step === 1 && (
+        {step === 2 && (
           <div className="wizard-body">
             <PageHeader icon="microphone" title={t("m31.wizard_voice_title")} subtitle={t("m31.wizard_voice_hint")} />
             {!voice && !error && <p className="muted">{t("common.loading")}</p>}

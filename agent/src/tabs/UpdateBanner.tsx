@@ -26,7 +26,10 @@ export default function UpdateBanner({ status }: { status: UpdateStatus | null }
           <Button variant="primary" onClick={() => void installUpdate(setPhase)}>
             {t("update.install", { version: found.version })}
           </Button>
-          <Button onClick={() => void call("open_release", { url: found.url })}>{t("update.download")}</Button>
+          <details className="update-details">
+            <summary>{t("update.details")}</summary>
+            <Button onClick={() => void call("open_release", { url: found.url })}>{t("update.download")}</Button>
+          </details>
         </>
       )}
     </Banner>

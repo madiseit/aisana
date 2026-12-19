@@ -25,6 +25,7 @@ import { resizeItem } from "./editorOps";
 import ContextMenu, { suppressNativeMenu, type MenuItem } from "../editor/ContextMenu";
 import { describeAction } from "../editor/describeAction";
 import { addButtonAt, type Choice } from "../editor/addButton";
+import { takePendingAction } from "../editor/pendingAction";
 import QuickPicker from "../editor/QuickPicker";
 import EditorTips from "../editor/EditorTips";
 import PhoneStrip from "../editor/PhoneStrip";
@@ -50,6 +51,8 @@ export default function LayoutTab() {
   const saveRef = useRef<() => void>(() => {});
   const [pageIdx, setPageIdx] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingActionId, setPendingActionId] = useState<string | null>(() => takePendingAction());
+  const [pendingWidgetKind, setPendingWidgetKind] = useState<(typeof WIDGET_KINDS)[number] | null>(null);
   // The quick picker (DESIGN.md 4.5): the empty cell that was clicked and where it is on screen.
   // `replaceId`: the picker changes the action (or double/hold gesture) of that button instead of adding one.
   const [creating, setCreating] = useState<{ x: number; y: number; rect: DOMRect; replaceId?: string; gestureField?: "actionId" | "doubleActionId" | "holdActionId" } | null>(null);
@@ -652,17 +655,37 @@ export default function LayoutTab() {
   function cellMenu(cell: { x: number; y: number }, x: number, y: number, rect: DOMRect) {
     setSelectedId(null);
     const hasAssistant = page.items.some((i) => i.kind === "assistant");
-    const fitting = WIDGET_KINDS.filter((kind) => {
-      if (kind === "assistant" && (page.popup === true || hasAssistant)) return false;
+    const widgetItems: MenuItem[] = WIDGET_KINDS.filter((kind) => !(kind === "assistant" && (page.popup === true || hasAssistant))).map((kind) => {
       const sz = defaultWidgetSize(kind, layout!.display.orientation);
-      return fits(page, layout!.grid, { x: cell.x, y: cell.y, w: sz.w, h: sz.h });
+      const fitsHere = fits(page, layout!.grid, { x: cell.x, y: cell.y, w: sz.w, h: sz.h });
+      if (fitsHere) {
+        return { label: widgetName(kind), onClick: () => void addWidget(kind, cell) };
+      }
+      return {
+        label: t("layout.widget_needs_size", { name: widgetName(kind), w: sz.w, h: sz.h }),
+        onClick: () => {
+          const valid: { x: number; y: number }[] = [];
+          for (let ry = 0; ry < layout!.grid.rows; ry++) {
+            for (let rx = 0; rx < layout!.grid.cols; rx++) {
+              if (fits(page, layout!.grid, { x: rx, y: ry, w: sz.w, h: sz.h })) valid.push({ x: rx, y: ry });
+            }
+          }
+          if (valid.length === 0) {
+            setPendingWidgetKind(null);
+            setNotice(t("layout.widget_no_space", { w: sz.w, h: sz.h }));
+          } else {
+            setPendingWidgetKind(kind);
+            setNotice(null);
+          }
+        },
+      };
     });
     setMenu({
       x,
       y,
       items: [
         { label: t("menu_item.add_button"), icon: "plus", onClick: () => setCreating({ ...cell, rect }) },
-        { label: t("menu_item.add_widget"), icon: "squares-four", disabled: fitting.length === 0, submenu: fitting.map((kind) => ({ label: widgetName(kind), onClick: () => void addWidget(kind, cell) })) },
+        { label: t("menu_item.add_widget"), icon: "squares-four", disabled: widgetItems.length === 0, submenu: widgetItems },
         { label: t("menu_item.paste"), icon: "clipboard", hint: "Ctrl+V", disabled: clipboard === null, onClick: () => pasteAt(cell) },
       ],
     });
@@ -839,7 +862,23 @@ export default function LayoutTab() {
           </label>
         </section>
       ) : (
-        <PageApps page={page} isFirst={pageIdx === 0} onChange={setPage} />
+        <PageApps
+          page={page}
+          isFirst={pageIdx === 0}
+          onChange={setPage}
+          contextEnabled={layout.display.contextPages !== false}
+          onEnableContext={() => edit({ ...layout, display: { ...layout.display, contextPages: true } })}
+          onCreateAppPage={
+            layout.pages.length < 10
+              ? () => {
+                  const created: Page = { id: newPageId(), name: t("page.n", { n: layout.pages.length + 1 }), items: [] };
+                  edit({ ...layout, pages: [...layout.pages, created] });
+                  setPageIdx(layout.pages.length);
+                  setSelectedId(null);
+                }
+              : undefined
+          }
+        />
       )}
       <TemplateHint
         layout={layout}
@@ -878,13 +917,36 @@ export default function LayoutTab() {
             <button type="button" className="icon-btn" aria-label={t("layout.redo")} title={`${t("layout.redo")} (Ctrl+Y)`} disabled={!canRedo(hist!)} onClick={() => step(redo)}>
               <PhIcon name="arrow-clockwise" size={16} />
             </button>
-          </div>          <EditorCanvas
+          </div>
+          <EditorCanvas
             layout={layout}
             page={page}
             selectedId={selectedId}
             availableWidth={mainWidth - 16}
             voiceReady={voiceReady}
-            onSelect={(id) => { setSelectedId(id); setCreating(null); }}
+            highlightCells={(() => {
+              if (pendingActionId) {
+                const free: { x: number; y: number }[] = [];
+                for (let ry = 0; ry < layout.grid.rows; ry++) {
+                  for (let rx = 0; rx < layout.grid.cols; rx++) {
+                    if (!itemAt(page, rx, ry)) free.push({ x: rx, y: ry });
+                  }
+                }
+                return free;
+              }
+              if (pendingWidgetKind) {
+                const sz = defaultWidgetSize(pendingWidgetKind, layout.display.orientation);
+                const valid: { x: number; y: number }[] = [];
+                for (let ry = 0; ry < layout.grid.rows; ry++) {
+                  for (let rx = 0; rx < layout.grid.cols; rx++) {
+                    if (fits(page, layout.grid, { x: rx, y: ry, w: sz.w, h: sz.h })) valid.push({ x: rx, y: ry });
+                  }
+                }
+                return valid;
+              }
+              return null;
+            })()}
+            onSelect={(id) => { setSelectedId(id); setCreating(null); setPendingActionId(null); setPendingWidgetKind(null); }}
             onChangePage={setPage}
             hover={session.hover ?? fileHover}
             draggingId={session.dragging?.payload.type === "item" ? session.dragging.payload.id : null}
@@ -899,7 +961,29 @@ export default function LayoutTab() {
               setRenamingId(null);
               if (label !== null) patchItem(id, { label: label === "" ? undefined : label });
             }}
-            onEmptyCell={(x, y, rect) => { setCreating({ x, y, rect }); setSelectedId(null); setNotice(null); }}
+            onEmptyCell={(x, y, rect) => {
+              if (pendingActionId) {
+                const actionId = pendingActionId;
+                setPendingActionId(null);
+                void addChoice(layout, actions, { x, y }, { type: "action", actionId }).then((made) => {
+                  if ("error" in made) return setNotice(made.error);
+                  applyActions(made.actions);
+                  edit(made.layout);
+                  setSelectedId(made.itemId);
+                  setNotice(t("actions.placed_ok"));
+                });
+                return;
+              }
+              if (pendingWidgetKind) {
+                const kind = pendingWidgetKind;
+                setPendingWidgetKind(null);
+                void addWidget(kind, { x, y });
+                return;
+              }
+              setCreating({ x, y, rect });
+              setSelectedId(null);
+              setNotice(null);
+            }}
           />
           {page.items.length === 0 && page.popup !== true && (
             <div className="empty-page">

@@ -155,7 +155,10 @@ export default function SettingsTab() {
                       </div>
                     </div>
                   </div>
-                  <span className="window-style-label">{t(`style.${styleId}`)}</span>
+                  <div className="row" style={{ gap: 6, alignItems: "center", justifyContent: "center" }}>
+                    <span className="window-style-label">{t(`style.${styleId}`)}</span>
+                    <span className="theme-device-tag">{t("theme.device_pc")}</span>
+                  </div>
                 </button>
               );
             })}

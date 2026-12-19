@@ -273,46 +273,13 @@ export default function VoiceSection({
       <PageHeader icon="microphone" title={t("more.voice")} />
       {error && <Banner kind="error">{error}</Banner>}
 
-      <SectionHeader id="voice-status" title={t("voice.title")} />
-      {/* T54.1: the mode is chosen on any PC; "commands" never starts the AI model. */}
-      {status.state !== "downloading" && (
-        <Group>
-          <Row id="section-voice-mode" title={t("voice.mode")} description={voiceMode(status) === "commands" ? t("voice.mode_commands_desc") : undefined}>
-            <Segmented
-              aria-label={t("voice.mode")}
-              value={voiceMode(status)}
-              options={[
-                { value: "ai", label: t("voice.mode_ai") },
-                { value: "commands", label: t("voice.mode_commands") },
-              ]}
-              onChange={(mode) => void setConfig({ mode })}
-            />
-          </Row>
-          {voiceMode(status) === "commands" && !noWhisper && (
-            <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
-              <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
-            </Row>
-          )}
-        </Group>
-      )}
-      {/* M56 (T56.2): the first question of the voice setup; changed here later too. */}
-      {status.state !== "downloading" && (
-        <Group>
-          <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
-          {status.speechUpdateBytes != null && (
-            <div style={{ padding: "0 0 14px" }}>
-              <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
-                {t("voice.speech_get", { size: gbNumber(status.speechUpdateBytes) })}
-              </Button>
-            </div>
-          )}
-        </Group>
-      )}
+      <SectionHeader id="voice-status" title={t("voice.sec_what_i_hear")} />
+      {/* T70.6b (item 10): first screen shows one recommended option + example phrase; modes/GB/ratings under Other options. */}
       {status.state === "off" && (
         <Group>
           <div style={{ padding: "14px 0" }}>
-            <p>{t("voice.desc")}</p>
-            <p className="muted">{formatHardware(status.hardware, status.model, status.commandsOnly === true)}</p>
+            <strong>{t("voice.recommended_title")}</strong>
+            <p style={{ margin: "6px 0" }}>{t("voice.try_phrase_example")}</p>
             <div style={{ marginTop: 12 }}>
               <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
                 {enableLabel(status, sizeGb)}
@@ -323,6 +290,46 @@ export default function VoiceSection({
             </div>
           </div>
         </Group>
+      )}
+      {status.state !== "downloading" && (
+        <Disclosure title={t("voice.other_options")} defaultOpen={openAdvanced} style={{ marginBottom: 12 }}>
+          <Group>
+            <Row id="section-voice-mode" title={t("voice.mode")} description={voiceMode(status) === "commands" ? t("voice.mode_commands_desc") : undefined}>
+              <Segmented
+                aria-label={t("voice.mode")}
+                value={voiceMode(status)}
+                options={[
+                  { value: "ai", label: t("voice.mode_ai") },
+                  { value: "commands", label: t("voice.mode_commands") },
+                ]}
+                onChange={(mode) => void setConfig({ mode })}
+              />
+            </Row>
+            {voiceMode(status) === "commands" && !noWhisper && (
+              <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
+                <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
+              </Row>
+            )}
+          </Group>
+          <Group>
+            <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
+            {status.speechUpdateBytes != null && (
+              <div style={{ padding: "0 0 14px" }}>
+                <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
+                  {t("voice.speech_get", { size: gbNumber(status.speechUpdateBytes) })}
+                </Button>
+              </div>
+            )}
+          </Group>
+          {status.state === "off" && (
+            <Group>
+              <div style={{ padding: "12px 0" }}>
+                <p style={{ margin: "0 0 6px" }}>{t("voice.desc")}</p>
+                <p className="muted" style={{ margin: 0 }}>{formatHardware(status.hardware, status.model, status.commandsOnly === true)}</p>
+              </div>
+            </Group>
+          )}
+        </Disclosure>
       )}
 
       {status.state === "downloading" && (
@@ -453,6 +460,7 @@ export default function VoiceSection({
 
       {status.state === "ready" && (
         <>
+          <SectionHeader id="voice-how-to-call" title={t("voice.sec_how_to_call")} />
           <Group>
             <Row
               id="section-voice-hotkey"
@@ -536,6 +544,7 @@ export default function VoiceSection({
             </Row>
           </Group>
 
+          <SectionHeader id="voice-how-i-reply" title={t("voice.sec_how_i_reply")} />
           <SectionHeader title={t("m29.island_title")} />
           <Group>
             <Row id="section-island-rest" title={t("m29.island_rest")}>

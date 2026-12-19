@@ -1410,3 +1410,7 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
   - до (с `#aisana-lens` + `box-shadow`/`filter` при нажатии): нажатия **20.2 fps**, свайп **59.6 fps**;
   - после (без линзы, при нажатии только `transform` и `opacity`): нажатия **14.8 fps** (< 50 fps из-за программного переразмытия `backdrop-filter: blur(24px)` при масштабировании клавиш), свайп **79.9 fps**.
 - **Автопереход в `reduced` (§1.4a):** `glassPerf.shouldReduce(14.8) === true` (< `MIN_FPS = 45`), автоматически включает `data-reduced="1"` (`149.5 fps` нажатия / `136.3 fps` свайп).
+
+
+## T70.6b (2026-12-19): QR для ссылки на APK до выдачи кода сопряжения
+- В `PairingTab.tsx` до выдачи кода показаны проверка одной сети и ссылка на APK (`RELEASES_URL`), но генератор QR (`qrcode`) есть только в Rust (`agent/core`), без новой IPC-команды `apk_qr` (или аналога) QR-код для ссылки на APK до `start_pairing` не рисуется. Нужно от Sonnet в `agent/core` + `src-tauri`.

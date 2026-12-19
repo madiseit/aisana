@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { LANGUAGE_NAMES, locale, t, type AgentStatus, type FaceInfo, type Language, type VoiceStatus } from "@aisana/shared";
+import { LANGUAGE_NAMES, locale, t, type AgentStatus, type DeviceInfo, type FaceInfo, type Language, type VoiceStatus } from "@aisana/shared";
 import { RingFace, type RingState } from "@aisana/ui";
 import { call, listen, onFace } from "../ipc";
 import type { useUpdates } from "../updates";
@@ -109,12 +109,16 @@ export default function HomeTab({
   initialRecent,
 }: HomeTabProps) {
   const [status, setStatus] = useState<AgentStatus | null>(initialStatus ?? null);
+  const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(initialVoice ?? null);
   const [face, setFace] = useState<FaceInfo | null>(initialFace ?? null);
   const [recent, setRecent] = useState<HomeRecentItem[]>(initialRecent ?? []);
 
   useEffect(() => {
-    if (initialStatus === undefined) call("get_status").then(setStatus, () => {});
+    if (initialStatus === undefined) {
+      call("get_status").then(setStatus, () => {});
+      call("list_devices").then(setDevices, () => setDevices([]));
+    }
     if (initialVoice === undefined) call("voice_status").then(setVoice, () => {});
     if (initialFace === undefined) call("face_get").then(setFace, () => {});
     let live = true;
@@ -198,6 +202,7 @@ export default function HomeTab({
   };
 
   const firstClient = status?.clients?.[0];
+  const needsFirstPhone = devices !== null ? devices.length === 0 : (status !== null && status.clients.length === 0);
   const phoneTileValue = firstClient
     ? t("home.tile.phone_online")
     : t("home.tile.phone_connect");
@@ -260,18 +265,39 @@ export default function HomeTab({
             {mode === "no_mic" && <span>{t("home.state.no_mic")}</span>}
           </div>
           <div className="home-cta-row">
-            {mode !== "waking" && mode !== "downloading" && (
-              <Button variant="primary" onClick={onHeroAction}>
-                {mode === "ready" && <PhIcon name="microphone" size={16} />}
-                {mode === "ready" && t("home.cta.talk")}
-                {mode === "off" && t("home.cta.enable")}
-                {mode === "no_model" && t("home.cta.download")}
-                {mode === "no_mic" && t("home.cta.sound")}
-              </Button>
+            {needsFirstPhone ? (
+              <>
+                <Button variant="primary" onClick={() => onNavigate?.("phone")}>
+                  <PhIcon name="device-mobile" size={16} />
+                  {t("home.cta.connect_phone")}
+                </Button>
+                {mode !== "waking" && mode !== "downloading" && (
+                  <Button variant="secondary" onClick={onHeroAction} title={t("home.cta.voice_later")}>
+                    {mode === "ready" && <PhIcon name="microphone" size={16} />}
+                    {mode === "ready" && t("home.cta.talk")}
+                    {mode === "off" && t("home.cta.enable")}
+                    {mode === "no_model" && t("home.cta.download")}
+                    {mode === "no_mic" && t("home.cta.sound")}
+                  </Button>
+                )}
+                <span className="muted" style={{ fontSize: 12 }}>{t("home.cta.voice_later")}</span>
+              </>
+            ) : (
+              <>
+                {mode !== "waking" && mode !== "downloading" && (
+                  <Button variant="primary" onClick={onHeroAction}>
+                    {mode === "ready" && <PhIcon name="microphone" size={16} />}
+                    {mode === "ready" && t("home.cta.talk")}
+                    {mode === "off" && t("home.cta.enable")}
+                    {mode === "no_model" && t("home.cta.download")}
+                    {mode === "no_mic" && t("home.cta.sound")}
+                  </Button>
+                )}
+                <Button variant="secondary" onClick={() => onNavigate?.("commands")}>
+                  {t("home.try.all")}
+                </Button>
+              </>
             )}
-            <Button variant="secondary" onClick={() => onNavigate?.("commands")}>
-              {t("home.try.all")}
-            </Button>
           </div>
         </div>
       </section>

@@ -16,6 +16,8 @@ export interface SidebarGroupDef {
   }[];
 }
 
+const MAIN_PAGES = new Set<SearchTargetPage>(["home", "voice", "deck", "phone", "settings"]);
+
 /** Localized menu name of a page, for the badge of a search result. */
 function pageTitle(page: SearchTargetPage): string {
   const item = sidebarGroups()
@@ -303,12 +305,13 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
             <div className="sidebar-items">
               {g.items.map((item) => {
                 const isActive = item.id === activePage;
+                const isMain = MAIN_PAGES.has(item.id);
                 const label = t(item.titleKey);
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    className={`sidebar-item ${isActive ? "active" : ""}`}
+                    className={`sidebar-item${isMain ? " is-main" : ""}${isActive ? " active" : ""}`}
                     title={collapsed ? label : undefined}
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => onNavigate(targetForPage(item.id))}
@@ -331,9 +334,10 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
           className="sidebar-collapse-btn"
           title={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
           aria-label={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
+          aria-expanded={!collapsed}
           onClick={toggleCollapsed}
         >
-          <PhIcon name="sidebar-simple" size={20} />
+          <PhIcon name={collapsed ? "caret-right" : "sidebar-simple"} size={18} />
           <span>{collapsed ? t("sidebar.expand") : t("sidebar.collapse")}</span>
         </button>
       </div>
