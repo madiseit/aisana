@@ -1930,6 +1930,24 @@ mod tests {
         assert!(lost.is_empty(), "{lost:?}");
     }
 
+    /// T70.12: English said to the Russian recognition is a command of the English table, and needs no model.
+    #[test]
+    fn english_written_in_russian_letters_is_the_english_command() {
+        use crate::voice::{host, matcher::Table};
+        let tables: Vec<(String, std::sync::Arc<Table>)> = ["ru", "en"].iter().map(|l| (l.to_string(), std::sync::Arc::new(Table::parse(host::table_text(l)).unwrap()))).collect();
+        let raw: serde_json::Value = serde_json::from_str(host::table_text("en")).unwrap();
+        let context = pc("en");
+        for (said, ways) in raw["translit"].as_object().unwrap() {
+            for way in ways.as_array().unwrap() {
+                let way = way.as_str().unwrap();
+                assert_eq!(host::translit(way, &tables), Some((said.clone(), "en".to_string())), "{way}");
+            }
+            assert!(!asks_model(&tables[1].1, &context, said), "{said} needs the model");
+        }
+        assert_eq!(host::translit("включи музыку", &tables), None);
+        assert_eq!(host::translit("тайм из ит", &tables[..1]), None, "English is no language of speech here");
+    }
+
     /// T70.11: "I saw the" is how the name is heard in English; said in ordinary speech it runs nothing.
     #[test]
     fn i_saw_the_is_a_name_but_not_a_command() {

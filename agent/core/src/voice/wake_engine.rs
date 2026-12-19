@@ -1,7 +1,7 @@
 //! T32.1: the worker process of the wake word (`aisana-agent --wake-worker ...`). It loads the sherpa-onnx C API of the
 //! downloaded runtime (version pinned by the hash of the manifest, so the layout of its structs is fixed), listens to the
 //! microphone and prints `ready`, `wake`, after it the sound that goes on (`audio`, T70.10) or `error <text>`. A fault inside the native library ends this process only.
-//! It ends when its standard input closes, that is, when the agent is gone. Nothing it hears is stored: the last 1.5 s stay in memory and go to the agent with `wake`.
+//! It ends when its standard input closes, that is, when the agent is gone. Nothing it hears is stored (but for the misses of a test copy, `wake::Misses`): the last 1.5 s stay in memory and go to the agent with `wake`.
 
 use std::path::PathBuf;
 
@@ -108,7 +108,7 @@ mod engine {
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
 
     use super::WorkerArgs;
-    use crate::voice::wake::{self, Gate, Gated, Keyword, Meter, PreRoll, REPORT_EVERY};
+    use crate::voice::wake::{self, Gate, Gated, Keyword, Meter, Misses, PreRoll, REPORT_EVERY};
 
     // The structs of `c-api.h`, sherpa-onnx v2.0.3, field by field.
     #[repr(C)]
@@ -358,11 +358,20 @@ mod engine {
         let (mut meter, mut reported) = (Meter::default(), Instant::now());
         // T70.10: chunks still to be sent after a detection.
         let mut streaming = 0u32;
+        let mut misses = Misses::from_env();
+        let note = |file: Option<std::path::PathBuf>| {
+            if let Some(file) = file {
+                crate::voice::mic::log_line(&format!("wake miss kept: {}", file.file_name().unwrap_or_default().to_string_lossy()));
+            }
+        };
         loop {
             match rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(Heard::Chunk(pcm, rms)) => {
                     meter.chunk(rms);
                     roll.push(&pcm);
+                    if let Some(m) = &mut misses {
+                        m.heard(&pcm);
+                    }
                     // Before the model: a chunk that completes the name is in the `wake` line already.
                     if streaming > 0 {
                         streaming -= 1;
@@ -372,12 +381,16 @@ mod engine {
                     }
                     match gate.feed(pcm, rms) {
                         Gated::Skip => {}
-                        Gated::Close => spotter.reset(),
+                        Gated::Close => {
+                            spotter.reset();
+                            note(misses.as_mut().and_then(Misses::close));
+                        }
                         Gated::Feed(chunks) => {
                             meter.model += chunks.len() as u32;
                             // Every chunk goes in, even after a hit.
                             let hits: Vec<Keyword> = chunks.iter().filter_map(|c| spotter.feed(c)).collect();
                             meter.hits += hits.len() as u32;
+                            note(misses.as_mut().and_then(|m| m.fed(chunks.len(), !hits.is_empty())));
                             if hits.contains(&Keyword::Name) {
                                 streaming = wake::STREAM_CHUNKS;
                             }

@@ -42,6 +42,9 @@ struct RawTable {
     /// T48.3b: how the recognition writes the name of the assistant.
     #[serde(default, rename = "wakeForms")]
     wake_forms: Vec<String>,
+    /// T70.12: command -> how the first recognition writes it when it is said in this language.
+    #[serde(default)]
+    translit: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
     yes: Vec<String>,
     #[serde(default)]
@@ -162,6 +165,8 @@ struct Compiled {
 pub struct Table {
     pub lang: String,
     wake_forms: Vec<String>,
+    /// Normalised words of another alphabet and the command they are.
+    translit: Vec<(String, String)>,
     yes: Vec<Vec<String>>,
     no: Vec<Vec<String>>,
     intents: Vec<(String, Map<String, Value>)>,
@@ -689,6 +694,12 @@ impl Table {
         &self.wake_forms
     }
 
+    /// T70.12: the command of this table that `heard` is, written in another alphabet ("тайм из ит").
+    pub fn translit(&self, heard: &str) -> Option<&str> {
+        let heard = normalize(heard);
+        self.translit.iter().find(|t| t.0 == heard).map(|t| t.1.as_str())
+    }
+
     /// The language of this table (`ru`, `en`, ...).
     pub fn lang(&self) -> &str {
         &self.lang
@@ -766,6 +777,7 @@ impl Table {
             cues,
             lang: raw.lang,
             wake_forms: raw.wake_forms,
+            translit: raw.translit.iter().flat_map(|(said, ways)| ways.iter().map(move |w| (normalize(w), said.clone()))).collect(),
             yes: words(raw.yes),
             no: words(raw.no),
             intents,

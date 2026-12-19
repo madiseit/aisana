@@ -1,6 +1,6 @@
 //! T32.1: the wake word "Aisana". This file is the policy: the settings (off by default), the sensitivity, the keywords, when
 //! the microphone may listen, the energy gate in front of the model and the lines the worker prints. The model itself runs
-//! in a process of its own (`wake_engine`). Audio is never written anywhere: the worker keeps the last 1.5 s in memory (`PreRoll`) and hands them to the agent with the `wake` line.
+//! in a process of its own (`wake_engine`). Audio is never written anywhere (a test copy may keep misses, `Misses`): the worker keeps the last 1.5 s in memory (`PreRoll`) and hands them to the agent with the `wake` line.
 
 use std::collections::VecDeque;
 
@@ -35,11 +35,13 @@ pub enum Sensitivity {
 impl Sensitivity {
     /// The spellings of the word in the pieces of the model ("айсана", "айсона", "эйсана"), each with the bonus of the
     /// search and the threshold it must reach (larger is more careful). Measured on synthetic speech (T45.3, BLOCKERS).
+    /// T70.12: said in one breath with the command the "й" is lost and the model hears "асана"; its small bonus keeps
+    /// ordinary speech from reaching it, look-alike words ("а сама", "Асан") still do.
     pub fn spellings(self) -> &'static [(&'static str, f32, f32)] {
         match self {
             Sensitivity::Low => &[("▁а й са на", 2.0, 0.20), ("▁а й со на", 2.0, 0.20), ("▁э й са на", 2.0, 0.20)],
-            Sensitivity::Medium => &[("▁а й са на", 2.0, 0.12), ("▁а й со на", 2.0, 0.12), ("▁э й са на", 2.0, 0.12)],
-            Sensitivity::High => &[("▁а й са на", 3.0, 0.08), ("▁а й со на", 3.0, 0.08), ("▁э й са на", 3.0, 0.08)],
+            Sensitivity::Medium => &[("▁а й са на", 2.0, 0.12), ("▁а й со на", 2.0, 0.12), ("▁э й са на", 2.0, 0.12), ("▁а са на", 1.0, 0.12)],
+            Sensitivity::High => &[("▁а й са на", 3.0, 0.08), ("▁а й со на", 3.0, 0.08), ("▁э й са на", 3.0, 0.08), ("▁а са на", 1.5, 0.08)],
         }
     }
 
@@ -149,7 +151,7 @@ impl Keyword {
     /// T35.2: how a text contains what the spotter takes for this word, in lower case.
     pub fn written(self) -> &'static [&'static str] {
         match self {
-            Keyword::Name => &["aisana", "isana", "айсана", "айсаны", "айсане", "айсану", "айсаной", "ай сана", "アイサナ", "艾萨娜", "آيسانا", "आइसाना"],
+            Keyword::Name => &["aisana", "isana", "асана", "айсана", "айсаны", "айсане", "айсану", "айсаной", "ай сана", "アイサナ", "艾萨娜", "آيسانا", "आइसाना"],
             Keyword::Stop => &["стоп", "stop"],
             Keyword::Enough => &["хватит"],
         }
@@ -360,6 +362,64 @@ impl PreRoll {
     }
 }
 
+/// T70.12: the stretch of sound a test copy keeps of a miss, in chunks of 100 ms.
+pub const MISS_CHUNKS: usize = 50;
+
+/// T70.12: a test copy (`AISANA_CONFIG_DIR`) with `AISANA_WAKE_MISSES=1` keeps the last 5 s of every stretch of speech
+/// in which the name was not found, so that a miss can be heard again. The installed copy never keeps any.
+#[derive(Debug)]
+pub struct Misses {
+    folder: PathBuf,
+    ring: VecDeque<Vec<i16>>,
+    /// Chunks of the stretch that runs, and whether the name was found in it.
+    open: usize,
+    found: bool,
+}
+
+impl Misses {
+    pub fn from_env() -> Option<Misses> {
+        Misses::of(std::env::var_os("AISANA_WAKE_MISSES"), std::env::var_os("AISANA_CONFIG_DIR"))
+    }
+
+    fn of(flag: Option<std::ffi::OsString>, config: Option<std::ffi::OsString>) -> Option<Misses> {
+        let config = config.filter(|d| !d.is_empty())?;
+        (flag? == "1").then(|| Misses { folder: PathBuf::from(config).join("wake-misses"), ring: VecDeque::new(), open: 0, found: false })
+    }
+
+    pub fn heard(&mut self, chunk: &[i16]) {
+        self.ring.push_back(chunk.to_vec());
+        while self.ring.len() > MISS_CHUNKS {
+            self.ring.pop_front();
+        }
+    }
+
+    /// The model had `chunks` more of them; `found` = the name was in them. Music keeps the gate open for minutes, so
+    /// a stretch also ends after 5 s.
+    pub fn fed(&mut self, chunks: usize, found: bool) -> Option<PathBuf> {
+        self.open += chunks;
+        self.found |= found;
+        if self.open >= MISS_CHUNKS {
+            self.close()
+        } else {
+            None
+        }
+    }
+
+    /// The stretch is over; the file that was written, if the name was not in it.
+    pub fn close(&mut self) -> Option<PathBuf> {
+        let (open, found) = (std::mem::take(&mut self.open), std::mem::take(&mut self.found));
+        if open == 0 || found {
+            return None;
+        }
+        let samples: Vec<i16> = self.ring.iter().flatten().copied().collect();
+        std::fs::create_dir_all(&self.folder).ok()?;
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let path = self.folder.join(format!("miss-{at}.wav"));
+        std::fs::write(&path, super::audio::encode_wav_pcm16(&samples, 16_000)).ok()?;
+        Some(path)
+    }
+}
+
 /// The level under which nothing is speech, whatever the room sounds like.
 pub const GATE_MIN: f32 = 0.006;
 /// Chunks (100 ms) kept before the gate opens, so that the start of the word is not lost.
@@ -452,6 +512,24 @@ pub fn dot_icon(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    /// T70.12: only a test copy with the flag keeps a miss, and only a stretch without the name.
+    #[test]
+    fn a_test_copy_keeps_the_stretches_without_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = || Some(dir.path().as_os_str().to_owned());
+        assert!(Misses::of(None, config()).is_none() && Misses::of(Some("1".into()), None).is_none());
+        let mut misses = Misses::of(Some("1".into()), config()).unwrap();
+        for _ in 0..MISS_CHUNKS + 10 {
+            misses.heard(&[5; 1600]);
+        }
+        assert_eq!(misses.close(), None, "the model had nothing");
+        assert_eq!((misses.fed(10, true), misses.close()), (None, None), "the name was found");
+        assert_eq!(misses.fed(10, false), None);
+        let file = misses.close().expect("a miss");
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), 44 + (MISS_CHUNKS * 3200) as u64);
+        assert!(misses.fed(MISS_CHUNKS, false).is_some(), "a gate that stays open");
+    }
+
     #[test]
     fn the_wake_word_is_off_until_the_user_turns_it_on() {
         let dir = tempfile::tempdir().unwrap();
@@ -481,10 +559,11 @@ mod tests {
         }
         assert!(low.active_paths() < high.active_paths());
         let lines: Vec<String> = keywords(Sensitivity::Medium).lines().map(str::to_string).collect();
-        assert_eq!(lines.len(), 9);
-        assert_eq!((lines[7].as_str(), Keyword::of("enough0")), ("▁х ва ти т :2.00 #0.15 @enough0", Keyword::Enough));
+        assert_eq!(lines.len(), 10);
+        assert_eq!(lines[3], "▁а са на :1.00 #0.12 @name3");
+        assert_eq!((lines[8].as_str(), Keyword::of("enough0")), ("▁х ва ти т :2.00 #0.15 @enough0", Keyword::Enough));
         assert_eq!(lines[0], "▁а й са на :2.00 #0.12 @name0");
-        assert_eq!(lines[3], "▁сто п :2.00 #0.15 @stop0");
+        assert_eq!(lines[4], "▁сто п :2.00 #0.15 @stop0");
         assert_eq!((Keyword::of("name2"), Keyword::of("stop5")), (Keyword::Name, Keyword::Stop));
         assert_eq!(Sensitivity::parse("high"), Some(high));
         assert_eq!(Sensitivity::parse("max"), None);
@@ -495,7 +574,7 @@ mod tests {
         let lines: Vec<String> = keywords_tuned(Sensitivity::Medium, Some(0.20)).lines().map(str::to_string).collect();
         assert_eq!(lines[0], "▁а й са на :2.00 #0.20 @name0");
         assert_eq!(lines[2], "▁э й са на :2.00 #0.20 @name2");
-        assert_eq!(lines[3], "▁сто п :2.00 #0.15 @stop0");
+        assert_eq!(lines[4], "▁сто п :2.00 #0.15 @stop0");
         assert_eq!(keywords_tuned(Sensitivity::High, None), keywords(Sensitivity::High));
     }
 

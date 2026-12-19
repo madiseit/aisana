@@ -583,6 +583,20 @@ impl Supervisor {
         });
     }
 
+    /// T70.12: the name was heard: when a language of speech is heard by whisper, it starts loading beside the phrase,
+    /// after the first recognition (two loads at once starve each other). It leaves by the same quiet time as before.
+    pub fn preload_second(&self, languages: &[String]) {
+        let slot = &self.inner.stt;
+        if !self.cascade() || languages.iter().all(|l| self.sherpa_for(l)) || slot.up.load(Ordering::SeqCst) || slot.starting.load(Ordering::SeqCst) || !self.may_start(Proc::Whisper) {
+            return;
+        }
+        let sup = self.clone();
+        self.handle.spawn(async move {
+            let _ = sup.ensure_stt().await;
+            let _ = sup.ensure(Proc::Whisper).await;
+        });
+    }
+
     /// Why this server is down; `None` while it works or has not been asked for.
     pub fn failure_of(&self, server: Server) -> Option<Failure> {
         let of = |proc: Proc| self.slot(proc).failure.lock().unwrap().clone();
@@ -2020,6 +2034,28 @@ mod tests {
         assert!(sup.unload_if_idle().await && !sup.is_up(Server::Stt), "now it has");
         sup.settle_first_recognition().await;
         assert!(!sup.is_up(Server::Stt), "and it is not loaded again without a phrase");
+    }
+
+    /// T70.12: the name loads whisper beside `stt-kkru` when a language of speech needs it, and not otherwise.
+    #[tokio::test]
+    async fn the_name_loads_the_second_recognition_for_its_languages() {
+        let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+        let sherpa = SherpaStt { exe: "a.exe".into(), library: "l.dll".into(), model: "m.onnx".into(), tokens: "t.txt".into() };
+        sup.configure(Some(SupervisorConfig { sherpa: Some(sherpa), ..card() }));
+        let ready = Behaviour::Ready(Duration::ZERO);
+        let _script = Script::install(&sup, vec![ready, ready]);
+        sup.preload_second(&["ru".to_string()]);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!sup.second_is_up() && !sup.is_up(Server::Stt), "Russian alone needs no whisper");
+        sup.preload_second(&["ru".to_string(), "en".to_string()]);
+        for _ in 0..100 {
+            if sup.second_is_up() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(sup.second_is_up() && sup.is_up(Server::Stt), "both are in the memory");
+        sup.stop().await;
     }
 
     /// T67.3a: speech loads the model without a request; the model leaves by its own clock, which neither the recognition

@@ -2074,6 +2074,10 @@ impl Host {
                     inner.dictation_translate.store(false, Ordering::SeqCst);
                     inner.pressed(Pressed::Main);
                 }
+                // T70.12: the second recognition, if a language of speech needs it, loads beside the phrase.
+                let (main, others) = inner.speech_langs();
+                let languages: Vec<String> = std::iter::once(main).chain(others).collect();
+                inner.service.supervisor().preload_second(&languages);
                 // T48.3b: the sound with the name goes in front of the command and is recognised with it.
                 // T70.10: always, so that no word said in one breath with the name is missing; the setting `name_check`
                 // says whether a text without the name is dropped.
@@ -2762,6 +2766,12 @@ pub fn pick_language(heard: &str, found: &str, others: &[String], table: impl Fn
     let knows = |l: &str| table(l).is_some_and(|t| matches!(t.matches(heard), super::matcher::Match::Hit(_)));
     std::iter::once(found).chain(others.iter().map(String::as_str).filter(|o| *o != found)).find(|l| knows(l)).unwrap_or(found).to_string()
 }
+/// T70.12: English words the first recognition wrote in Russian letters are the command of the table they belong to:
+/// `(command, language)`. Only a language of speech is asked.
+pub fn translit(heard: &str, tables: &[(String, Arc<Table>)]) -> Option<(String, String)> {
+    tables.iter().find_map(|(lang, table)| table.translit(heard).map(|said| (said.to_string(), lang.clone())))
+}
+
 impl Ports for Inner {
     fn env(&self) -> (Arc<Table>, Context) {
         // M51: the table of the language the phrase was understood in.
@@ -2813,8 +2823,19 @@ impl Ports for Inner {
                     None => {}
                 }
             }
-            let Some((lang, table)) = tables.iter().find(|t| t.0 == language) else { return false };
-            let whole = super::safety::ends_early(&heard, table, &build_context(lang, &actions, &layout, &installed));
+            let (mut heard, mut language) = translit(&heard, &tables).unwrap_or((heard, language));
+            let ends = |heard: &str, language: &str| tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(heard, table, &build_context(lang, &actions, &layout, &installed)));
+            let mut whole = ends(&heard, &language);
+            // T70.12: after the name the other languages are heard at once, when their recognition is in the memory.
+            if !whole && named.is_some() && !others.is_empty() && sup.second_is_up() {
+                let strip = |text: &str| super::namecheck::strip(&super::transcript::collapse_command(text), &forms);
+                let command = |text: &str, language: &str| strip(text).is_some_and(|c| ends(&c, language));
+                if let Ok(said) = sup.transcribe_command_among(&pcm, &main, &others, None, &command).await {
+                    if let Some(command) = strip(&said.text).filter(|c| ends(c, &said.language)) {
+                        (heard, language, whole) = (command, said.language, true);
+                    }
+                }
+            }
             if let (true, Some(id)) = (whole, id) {
                 *fired.lock().unwrap() = Some((id, language, heard));
             }
@@ -2845,16 +2866,18 @@ impl Ports for Inner {
                 if command.is_empty() {
                     return None;
                 }
+                let (command, language) = translit(&command, &tables).unwrap_or_else(|| (command, language.to_string()));
                 let whole = tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(&command, table, &build_context(lang, &actions, &layout, &installed)));
                 if let (true, Some(id)) = (whole, id.clone()) {
-                    *fired.lock().unwrap() = Some((id, language.to_string(), command));
+                    *fired.lock().unwrap() = Some((id, language, command));
                 }
                 Some(whole)
             };
             let found = read(&heard, &language);
             // T70.11: the first recognition hears the main language only ("volume up" as Russian words). The second look
             // goes through all the languages, as the recognition of the finished phrase does.
-            if again && found != Some(true) && !others.is_empty() {
+            // T70.12: with that recognition in the memory the first look already goes through them.
+            if (again || sup.second_is_up()) && found != Some(true) && !others.is_empty() {
                 let command = |text: &str, language: &str| read(&super::transcript::collapse_command(text), language) == Some(true);
                 if let Ok(said) = sup.transcribe_command_among(&pcm, &main, &others, None, &command).await {
                     if read(&super::transcript::collapse_command(&said.text), &said.language) == Some(true) {
@@ -2921,6 +2944,8 @@ impl Ports for Inner {
                         None => Some(heard),
                     };
                     let found = heard.is_some_and(|heard| {
+                        let (heard, language) = translit(&heard, &tables).unwrap_or_else(|| (heard, language.to_string()));
+                        let language = language.as_str();
                         let fixed = super::training::apply(&corrections, language, &heard);
                         tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| is_command(&t.1, &c.1, &fixed))
                     });
@@ -2945,6 +2970,7 @@ impl Ports for Inner {
                     None if echo => return Ok(String::new()),
                     None => heard,
                 };
+                let (heard, found) = translit(&heard, &tables).unwrap_or((heard, found));
                 // M51: the fast path tries the table of the language found first, then the other one.
                 let of = |l: &str| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone());
                 let languages: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
