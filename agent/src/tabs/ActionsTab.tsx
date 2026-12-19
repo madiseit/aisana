@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { t, tn, type ActionsFile, type LayoutFile, type ValidationIssue } from "@aisana/shared";
-import { call } from "../ipc";
+import { call, navigate } from "../ipc";
+import { setPendingAction } from "../editor/pendingAction";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import PhIcon from "../ui/PhIcon";
@@ -20,6 +21,7 @@ export default function ActionsTab() {
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [savedActionId, setSavedActionId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [query, setQuery] = useState("");
@@ -71,6 +73,7 @@ export default function ActionsTab() {
     if (result.ok) {
       setIssues([]);
       setMessage(t("common.saved"));
+      setSavedActionId(id);
       await reload();
       setSelected(id);
       setDraft(toDraft(id, built.action));
@@ -149,7 +152,22 @@ export default function ActionsTab() {
               </ul>
             </Banner>
           )}
-          {message && <Banner kind="success">{message}</Banner>}
+          {message && (
+            <Banner kind="success">
+              <span>{message}</span>
+              {savedActionId && (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setPendingAction(savedActionId);
+                    void navigate("deck");
+                  }}
+                >
+                  {t("actions.place_on_empty")}
+                </Button>
+              )}
+            </Banner>
+          )}
 
           <div className="row" style={{ marginTop: 12 }}>
             <Button variant="primary" onClick={() => void save()}>

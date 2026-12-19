@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WallpaperId } from "@aisana/shared";
-import { bitmapSize, canvasToObjectUrl, normalizeGlassWallpaper, renderFrost, renderWallpaper, wallpaperUrl } from "./wallpaper";
+import { bitmapSize, canvasToObjectUrl, normalizeGlassWallpaper, renderFrozenWallpaper, renderWallpaper, wallpaperUrl } from "./wallpaper";
 
 /** Custom property on the root that holds the frosted picture for the keys in `reduced` (glass.css). */
 export const FROST_IMAGE_VAR = "--frost-image";
@@ -61,24 +61,63 @@ function LensFilter({ id, scale, mapUrl }: { id: string; scale: number; mapUrl: 
  * What the Glass theme needs behind the keys (DESIGN.md 1.4b, 1.5): the SVG lens filter `#aisana-lens` (scale 12,
  * rim-only, no RGB dispersion) plus the wallpaper.
  */
-export default function GlassLayer({ wallpaper, art, frost = false }: { wallpaper: WallpaperId; art: string | undefined; frost?: boolean }) {
+export default function GlassLayer({
+  wallpaper,
+  art,
+  frost = false,
+  onUnsupportedFilter,
+}: {
+  wallpaper: WallpaperId;
+  art: string | undefined;
+  frost?: boolean;
+  onUnsupportedFilter?: () => void;
+}) {
   const album = wallpaper === "album" && art !== undefined;
   // `album` without a cover is `interior`.
   const id: WallpaperId = album ? "album" : normalizeGlassWallpaper(wallpaper);
-  const fallbackUrl = !album ? wallpaperUrl(id, typeof window !== "undefined" ? window.innerWidth : 800, typeof window !== "undefined" ? window.innerHeight : 360) : undefined;
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== "undefined" ? window.innerWidth : 800,
+    height: typeof window !== "undefined" ? window.innerHeight : 360,
+    dpr: typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+  }));
+  const fallbackUrl = !album ? wallpaperUrl(id, viewport.width, viewport.height) : undefined;
   const layer = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("pending");
   const [url, setUrl] = useState<string | null>(null);
   const current = useRef<string | null>(null);
   const frostUrl = useRef<string | null>(null);
+  const onUnsupportedRef = useRef(onUnsupportedFilter);
+  onUnsupportedRef.current = onUnsupportedFilter;
   const lensMap = useMemo(() => buildLensMapDataUrl(128, 0.18), []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const dpr = window.devicePixelRatio || 1;
+      setViewport((prev) => (prev.width === w && prev.height === h && prev.dpr === dpr ? prev : { width: w, height: h, dpr }));
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(sync);
+    };
+    window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
+    return () => {
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
 
   useEffect(() => {
     const el = layer.current;
     if (!el) return;
     let cancelled = false;
     void (async () => {
-      const size = bitmapSize(el.offsetWidth || window.innerWidth, el.offsetHeight || window.innerHeight, window.devicePixelRatio || 1);
+      const size = bitmapSize(el.offsetWidth || viewport.width, el.offsetHeight || viewport.height, viewport.dpr);
       let base: HTMLCanvasElement | null = null;
       try {
         base = await renderWallpaper(id, album ? art : undefined, size);
@@ -105,22 +144,37 @@ export default function GlassLayer({ wallpaper, art, frost = false }: { wallpape
       const oldFrost = frostUrl.current;
       let nextFrost: string | null = null;
       if (frost) {
-        const f = renderFrost(base);
-        nextFrost = f ? await canvasToObjectUrl(f) : null;
+        const res = await renderFrozenWallpaper(id, album ? art : undefined, { width: viewport.width, height: viewport.height }, viewport.dpr);
+        if (cancelled) return;
+        if (!res.supported) {
+          if (oldFrost) {
+            frostUrl.current = null;
+            root.style.removeProperty(FROST_IMAGE_VAR);
+            URL.revokeObjectURL(oldFrost);
+          }
+          onUnsupportedRef.current?.();
+          return;
+        }
+        nextFrost = res.canvas ? await canvasToObjectUrl(res.canvas) : null;
         if (cancelled) {
           if (nextFrost) URL.revokeObjectURL(nextFrost);
           return;
         }
       }
-      frostUrl.current = nextFrost;
-      if (nextFrost) root.style.setProperty(FROST_IMAGE_VAR, `url("${nextFrost}")`);
-      else root.style.removeProperty(FROST_IMAGE_VAR);
-      if (oldFrost) URL.revokeObjectURL(oldFrost);
+      if (nextFrost) {
+        frostUrl.current = nextFrost;
+        root.style.setProperty(FROST_IMAGE_VAR, `url("${nextFrost}")`);
+        if (oldFrost) URL.revokeObjectURL(oldFrost);
+      } else if (oldFrost) {
+        frostUrl.current = null;
+        root.style.removeProperty(FROST_IMAGE_VAR);
+        URL.revokeObjectURL(oldFrost);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [id, album, art, frost]);
+  }, [id, album, art, frost, viewport.width, viewport.height, viewport.dpr]);
 
   // Unmount: free the pictures and the property.
   useEffect(

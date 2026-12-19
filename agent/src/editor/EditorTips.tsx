@@ -52,7 +52,10 @@ export default function EditorTips({ ready }: { ready: boolean }) {
     if (i >= TIPS.length) return finish();
     if (i !== step) return setStep(i);
     const box = document.querySelector(TIPS[i]!.selector)!.getBoundingClientRect();
-    setPos({ left: Math.max(8, Math.min(box.left, window.innerWidth - 300)), top: Math.min(box.bottom + 8, window.innerHeight - 110) });
+    const canvasBox = document.querySelector(".editor-canvas")?.getBoundingClientRect();
+    const preferredTop = canvasBox ? canvasBox.bottom + 10 : box.bottom + 8;
+    const top = preferredTop + 100 <= window.innerHeight ? preferredTop : Math.max(8, (canvasBox?.top ?? box.top) - 104);
+    setPos({ left: Math.max(8, Math.min(box.left, window.innerWidth - 300)), top });
   }, [step, hidden, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

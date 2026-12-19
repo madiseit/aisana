@@ -131,13 +131,15 @@ export default function IntegrationsTab() {
     return buildIntegrationsList(config, checks.length, lyricsEnabled, use);
   }, [config, checks.length, lyricsEnabled, use]);
 
+  const catalogIntegrations = useMemo(() => integrationsList.filter((i) => i.id !== "api_token"), [integrationsList]);
+
   const filteredIntegrations = useMemo(() => {
-    return filterIntegrations(integrationsList, filterChip, searchQuery);
-  }, [integrationsList, filterChip, searchQuery]);
+    return filterIntegrations(catalogIntegrations, filterChip, searchQuery);
+  }, [catalogIntegrations, filterChip, searchQuery]);
 
   const connectedList = useMemo(() => {
-    return integrationsList.filter((i) => i.connected);
-  }, [integrationsList]);
+    return catalogIntegrations.filter((i) => i.connected);
+  }, [catalogIntegrations]);
 
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!config) return <p>{t("common.loading")}</p>;
@@ -471,6 +473,16 @@ export default function IntegrationsTab() {
           );
         })}
       </div>
+
+      {/* Local API kept separate from connected external accounts (T70.6b, item 13) */}
+      <SectionHeader title={t("integ.local_api_section")} />
+      <Group>
+        <Row title={t("integ.api_token")} description={t("integ.item_api_desc")} icon="key">
+          <Button variant="secondary" onClick={() => setActiveIntegration("api_token")}>
+            {t("integ.show_examples")}
+          </Button>
+        </Row>
+      </Group>
     </div>
   );
 }

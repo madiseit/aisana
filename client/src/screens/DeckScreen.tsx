@@ -92,7 +92,7 @@ export default function DeckScreen() {
       live = false;
     };
   }, [theme.theme]);
-  useFrost(theme.theme === "glass" && reduced); // position of the frosted wallpaper inside every key (DESIGN.md 1.4)
+  useFrost(theme.theme === "glass" && !reduced); // position of the frosted wallpaper inside every key (DESIGN.md 1.4b)
   const mode = useDisplayMode(layout?.display ?? null);
   const nightActive = useNightActive(layout?.display ?? null);
   const shift = usePixelShift(layout?.display.pixelShift === true);
@@ -112,7 +112,17 @@ export default function DeckScreen() {
 
   return (
     <>
-      {theme.theme === "glass" && <GlassLayer wallpaper={theme.wallpaper} art={art} frost={reduced} />}
+      {theme.theme === "glass" && (
+        <GlassLayer
+          wallpaper={theme.wallpaper}
+          art={art}
+          frost={!reduced}
+          onUnsupportedFilter={() => {
+            saveReduced(true);
+            setReduced(true);
+          }}
+        />
+      )}
       <div className={mode === "sleep" ? "deck asleep" : "deck"}>
         <div className="deck-inner" style={{ transform: `translate(${shift.x}px, ${shift.y}px)` }}>
           {emptyDeck ? (

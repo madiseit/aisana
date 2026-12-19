@@ -84,7 +84,7 @@ function TabBody({
     case "phone":
       return <PhoneTab />;
     case "more":
-      return <MoreTab section={section} updates={updates} />;
+      return <MoreTab section={section} updates={updates} onNavigate={onNavigate} />;
   }
 }
 

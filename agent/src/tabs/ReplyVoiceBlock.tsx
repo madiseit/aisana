@@ -54,6 +54,7 @@ export interface ReplyVoiceBlockProps {
   speak?: boolean;
   /** Deterministic state for unit tests and visual previews. */
   initialState?: ReplyVoiceState;
+  hideHeader?: boolean;
 }
 
 const NO_PACK: ReplyVoicePack = { installed: false, sizeMb: 0, license: "", langs: [] };
@@ -102,7 +103,7 @@ function VoiceRow({ choice, current, title, description, onPick, children }: { c
 }
 
 /** T68.2: who answers aloud (Aisana, Heart for English, Windows, the Piper voices of before) and how fast. */
-export default function ReplyVoiceBlock({ percent, onChange, speak, initialState }: ReplyVoiceBlockProps) {
+export default function ReplyVoiceBlock({ percent, onChange, speak, initialState, hideHeader = false }: ReplyVoiceBlockProps) {
   // The slider moves at once; the PC is told when it is let go.
   const [shown, setShown] = useState(percent);
   useEffect(() => setShown(percent), [percent]);
@@ -236,7 +237,7 @@ export default function ReplyVoiceBlock({ percent, onChange, speak, initialState
 
   return (
     <div id="voice-reply-voice" style={{ marginTop: 28 }}>
-      <SectionHeader title={t("m33.reply_voice_title")} />
+      {!hideHeader && <SectionHeader title={t("m33.reply_voice_title")} />}
       {error && <Banner kind="error">{error}</Banner>}
       {offerAisana && (
         <Banner kind="info">

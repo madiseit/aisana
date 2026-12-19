@@ -97,8 +97,21 @@ export const FROST_BLUR_PX = 6;
 /** Largest and smallest side of the canvas. */
 export const MAX_SIDE = 640;
 export const MIN_SIDE = 64;
+/** Frozen glass copy (DESIGN.md 1.4b): screen x DPR, capped at 1440 px on the longest side. */
+export const FROZEN_MAX_SIDE = 1440;
+export const FROZEN_BLUR_PX = 24;
 /** Noise against banding: every colour channel moves by at most this much. */
 export const NOISE_AMPLITUDE = 3;
+
+/** Size of the frozen glass canvas: `viewport * dpr`, capped at `FROZEN_MAX_SIDE` on the longest side. */
+export function frozenSize(viewportW: number, viewportH: number, dpr: number): { width: number; height: number } {
+  const scale = Math.max(1, dpr);
+  const w = Math.max(1, viewportW) * scale;
+  const h = Math.max(1, viewportH) * scale;
+  const longest = Math.max(w, h);
+  const k = longest > FROZEN_MAX_SIDE ? FROZEN_MAX_SIDE / longest : 1;
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}
 
 /** Size of the canvas for a wallpaper layer of `layerW` x `layerH` CSS px: a quarter of the screen in device pixels. */
 export function bitmapSize(layerW: number, layerH: number, dpr: number): { width: number; height: number } {
@@ -323,6 +336,45 @@ export function renderFrost(base: Canvas): Canvas | null {
   const frosted = filtered(part.canvas, `blur(${blur}px) saturate(160%)`, blur);
   if (frosted) return frosted;
   return coarseBlur(part.canvas) ?? part.canvas;
+}
+
+/**
+ * Frozen glass copy for Glass v3 (DESIGN.md 1.4b): screen x DPR (up to 1440 px on the longest side),
+ * blurred with `blur(24px) saturate(140%) brightness(1.08)`. Returns `supported: false` when `ctx.filter`
+ * is unavailable so the caller can switch to `reduced`.
+ */
+export async function renderFrozenWallpaper(
+  id: WallpaperId,
+  art: string | undefined,
+  viewport: { width: number; height: number },
+  dpr: number,
+): Promise<{ canvas: Canvas | null; supported: boolean }> {
+  const { width: w, height: h } = frozenSize(viewport.width, viewport.height, dpr);
+  const base = newCanvas(w, h);
+  if (!base || !supportsFilter(base.ctx)) return { canvas: null, supported: false };
+
+  if (id === "album" && art !== undefined) {
+    const img = await loadImage(art);
+    if (!img || img.naturalWidth <= 0) return { canvas: null, supported: true };
+    paintCover(base.ctx, w, h, img, img.naturalWidth, img.naturalHeight, 1.3 * LAYER_SCALE);
+    const albumBlur = Math.max(0.5, +((48 * w) / Math.max(1, viewport.width)).toFixed(2));
+    const dimmed = filtered(base.canvas, `blur(${albumBlur}px) brightness(0.55) saturate(140%)`, albumBlur);
+    if (!dimmed) return { canvas: null, supported: false };
+    base.ctx.drawImage(dimmed, 0, 0);
+  } else {
+    const photo = normalizeGlassWallpaper(id);
+    const img = await loadImage(wallpaperUrl(photo, viewport.width, viewport.height));
+    if (img && img.naturalWidth > 0) {
+      paintCover(base.ctx, w, h, img, img.naturalWidth, img.naturalHeight, LAYER_SCALE);
+    } else {
+      paintGradients(base.ctx, w, h, photo);
+    }
+  }
+
+  const blur = Math.max(0.5, +((FROZEN_BLUR_PX * w) / Math.max(1, viewport.width)).toFixed(2));
+  const out = filtered(base.canvas, `blur(${blur}px) saturate(140%) brightness(1.08)`, blur);
+  if (!out) return { canvas: null, supported: false };
+  return { canvas: out, supported: true };
 }
 
 /** `canvas.toBlob` -> object URL (`null` when the browser cannot encode it). */

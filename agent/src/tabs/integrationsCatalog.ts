@@ -209,7 +209,7 @@ export function buildIntegrationsList(
       descKey: "integ.item_api_desc",
       category: "developers",
       icon: "key",
-      connected: Boolean(config.apiToken),
+      connected: false,
       keywords: ["api", "token", "auth", "developer", "key", "curl", "powershell", "examples", "http"],
     },
   ];

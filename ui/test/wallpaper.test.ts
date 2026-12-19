@@ -1,5 +1,21 @@
-import { describe, expect, test } from "vitest";
-import { addNoise, bitmapSize, frostPosition, LAYER_SCALE, MAX_SIDE, NOISE_AMPLITUDE, scaledBlur, screenCrop, seeded, WALLPAPER_LAYERS } from "../src/wallpaper";
+import { describe, expect, test, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  addNoise,
+  bitmapSize,
+  FROZEN_MAX_SIDE,
+  frozenSize,
+  frostPosition,
+  LAYER_SCALE,
+  MAX_SIDE,
+  NOISE_AMPLITUDE,
+  renderFrozenWallpaper,
+  scaledBlur,
+  screenCrop,
+  seeded,
+  WALLPAPER_LAYERS,
+} from "../src/wallpaper";
 
 describe("bitmapSize: a quarter of the screen in device pixels", () => {
   test("A57: a 2340x1080 screen (layer 116%) gives about 585x270", () => {
@@ -111,5 +127,88 @@ describe("gradient data of DESIGN.md 1.5", () => {
     expect(WALLPAPER_LAYERS.morning.map((l) => l.color)).toEqual(["#fbf5e8", "#e2d4bc", "#cbbba0"]);
     expect(WALLPAPER_LAYERS.water.map((l) => l.color)).toEqual(["#dcf1f5", "#9dd0db", "#78bccb"]);
     expect(WALLPAPER_LAYERS.linen.map((l) => l.color)).toEqual(["#f4f2ee", "#dcd7ce", "#ccc5ba"]);
+  });
+});
+
+describe("frozen glass (DESIGN.md 1.4b)", () => {
+  test("frozenSize scales by DPR and caps longest side at 1440 px", () => {
+    expect(frozenSize(360, 800, 1)).toEqual({ width: 360, height: 800 });
+    expect(frozenSize(360, 800, 3)).toEqual({ width: 648, height: FROZEN_MAX_SIDE });
+    expect(frozenSize(800, 360, 3)).toEqual({ width: FROZEN_MAX_SIDE, height: 648 });
+  });
+
+  test("no ctx.filter falls back to reduced (supported: false)", async () => {
+    const fakeCtx = { fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), scale: vi.fn(), createRadialGradient: vi.fn() };
+    vi.stubGlobal("document", {
+      createElement: () => ({ width: 0, height: 0, getContext: () => fakeCtx }),
+    });
+    try {
+      const res = await renderFrozenWallpaper("interior", undefined, { width: 360, height: 800 }, 2);
+      expect(res).toEqual({ canvas: null, supported: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("recreates frozen copy on wallpaper and orientation change with 24px saturate(140%) brightness(1.08)", async () => {
+    const filters: string[] = [];
+    const created: { width: number; height: number }[] = [];
+    const makeCtx = () => {
+      let f = "none";
+      return {
+        get filter() { return f; },
+        set filter(v: string) {
+          f = v;
+          if (v !== "none") filters.push(v);
+        },
+        fillStyle: "",
+        fillRect: vi.fn(),
+        drawImage: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        translate: vi.fn(),
+        scale: vi.fn(),
+        createRadialGradient: () => ({ addColorStop: vi.fn() }),
+      };
+    };
+    vi.stubGlobal("document", {
+      createElement: () => {
+        const c = { width: 0, height: 0, getContext: () => makeCtx() };
+        created.push(c);
+        return c;
+      },
+    });
+    vi.stubGlobal("Image", class {
+      naturalWidth = 0;
+      naturalHeight = 0;
+      onerror: (() => void) | null = null;
+      set src(_v: string) {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    });
+    try {
+      const portrait = await renderFrozenWallpaper("interior", undefined, { width: 360, height: 800 }, 1);
+      expect(portrait.supported).toBe(true);
+      expect(portrait.canvas?.width).toBe(360);
+      expect(portrait.canvas?.height).toBe(800);
+
+      const morning = await renderFrozenWallpaper("morning", undefined, { width: 360, height: 800 }, 1);
+      expect(morning.supported).toBe(true);
+      expect(morning.canvas).not.toBe(portrait.canvas);
+
+      const landscape = await renderFrozenWallpaper("morning", undefined, { width: 800, height: 360 }, 1);
+      expect(landscape.supported).toBe(true);
+      expect(landscape.canvas?.width).toBe(800);
+      expect(landscape.canvas?.height).toBe(360);
+
+      expect(filters.every((v) => v.includes("blur(24px) saturate(140%) brightness(1.08)"))).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("glass.css has no backdrop-filter on keys or media buttons", () => {
+    const css = readFileSync(join(__dirname, "../src/theme/glass.css"), "utf8");
+    expect(css).not.toMatch(/backdrop-filter:\s*var\(--glass-blur\)/);
   });
 });
