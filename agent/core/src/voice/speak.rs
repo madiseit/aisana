@@ -127,9 +127,18 @@ pub fn read_aloud(text: &str, hint: &str, style: Style) -> Result<(), String> {
 /// T29.8: an answer in the voice of Windows for `lang`, at most `MAX_ANSWER` characters; ends early on `stop()`. Blocking.
 pub fn answer(text: &str, lang: &str, style: Style) -> Result<(), String> {
     let text: String = text.chars().take(MAX_ANSWER).collect();
-    let of_text = super::spoken::language_of(&text, lang);
-    let said = super::spoken::for_speech(&text, of_text);
+    let of_text = spoken_in(&text, lang);
+    let said =super::spoken::for_speech(&text, of_text);
     read(&said, of_text, language_id(lang), style, Plan::new(&text).as_ref())
+}
+
+/// T68.3: the language of the voice for an answer to a command of `lang`: what its letters show, but a Kazakh answer
+/// without a letter only Kazakh has stays Kazakh.
+fn spoken_in<'a>(text: &str, lang: &'a str) -> &'a str {
+    match super::spoken::language_of(text, lang) {
+        "ru" if lang == "kk" => "kk",
+        of => of,
+    }
 }
 
 /// A text of any language: its numbers are said in the language its letters show, and a voice of that language is
@@ -177,6 +186,10 @@ fn read(text: &str, lang: &str, language: Option<&str>, style: Style, plan: Opti
         return Ok(());
     }
     super::caption::clear();
+    // One line a reading: the language and the voice, never the text.
+    if !cfg!(test) {
+        super::mic::log_line(&format!("speak: lang={lang} voice={}", neural.as_ref().map_or("windows", |(_, id)| id.as_str())));
+    }
     SPEAKING.fetch_add(1, Ordering::SeqCst);
     let done = match neural {
         Some((piper, id)) => match read_neural(&piper, &id, &pieces, style, turn, plan) {
@@ -416,6 +429,14 @@ pub fn speak(text: &str, hint: &str, style: Style) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T68.3: one answer, one language of the voice: the command's, unless its letters show another.
+    #[test]
+    fn a_kazakh_answer_without_kazakh_letters_stays_kazakh() {
+        assert_eq!(spoken_in("Дайын", "kk"), "kk");
+        assert_eq!(spoken_in("Готово", "ru"), "ru");
+        assert_eq!(spoken_in("Done", "en"), "en");
+    }
 
     #[test]
     fn every_interface_language_has_a_windows_language() {

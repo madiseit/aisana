@@ -156,7 +156,27 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::FindOnScreen { .. } | ToolCall::UiAct { .. } | ToolCall::ReadAloud => plain("voice.did.screen"),
         ToolCall::ReplyVoice(_) | ToolCall::StopReading => plain("voice.did.speech"),
         ToolCall::Guide { .. } | ToolCall::GuideRecord { .. } | ToolCall::GuideControl { .. } => plain("voice.did.guide"),
-        ToolCall::Ask { .. } | ToolCall::Calc { .. } | ToolCall::Status { .. } | ToolCall::Calendar { .. } => plain("voice.did.question"),
+        ToolCall::Ask { .. } => plain("voice.did.question"),
+        // T68.3: a state command is named by what it tells.
+        ToolCall::Calc { .. } => plain("voice.did.calc"),
+        ToolCall::Calendar { .. } => plain("voice.did.calendar"),
+        ToolCall::Status { topic } => {
+            use crate::voice::status::Topic;
+            plain(match topic {
+                Topic::Time => "voice.did.time",
+                Topic::Date => "voice.did.date",
+                Topic::Weather | Topic::WeatherTomorrow | Topic::WeatherAfter => "voice.did.weather",
+                Topic::Cpu => "voice.did.cpu",
+                Topic::Ram => "voice.did.ram",
+                Topic::Disk => "voice.did.disk",
+                Topic::Network => "voice.did.network",
+                Topic::Battery => "voice.did.battery",
+                Topic::Media => "voice.did.playing",
+                Topic::AiLimits => "voice.did.ai_limits",
+                Topic::Focus => "voice.did.focus",
+                Topic::NextReminder => "voice.did.reminder",
+            })
+        }
         ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } | ToolCall::DictationTranslate { .. } => plain("voice.did.text"),
         ToolCall::Show(_) => plain("voice.did.button"),
         ToolCall::Quick(q) => {
@@ -465,6 +485,7 @@ fn event_name(e: &Event) -> &'static str {
     match e {
         Event::Start { source: Source::Pc, .. } => "Start(pc)",
         Event::Start { .. } => "Start(phone)",
+        Event::NameAgain => "NameAgain",
         Event::FollowUp { .. } => "FollowUp",
         Event::SpeechStarted => "SpeechStarted",
         Event::FollowEnd => "FollowEnd",
@@ -508,6 +529,9 @@ fn phase_name(p: &Phase) -> &'static str {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Start { id: String, source: Source },
+    /// T68.3: the name was said again while the PC listens: the same request records from the beginning, there is never a
+    /// second one.
+    NameAgain,
     /// T43.2: the answer is on show and was said to the end: a continuation is listened for this long.
     FollowUp { id: String, window_ms: u32 },
     /// T43.2: someone began to speak while a continuation was waited for.
@@ -634,7 +658,8 @@ pub fn best_guess(heard: &str, env: &Env, slack: usize) -> Option<Validated> {
 /// T47.4: asks the guess, or says "didn't get" when there is none.
 fn guess_or(s: State, env: &Env, now_ms: u64, otherwise: (State, Vec<Effect>)) -> (State, Vec<Effect>) {
     // T67.1a: no command is guessed from a question.
-    match s.heard.as_deref().filter(|h| !super::safety::is_question(h, env.table)).and_then(|h| best_guess(h, env, GUESS_SLACK)) {
+    // T68.3: nor from a phrase that says not to do it.
+    match s.heard.as_deref().filter(|h| !super::safety::is_question(h, env.table) && !env.table.negated(h, &[])).and_then(|h| best_guess(h, env, GUESS_SLACK)) {
         Some(v) => {
             let mut s = s;
             s.guessing = true;
@@ -968,6 +993,10 @@ fn understand(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec
                 return resolve(s, &raw, now_ms, env, false);
             }
             if let Some((raw, resolved)) = repaired(&text, env) {
+                // T68.3: "не делай тише" sounds like "сделай тише": this way past `resolve` holds a negation too.
+                if negated(&s, &raw, env) {
+                    return finish_key(s, Phase::Done(msg::WONT.into()), ReplyKey::plain(key::WONT));
+                }
                 if !cfg!(test) {
                     super::mic::log_line(&format!("command heard by sound: {}", raw.tool));
                 }
@@ -1028,6 +1057,8 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             effects.extend((source == Source::Pc).then_some(Effect::StartCapture));
             (State { phase: Phase::Listening, id: Some(id), source: Some(source), activity: env.dictate.then_some("dictate"), ..State::idle() }, effects)
         }
+        // T68.3. A continuation and a dictation keep what they have: there the name is part of the words.
+        (Phase::Listening, Event::NameAgain) if state.follow.is_none() && state.source == Some(Source::Pc) && !env.dictate => (s, vec![Effect::StopCapture, Effect::StartCapture]),
         (Phase::Listening, Event::SpeechStarted) => {
             let mut s = s;
             let mut effects = Vec::new();
@@ -1802,6 +1833,9 @@ mod tests {
         let rows = [
             ("en", "do not play anything on youtube", "play lofi on youtube"),
             ("ru", "не включай ничего на ютубе", "включи на ютубе lofi"),
+            // T68.3: these two are commands only by sound.
+            ("ru", "не делай тише", "сделай тише"),
+            ("ru", "не делай громче", "сделай громче"),
             ("es", "no subas el volumen", "sube el volumen"),
             ("de", "nicht lauter", "lauter"),
             ("fr", "ne monte pas le son", "monte le son"),
@@ -2941,6 +2975,17 @@ mod tests {
         let thinking = State { phase: Phase::Thinking, id: Some("1".into()), source: Some(Source::Phone), heard: Some("отвари telegram".into()), ..State::idle() };
         let (asked, _) = step(&thinking, Event::ModelFailed(msg::COMMANDS_ONLY), 100, &env);
         assert!(matches!(&asked.phase, Phase::Confirming { call, .. } if call.key == Some(key::GUESS)), "{:?}", asked.phase);
+    }
+
+    /// T68.3: one session at a time: the name again records the same request from the beginning.
+    #[test]
+    fn the_name_again_while_listening_restarts_the_same_request() {
+        let (first, _) = run(vec![start(Source::Pc)]);
+        let (again, effects) = run(vec![start(Source::Pc), Event::NameAgain]);
+        assert_eq!(again, first, "the same id, still listening");
+        assert_eq!(effects, vec![Effect::StartCapture, Effect::StopCapture, Effect::StartCapture]);
+        let (phone, effects) = run(vec![start(Source::Phone), Event::NameAgain]);
+        assert_eq!((phone.phase, effects), (Phase::Listening, Vec::new()), "a request of the phone is not the PC's to restart");
     }
 
     /// T28.3: "Heard" -> "Understood" -> doing it; the stages are for the window of the PC, not for the phones.

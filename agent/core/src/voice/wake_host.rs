@@ -20,6 +20,48 @@ const RETRY_MICROPHONE: std::time::Duration = std::time::Duration::from_secs(60)
 /// T37.5: a microphone that stopped (3 s without sound under load) is asked again this soon, three times.
 const MICROPHONE_AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// T68.3: two copies of the agent that both hear the name open two requests and answer with two voices.
+pub const ONE_LISTENER: &str = "Local\\Aisana.wake-word";
+pub const OTHER_COPY: &str = "Another copy of Aisana on this PC listens for the name";
+
+/// A name that only one process of the Windows session holds; it is free again when this is dropped or the process ends.
+pub struct Sole(#[cfg(windows)] windows::Win32::Foundation::HANDLE);
+
+// SAFETY: a handle of a mutex that is never waited on, only closed; any thread may do that.
+#[cfg(windows)]
+unsafe impl Send for Sole {}
+
+impl Sole {
+    #[cfg(windows)]
+    pub fn take(name: &str) -> Option<Sole> {
+        use windows::core::HSTRING;
+        use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+        use windows::Win32::System::Threading::CreateMutexW;
+        // SAFETY: the name lives until the call returns; the handle is closed here or by Drop.
+        unsafe {
+            let handle = CreateMutexW(None, false, &HSTRING::from(name)).ok()?;
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                let _ = CloseHandle(handle);
+                return None;
+            }
+            Some(Sole(handle))
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn take(_: &str) -> Option<Sole> {
+        Some(Sole())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Sole {
+    fn drop(&mut self) {
+        // SAFETY: the handle of `take`, closed once.
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
 /// What the settings window and the tray are told (event `wake-status`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +112,8 @@ pub struct WakeDeps {
     pub downloader: Downloader,
     /// The program that is started as the worker (the agent itself).
     pub exe: PathBuf,
+    /// The name that the one listening copy holds (`ONE_LISTENER`); `None` in tests.
+    pub only_one: Option<&'static str>,
 }
 
 type Listener = Arc<dyn Fn(&WakeStatus) + Send + Sync>;
@@ -93,6 +137,8 @@ impl Drop for Worker {
 #[derive(Default)]
 struct Live {
     worker: Option<Worker>,
+    /// Held while this copy is the one that listens.
+    sole: Option<Sole>,
     next_id: u64,
     ready: bool,
     paused: bool,
@@ -244,9 +290,22 @@ impl Wake {
         {
             let mut live = inner.live.lock().unwrap();
             live.paused = wanted == WakeState::Paused;
+            if wanted == WakeState::Starting && live.sole.is_none() {
+                live.sole = inner.deps.only_one.and_then(Sole::take);
+            }
+            let others = inner.deps.only_one.is_some() && live.sole.is_none();
+            if live.reason.as_deref() == Some(OTHER_COPY) && (wanted != WakeState::Starting || !others) {
+                live.reason = None;
+            }
             if wanted != WakeState::Starting {
                 live.worker = None;
                 live.ready = false;
+                live.sole = None;
+            } else if others {
+                if live.reason.as_deref() != Some(OTHER_COPY) {
+                    super::mic::log_line("wake word: another copy of the agent listens");
+                    live.reason = Some(OTHER_COPY.into());
+                }
             } else if let Some(files) = files {
                 match files.library() {
                     Some(library) => {
@@ -584,8 +643,26 @@ mod tests {
                 std::fs::write(files.model.join(f), b"x").unwrap();
             }
         }
-        let deps = WakeDeps { config_dir: dir.into(), root: dir.into(), manifest, downloader: Downloader::with_hosts(&[]), exe: dir.join("no-such-program.exe") };
+        let deps = WakeDeps { config_dir: dir.into(), root: dir.into(), manifest, downloader: Downloader::with_hosts(&[]), exe: dir.join("no-such-program.exe"), only_one: None };
         Wake::new(tokio::runtime::Handle::current(), deps)
+    }
+
+    /// T68.3: one listener in a Windows session, so one "Aisana" never opens two requests.
+    #[cfg(windows)]
+    #[test]
+    fn only_one_copy_holds_the_name() {
+        let name = format!("Local\\Aisana.test-{}", std::process::id());
+        let first = Sole::take(&name);
+        assert!(first.is_some() && Sole::take(&name).is_none(), "the second copy does not listen");
+        drop(first);
+        assert!(Sole::take(&name).is_some(), "free again when the first is gone");
+    }
+
+    /// T68.3: two detections within 1.5 s are one.
+    #[test]
+    fn two_detections_close_together_are_one() {
+        let (mut cooldown, now) = (Cooldown::default(), Instant::now());
+        assert!(cooldown.accept(now) && !cooldown.accept(now + std::time::Duration::from_millis(1500)));
     }
 
     #[tokio::test]

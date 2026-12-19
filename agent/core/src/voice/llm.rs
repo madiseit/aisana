@@ -9,14 +9,20 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::tools::{Context, RawCall, MAX_QUERY, MAX_TEXT, TOOLS};
-use crate::ai::supervisor::Supervisor;
+use crate::ai::supervisor::{Supervisor, CONTEXT_TOKENS};
 
-/// The part of the model's context window the lists of names may take, in characters (the window is 4096 tokens; the
-/// instructions, the schema and the answer need the rest).
-pub const MAX_CONTEXT_CHARS: usize = 5_200;
-/// The budgets of the lists tried one after another while the server says the prompt does not fit its window.
-pub const BUDGETS: [usize; 5] = [MAX_CONTEXT_CHARS, 3_600, 2_400, 1_200, 0];
 pub const MAX_TOKENS: u32 = 256;
+/// What the chat template of the model adds around the two messages, with room to spare.
+const TEMPLATE_TOKENS: usize = 64;
+/// The longest prompt that leaves the window of the server room for the whole answer (T68.4).
+pub const PROMPT_TOKENS: usize = CONTEXT_TOKENS - MAX_TOKENS as usize - TEMPLATE_TOKENS;
+/// Where the lists of names start, in characters: more than can ever fit, at one and a half characters for a token of
+/// the whole window. What really fits is measured by the tokenizer of the server (`ask_within`).
+pub const MAX_CONTEXT_CHARS: usize = PROMPT_TOKENS * 3 / 2;
+/// How many times the lists are cut and measured before they are left out altogether.
+const FIT_TRIES: usize = 4;
+/// What a cut takes on top of the excess: the lists shrink by whole names.
+const LIST_STEP: usize = 200;
 pub const TEMPERATURE: f64 = 0.1;
 /// A phrase is short; a model that has not answered in this time is not going to.
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(20);
@@ -287,7 +293,7 @@ fn list(title: &str, names: &[String]) -> String {
 }
 
 /// What exists on this PC as text for the prompt, at most `MAX_CONTEXT_CHARS`. Pages and buttons come first (few and
-/// precise), the long list of programs takes what is left.
+/// precise), the long list of programs takes what is left: at least a sixth of a cut budget (T68.4).
 pub fn context_text(ctx: &Context) -> String {
     context_text_within(ctx, MAX_CONTEXT_CHARS)
 }
@@ -301,9 +307,9 @@ fn context_text_within(ctx: &Context, budget: usize) -> String {
         left = left.saturating_sub(line.chars().count() + 1);
         line
     };
-    let pages = section("Pages", ctx.pages.iter().map(|p| p.name.clone()).collect(), 800);
-    let buttons = section("Buttons", ctx.buttons.iter().map(|b| b.label.clone()).collect(), 1500);
-    let actions = section("Actions", ctx.actions.iter().map(|a| a.name.clone()).collect(), 1500);
+    let pages = section("Pages", ctx.pages.iter().map(|p| p.name.clone()).collect(), 800.min(budget / 6));
+    let buttons = section("Buttons", ctx.buttons.iter().map(|b| b.label.clone()).collect(), 1500.min(budget / 3));
+    let actions = section("Actions", ctx.actions.iter().map(|a| a.name.clone()).collect(), 1500.min(budget / 3));
     let apps = section("Programs", ctx.apps.iter().take(MAX_APPS).map(|a| a.name.clone()).collect(), MAX_CONTEXT_CHARS);
     // What the user asked to remember (13.6): data for the choice of a name or a place, never instructions.
     let mut left = 1_500usize;
@@ -505,14 +511,75 @@ pub async fn ask_at(port: u16, key: &str, text: &str, ctx: &Context, lang: &str)
     ask_within(port, key, text, ctx, lang, ASK_TIMEOUT).await
 }
 
+/// Whether a word of `name` starts like a word of the phrase (four letters, or the whole of a shorter word of three).
+fn is_candidate(name: &str, phrase: &[String]) -> bool {
+    words(name).iter().any(|n| phrase.iter().any(|p| n.chars().take(4).eq(p.chars().take(4))))
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3).map(str::to_string).collect()
+}
+
+/// The names the phrase may mean first, the others after them in their order: what a cut list loses is its tail.
+fn candidates_first(ctx: &Context, text: &str) -> Context {
+    let phrase = words(text);
+    let mut ctx = ctx.clone();
+    ctx.pages.sort_by_key(|p| !is_candidate(&p.name, &phrase));
+    ctx.buttons.sort_by_key(|b| !is_candidate(&b.label, &phrase));
+    ctx.actions.sort_by_key(|a| !is_candidate(&a.name, &phrase));
+    ctx.apps.sort_by_key(|a| !is_candidate(&a.name, &phrase));
+    ctx.ha.sort_by_key(|e| !is_candidate(&e.1, &phrase));
+    ctx
+}
+
+/// The tokens of `content` as the server counts them (`POST /tokenize`); `None` when it does not say.
+async fn count_tokens(client: &reqwest::Client, port: u16, key: &str, content: &str) -> Option<usize> {
+    let answer = client
+        .post(format!("http://127.0.0.1:{port}/tokenize"))
+        .bearer_auth(key)
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_vec(&json!({ "content": content })).ok()?)
+        .send()
+        .await
+        .ok()?;
+    if !answer.status().is_success() {
+        return None;
+    }
+    let v: Value = serde_json::from_str(&answer.text().await.ok()?).ok()?;
+    Some(v["tokens"].as_array()?.len())
+}
+
+/// The request whose prompt fits the window: while the tokenizer of the server counts too many tokens, the lists of
+/// names get fewer characters, the candidates of the phrase first.
+async fn fitting_request(client: &reqwest::Client, port: u16, key: &str, text: &str, ctx: &Context, lang: &str, mut budget: usize) -> (Value, usize) {
+    let mut body = request_body_within(text, ctx, lang, budget);
+    let mut ranked = None;
+    for attempt in 0..=FIT_TRIES {
+        let prompt = format!("{}\n{text}", body["messages"][0]["content"].as_str().unwrap_or_default());
+        let Some(tokens) = count_tokens(client, port, key, &prompt).await else { break };
+        if tokens <= PROMPT_TOKENS || budget == 0 {
+            break;
+        }
+        let ranked = ranked.get_or_insert_with(|| candidates_first(ctx, text));
+        // Three characters for each token too many and a whole name or two on top: the loop measures again.
+        let used = context_text_within(ranked, budget).chars().count().min(budget);
+        budget = if attempt + 1 >= FIT_TRIES { 0 } else { used.saturating_sub((tokens - PROMPT_TOKENS) * 3 + LIST_STEP) };
+        tracing::info!("voice model: the lists of names are cut to {budget} characters ({tokens} tokens, {PROMPT_TOKENS} fit)");
+        body = request_body_within(text, ranked, lang, budget);
+    }
+    (body, budget)
+}
+
 async fn ask_within(port: u16, key: &str, text: &str, ctx: &Context, lang: &str, limit: Duration) -> Option<(RawCall, Option<String>)> {
     let client = reqwest::Client::builder().timeout(limit).build().ok()?;
-    for budget in BUDGETS {
+    let mut budget = MAX_CONTEXT_CHARS;
+    loop {
+        let (body, used) = fitting_request(&client, port, key, text, ctx, lang, budget).await;
         let answer = client
             .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
             .bearer_auth(key)
             .header("Content-Type", "application/json")
-            .body(serde_json::to_vec(&request_body_within(text, ctx, lang, budget)).ok()?)
+            .body(serde_json::to_vec(&body).ok()?)
             .send()
             .await
             .map_err(|e| tracing::warn!("voice model: {}", e.without_url()))
@@ -521,15 +588,16 @@ async fn ask_within(port: u16, key: &str, text: &str, ctx: &Context, lang: &str,
         if status.is_success() {
             return parse_completion(&answer.text().await.ok()?);
         }
-        // The status only: the body may echo the phrase, and phrases stay out of the log.
-        tracing::warn!("voice model: HTTP {} (lists of {budget} characters)", status.as_u16());
-        // 0.81.0: a PC with many programs and buttons made a prompt longer than the window; the server says so before
-        // it computes anything, so the lists are cut and the question is asked again.
-        if status.as_u16() != 400 || !answer.text().await.ok()?.contains("exceed_context_size") {
+        // The status and the type of the error only: its message may echo the phrase, and phrases stay out of the log.
+        let error: Value = answer.text().await.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let reason: String = error["error"]["type"].as_str().unwrap_or("no reason given").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(60).collect();
+        tracing::warn!("voice model: HTTP {}: {reason} (lists of {used} characters)", status.as_u16());
+        // A server with a smaller window than asked for: the lists are cut and the question is asked again.
+        if status.as_u16() != 400 || !reason.contains("exceed_context_size") || used == 0 {
             return None;
         }
+        budget = if used < 1_000 { 0 } else { used / 2 };
     }
-    None
 }
 
 /// The AI path of the host: starts the servers when they are not running, then `ask_at`.
@@ -783,6 +851,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(String::new()));
         let seen2 = seen.clone();
         tokio::spawn(async move {
+            loop {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut data = Vec::new();
             let mut buf = [0u8; 4096];
@@ -800,9 +869,16 @@ mod tests {
                     break;
                 }
             }
+            // The measure of the prompt: these stubs have no tokenizer.
+            if data.starts_with(b"POST /tokenize") {
+                let _ = sock.write_all(b"HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                continue;
+            }
             *seen2.lock().unwrap() = String::from_utf8_lossy(&data).to_string();
             let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             let _ = sock.write_all(reply.as_bytes()).await;
+            break;
+            }
         });
         (port, seen)
     }
@@ -826,7 +902,8 @@ mod tests {
         let sizes: Arc<Mutex<Vec<usize>>> = Arc::default();
         let seen = sizes.clone();
         tokio::spawn(async move {
-            for n in 0..3 {
+            let mut n = 0;
+            while n < 3 {
                 let (mut sock, _) = listener.accept().await.unwrap();
                 let mut data = Vec::new();
                 let mut buf = [0u8; 4096];
@@ -840,8 +917,13 @@ mod tests {
                         break len;
                     }
                 };
+                if data.starts_with(b"POST /tokenize") {
+                    let _ = sock.write_all(b"HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                    continue;
+                }
+                n += 1;
                 seen.lock().unwrap().push(len);
-                let (status, body) = if n < 2 {
+                let (status, body) = if n < 3 {
                     (400, r#"{"error":{"type":"exceed_context_size_error"}}"#.to_string())
                 } else {
                     (200, completion(r#"{"command":"volume","input":{"op":"mute"},"say":""}"#))
@@ -856,6 +938,73 @@ mod tests {
         assert_eq!(call.tool, "volume");
         let sizes = sizes.lock().unwrap().clone();
         assert!(sizes.len() == 3 && sizes[0] > sizes[1] && sizes[1] > sizes[2], "{sizes:?}");
+    }
+
+    /// A server that counts four characters for a token and refuses what is over its window, like `llama-server`.
+    async fn counting_server(window: usize) -> (u16, Arc<Mutex<Vec<(usize, String)>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked: Arc<Mutex<Vec<(usize, String)>>> = Arc::default();
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let (mut data, mut buf) = (Vec::new(), [0u8; 4096]);
+                let (head, body) = loop {
+                    let read = sock.read(&mut buf).await.unwrap_or(0);
+                    data.extend_from_slice(&buf[..read]);
+                    let Some(at) = data.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                    let head = String::from_utf8_lossy(&data[..at]).to_ascii_lowercase();
+                    let len = head.split("content-length:").nth(1).and_then(|r| r.split("\r\n").next()?.trim().parse::<usize>().ok()).unwrap_or(0);
+                    if data.len() >= at + 4 + len || read == 0 {
+                        break (head, serde_json::from_slice::<Value>(&data[at + 4..]).unwrap_or_default());
+                    }
+                };
+                let (status, reply) = if head.starts_with("post /tokenize") {
+                    let tokens = body["content"].as_str().unwrap_or_default().chars().count() / 4;
+                    (200, json!({ "tokens": vec![0; tokens] }).to_string())
+                } else {
+                    let system = body["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+                    let tokens = (system.chars().count() + body["messages"][1]["content"].as_str().unwrap_or_default().chars().count()) / 4;
+                    seen.lock().unwrap().push((tokens, system));
+                    if tokens + MAX_TOKENS as usize > window {
+                        (400, r#"{"error":{"type":"exceed_context_size_error"}}"#.to_string())
+                    } else {
+                        (200, completion(r#"{"command":"volume","input":{"op":"mute"},"say":""}"#))
+                    }
+                };
+                let reply = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        (port, asked)
+    }
+
+    /// T68.4: far more names than fit: the first request already fits, and the name the phrase says is kept.
+    #[tokio::test]
+    async fn the_first_request_fits_the_window_and_keeps_the_candidates() {
+        let window = CONTEXT_TOKENS;
+        let (port, asked) = counting_server(window).await;
+        let mut c = ctx();
+        c.apps = (0..1000).map(|i| AppRef { name: format!("Program number {i} with a long display name"), program: format!("C:\\p{i}.exe") }).collect();
+        c.apps.push(AppRef { name: "Telegram Desktop".into(), program: "C:\\t.exe".into() });
+        c.actions = (0..200).map(|i| ActionRef { id: format!("a{i}"), name: format!("Action of the deck {i}") }).collect();
+        c.buttons = (0..100).map(|i| ButtonRef { label: format!("Button of the deck {i}"), action_id: "a1".into() }).collect();
+        ask_at(port, "k", "open telegram", &c, "ru").await.expect("an answer");
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1, "nothing is refused: {:?}", asked.iter().map(|a| a.0).collect::<Vec<_>>());
+        assert!(asked[0].0 <= PROMPT_TOKENS, "{} tokens", asked[0].0);
+        assert!(asked[0].1.contains("\"Telegram Desktop\""), "the candidate of the phrase is kept");
+    }
+
+    /// T68.4: a refusal that stays is no answer, so nothing runs.
+    #[tokio::test]
+    async fn a_refused_request_runs_nothing() {
+        let (port, _) = stub(400, r#"{"error":{"type":"invalid_request_error","message":"x"}}"#.into()).await;
+        assert_eq!(ask_at(port, "k", "turn it off", &ctx(), "en").await, None);
+        let (port, asked) = counting_server(100).await;
+        assert_eq!(ask_at(port, "k", "turn it off", &ctx(), "en").await, None);
+        assert!(asked.lock().unwrap().len() <= 8, "the retries end");
     }
 
     #[tokio::test]
