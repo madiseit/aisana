@@ -25,6 +25,7 @@ export interface UnheardBlockProps {
   initialPhrases?: UnheardPhrase[];
   initialCommands?: VoiceCommandChoice[];
   initialPhrasesInfo?: PhrasesInfo;
+  hideHeader?: boolean;
 }
 
 /** T51.2: "Didn't catch that — teach" list + local phrase journal toggle, folder and clear controls. */
@@ -35,6 +36,7 @@ export default function UnheardBlock({
   initialPhrases,
   initialCommands,
   initialPhrasesInfo,
+  hideHeader = false,
 }: UnheardBlockProps) {
   const [phrases, setPhrases] = useState<UnheardPhrase[]>(initialPhrases ?? []);
   const [info, setInfo] = useState<PhrasesInfo | null>(initialPhrasesInfo ?? null);
@@ -137,7 +139,7 @@ export default function UnheardBlock({
 
   return (
     <div id="section-voice-unheard" style={{ scrollMarginTop: 72 }}>
-      <SectionHeader title={t("voice.unheard_title")} />
+      {!hideHeader && <SectionHeader title={t("voice.unheard_title")} />}
       {error && (
         <div style={{ marginBottom: 12 }}>
           <Banner kind="error">{error}</Banner>

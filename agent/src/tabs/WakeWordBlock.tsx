@@ -12,6 +12,7 @@ export interface WakeWordBlockProps {
   initialStatus?: WakeStatus;
   /** `heard` when "Say Aisana" was pressed (tests). */
   initialTestFrom?: number;
+  hideHeader?: boolean;
 }
 
 /** What the line under the switch says besides the privacy notice; null when there is nothing to add. */
@@ -35,7 +36,7 @@ export function wakeStateText(status: WakeStatus): string | null {
 }
 
 /** Settings → Voice: the wake word "Aisana" - the switch, the sensitivity and "Say Aisana" (T32.1). */
-export default function WakeWordBlock({ initialStatus, initialTestFrom }: WakeWordBlockProps = {}) {
+export default function WakeWordBlock({ initialStatus, initialTestFrom, hideHeader = false }: WakeWordBlockProps = {}) {
   const [status, setStatus] = useState<WakeStatus | null>(initialStatus ?? null);
   /** The count of detections when the test began; null = no test was made. */
   const [testFrom, setTestFrom] = useState<number | null>(initialTestFrom ?? null);
@@ -83,7 +84,7 @@ export default function WakeWordBlock({ initialStatus, initialTestFrom }: WakeWo
 
   return (
     <div id="voice-wake-word" style={{ marginTop: 16 }}>
-      <SectionHeader title={t("m32.wake_title")} />
+      {!hideHeader && <SectionHeader title={t("m32.wake_title")} />}
       {error && <Banner kind="error">{error}</Banner>}
       <Group>
         <Row
