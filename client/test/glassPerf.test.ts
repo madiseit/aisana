@@ -15,6 +15,7 @@ describe("averageFps", () => {
 
 describe("shouldReduce", () => {
   test("below 45 fps reduces, 45 and above does not, unknown does not", () => {
+    expect(shouldReduce(14.8)).toBe(true);
     expect(shouldReduce(44.9)).toBe(true);
     expect(shouldReduce(45)).toBe(false);
     expect(shouldReduce(120)).toBe(false);
