@@ -60,7 +60,7 @@
 - **7.** + (владелец 2026-12-13) Поставь новый установщик. Открой «Голос», нажми горячую клавишу и сначала молчи, потом говори тихо, потом громко → в тишине кольцо круглое, от голоса превращается в квадрат со скруглёнными углами и медленно поворачивается, размер не растёт.
 - **8.** + (владелец 2026-12-13) Поставь новый APK, нажми микрофон на телефоне и говори → кольцо на телефоне меняет форму от твоего голоса.
 - **9.** не проверено (владелец 2026-12-13) — в приложении нельзя удалить скачанный язык, чтобы скачать его заново; нужна кнопка «Удалить» у языка. Добавь в «Голосе» язык, модели которого ещё нет (или удали и добавь «English») и нажми кнопку загрузки → строка вида «0,12 из 0,19 ГБ · English»: только этот язык, с запятой; 0,19 ГБ при обычном интернете — меньше пары минут.
-- **9а.** + (владелец 2026-12-14), тестовая сборка `Decka-devlog\2026-12-14\test-build\Aisana-Setup-0.82.0-test-T58.exe` (T58.1): поставь её, открой «Голос», выбери «Русский» и «English». У English нажми «Удалить» и подтверди → у English пропала отметка «скачано», появилась кнопка «Скачать распознавание для этих языков». Нажми её → строка «0,12 из 0,19 ГБ · English» (только English, с запятой), загрузка меньше пары минут. Затем скажи «open settings» → настройки открылись.
+- **9а.** + (владелец 2026-12-14), тестовая сборка `Aisana-devlog\2026-12-14\test-build\Aisana-Setup-0.82.0-test-T58.exe` (T58.1): поставь её, открой «Голос», выбери «Русский» и «English». У English нажми «Удалить» и подтверди → у English пропала отметка «скачано», появилась кнопка «Скачать распознавание для этих языков». Нажми её → строка «0,12 из 0,19 ГБ · English» (только English, с запятой), загрузка меньше пары минут. Затем скажи «open settings» → настройки открылись.
 - **10.** + (владелец 2026-12-13) Выбери только «Русский» и «English» (без казахского) и продиктуй английское предложение в блокнот → набрано латиницей.
 
 ## 0.81.1 (ПК и телефон; после сборки: новый установщик и новый APK)
@@ -113,12 +113,12 @@ SUPERSEDED by 0.81.0
 SUPERSEDED by 0.81.0
 
 - PENDING (owner): 1. Поставьте 0.79.0. Скажите с ПК и с телефона «открой калькулятор» — калькулятор открывается оба раза.
-- PENDING (owner): 2. На слабом ПК спросите «сколько лететь до Луны» — Декка сразу отвечает, что понимает только команды, и не думает минуту.
+- PENDING (owner): 2. На слабом ПК спросите «сколько лететь до Луны» — Aisana сразу отвечает, что понимает только команды, и не думает минуту.
 - PENDING (owner): 3. Убавьте микрофон в Windows почти до нуля и нажмите «Проверить голос» — появляется подсказка с кнопкой настроек звука.
 - PENDING (owner): 4. Выделите слово в Блокноте, скажите «копируй», потом «вставь» — слово вставляется.
 - PENDING (owner): 5. В браузере скажите «новая вкладка» — открывается новая вкладка.
 - PENDING (owner): 6. Скажите «открой настройки звука» — открываются настройки звука Windows.
-- PENDING (owner): 7. Скажите «поставь музыку», потом «включи музыку» — Декка делает одно и то же.
+- PENDING (owner): 7. Скажите «поставь музыку», потом «включи музыку» — Aisana делает одно и то же.
 - PENDING (owner): 8. «Ещё → О программе» → проверить обновления — проверка проходит без ошибки.
 - PENDING (owner): 9. Скажите непонятную фразу, например «бабахни музончик» → в «Голос», в блоке «Не понял — научи», она появилась. Нажмите «Это была команда…», выберите команду → повторите ту же фразу — команда срабатывает.
 
@@ -164,7 +164,7 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 
-- PENDING (owner): визуально — иконка `D` в трее с подсказкой `Decka`; левый клик по иконке показывает окно; пункты меню `Open settings`, `Pair a device`, `Quit` работают, `Quit` завершает процесс; закрытие окна крестиком прячет его (а не только оставляет процесс); при `--minimized` окно при старте не видно, при первом запуске (без `config.json`) видно всегда.
+- PENDING (owner): визуально — иконка `D` в трее с подсказкой `Aisana`; левый клик по иконке показывает окно; пункты меню `Open settings`, `Pair a device`, `Quit` работают, `Quit` завершает процесс; закрытие окна крестиком прячет его (а не только оставляет процесс); при `--minimized` окно при старте не видно, при первом запуске (без `config.json`) видно всегда.
 
 ## T6.3–T6.4 — IPC и вкладка Status
 
@@ -219,7 +219,7 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 
-- PENDING (owner): `npm run tauri dev` или установленный агент → Actions → тип `Launch a program` → `Browse…` → `C:\Windows\System32\charmap.exe` → `Name` = `charmap`, `Working directory` = `C:\Windows\System32` → `Save` → `Test` открывает «Таблицу символов». Проверить `New action…` в форме кнопки на вкладке Layout (переключает на Actions с формой нового действия; несохранённые правки формы кнопки теряются). Я не смог проверить окно: во время работы уже был запущен `target\release\decka-agent.exe` (запущен не мной в 22:27), а single-instance передаёт запуск dev-версии ему; системный диалог выбора файла CDP не управляется.
+- PENDING (owner): `npm run tauri dev` или установленный агент → Actions → тип `Launch a program` → `Browse…` → `C:\Windows\System32\charmap.exe` → `Name` = `charmap`, `Working directory` = `C:\Windows\System32` → `Save` → `Test` открывает «Таблицу символов». Проверить `New action…` в форме кнопки на вкладке Layout (переключает на Actions с формой нового действия; несохранённые правки формы кнопки теряются). Я не смог проверить окно: во время работы уже был запущен `target\release\aisana-agent.exe` (запущен не мной в 22:27), а single-instance передаёт запуск dev-версии ему; системный диалог выбора файла CDP не управляется.
 
 ## T11.3–T11.4 — сборщики `focus` и `media`
 
@@ -242,10 +242,10 @@ SUPERSEDED by 0.81.0
 
 - PENDING (owner): T11.9 — клик по замечанию в редакторе выделяет элемент; новая кнопка получает первое действие.
 - PENDING (owner): T11.10 — вид клавиш на телефоне (снимок `.tmp\keys-deck.png` сделан, шеврон `›` на кнопке `navigate` на нём не виден: на видимой странице таких кнопок нет).
-- PENDING (owner): T11.11 — лог: `Open logs` на вкладке Status открывает `%APPDATA%\Decka\logs\decka.log`, строки `press …` попадают в файл. Нажатие `media-play` доходит до агента и возвращает ok, но Spotify на этом ПК состояние не меняет (ни через enigo, ни через сырой `keybd_event`) — проверить на ПК владельца по логу.
+- PENDING (owner): T11.11 — лог: `Open logs` на вкладке Status открывает `%APPDATA%\Aisana\logs\aisana.log`, строки `press …` попадают в файл. Нажатие `media-play` доходит до агента и возвращает ok, но Spotify на этом ПК состояние не меняет (ни через enigo, ни через сырой `keybd_event`) — проверить на ПК владельца по логу.
 - PENDING (owner): T12.5 — окно настроек (`npm run tauri dev` или установленный агент): диалог `Choose installed app…`, поле иконки кнопки (`From program`, `From image…`, `Clear`, список Lucide), иконка на телефоне ≤ 1 с после `Save`. Окно я не проверял.
 
-## T12.0, T13.1–T13.5 — сессия Windows, @decka/ui, темы
+## T12.0, T13.1–T13.5 — сессия Windows, @aisana/ui, темы
 
 SUPERSEDED by 0.81.0
 
@@ -257,20 +257,20 @@ SUPERSEDED by 0.81.0
 SUPERSEDED by 0.81.0
 
 - PENDING (owner): всё это на телефоне A57 (отключён во время работы): вид и частота кадров четырёх тем, вибрация (APK установить не удалось — нет `adb`-устройства), жест удержания 1,2 с пальцем, свайп «за пальцем», группы, `album` при играющей музыке (`glass-album.png`), заставка (`final-saver.png`).
-- PENDING (owner): окно настроек в `npm run tauri dev` или из установщика: перетаскивание в редакторе (проверено в Chrome с подменой IPC: превью, наложение ячеек, выбор, ручка размера; сам drag мышью — не проверен), диалог мастера на чистом `DECKA_CONFIG_DIR`, вкладка Phosphor.
+- PENDING (owner): окно настроек в `npm run tauri dev` или из установщика: перетаскивание в редакторе (проверено в Chrome с подменой IPC: превью, наложение ячеек, выбор, ручка размера; сам drag мышью — не проверен), диалог мастера на чистом `AISANA_CONFIG_DIR`, вкладка Phosphor.
 
 ## T10.5 — настраиваемая сетка и обводка клавиш
 
 SUPERSEDED by 0.81.0
 
 - DONE (A57 only — S9 PENDING (owner)): свежий агент с конфигурацией по умолчанию → снимок `.tmp\grid74.png`: 7 столбцов × 4 строки, у клавиш тонкая обводка, `Lock` с цветной подложкой и обводкой.
-- PENDING (owner): в окне настроек (установленный агент или `npm run tauri dev`) вкладка Layout → `Columns` = 5 → `Save` → сетка на телефоне перестраивается ≤ 1 с (если элементы помещаются); при уменьшении сетки лишние элементы подсвечиваются красным и `Save` заблокирован. Окно я не проверял: запущен `target\release\decka-agent.exe` владельца.
+- PENDING (owner): в окне настроек (установленный агент или `npm run tauri dev`) вкладка Layout → `Columns` = 5 → `Save` → сетка на телефоне перестраивается ≤ 1 с (если элементы помещаются); при уменьшении сетки лишние элементы подсвечиваются красным и `Save` заблокирован. Окно я не проверял: запущен `target\release\aisana-agent.exe` владельца.
 
 ## T9.4 — итоговая приёмка MVP
 
 SUPERSEDED by 0.81.0
 
-- PENDING (owner): установка агента из `Decka_0.1.0_x64-setup.exe` на чистый профиль (переименование `%APPDATA%\Decka` в `Decka.bak`) — установка в систему и перенос реальной папки конфигурации не выполнялись.
+- PENDING (owner): установка агента из `Decka_0.1.0_x64-setup.exe` на чистый профиль (переименование `%APPDATA%\Aisana` в `Aisana.bak`) — установка в систему и перенос реальной папки конфигурации не выполнялись.
 - PENDING (owner): прохождение чек-листа `docs/TESTING.md` §3 целиком на Galaxy S9 (на A57 пройдены только пункты, отмеченные выше как `A57 only`).
 
 ## T8.1–T8.3 — затемнение, pixel shift, заставка
@@ -323,7 +323,7 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 
-- PENDING (owner / S9 later): the S9 was not reachable over `adb` any more (`adb devices` empty, no `192.168.10.9:5555`) when the phone part was due. Not done on a phone: `phone-portrait-<theme>.png` (4 looks), `phone-portrait-popup.png`, `phone-portrait-menu.png`, `mCurrentRotation` right after a restart in portrait, the safe-area bottom padding on a gesture-bar phone. Done and seen in the real window: `Look → Orientation` (cards, the turn dialog with the preview and the counter, `Rotate`, `Ctrl+Z` handler), `m14-orientation.png`, `m14-orientation-deck.png`. Recipe for the phone: a test copy `DECKA_CONFIG_DIR` with `display.orientation: "portrait"` listening on `127.0.0.1:9247` (the second agent does not take part in the single-instance lock), `adb reverse tcp:9247 tcp:9247`, the phone takes the USB candidate with the token copied in `devices.json`.
+- PENDING (owner / S9 later): the S9 was not reachable over `adb` any more (`adb devices` empty, no `192.168.10.9:5555`) when the phone part was due. Not done on a phone: `phone-portrait-<theme>.png` (4 looks), `phone-portrait-popup.png`, `phone-portrait-menu.png`, `mCurrentRotation` right after a restart in portrait, the safe-area bottom padding on a gesture-bar phone. Done and seen in the real window: `Look → Orientation` (cards, the turn dialog with the preview and the counter, `Rotate`, `Ctrl+Z` handler), `m14-orientation.png`, `m14-orientation-deck.png`. Recipe for the phone: a test copy `AISANA_CONFIG_DIR` with `display.orientation: "portrait"` listening on `127.0.0.1:9247` (the second agent does not take part in the single-instance lock), `adb reverse tcp:9247 tcp:9247`, the phone takes the USB candidate with the token copied in `devices.json`.
 - PENDING (owner): `Ctrl+Z` after `Rotate` in the real window (the handler is on `Look`; checked by reading, not pressed).
 ## T14.10 — S9 acceptance before v0.2.0 (2026-11-16)
 
@@ -350,7 +350,7 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 
-- DONE (real Tauri window, `npm run tauri dev` with `DECKA_CONFIG_DIR=.tmp\cfg-t154`, WebView2 driven over CDP): Library tab with categories, Sets tab with cards; `Add` on Media remote, Sound and Windows tools put 20 keys on an empty page and saved `actions.json` / `layout.json` of the copy; the sequence editor made a sequence of 2 actions and a pause and a key for it. Snapshots `.tmp\design\m15-library.png`, `m15-sets.png`, `m15-sets-added.png`, `m15-sequence.png`.
+- DONE (real Tauri window, `npm run tauri dev` with `AISANA_CONFIG_DIR=.tmp\cfg-t154`, WebView2 driven over CDP): Library tab with categories, Sets tab with cards; `Add` on Media remote, Sound and Windows tools put 20 keys on an empty page and saved `actions.json` / `layout.json` of the copy; the sequence editor made a sequence of 2 actions and a pause and a key for it. Snapshots `.tmp\design\m15-library.png`, `m15-sets.png`, `m15-sets-added.png`, `m15-sequence.png`.
 - PENDING (owner): drag a library item / set card onto a cell with a real mouse (only `Add` and double-click were driven); the ask dialogs (website, shortcut, page, group); the first-run guide cards (`Media remote` / `Sound` ticked, `Streaming` only with OBS found); the cell picker categories.
 - PENDING (owner): the OBS items (`Set up OBS` until T15.6) and `Set up weather` (until T15.5) lead to More -> Integrations.
 
@@ -358,7 +358,7 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 
-- DONE (real Tauri window with `DECKA_CONFIG_DIR=.tmp\cfg-t154`, real Open-Meteo): searched "Almaty", picked it, switched weather on, `Refresh now` answered `Updated.`; the weather widget placed from the library showed -5° / 1° and the place on the phone page (web client, 740x360). Snapshots `.tmp\design\m15-weather-settings.png`, `m15-weather.png`.
+- DONE (real Tauri window with `AISANA_CONFIG_DIR=.tmp\cfg-t154`, real Open-Meteo): searched "Almaty", picked it, switched weather on, `Refresh now` answered `Updated.`; the weather widget placed from the library showed -5° / 1° and the place on the phone page (web client, 740x360). Snapshots `.tmp\design\m15-weather-settings.png`, `m15-weather.png`.
 - PENDING (owner): `°F` units on the phone, and the widget in 3x2 / 4x2 with three days (not placed here).
 
 ## T15.6 — OBS Studio
@@ -366,7 +366,7 @@ SUPERSEDED by 0.81.0
 SUPERSEDED by 0.81.0
 
 - Not checked against a real OBS (not installed on the executor's PC); the protocol is covered by a stand-in server in `agent/core/tests/obs.rs`.
-- PENDING (owner): OBS -> Tools -> WebSocket Server Settings -> Enable; Decka -> More -> Integrations -> OBS Studio -> switch on, `Set password…`; the status line shows `Connected`; Library -> Sets -> Streaming -> `Add`; from the phone: Record starts a recording (the key turns red, `REC` runs in the widget), a scene key switches the scene, with a wrong password the status says `Wrong password` and a notification appears once.
+- PENDING (owner): OBS -> Tools -> WebSocket Server Settings -> Enable; Aisana -> More -> Integrations -> OBS Studio -> switch on, `Set password…`; the status line shows `Connected`; Library -> Sets -> Streaming -> `Add`; from the phone: Record starts a recording (the key turns red, `REC` runs in the widget), a scene key switches the scene, with a wrong password the status says `Wrong password` and a notification appears once.
 
 ## T15.7 — M15 acceptance
 
@@ -403,21 +403,21 @@ SUPERSEDED by 0.81.0
 ## M16 — AI limits and approvals
 
 SUPERSEDED by 0.81.0
-- DONE (tests, no real Claude Code): statusline parsing, summaries per tool, permission allow / deny / pc / timeout / no phone / hang-up / second answer, loopback and hook-token checks, Codex fixtures (new and old format), install and remove on a temporary home (foreign keys, hooks and a foreign status line stay, one `.decka-bak`), `burnEta`, the permission sheet in the store.
-- PENDING (owner): `Install` in More → Integrations → AI coding, restart Claude Code: the line `Decka · 5h …` shows in the terminal and the limits appear in the AI limits widget on the phone.
+- DONE (tests, no real Claude Code): statusline parsing, summaries per tool, permission allow / deny / pc / timeout / no phone / hang-up / second answer, loopback and hook-token checks, Codex fixtures (new and old format), install and remove on a temporary home (foreign keys, hooks and a foreign status line stay, one `.aisana-bak`), `burnEta`, the permission sheet in the store.
+- PENDING (owner): `Install` in More → Integrations → AI coding, restart Claude Code: the line `Aisana · 5h …` shows in the terminal and the limits appear in the AI limits widget on the phone.
 - PENDING (owner): a `Bash` request in Claude Code: the sheet opens on the phone (also with the screen dimmed); `Allow`, `Deny`, `Answer on PC` and the wait running out (60 s is easiest to try) all behave; `Allow` and `Deny` do not react in the first 0.4 s.
 - PENDING (owner): with no phone connected the question shows in the terminal at once.
 - PENDING (owner): Codex: the limits show in the widget (needs a Codex session with a `rate_limits` line).
-- PENDING (owner): `Remove` brings back `%USERPROFILE%\.claude\settings.json` (compare with `settings.json.decka-bak`); a foreign status line gives the warning line.
+- PENDING (owner): `Remove` brings back `%USERPROFILE%\.claude\settings.json` (compare with `settings.json.aisana-bak`); a foreign status line gives the warning line.
 - PENDING (owner): the widget at 2×1, 2×2, 3×2 and 4×2 in the four looks on the phone, and the forecast line after about 10 minutes of use.
-- DONE (tests): the Codex hook in `.codex\hooks.json` (foreign hooks stay, one `.decka-bak`, a file made only for Decka goes away with it); the format of the hook is from the official Codex docs (command hook, `timeout` in seconds, same decision JSON as Claude Code).
+- DONE (tests): the Codex hook in `.codex\hooks.json` (foreign hooks stay, one `.aisana-bak`, a file made only for Aisana goes away with it); the format of the hook is from the official Codex docs (command hook, `timeout` in seconds, same decision JSON as Claude Code).
 - PENDING (owner): Codex approvals: after `Install` open Codex, trust the hook with `/hooks`, ask for a command that needs approval: the sheet shows `Codex wants to use …` on the phone; `Allow`/`Deny` reach Codex; `Approve Codex on phone` off removes the hook.
-- PENDING (owner): the installer's firewall rule (`installer/hooks.nsh`): the UAC prompt appears once at the end of the installation, `netsh advfirewall firewall show rule name=Decka` then lists the rule for private and public; a refused prompt does not stop the installation; the uninstaller removes the rule. Then pairing over a PC hotspot and over a phone hotspot on a PC that was blocked before.
+- PENDING (owner): the installer's firewall rule (`installer/hooks.nsh`): the UAC prompt appears once at the end of the installation, `netsh advfirewall firewall show rule name=Aisana` then lists the rule for private and public; a refused prompt does not stop the installation; the uninstaller removes the rule. Then pairing over a PC hotspot and over a phone hotspot on a PC that was blocked before.
 - PENDING (owner): `curl.exe` as the hook command under Codex on Windows (quotes, stdin) — not run against a real Codex.
 ## Since 0.6.0 (not released yet)
 
 SUPERSEDED by 0.81.0
-- DONE (tests): the connection check (statuses, firewall verdicts for Allow / Block / missing profile, the reach test against a real local port); the real PowerShell probe was run once on this PC (`cargo test -p decka-core --lib diag -- --ignored`).
+- DONE (tests): the connection check (statuses, firewall verdicts for Allow / Block / missing profile, the reach test against a real local port); the real PowerShell probe was run once on this PC (`cargo test -p aisana-core --lib diag -- --ignored`).
 - PENDING (owner): Phone tab → Check the connection on the second PC: the lines are right; with the installer's rule removed the check says which network is not covered and `Fix the firewall` (UAC) repairs it.
 - DONE (tests): the rules of Always allow (what is offered, what a rule covers, the history order and its limit, a rule answers with no phone, removing a rule brings the question back).
 - PENDING (owner): with a real Claude Code / Codex: `Always allow: Bash: git status` appears for a plain command and not for `git status && …`; after it the same command is not asked again; the rule shows in AI coding and `Remove` brings the question back; tapping the AI limits widget opens the list of recent questions (the colours of ✓ ✗ ↩ ⚡ on the phone).
@@ -434,9 +434,9 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 - DONE (tests): the collectors a layout needs (`needed_collectors`), `patch sys` keeps the references of the data of the keys, the shortcut state functions, the system operations and their programs, the app strip (`strip_for`, a strip key runs only for the strip shown), `orientationLock` for the six combinations, the battery list (dedupe by name, PC first, ≤ 8, variables, device icon by name), IMAP (quoting, `STATUS`, `NO`/`BAD`, a dialog on text), the Windows toast texts from a `ToastGeneric` fixture, the exception list, `notif_open` with an unknown id launches nothing.
-- DONE (measured): the tree of `decka-agent.exe` with the settings window closed: 235.8 MB private before (agent 21 MB + 6 WebView2 processes), 13.8 MB after (debug build, own copy on port 19247, window not created because of `--minimized`).
+- DONE (measured): the tree of `aisana-agent.exe` with the settings window closed: 235.8 MB private before (agent 21 MB + 6 WebView2 processes), 13.8 MB after (debug build, own copy on port 19247, window not created because of `--minimized`).
 - DONE (probe, 2026-11-19): `UserNotificationListener` works in an unpackaged exe (`Current()` ok, access `Allowed`, `GetNotificationsAsync(Toast)` answered; only the count was read, no text).
-- PENDING (owner): the settings window opens from the tray in ≤ 1.5 s after being closed, the tab and scroll come back, `decka://` and a second launch of the exe also open it; ten seconds after closing, Task Manager shows no `msedgewebview2.exe` under Decka.
+- PENDING (owner): the settings window opens from the tray in ≤ 1.5 s after being closed, the tab and scroll come back, `aisana://` and a second launch of the exe also open it; ten seconds after closing, Task Manager shows no `msedgewebview2.exe` under Aisana.
 - PENDING (owner): swiping between pages on the phone is smooth (no jerk at the end of the settle), also with the Glass theme.
 - PENDING (owner): the shortcut field: `Win+D`, `Alt+Tab`, `Win+Shift+S`, `Ctrl+Alt+Delete` chosen with the switches and the key list; a lone `Win`; without a key `Pick a key` and nothing is saved.
 - PENDING (owner): the new system keys on a PC you can afford to restart: lock/sleep (as before), hibernate (with hibernation off: `Hibernation is turned off in Windows`), display off, empty the recycle bin (also when it is empty), Task Manager, Settings, Explorer; shut down, restart and sign out only when ready for it.
@@ -450,10 +450,10 @@ SUPERSEDED by 0.81.0
 SUPERSEDED by 0.81.0
 - DONE (tests): the vectors of `shared/fixtures/crypto-v2.json` (`K_dev`, `S_code`, the three `okm`, both MACs, frames with counter 0 and 1) in Rust and TS; a wrong MAC → 4401; a forged `auth_ok` ends the client; a replayed, skipped or changed frame → 4400 (both sides); plain text after the handshake → 4400; `hello` v1 from another address → 4426, from loopback works; `pair_qr` once, `pair_code`, then device login; an old `devices.json` with `tokenHash` logs in with the old token; `policy(category, request)` for all combinations and the end-to-end run with a forced category; `allowPublic: false` closes at once; 5 handshakes a minute on a public network; `perm_answer` of a phone without the right is ignored; `allow_always` for a whole tool is a single allow; a phone rule belongs to its session and ends after 8 h; shutdown 10 s after connecting and a second one 5 s later are refused; a messenger notification goes out without its text; plain secrets in `config.json` are encrypted at load; no secret in the log after pairing, login, `perm_answer`, OBS and mail.
 - DONE (live, headless): `ws-smoke` pairs by code, reads the state and presses over v2; `devices.json` holds no token.
-- PENDING (owner): update the phone and the PC to this version together. A phone with 0.8.x shows `Update the Decka app to continue.` and does not connect; after updating, the paired phone connects **without** pairing again.
-- PENDING (owner): pairing by the QR code of the Decka window on the phone, and by typing the code (More options is not needed: the code is under the QR). Both work on the home Wi-Fi.
+- PENDING (owner): update the phone and the PC to this version together. A phone with 0.8.x shows `Update the Aisana app to continue.` and does not connect; after updating, the paired phone connects **without** pairing again.
+- PENDING (owner): pairing by the QR code of the Aisana window on the phone, and by typing the code (More options is not needed: the code is under the QR). Both work on the home Wi-Fi.
 - PENDING (owner): the screen `This is not your PC`: delete `devices.json` on the PC (or reinstall), restart the agent: the old phone shows the screen with `Retry` and `Pair again` and does not try again by itself.
-- PENDING (owner): a public network. Set the hotspot of the phone (or any network) as `Public` in Windows. The Phone page says `Public network — encrypted, only the Decka app, pairing by QR`; the address in a browser gives a blank 404; the app connects (already paired) and pairs by QR; a typed code says `On a public network pair with the QR code or USB`. `Allow phones on public networks` off: the app does not connect on this network at all (and does on a private one).
+- PENDING (owner): a public network. Set the hotspot of the phone (or any network) as `Public` in Windows. The Phone page says `Public network — encrypted, only the Aisana app, pairing by QR`; the address in a browser gives a blank 404; the app connects (already paired) and pairs by QR; a typed code says `On a public network pair with the QR code or USB`. `Allow phones on public networks` off: the app does not connect on this network at all (and does on a private one).
 - PENDING (owner): a new phone cannot answer Claude Code until `Can answer Claude Code` is on for it (the Phone page, the list of phones): with it off the question stays in the terminal. A phone paired before this version has it on.
 - PENDING (owner): a dangerous Claude Code command (for example `rm -rf build`): `Allow` on the phone is a 1 s hold with a ring, a tap says `Hold to allow`, no `Always allow`. `Always allow` of a safe command from the phone: the rule shows in More → Integrations → AI coding → Rules as `from Phone <name>, until <time>`; it does not apply in another Claude Code session; it is gone after 8 hours.
 - PENDING (owner, a PC you can afford to restart): a `shutdown` key pressed in the first minute after the phone connected answers `Too soon after connecting`; two presses in a row answer `Wait a little before trying again`; the log line is `system shutdown by <phone>`.
@@ -482,7 +482,7 @@ SUPERSEDED by 0.81.0
 - DONE (screenshots, headless Chrome, `node tools/ai-shots.mjs`): `.tmp\shots\ai-2x1.png`, `ai-2x2.png`, `ai-4x2.png` (AMOLED) and `ai-2x2-material.png` on an 800x360 phone-sized deck: no cut text, nothing below 11 px; long session names and the `ctx` part are left out when they do not fit.
 - PENDING (owner): the limits widget on the phone at 2x1, 2x2, 3x2 and 4x2 (ring colours at 70% / 90%, the `↻` and `⚠` lines, the details sheet on a tap).
 - PENDING (owner): one-click update of the agent, on the NEXT release after 0.11.0 (0.11.1): More → About → `Update to 0.11.1` downloads, installs passively and restarts the agent. The update key is in `%USERPROFILE%\.decka-signing\updater.key` (password under DPAPI in `updater.pass`); back both up: without them installed agents cannot take later updates.
-- PENDING (owner): update of the phone app from the PC, also on 0.11.1: the phone menu shows `Update Decka to 0.11.1`, the progress, then Android's installer (the first time: allow installing from Decka). The pairing stays because the APK has the same signature.
+- PENDING (owner): update of the phone app from the PC, also on 0.11.1: the phone menu shows `Update Aisana to 0.11.1`, the progress, then Android's installer (the first time: allow installing from Aisana). The pairing stays because the APK has the same signature.
 
 ## M21 — voice control, PC side (C2, 2026-11-22)
 
@@ -498,13 +498,13 @@ Everything below needs a PC with a microphone and the voice models installed (`M
 - PENDING (owner): language of the texts. Switch the language of the window to Russian: `Didn't catch that` on the pill becomes `Не расслышал`, the lock question is `Заблокировать компьютер`; the phone shows the same words in its own language.
 - PENDING (owner): tools without an action of their own (C3, 2026-11-22). Say each with the PC hotkey: `set volume to 30 percent` (the volume of Windows becomes 30 and an unmuted state); `switch to Chrome` with Chrome minimised (it comes to the front); `close Notepad` with an unsaved Notepad (Notepad asks to save, nothing is lost); `move this window to the other monitor` on two monitors (the window keeps its relative place; a maximised window stays maximised) and on one monitor (`There is only one monitor`); `which monitor is this` (`Monitor 1 of 2`); `set a timer for 1 minute` (a notification `Timer · 1 min` on the PC and a toast on the phone after a minute); `start dictation`, then click into Notepad and say a phrase that is also a command, e.g. `volume up` (the text `volume up` is typed, the volume does not change); `go to page <name of a page>` with a phone connected (the phone swipes to that page).
 - PENDING (owner): AI path (C4). With the models installed, say a phrase that is not in the table, e.g. `make it a bit quieter, I'm on a call` (volume down) or `pull up the weather in Almaty` (a web search). The first request after a pause shows `Loading the model…`; a nonsense phrase ends with `Didn't get that — try again` and nothing happens.
-- PENDING (owner): phone voice (C5). On the phone hold the microphone button, say `turn the volume up` (the same result as from the PC); first use asks for the microphone permission (refuse it once: the hint `Allow the microphone for Decka in Android settings`); say `lock the computer` and answer the sheet with Yes / No; turn Wi-Fi off in the middle of a phrase (nothing happens on the PC, the button returns to idle).
-- PENDING (owner): 0.20.1 voice, tap and silence (T21.8). With voice control `Ready`: (1) press `Ctrl+Alt+Space`, say `volume up`, stay silent: the wave moves while you speak (the bars lie low in silence), about 2 s after the last word the pill goes to `Thinking…` and the command runs by itself; (2) press the hotkey and stay silent: after 5 s `Didn't hear anything`; (3) press the hotkey, say `write hello` / `type hello` with Notepad in focus, then click the stop button (or anywhere on the pill) at once: the recording ends, `hello` is typed into Notepad (the focus stays in Notepad); (4) on the phone TAP the microphone button (no hold): it listens, the icon becomes `stop`, the ring follows the voice, silence for 2 s ends it by itself, a second tap ends it at once; (5) hold the button 250 ms or more: walkie-talkie, release ends it, silence does not; (6) drag the button more than 8 px: it moves and snaps to the edge, no voice starts; (7) hold the button for a long time: no context menu, no text selection, no long-press sheet of the page; (8) unplug or mute the microphone: `Microphone is unavailable`; (9) the pill never stays in `Listening…` more than 30 s (it ends with `Something went wrong, try again`).- PENDING (owner): 0.20.3 voice on the PC and the phone (T21.11). (1) `Ctrl+Alt+Space`, say `open calculator`: the pill stays, the wave moves, the calculator opens (with the slow recognition of M21-4 it can take about 20 s); (2) on the phone hold a key: no context menu, no text selection; (3) say a phrase on the phone and check `%LOCALAPPDATA%\Decka\logs\voice.log`: `chunk ...` lines and `event AudioEnd` appear (the voice_chunk of the phone reach the PC).
+- PENDING (owner): phone voice (C5). On the phone hold the microphone button, say `turn the volume up` (the same result as from the PC); first use asks for the microphone permission (refuse it once: the hint `Allow the microphone for Aisana in Android settings`); say `lock the computer` and answer the sheet with Yes / No; turn Wi-Fi off in the middle of a phrase (nothing happens on the PC, the button returns to idle).
+- PENDING (owner): 0.20.1 voice, tap and silence (T21.8). With voice control `Ready`: (1) press `Ctrl+Alt+Space`, say `volume up`, stay silent: the wave moves while you speak (the bars lie low in silence), about 2 s after the last word the pill goes to `Thinking…` and the command runs by itself; (2) press the hotkey and stay silent: after 5 s `Didn't hear anything`; (3) press the hotkey, say `write hello` / `type hello` with Notepad in focus, then click the stop button (or anywhere on the pill) at once: the recording ends, `hello` is typed into Notepad (the focus stays in Notepad); (4) on the phone TAP the microphone button (no hold): it listens, the icon becomes `stop`, the ring follows the voice, silence for 2 s ends it by itself, a second tap ends it at once; (5) hold the button 250 ms or more: walkie-talkie, release ends it, silence does not; (6) drag the button more than 8 px: it moves and snaps to the edge, no voice starts; (7) hold the button for a long time: no context menu, no text selection, no long-press sheet of the page; (8) unplug or mute the microphone: `Microphone is unavailable`; (9) the pill never stays in `Listening…` more than 30 s (it ends with `Something went wrong, try again`).- PENDING (owner): 0.20.3 voice on the PC and the phone (T21.11). (1) `Ctrl+Alt+Space`, say `open calculator`: the pill stays, the wave moves, the calculator opens (with the slow recognition of M21-4 it can take about 20 s); (2) on the phone hold a key: no context menu, no text selection; (3) say a phrase on the phone and check `%LOCALAPPDATA%\Aisana\logs\voice.log`: `chunk ...` lines and `event AudioEnd` appear (the voice_chunk of the phone reach the PC).
 
 - PENDING (owner): T22.10 smart dictation. Voice control Ready; Notepad in focus: (1) press and release Ctrl twice quickly: the pill listens, say "ну привет как бы я завтра приду э-э позже": about 2 s after the last word the cleaned text ("Привет, я завтра приду позже.") is typed; (2) Ctrl+C and Ctrl+V do NOT start it; (3) one tap of Ctrl while it listens ends the recording, Esc cancels; (4) dictate more than 300 characters: the text arrives through the clipboard and your earlier clipboard text is back after a second. The trigger (double Ctrl / a chord / off), the mode (clean / raw) and the dictionary have no controls in the window yet: they are read from dictation.json in the configuration folder (UI follow-up, see BLOCKERS).
 - PENDING (owner): T22.11 selected text. In Notepad type "i has a apple", select it, press the voice hotkey and say "fix the errors": the selection becomes "I have an apple." and your earlier clipboard text is back; "translate to German" replaces with a German text; "summarize" / "explain" leave the text and show the answer on the pill and the phone; with nothing selected: "Select text first"; Ctrl+Z in Notepad undoes a replacement. The model chooses the tool from the phrase; phrases for the fast path are the job of T22.11b (second agent).
-- PENDING (owner): T22.12 help with the screen. Checked without running a model (2026-11-25): the Qwen3.5 repositories (unsloth/Qwen3.5-4B-GGUF and -2B-GGUF) have mmproj-F16.gguf under Apache-2.0 (672 MB / 668 MB, SHA-256 in shared/ai/manifest.json), and llama-server b12602 has --mmproj. Live: open a window with an error message, press the voice hotkey, say "what does this error mean" (the model chooses screen_ask): the first time the pill asks "Download the Screen help package (about 0.7 GB)?"; Yes downloads it (no progress bar yet: the pill stays in Thinking for a few minutes), restarts the model server and answers in at most 120 words (cut to 300 characters on the pill). Nothing of the screen is saved: check that %LOCALAPPDATA%\Decka has no new picture and voice.log has no text of the window. The icon of a camera in the pill ("Looking at the screen") is not drawn yet.
-- PENDING (owner): T22.13 reminders and lists. Say "remind me in 2 minutes to check the oven": a toast, a line in the notification strip of the phone and the pill after 2 minutes (the reminder fires within 20 s of its time); "remind me tomorrow at nine to pay rent" then "what are my reminders" lists both; "add milk to the shopping list" (the list is made on the first use), "what is on the shopping list", "remove milk from the shopping list"; "delete the shopping list" asks first. Close Decka, wait past a reminder, start Decka: one notification Missed: .... Files: reminders.json and lists.json in the configuration folder. The widgets of the phone (reminders, list) and the window More -> Reminders are not built yet: see BLOCKERS 2026-11-25.
+- PENDING (owner): T22.12 help with the screen. Checked without running a model (2026-11-25): the Qwen3.5 repositories (unsloth/Qwen3.5-4B-GGUF and -2B-GGUF) have mmproj-F16.gguf under Apache-2.0 (672 MB / 668 MB, SHA-256 in shared/ai/manifest.json), and llama-server b12602 has --mmproj. Live: open a window with an error message, press the voice hotkey, say "what does this error mean" (the model chooses screen_ask): the first time the pill asks "Download the Screen help package (about 0.7 GB)?"; Yes downloads it (no progress bar yet: the pill stays in Thinking for a few minutes), restarts the model server and answers in at most 120 words (cut to 300 characters on the pill). Nothing of the screen is saved: check that %LOCALAPPDATA%\Aisana has no new picture and voice.log has no text of the window. The icon of a camera in the pill ("Looking at the screen") is not drawn yet.
+- PENDING (owner): T22.13 reminders and lists. Say "remind me in 2 minutes to check the oven": a toast, a line in the notification strip of the phone and the pill after 2 minutes (the reminder fires within 20 s of its time); "remind me tomorrow at nine to pay rent" then "what are my reminders" lists both; "add milk to the shopping list" (the list is made on the first use), "what is on the shopping list", "remove milk from the shopping list"; "delete the shopping list" asks first. Close Aisana, wait past a reminder, start Aisana: one notification Missed: .... Files: reminders.json and lists.json in the configuration folder. The widgets of the phone (reminders, list) and the window More -> Reminders are not built yet: see BLOCKERS 2026-11-25.
 - PENDING (owner): T22.14 brief of the day. With weather and mail on and a reminder for today, say "good morning" / "what do I have today" (the model chooses day_brief): the pill shows 3-5 sentences with only your own numbers and names; if the model writes anything that is not in the data, the plain facts are shown instead; with nothing to tell: "Nothing to report". The sheet on the phone (cards by section) and the setting Morning brief on the phone at the first unlock of the day are not built yet: see BLOCKERS 2026-11-25 (T22.14).
 - PENDING (owner): T22.15 memory. Say "remember that Aigerim is my wife" ("Remembered: ..."), then "write to Aigerim" with a field in focus: the model uses the name from memory; "forget Aigerim" asks first and then "Forgot: ..."; a phrase without "remember" never adds anything. The file is memory.json in the configuration folder (at most 200 facts, no phrases are recorded). The list More -> Voice -> Memory is not built yet: see BLOCKERS 2026-11-25 (T22.15).
 - PENDING (owner): T22.16 phone widgets (2026-11-25). In the editor add `Reminders` and `List` (Library, 2x2 by default, 2x1 smallest; the list has a drop-down of the names of your lists). Say "add milk to the shopping list" and "remind me in 10 minutes ...": both appear on the phone within a second. Tap a row of the list: the tick shows at once, the item goes to the bottom, struck through at half opacity; tap again: it comes back; with the agent stopped the tick rolls back on the next patch. A deleted list shows `List not found`, an empty one `List is empty`, no reminders `No reminders`. Rows are cut to one line with an ellipsis; the time is `HH:mm` today, otherwise `Wed 09:00` (the weekday in the language of the phone).
@@ -512,13 +512,13 @@ Everything below needs a PC with a microphone and the voice models installed (`M
 
 - PENDING (owner): 0.23 phone widgets and screens (T23.5b / T23.R3). Pair the phone and look at the same page in each of the four themes (AMOLED, Studio, Material, Glass), landscape and portrait: widgets share one look (a small header, the same corners and padding), the empty and waiting states are quiet (`WidgetEmpty`, skeletons), numbers move smoothly, the cover colour of `Now playing` tints its tile and never makes the text unreadable. The `Keys` editor of the window shows the same widgets in its preview.
 - PENDING (owner): 0.23 hourly weather (T24.1). With weather on, the `weather` widget in a size with room for it shows the next six hours (`HH:mm`, icon, temperature) starting with the next full hour; around midnight the list continues into the next day; with the PC offline for 3 hours the widget goes empty as before. Say `good morning` when rain or snow is forecast within six hours: the brief says `Rain expected around HH:mm` (only a time that is in the data).
-- PENDING (owner): 0.23 lyrics (T24.2, off by default). (1) With `Integrations -> Lyrics` OFF play a song: nothing is sent (check the Windows firewall log or Resource Monitor: no connection to lrclib.net). (2) Switch it ON (the card says that the artist and the title go to lrclib.net): the first request goes out when the next song starts, not before; the text appears on the large `Now playing` widget (4x2 and up) with the current line bright and the neighbours dim; a song from YouTube in the browser (`Artist - Title (Official Video)`) is found too. (3) Long press the text: the pills `-0.5 s` / `+0.5 s` appear for 4 s, tap them: the lines move, the shift is kept for this song (play it again tomorrow); a video that is longer than the record by more than 3 s shows the text without a highlight. (4) Switch it OFF: the text disappears from the phone at once. Files: `%LOCALAPPDATA%\Decka\lyrics\` (cache, at most 500 files), `lyrics_offsets.json`.
-- PENDING (owner): 0.23 recurring reminders (T24.4). Say `remind me every day at 9 am to take pills`, `напомни по будням в 8:30 вставать`, `remind me every Monday at 10 am to plan the week`: each is one line in `More -> Reminders` with its next time; when it fires the line stays and moves to the next time (a daily one tomorrow, weekdays skip Saturday and Sunday, a weekly one a week later). Delete the line: the whole series goes. Close Decka for a day or more, start it: one `Missed` notification per series, not one per day. The window's time panel (`Once · Daily · Weekdays · Weekly`) and the repeat icon in the row are the follow-up of the second agent if they are not there yet.
+- PENDING (owner): 0.23 lyrics (T24.2, off by default). (1) With `Integrations -> Lyrics` OFF play a song: nothing is sent (check the Windows firewall log or Resource Monitor: no connection to lrclib.net). (2) Switch it ON (the card says that the artist and the title go to lrclib.net): the first request goes out when the next song starts, not before; the text appears on the large `Now playing` widget (4x2 and up) with the current line bright and the neighbours dim; a song from YouTube in the browser (`Artist - Title (Official Video)`) is found too. (3) Long press the text: the pills `-0.5 s` / `+0.5 s` appear for 4 s, tap them: the lines move, the shift is kept for this song (play it again tomorrow); a video that is longer than the record by more than 3 s shows the text without a highlight. (4) Switch it OFF: the text disappears from the phone at once. Files: `%LOCALAPPDATA%\Aisana\lyrics\` (cache, at most 500 files), `lyrics_offsets.json`.
+- PENDING (owner): 0.23 recurring reminders (T24.4). Say `remind me every day at 9 am to take pills`, `напомни по будням в 8:30 вставать`, `remind me every Monday at 10 am to plan the week`: each is one line in `More -> Reminders` with its next time; when it fires the line stays and moves to the next time (a daily one tomorrow, weekdays skip Saturday and Sunday, a weekly one a week later). Delete the line: the whole series goes. Close Aisana for a day or more, start it: one `Missed` notification per series, not one per day. The window's time panel (`Once · Daily · Weekdays · Weekly`) and the repeat icon in the row are the follow-up of the second agent if they are not there yet.
 - PENDING (owner): 0.23 keyboard in the settings window (T24.3b). Press Tab from the first element through every page (Keys, Look, Phone, Voice, Reminders, Integrations, Actions, Settings, About): the focus is always visible, never lost in a hidden element, Enter / Space press buttons and switches, Esc closes dialogs and pickers, the search box opens with its shortcut and a result is chosen with the arrows and Enter (the page scrolls to the setting and highlights it for about a second).
 - PENDING (owner): 0.23 onboarding (T24.3b). Run `About -> Run setup again`: the new steps look like the rest of the window (light and dark), the phone is paired from the QR step, the apps step adds buttons, the voice step offers the download without starting it by itself.
 - PENDING (owner): 0.23 calc and short answers (T23.B). With the AI pack: `54 умножить на 114` shows `54 × 114 = 6156`; `how many days in a leap year` is answered in a few words; `what is the bitcoin price today` asks `I can't know that offline, search the web?` and opens the search only after Yes; `напомни в 22.14 сделать дизайн` is saved for 22:14.
 - PENDING (owner): 0.50 guide on Word "save as PDF" (T27.5, 4B and then 9B). Open a document, say `как сохранить как PDF` / `how do I save as PDF`: the island shows a card (goal, "Step 1", the hint, Back, Stop), a frame with a bubble lights the element, and after you press it the next step appears. Say `дальше` / `назад` / `стоп`. After a successful guide save it (`remember how to ...`); the second time it must go without the model (no "~N s").
-- PENDING (owner): 0.50 guide in Windows Settings "dark theme" (T27.5, 4B and 9B). Same card; the steps lead Personalization -> Colors -> Choose your mode -> Dark. Partly checked by the agent (2026-11-26, 4B, `cargo run -p decka-core --example guide_demo`): the window was read through UI Automation (82 elements in 0.3 s) and the model chose a real element of the list as step one ("Personalization"); the loop itself (highlight window, waiting for the click, next steps) was not driven by hand.
+- PENDING (owner): 0.50 guide in Windows Settings "dark theme" (T27.5, 4B and 9B). Same card; the steps lead Personalization -> Colors -> Choose your mode -> Dark. Partly checked by the agent (2026-11-26, 4B, `cargo run -p aisana-core --example guide_demo`): the window was read through UI Automation (82 elements in 0.3 s) and the model chose a real element of the list as step one ("Personalization"); the loop itself (highlight window, waiting for the click, next steps) was not driven by hand.
 - PENDING (owner): 0.50 guide in Chrome "clear browsing history" (T27.5, 4B and 9B). Chrome exposes its page to UI Automation only with accessibility on: if the list is empty the guide says it cannot see the buttons (the vision fallback is not built, see BLOCKERS).
 - PENDING (owner): 0.50 find and press (T27.3/T27.4). `где сохранить` highlights the element; `не то` goes to the next one; `нажми это` presses it; `нажми на экране удалить` (a dangerous name) asks for a `да` first and presses nothing before it; `прокрути вниз`, `закрой вкладку` work in a browser.
 - PENDING (owner): 0.50 highlight window (T27.2). The frame follows the element on a second monitor too, is click-through, and goes away on a click into it, on another window, on `стоп` and after 30 s.
@@ -526,7 +526,7 @@ Everything below needs a PC with a microphone and the voice models installed (`M
 - PENDING (owner): 0.50 work modes (T27.10): `запомни расклад как работа` with a few programs open, close them, `рабочий режим` starts and places them; the settings list shows, edits and deletes modes. The focus timer of a mode is not started yet (see BLOCKERS).
 - PENDING (owner): 0.50 notices (T27.8): fill the memory/CPU or lower a Bluetooth device charge; a short note appears on the island, not twice within 30 minutes, not over a full-screen program; the switch in Settings -> Voice turns it off.
 - PENDING (owner): 0.50 extended model (T27.7): on a PC with 16 GB RAM the settings offer "Extended"; the download size is shown first; after it the server restarts and the 4B file is removed.
-- PENDING (owner): 0.50.1 voice on a weak PC (T28.R, work PC with 8 GB RAM and 2 GB video memory) — **publish the release only after this**. (1) Install the draft, Settings -> Voice: with the 4B model the line "For this PC the light 2B model is better" and its button are shown; nothing switches by itself. (2) `Check voice` with 4B, then with 2B: all four steps are OK with their times; speak when the second step says "Speak now". (3) Say a command by the hotkey: the island shows Heard -> Understood -> the answer. (4) Attach `%LOCALAPPDATA%\Decka\logs\voice.log` if a step fails, and say which reason the panel shows. Watch in particular: on a 2 GB **NVIDIA** card the speech recognition still runs on the card (the rule is unchanged) — a step 2 failure there is the first thing to report.
+- PENDING (owner): 0.50.1 voice on a weak PC (T28.R, work PC with 8 GB RAM and 2 GB video memory) — **publish the release only after this**. (1) Install the draft, Settings -> Voice: with the 4B model the line "For this PC the light 2B model is better" and its button are shown; nothing switches by itself. (2) `Check voice` with 4B, then with 2B: all four steps are OK with their times; speak when the second step says "Speak now". (3) Say a command by the hotkey: the island shows Heard -> Understood -> the answer. (4) Attach `%LOCALAPPDATA%\Aisana\logs\voice.log` if a step fails, and say which reason the panel shows. Watch in particular: on a 2 GB **NVIDIA** card the speech recognition still runs on the card (the rule is unchanged) — a step 2 failure there is the first thing to report.
 - PENDING (owner): 0.50.1 CPU of the island and the M27 live run (T27.F items 2 and 3, not done on the development PC).
 
 ## 0.51.0 (M29)
@@ -539,8 +539,8 @@ SUPERSEDED by 0.81.0
 - PENDING (owner): 0.51 (4) Пакет «Помощь по экрану» удалён: «что на экране» → вопрос с кнопками «Да» / «Нет» внутри панели; скажи «да» → полоса загрузки с процентами, потом ответ про окно.
 - PENDING (owner): 0.51 (5) Включи музыку, нажми клавишу голоса → музыка тише (около 20 %), после записи прежняя; выключатель «Приглушать музыку» отключает это.
 - PENDING (owner): 0.51 (6) Играет музыка → у верхнего края полоса 10 px; наведи и подожди → три строки песни; убери мышь → снова полоса; в полноэкранном видео полосы нет; высота и позиция из настроек действуют.
-- PENDING (owner): 0.51 (7) «включи светлую тему», потом «включи тёмную тему» → меняется тема Windows, остров говорит, какую включил; «тема декки» → открываются настройки вида Decka.
-- PENDING (owner): 0.51 (8) «сделай скриншот», «скриншот окна», «снимок области» (выдели мышью, потом ещё раз с `Esc`) → картинка вставляется `Ctrl+V` и лежит в `%TEMP%\Decka\shots`; после `Esc` ничего не создано.
+- PENDING (owner): 0.51 (7) «включи светлую тему», потом «включи тёмную тему» → меняется тема Windows, остров говорит, какую включил; «тема Aisana» → открываются настройки вида Aisana.
+- PENDING (owner): 0.51 (8) «сделай скриншот», «скриншот окна», «снимок области» (выдели мышью, потом ещё раз с `Esc`) → картинка вставляется `Ctrl+V` и лежит в `%TEMP%\Aisana\shots`; после `Esc` ничего не создано.
 - PENDING (owner): 0.51 (9) «добавь кнопку блокировки» → в острове черновик (значок, подпись, страница) → «да» → кнопка на телефоне; на полной странице → «На странице нет места»; «добавь кнопку открыть сайт» → окно настроек с этим пунктом.
 - PENDING (owner): 0.51 (10) Настройки → Голос → «Отвечать голосом» вкл; «сколько свободной памяти» → ответ читается вслух, музыка на это время тише; нажатие клавиши голоса прерывает чтение.
 - PENDING (owner): 0.51 (11) Настройки → Голос → «Что можно сказать» → 11 свёрнутых групп; поиск «скриншот» раскрывает нужную; пометки «без ИИ / нужен ИИ» видны.
@@ -558,11 +558,11 @@ SUPERSEDED by 0.81.0
 - PENDING (owner): 0.51.1 (1) Открой на телефоне вторую страницу, скажи ПК или телефону «добавь кнопку блокировки», затем «да» → кнопка появилась на этой странице.
 - PENDING (owner): 0.51.1 (2) Вебхук на несуществующий адрес своего сервера (`https://…/нет-такого`), нажми на телефоне → тост «Вебхук ответил кодом 404»; на выключенный адрес `http://192.168.…` → «Вебхук не ответил».
 - PENDING (owner): 0.51.1 (3) Вебхук с заголовком `Authorization: проверка123` → сохрани, открой `actions.json` → вместо значения `dpapi:…`; в окне он показан как `••••••`; сохрани без изменений → вебхук всё ещё срабатывает.
-- PENDING (owner): 0.51.1 (4) Удали из папки `icons` картинку одной кнопки, перезапусти Decka → раскладка на месте, у этой кнопки простой квадрат.
+- PENDING (owner): 0.51.1 (4) Удали из папки `icons` картинку одной кнопки, перезапусти Aisana → раскладка на месте, у этой кнопки простой квадрат.
 - PENDING (owner): 0.51.1 (5) Телефон по Wi-Fi и по USB подключается как раньше; в браузере ПК `http://localhost:<порт>/` открывается, а `http://127.0.0.1.nip.io:<порт>/` отвечает «this address is not allowed». Если ходишь по своему имени (VPN, домен) — добавь его в `server.allowedHosts`.
 - PENDING (owner): 0.51.1 (6) Скопируй картинку, выдели фразу и скажи «переведи выделенный текст на английский»; потом вставь `Ctrl+V` в Paint → вставляется картинка. То же с файлом, скопированным в Проводнике.
 - PENDING (owner): 0.51.1 (7) Продиктуй длинную фразу или переведи выделенное, открой `Win+V` → временного текста и перевода там нет (сама выделенная фраза может быть: её копирует программа по `Ctrl+C`).
-- PENDING (owner): 0.51.1 (8) После музыки и команды подожди минуту, посмотри память `msedgewebview2` у Decka → меньше, чем сразу после команды; «где кнопка Файл» в Блокноте дважды с паузой в минуту → рамка появляется оба раза.
+- PENDING (owner): 0.51.1 (8) После музыки и команды подожди минуту, посмотри память `msedgewebview2` у Aisana → меньше, чем сразу после команды; «где кнопка Файл» в Блокноте дважды с паузой в минуту → рамка появляется оба раза.
 - PENDING (owner): 0.51.1 (9) Настройки → Голос → «Лёгкое распознавание» вкл → идёт загрузка ~0,2 ГБ, потом голос работает; оцени, насколько хуже понимает; выключи → вернётся большая модель (загрузка 0,6 ГБ).
 - PENDING (owner): 0.51.1 (10) Выгрузка «Через 1 мин», подожди, затем в Блокноте «где кнопка Файл» → остров «Загружаю модель… ~N с», после этого рамка вокруг «Файл».
 
@@ -585,7 +585,7 @@ SUPERSEDED by 0.81.0
 - PENDING (owner): 0.60.0 (T30.5) «Как сохранить как PDF» в Word/Блокноте: шаги переходят после твоих действий без заметной задержки.
 - PENDING (owner): 0.60.0 (T30.6) В игре или программе без кнопок для экранного диктора: «где кнопка <надпись>» → рамка на надписи; «нажми <надпись>» → клик в её центр. Нужен язык распознавания Windows (Параметры → Язык).
 - PENDING (owner): 0.60.0 (T30.7) По 10 своих русских фраз (списки, напоминания по будням, «что нового в мире», «открой калькулятор») → понимает лучше, чем 0.51.1.
-- PENDING (owner): 0.60.0 (T30.8) Настройки → Интеграции → Home Assistant: адрес и долгоживущий токен → «Проверить подключение», отметь устройства, сохрани. Кнопка «Свет» из каталога переключает лампу и меняет цвет по её состоянию (и когда лампу переключили не из Decka).
+- PENDING (owner): 0.60.0 (T30.8) Настройки → Интеграции → Home Assistant: адрес и долгоживущий токен → «Проверить подключение», отметь устройства, сохрани. Кнопка «Свет» из каталога переключает лампу и меняет цвет по её состоянию (и когда лампу переключили не из Aisana).
 - PENDING (owner): 0.60.0 (T30.8) Голосом «включи свет в <комната>» (только отмеченные); «открой замок/ворота» спрашивает «да?»; неверный токен → понятная ошибка на кнопке.
 
 ## 0.61.0 (M31)
@@ -595,14 +595,14 @@ SUPERSEDED by 0.81.0
 Обнови и ПК, и APK на телефоне.
 
 - PENDING (owner): 0.61.0 (T31.2) Интеграции → Почта → свой ящик → «Проверить подключение» → пять шагов (адрес, соединение, шифрование, вход, «Входящие») с временем и «Подключение работает. Непрочитанных: N».
-- PENDING (owner): 0.61.0 (T31.2) Задай неверный пароль → «Проверить подключение» → ошибка на шаге «Вход», причина и что сделать (Gmail, Яндекс, Mail.ru, iCloud — «нужен пароль приложения»); затем верни верный → снова работает. В `%APPDATA%\Decka\logs\decka.log` пароля нет.
+- PENDING (owner): 0.61.0 (T31.2) Задай неверный пароль → «Проверить подключение» → ошибка на шаге «Вход», причина и что сделать (Gmail, Яндекс, Mail.ru, iCloud — «нужен пароль приложения»); затем верни верный → снова работает. В `%APPDATA%\Aisana\logs\aisana.log` пароля нет.
 - PENDING (owner): 0.61.0 (T31.2) Сервер `imap.example.invalid` → ошибка на шаге «Адрес сервера»; порт 143 → ошибка на «Шифровании» или «не ответил вовремя». Пришли архитектору текст ошибки своего ящика, если он не работает.
-- PENDING (owner): 0.61.0 (T31.3) О программе → «Сохранить отчёт о проблеме», когда включится микрофон — скажи «открой калькулятор» → на рабочем столе `decka-report-….zip`; внутри нет `dpapi:`, паролей, твоей почты, сказанной фразы; ничего не открылось.
+- PENDING (owner): 0.61.0 (T31.3) О программе → «Сохранить отчёт о проблеме», когда включится микрофон — скажи «открой калькулятор» → на рабочем столе `aisana-report-….zip`; внутри нет `dpapi:`, паролей, твоей почты, сказанной фразы; ничего не открылось.
 - PENDING (owner): 0.61.0 (T31.4) Настройки → «Сохранить копию…» → файл `.decka` в выбранном месте.
-- PENDING (owner): 0.61.0 (T31.4) Переименуй кнопку → «Восстановить из копии…» → список изменений → «Применить» → имя вернулось, пароли почты и OBS на месте, в `%APPDATA%\Decka\backups` лежит `before-restore-….decka`.
+- PENDING (owner): 0.61.0 (T31.4) Переименуй кнопку → «Восстановить из копии…» → список изменений → «Применить» → имя вернулось, пароли почты и OBS на месте, в `%APPDATA%\Aisana\backups` лежит `before-restore-….decka`.
 - PENDING (owner): 0.61.0 (T31.4) Восстанови копию на другом ПК (или другом пользователе Windows) → список «введите заново» совпадает с тем, что было с паролями; кнопки, режимы и гиды на месте.
 - PENDING (owner): 0.61.0 (T31.4b) О программе → «Пройти настройку заново» → 3 шага (телефон, голос, готово), «Пропустить» на каждом; на шаге «Голос» пометка «Рекомендуется» по твоему железу и размер у выбранной модели.
-- PENDING (owner): 0.61.0 (T31.5) Закрой и открой окно из трея несколько раз → меню появляется без долгой белой паузы; в `decka.log` строки `settings window: first frame N ms` (на этом ПК около 800 мс).
+- PENDING (owner): 0.61.0 (T31.5) Закрой и открой окно из трея несколько раз → меню появляется без долгой белой паузы; в `aisana.log` строки `settings window: first frame N ms` (на этом ПК около 800 мс).
 - PENDING (owner): 0.61.0 (T31.7b) Телефон альбомно → сетка на весь экран с полями около 8 px; свайп показывает имя страницы на 1 с; кнопки из каталога подписаны по-русски, свои подписи не изменились.
 - PENDING (owner): 0.61.0 (T31.7b) Поверни телефон в книжную ориентацию (при альбомной раскладке) → сетка 4 × 7, порядок кнопок тот же, плитки не налезают друг на друга.
 - PENDING (owner): 0.61.0 (T31.3b) Тема AMOLED → фон чёрный, у виджетов тёмная подложка и тонкая рамка; точка записи и шеврон не касаются края.
@@ -618,10 +618,10 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 
-«Декка» (не замерена и не запускалась с моделью, см. BLOCKERS T32.1):
-- PENDING (owner): Настройки → Голос → «Слово-пробуждение» включить → идёт «Скачивается N %» (около 38 МБ), потом «Проверить „Декка“» доступна; на значке в трее красная точка; в диспетчере задач второй процесс decka-agent — записать его память (цель ≤ 80 МБ) и ЦП в тишине и под музыку (цель ≤ 3 % одного ядра).
-- PENDING (owner): «Проверить „Декка“» → сказать «Декка» → «Сработало», запрос не начинается. 10 раз подряд по «Декка» / «Эй, Декка» / «Decka» → открывается голос; записать, сколько раз из 10.
-- PENDING (owner): 30 мин с музыкой и обычной речью без слова «Декка» → записать число ложных срабатываний (цель ≤ 1 в час). Повторить на «Низкой» и «Высокой» чувствительности.
+«Aisana» (не замерена и не запускалась с моделью, см. BLOCKERS T32.1):
+- PENDING (owner): Настройки → Голос → «Слово-пробуждение» включить → идёт «Скачивается N %» (около 38 МБ), потом «Проверить „Aisana“» доступна; на значке в трее красная точка; в диспетчере задач второй процесс aisana-agent — записать его память (цель ≤ 80 МБ) и ЦП в тишине и под музыку (цель ≤ 3 % одного ядра).
+- PENDING (owner): «Проверить „Aisana“» → сказать «Aisana» → «Сработало», запрос не начинается. 10 раз подряд по «Aisana» / «Эй, Aisana» / «Aisana» → открывается голос; записать, сколько раз из 10.
+- PENDING (owner): 30 мин с музыкой и обычной речью без слова «Aisana» → записать число ложных срабатываний (цель ≤ 1 в час). Повторить на «Низкой» и «Высокой» чувствительности.
 - PENDING (owner): начать заметку и открыть игру на весь экран → «Пауза», значок микрофона Windows гаснет; после — снова слушает. Выключить переключатель → точка и второй процесс исчезают.
 
 Календарь:
@@ -636,7 +636,7 @@ SUPERSEDED by 0.81.0
 
 Несколько ПК и кнопки (телефон, APK 0.70.0):
 - PENDING (owner): обновить приложение → прежнее сопряжение осталось. Меню → ПК → «Добавить ПК», сопрячь второй → в списке два; переключение без кода; после перезапуска открыт последний выбранный.
-- PENDING (owner): выключить Decka на текущем ПК → через ~8 с карточка предлагает «Переключиться на …»; «Отключить» забывает только текущий ПК.
+- PENDING (owner): выключить Aisana на текущем ПК → через ~8 с карточка предлагает «Переключиться на …»; «Отключить» забывает только текущий ПК.
 - PENDING (owner): значки и подписи кнопок на телефоне (значок 40 % высоты, подпись 13) читаются на твоей сетке.
 
 ## 0.70.1 (T32.F, T32.G, T32.H)
@@ -649,10 +649,10 @@ SUPERSEDED by 0.81.0
 3. PENDING (owner): в Блокноте, Word, поле ввода Chrome и Telegram Desktop выдели фразу и скажи «переведи выделенный текст на английский» → текст заменён и «Готово»; если не заменён — сообщение «результат в буфере» или «проверить не смог», но не «Готово».
 4. PENDING (owner): выдели обычный текст страницы в Chrome и попроси перевод → перевод в буфере, «Скопировано: вставь Ctrl+V».
 5. PENDING (owner): скажи «что ест память», затем «закрой хром» (можно невнятно) → вопрос «Закрыть …?»; без «да» ничего не закрывается.
-6. PENDING (owner): после голосового запроса «Выход» в трее → через 10 с в диспетчере задач нет decka-agent, llama-server, whisper-server; то же после «Снять задачу» у decka-agent (через 2 с нет помощников).
-7. PENDING (owner): играет музыка, остров полосой и развёрнутым → ЦП всех процессов Decka заметно ниже, чем в 0.70.0 (замер исполнителя: полоса ≈ 7 %, compact и expanded ≈ 12–13 % одного ядра; в диспетчере задач это делится на число ядер).
+6. PENDING (owner): после голосового запроса «Выход» в трее → через 10 с в диспетчере задач нет aisana-agent, llama-server, whisper-server; то же после «Снять задачу» у aisana-agent (через 2 с нет помощников).
+7. PENDING (owner): играет музыка, остров полосой и развёрнутым → ЦП всех процессов Aisana заметно ниже, чем в 0.70.0 (замер исполнителя: полоса ≈ 7 %, compact и expanded ≈ 12–13 % одного ядра; в диспетчере задач это делится на число ядер).
 8. PENDING (owner): «Кнопки» с телефоном в книжной ориентации → плитки внутри 7 рядов, пунктир совпадает с плитками, перетаскивание ставит туда, где подсветка; если раскладка не влезает — предупреждение; у кнопок есть подписи (проверь «EC» у глобуса).
-9. PENDING (owner): «Декка» включена: 10 раз подряд «Декка» → не меньше 8 срабатываний; 30 минут музыки без этого слова → не больше 1 ложного; запиши ЦП и память второго процесса.
+9. PENDING (owner): «Aisana» включена: 10 раз подряд «Aisana» → не меньше 8 срабатываний; 30 минут музыки без этого слова → не больше 1 ложного; запиши ЦП и память второго процесса.
 
 ## 0.71.0 (T33.2, T33.R; голоса Windows)
 
@@ -674,14 +674,14 @@ SUPERSEDED by 0.81.0
 SUPERSEDED by 0.81.0
 
 Сделай → должно быть:
-1. PENDING (owner): включи «Декка», помолчи 2 минуты, скажи «Декка» 10 раз с паузами по 5 с, на гарнитуре MCHOSE → сколько раз сработало из 10 (запиши); в Настройки → Голос под переключателем «Слушает…» или «…микрофон передаёт тишину», не «Не запущено».
-2. PENDING (owner): выключи гарнитуру на минуту и включи снова → в настройках «Не запущено: …», не позже чем через минуту после включения снова «Слушает», «Декка» срабатывает.
-3. PENDING (owner): выдели длинный абзац, «прочитай вслух», во время чтения скажи «стоп»; то же с «хватит» и «Декка» → чтение обрывается за ≈ 1 с; на острове «Остановить: «стоп» или Esc». Повтори с выключенной «Декка» (файлы скачаны).
+1. PENDING (owner): включи «Aisana», помолчи 2 минуты, скажи «Aisana» 10 раз с паузами по 5 с, на гарнитуре MCHOSE → сколько раз сработало из 10 (запиши); в Настройки → Голос под переключателем «Слушает…» или «…микрофон передаёт тишину», не «Не запущено».
+2. PENDING (owner): выключи гарнитуру на минуту и включи снова → в настройках «Не запущено: …», не позже чем через минуту после включения снова «Слушает», «Aisana» срабатывает.
+3. PENDING (owner): выдели длинный абзац, «прочитай вслух», во время чтения скажи «стоп»; то же с «хватит» и «Aisana» → чтение обрывается за ≈ 1 с; на острове «Остановить: «стоп» или Esc». Повтори с выключенной «Aisana» (файлы скачаны).
 4. PENDING (owner): «Отвечать голосом», спроси «что в календаре», во время ответа нажми Esc → ответ обрывается.
 5. PENDING (owner): чтение вслух на колонках без наушников, длинный текст без слов «стоп»/«хватит» → не обрывается само.
-6. PENDING (owner): выдели фразу в Блокноте, «переведи на английский» → текст заменён; если нет — на острове перевод и «Скопировано — вставь Ctrl+V», Ctrl+V вставляет перевод. То же в Word, Chrome (поле ввода) и Telegram. Пришли строки `transform` из `%LOCALAPPDATA%\Decka\logs\voice.log` (в них нет текста).
+6. PENDING (owner): выдели фразу в Блокноте, «переведи на английский» → текст заменён; если нет — на острове перевод и «Скопировано — вставь Ctrl+V», Ctrl+V вставляет перевод. То же в Word, Chrome (поле ввода) и Telegram. Пришли строки `transform` из `%LOCALAPPDATA%\Aisana\logs\voice.log` (в них нет текста).
 7. PENDING (owner): выдели текст на обычной веб-странице, переведи длинный абзац → карточка до 6 строк, прокручивается, висит ≈ 20 с.
-8. PENDING (owner): музыка играет, остров полосой, compact и раскрытый; Диспетчер задач → ЦП Decka вместе с WebView2 заметно ниже, чем в 0.71.0; орб в compact двигается реже, но без рывков, которые раздражают.
+8. PENDING (owner): музыка играет, остров полосой, compact и раскрытый; Диспетчер задач → ЦП Aisana вместе с WebView2 заметно ниже, чем в 0.71.0; орб в compact двигается реже, но без рывков, которые раздражают.
 9. PENDING (owner): «смени голос» с одним голосом Windows → «…один голос. Добавить: Параметры → Время и язык → Речь».
 10. PENDING (owner): окно настроек в светлой теме → угол содержимого у боковой панели прямой.
 
@@ -698,10 +698,10 @@ SUPERSEDED by 0.81.0
 4. PENDING (owner): «сверни все окна» и «покажи рабочий стол» → показывается рабочий стол, без вопросов о блокировке и сне.
 5. PENDING (owner): «прочитай вслух на колонках» (текст выделен) → читает; ни заметка, ни спящий режим не предлагаются.
 6. PENDING (owner): «какая погода на завтра» → прогноз на завтра; «включи режим игры» (такого режима нет) → «Нет режима «игры»» по-русски.
-7. PENDING (owner): «заблокируй компьютер» → Decka спрашивает подтверждение (ответь «нет»); «начни заметку» и «стоп заметка» → записывает и останавливает.
+7. PENDING (owner): «заблокируй компьютер» → Aisana спрашивает подтверждение (ответь «нет»); «начни заметку» и «стоп заметка» → записывает и останавливает.
 8. PENDING (owner): окно настроек → «Назад» не прижат к верху; «Вид» в книжной ориентации — четыре темы в ряд, превью целиком; «Действия» — поиск и строки в одну линию; «Голос» — пустые разделы в один ряд.
 9. PENDING (owner): перезагрузи ПК и сразу задай с телефона свободный вопрос («расскажи, что ты умеешь») → сначала «Загружаю модель…» (это нормально, ждать до пары минут), потом ответ.
-10. PENDING (owner): если стоит RivaTuner: в нём добавь программу `msedgewebview2.exe` и поставь ей «Application detection level: None» (чтобы он не рисовал поверх окон Decka) → за день окно и остров не пропадают.
+10. PENDING (owner): если стоит RivaTuner: в нём добавь программу `msedgewebview2.exe` и поставь ей «Application detection level: None» (чтобы он не рисовал поверх окон Aisana) → за день окно и остров не пропадают.
 
 ## 0.72.0 (M33, M36)
 
@@ -723,14 +723,14 @@ SUPERSEDED by 0.81.0
 
 SUPERSEDED by 0.81.0
 
-Сначала поставь черновик на ПК и новый APK на телефон. Пункты 1 и 3 — только там, где Decka или голос ставятся впервые.
+Сначала поставь черновик на ПК и новый APK на телефон. Пункты 1 и 3 — только там, где Aisana или голос ставятся впервые.
 
 Сделай → должно быть:
-1. PENDING (owner): поставь Decka на ПК, где её ещё не было → в окне первого запуска кнопки «Пропустить» и «Дальше» видны сразу и ничем не закрыты, есть ссылка на страницу с приложением для телефона.
+1. PENDING (owner): поставь Aisana на ПК, где её ещё не было → в окне первого запуска кнопки «Пропустить» и «Дальше» видны сразу и ничем не закрыты, есть ссылка на страницу с приложением для телефона.
 2. PENDING (owner): Настройки → «Телефон» → «Подключить телефон» и наведи камеру настоящего телефона на квадратный код → код виден целиком, телефон подключается, в окне «Подключено».
 3. PENDING (owner): Настройки → «Голос» → скачай голос, на середине нажми «Приостановить», потом включи снова → видно «Осталось около … мин», скачивание продолжается с того же места; когда кончится, сразу спроси «сколько планет в Солнечной системе» → ответ, а не «Что-то пошло не так».
-4. PENDING (owner): «О программе» → «Сообщить о проблеме» → раскрой decka.log и voice.log: своего имени пользователя Windows и своих фраз там нет; «Сохранить отчёт о проблеме» → архив появился на рабочем столе.
-5. PENDING (owner): задай голосовой вопрос и сразу, пока Decka «загружает модель», нажми на значок в трее → «Выход» → значок пропадает за несколько секунд; в «Диспетчере задач» нет llama-server и whisper-server.
+4. PENDING (owner): «О программе» → «Сообщить о проблеме» → раскрой aisana.log и voice.log: своего имени пользователя Windows и своих фраз там нет; «Сохранить отчёт о проблеме» → архив появился на рабочем столе.
+5. PENDING (owner): задай голосовой вопрос и сразу, пока Aisana «загружает модель», нажми на значок в трее → «Выход» → значок пропадает за несколько секунд; в «Диспетчере задач» нет llama-server и whisper-server.
 6. PENDING (owner): на телефоне открой меню, настройки и экран сопряжения → кнопки нажимаются с первого раза, нижние пункты не прячутся за краем экрана.
 7. PENDING (owner): переключи язык на казахский, потом на немецкий, пролистай окно на ПК и меню на телефоне → нет английских строк, подписи не обрезаны и не вылезают.
 
@@ -741,10 +741,10 @@ SUPERSEDED by 0.81.0
 Сначала поставь черновик на ПК и новый APK на телефон.
 
 Сделай → должно быть:
-1. PENDING (owner): на компьютере, где Decka ещё нет (или в виртуальной машине), в PowerShell в папке с установщиком запусти `.\Decka-Setup-0.74.0.exe /S` → окна установщика не появляются, через минуту в меню «Пуск» есть Decka, она открывается, и язык её окна — язык Windows.
-2. PENDING (owner): включи музыку или ролик в браузере и скажи «перемотай на 30 секунд», потом «отмотай на минуту назад» → песня прыгает вперёд, потом назад; если плеер не умеет — Decka так и говорит.
+1. PENDING (owner): на компьютере, где Aisana ещё нет (или в виртуальной машине), в PowerShell в папке с установщиком запусти `.\Decka-Setup-0.74.0.exe /S` → окна установщика не появляются, через минуту в меню «Пуск» есть Aisana, она открывается, и язык её окна — язык Windows.
+2. PENDING (owner): включи музыку или ролик в браузере и скажи «перемотай на 30 секунд», потом «отмотай на минуту назад» → песня прыгает вперёд, потом назад; если плеер не умеет — Aisana так и говорит.
 3. PENDING (owner): открой Блокнот, напечатай букву и по очереди скажи «разверни окно», «сверни окно», снова открой его и скажи «закрой окно» → окно разворачивается, сворачивается, а при закрытии Блокнот сам спрашивает про сохранение или закрывается.
-4. PENDING (owner): скажи «выключи микрофон», потом «включи микрофон» → в параметрах звука Windows микрофон выключается и включается, Decka отвечает, что с ним сейчас.
+4. PENDING (owner): скажи «выключи микрофон», потом «включи микрофон» → в параметрах звука Windows микрофон выключается и включается, Aisana отвечает, что с ним сейчас.
 5. PENDING (owner): скажи «что ты умеешь» → открываются настройки на списке «Что можно сказать»; потом выдели длинный текст, скажи «прочитай вслух» и во время чтения «хватит читать» → чтение замолкает.
 6. PENDING (owner): скажи десять своих обычных команд своими словами, как придётся («а сделай-ка потише», «глянь, что там по погоде») → выполняются с первого раза; что не получилось или сделалось не то — запиши точную фразу.
 7. PENDING (owner): на ПК, где голос ещё не скачан, начни скачивание, на середине нажми «Приостановить» → на кнопке написано «Продолжить (осталось … ГБ)», и после нажатия скачивание идёт дальше с того же места.
@@ -768,13 +768,13 @@ SUPERSEDED by 0.81.0
 Сначала поставь черновик 0.75.0 на ПК. На телефоне — приложение из пересобранного черновика 0.74.0.
 
 Сделай → должно быть:
-1. PENDING (owner): скажи «Декка, открой блокнот и сделай громче» → открывается Блокнот, и после этого звук становится громче.
+1. PENDING (owner): скажи «Aisana, открой блокнот и сделай громче» → открывается Блокнот, и после этого звук становится громче.
 2. PENDING (owner): закрой Spotify и скажи «включи музыку в Спотифай» → Spotify открывается и музыка начинает играть.
-3. PENDING (owner): скажи «включи Bohemian Rhapsody в Спотифай» → в Spotify открывается поиск и играет первый трек из него; если не заиграл — Decka говорит «Открыл поиск».
+3. PENDING (owner): скажи «включи Bohemian Rhapsody в Спотифай» → в Spotify открывается поиск и играет первый трек из него; если не заиграл — Aisana говорит «Открыл поиск».
 4. PENDING (owner): скажи «включи на ютубе lofi» → в браузере открывается поиск YouTube и сам включается первый ролик.
-5. PENDING (owner): скажи «Декка, который час», дождись ответа и без слова «Декка» скажи «сделай потише» → выполняется; пока Decka ждёт, в острове убывает тонкая полоска. После следующего ответа скажи «спасибо» → остров сразу закрывается.
+5. PENDING (owner): скажи «Aisana, который час», дождись ответа и без слова «Aisana» скажи «сделай потише» → выполняется; пока Aisana ждёт, в острове убывает тонкая полоска. После следующего ответа скажи «спасибо» → остров сразу закрывается.
 6. PENDING (owner): нажми Ctrl+Alt+Space и сразу говори «открой калькулятор» → слышен короткий мягкий сигнал из двух нот, команда понята. Выключи «Звук при запуске» в настройках голоса → сигнала нет.
-7. PENDING (owner): включи песню с текстом, скажи «Декка, покажи текст песни» → остров открывается со словами и не сворачивается; скажи «Декка, убери» → остров становится тонкой полоской; наведи мышь → слова снова видны.
+7. PENDING (owner): включи песню с текстом, скажи «Aisana, покажи текст песни» → остров открывается со словами и не сворачивается; скажи «Aisana, убери» → остров становится тонкой полоской; наведи мышь → слова снова видны.
 8. PENDING (owner): подключи телефон (приложение 0.74.0) к ПК 0.75.0 и открой меню на телефоне → внизу видны обе версии, надписи «Обновите приложение телефона» нет.
 
 ## 0.76.0 (M44 и хвосты 0.75.0; черновик с APK; каждая проверка меньше минуты)
@@ -783,13 +783,13 @@ SUPERSEDED by 0.81.0
 
 Сделай → должно быть:
 1. PENDING (owner): подключи телефон со старым приложением (0.74 или 0.75) к ПК 0.76.0 → на телефоне надпись «Обновите приложение телефона»; обнови → на телефоне 0.76.0, надписи больше нет.
-2. PENDING (owner): в окне Decka открой кнопку в редакторе → под «Действие» есть «Ещё жесты»; выбери «Двойное нажатие» → «Калькулятор». На телефоне нажми кнопку дважды быстро → открывается Калькулятор; один раз → её обычное действие; в углу кнопки маленькая точка.
+2. PENDING (owner): в окне Aisana открой кнопку в редакторе → под «Действие» есть «Ещё жесты»; выбери «Двойное нажатие» → «Калькулятор». На телефоне нажми кнопку дважды быстро → открывается Калькулятор; один раз → её обычное действие; в углу кнопки маленькая точка.
 3. PENDING (owner): у той же кнопки выбери «Удержание» → «Блокнот». На телефоне держи кнопку полсекунды → телефон слегка вздрагивает, вокруг бежит круг, открывается Блокнот.
 4. PENDING (owner): на телефоне открой меню → «Батарея телефона» → видно совет включить защиту батареи для твоей марки телефона, без ссылок на чужие сайты.
-5. PENDING (owner): скажи «Декка, открой блокнот и сделай громче», потом «сделай из этого кнопку» → в острове вопрос «Добавить кнопку …?»; скажи «да» → на странице телефона новая кнопка; нажми её → открывается Блокнот и звук становится громче.
-6. PENDING (owner): скажи нарочно невнятно «Декка, откро спотифа» → Decka спрашивает «Открыть Spotify?»; скажи «да» → Spotify открывается. Ещё раз, но ответь «нет» → Decka просит сказать иначе.
-7. PENDING (owner): скажи «Декка, не включай ничего на ютубе» → ничего не открывается, Decka отвечает «Хорошо, не буду».
-8. PENDING (owner): включи музыку, скажи «Декка, который час», дослушай ответ и молчи → во время ожидания музыка не становится тише; скажи без «Декка» «следующий трек» → музыка тише, только пока ты говоришь, трек переключается.
+5. PENDING (owner): скажи «Aisana, открой блокнот и сделай громче», потом «сделай из этого кнопку» → в острове вопрос «Добавить кнопку …?»; скажи «да» → на странице телефона новая кнопка; нажми её → открывается Блокнот и звук становится громче.
+6. PENDING (owner): скажи нарочно невнятно «Aisana, откро спотифа» → Aisana спрашивает «Открыть Spotify?»; скажи «да» → Spotify открывается. Ещё раз, но ответь «нет» → Aisana просит сказать иначе.
+7. PENDING (owner): скажи «Aisana, не включай ничего на ютубе» → ничего не открывается, Aisana отвечает «Хорошо, не буду».
+8. PENDING (owner): включи музыку, скажи «Aisana, который час», дослушай ответ и молчи → во время ожидания музыка не становится тише; скажи без «Aisana» «следующий трек» → музыка тише, только пока ты говоришь, трек переключается.
 
 ## 0.77.0 (лицо «Кольцо» и тренировка голоса; черновик с APK; каждая проверка меньше минуты)
 
@@ -797,13 +797,13 @@ SUPERSEDED by 0.81.0
 
 Сделай → должно быть:
 1. PENDING (owner): подключи телефон с приложением 0.76.0 к ПК 0.77.0 → на телефоне надпись «Обновите приложение телефона»; обнови → на телефоне 0.77.0, надписи больше нет.
-2. PENDING (owner): посмотри на остров ПК, мини-панель и значок в трее, ничего не говоря → везде спокойное кольцо. Скажи «Декка, который час» → кольцо слушает (дышит под твой голос), потом думает, потом говорит ответ, в конце коротко радуется; значок в трее меняется вместе с ним.
+2. PENDING (owner): посмотри на остров ПК, мини-панель и значок в трее, ничего не говоря → везде спокойное кольцо. Скажи «Aisana, который час» → кольцо слушает (дышит под твой голос), потом думает, потом говорит ответ, в конце коротко радуется; значок в трее меняется вместе с ним.
 3. PENDING (owner): повтори то же, глядя на телефон (экран голоса) → лицо на телефоне делает то же, что на ПК, в то же время; под лицом подпись по-русски.
-4. PENDING (owner): на экране голоса телефона, пока Декка слушает, коснись лица → запись останавливается.
-5. PENDING (owner): скажи нарочно невнятно «Декка, откро спотифа» → лицо на ПК и телефоне меняется на «Переспрашиваю», виден вопрос «Открыть Spotify?». Выключи микрофон в Decka → лицо показывает «Микрофон выключен»; включи обратно.
+4. PENDING (owner): на экране голоса телефона, пока Aisana слушает, коснись лица → запись останавливается.
+5. PENDING (owner): скажи нарочно невнятно «Aisana, откро спотифа» → лицо на ПК и телефоне меняется на «Переспрашиваю», виден вопрос «Открыть Spotify?». Выключи микрофон в Aisana → лицо показывает «Микрофон выключен»; включи обратно.
 6. PENDING (owner): оставь телефон без касаний до заставки → во весь экран чёрный фон и спящее лицо, **без** надписи «Спит»; коснись → снова кнопки.
 7. PENDING (owner): в настройках телефона поставь ночь так, чтобы сейчас было ночное время → телефон гаснет до спящего лица; коснись → кнопки на 30 секунд. Верни время ночи обратно.
-8. PENDING (owner): в окне Decka «Голос» → «Научить Декку вашему голосу» → прочитай 3–4 фразы, нажми «Завершить» → видно «Декка учится вашему голосу…» с кольцом, потом итог «понимает N из M фраз (было K)» и что записи удалены.
+8. PENDING (owner): в окне Aisana «Голос» → «Научить Aisana вашему голосу» → прочитай 3–4 фразы, нажми «Завершить» → видно «Aisana учится вашему голосу…» с кольцом, потом итог «понимает N из M фраз (было K)» и что записи удалены.
 
 ## 0.78.0 (виджет «Помощник», выключатель, свечение лица, лицо на светлом фоне; черновик с APK; каждая проверка меньше минуты)
 
@@ -811,10 +811,10 @@ SUPERSEDED by 0.81.0
 
 Сделай → должно быть:
 1. PENDING (owner): подключи телефон с приложением 0.77.0 к ПК 0.78.0 → на телефоне надпись «Обновите приложение телефона»; обнови → на телефоне 0.78.0, надписи больше нет.
-2. PENDING (owner): в окне Decka открой редактор страницы, добавь из каталога виджет «Помощник» → он встаёт размером 3×2 (в книжной ориентации — 2×3). Попробуй добавить второй на ту же страницу → не даёт.
-3. PENDING (owner): коснись виджета на телефоне и скажи «Декка, который час» → лицо на виджете слушает, думает, отвечает, под ним видна фраза и ответ.
-4. PENDING (owner): скажи «Декка, выключи компьютер» → на виджете кнопки «Да» и «Нет»; нажми «Нет» → ничего не выключается.
-5. PENDING (owner): в настройках панели выключи «Голосовой помощник» → на телефоне нет кнопки голоса и виджета «Помощник»; дождись заставки → на ней нет лица. Остров на ПК и «Декка» голосом на ПК работают как раньше. Включи обратно → кнопка и виджет вернулись.
+2. PENDING (owner): в окне Aisana открой редактор страницы, добавь из каталога виджет «Помощник» → он встаёт размером 3×2 (в книжной ориентации — 2×3). Попробуй добавить второй на ту же страницу → не даёт.
+3. PENDING (owner): коснись виджета на телефоне и скажи «Aisana, который час» → лицо на виджете слушает, думает, отвечает, под ним видна фраза и ответ.
+4. PENDING (owner): скажи «Aisana, выключи компьютер» → на виджете кнопки «Да» и «Нет»; нажми «Нет» → ничего не выключается.
+5. PENDING (owner): в настройках панели выключи «Голосовой помощник» → на телефоне нет кнопки голоса и виджета «Помощник»; дождись заставки → на ней нет лица. Остров на ПК и «Aisana» голосом на ПК работают как раньше. Включи обратно → кнопка и виджет вернулись.
 6. PENDING (owner): в настройках «Свечение лица» выбери «Мягко», потом «Выкл.» → на превью и на экране голоса телефона свечение слабее, потом его нет, кольцо видно.
 7. PENDING (owner): включи светлую тему Windows → лицо на острове и в мини-панели тёмное, хорошо видно на светлом, без размытого свечения; верни тему.
 
@@ -871,7 +871,7 @@ SUPERSEDED by 0.81.0
 
 Первые четыре — голос Aisana (T68.2), следующие четыре — вопросы и опасные команды (M67).
 
-Черновик пересобран 2026-12-18 (T68.3). Два окна и два голоса давала тестовая копия DeckaTest, оставшаяся в автозагрузке: она остановлена и убрана оттуда. После установки нового черновика проверь ещё: скажи «Айсана» один раз → окно «Слушаю…» одно; задай вопрос → отвечает один голос.
+Черновик пересобран 2026-12-18 (T68.3). Два окна и два голоса давала тестовая копия AisanaTest, оставшаяся в автозагрузке: она остановлена и убрана оттуда. После установки нового черновика проверь ещё: скажи «Айсана» один раз → окно «Слушаю…» одно; задай вопрос → отвечает один голос.
 
 Сделай → должно быть:
 1. «Голос» → «Голос ответа» → у строки Aisana нажми «Скачать», дождись конца → вместо «Скачать» появились «Послушать» и «Удалить»; если раньше стояли голоса Piper — сверху вопрос «Новый голос Aisana», и ответы не меняются, пока не нажмёшь «Переключить».
@@ -882,6 +882,6 @@ SUPERSEDED by 0.81.0
 6. Скажи «Айсана, почему небо голубое?» → Aisana отвечает голосом, ни громкость, ни окна, ни программы не меняются.
 7. Поставь громкость 40, скажи «Айсана, не делай тише» → громкость осталась 40.
 8. Включи казахский в «Язык речи» и скажи казахскую команду, например «Айсана, дыбысты елу пайыз» → ответ звучит голосом Raya (не русским и не голосом Windows).
-## 0.93.1 — ответ не обрывается (черновик 2026-12-19) — PENDING
+## 0.93.1 — ответ не обрывается (черновик 2026-12-19) — PASSED
 1. Скажи «Айсана, который час?» → она отвечает время целиком, последнее слово не обрезано. Повтори по-английски: «Aisana, what time is it?» → ответ по-английски целиком.
 2. Задай длинный вопрос, например «Айсана, почему небо голубое?» → ответ звучит до конца, в журнале голоса `voice.log` нет строки «voice model: HTTP 400».

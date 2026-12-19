@@ -24,7 +24,7 @@
 ```
 shared/   типы TS, schemas/, fixtures/, validate.ts, pairUrl.ts
 client/   React+Vite: app/ net/ store/ screens/ deck/ display/ platform/ ; android/
-agent/    src/ (окно настроек)  core/ (crate decka-core + bin decka-headless)  src-tauri/ (crate decka-agent)
+agent/    src/ (окно настроек)  core/ (crate aisana-core + bin aisana-headless)  src-tauri/ (crate aisana-agent)
 tools/    ws-smoke.mjs, make-icon.ps1
 ```
 
@@ -44,11 +44,11 @@ tools/    ws-smoke.mjs, make-icon.ps1
 | Секции | `layout`, `sys`, `statuses`, `notifications` (≤ 20), `vars`; M11: `focus`, `media`; M12: `icons`; M15: `weather`, `obs` (необязательные); M16: `ai`; M17: `strip`, `battery`, `mail`. Переменные `audio.*`, `mic.*`, `media.*`, `obs.*`, `ai.*`, `battery.*`, `mail.*` — от сборщиков, зарезервированы |
 | Сетка | `layout.grid`: альбомная cols 3..8 × rows 2..5, по умолчанию 7×4; книжная (M14) cols 2..5 × rows 3..8 |
 | Версия | одна для агента, клиента и APK, источник — корневой `package.json`; `npm run version:bump` не запускать (релиз делает владелец) |
-| Каталог конфигурации | `%APPDATA%\Decka` или env `DECKA_CONFIG_DIR` |
+| Каталог конфигурации | `%APPDATA%\Aisana` или env `AISANA_CONFIG_DIR` |
 | Close-коды WS | 4401 unauthorized, 4403 revoked, 4426 version, 4429 rate, 1009 size, 1011 lagged |
 
 ## M21: голос (DATA_MODEL.md §12)
-Пакет ИИ по кнопке: `llama-server` (Vulkan) + `whisper-server` + модели Qwen3.5 и whisper, всё в `%LOCALAPPDATA%\Decka\ai\`, невидимые дочерние процессы на 127.0.0.1. Понимание: таблицы фраз `shared/voice/<lang>.json`, затем ИИ с JSON-схемой. Власть — только инструменты §12.5. Вход: `Ctrl+Alt+Space` на ПК, плавающая кнопка на телефоне (`voice_*` в канале v2).
+Пакет ИИ по кнопке: `llama-server` (Vulkan) + `whisper-server` + модели Qwen3.5 и whisper, всё в `%LOCALAPPDATA%\Aisana\ai\`, невидимые дочерние процессы на 127.0.0.1. Понимание: таблицы фраз `shared/voice/<lang>.json`, затем ИИ с JSON-схемой. Власть — только инструменты §12.5. Вход: `Ctrl+Alt+Space` на ПК, плавающая кнопка на телефоне (`voice_*` в канале v2).
 
 ## M18: защищённый канал (PROTOCOL.md §10)
 v2: `hello2` → `challenge` → `auth` → `auth_ok`, затем только бинарные кадры AES-256-GCM со счётчиком. v1 — только loopback. Ключи: `K_dev` = SHA-256(токен), `S_qr` из QR, `S_code` = PBKDF2(код). Политика сетей `local`/`private`/`public` — DATA_MODEL.md §11.2. Библиотеки: `ring` 0.17.14, `@noble/ciphers` и `@noble/hashes` 2.4.0.
@@ -78,8 +78,8 @@ v2: `hello2` → `challenge` → `auth` → `auth_ok`, затем только �
 
 ## Команды
 ```
-npm run typecheck          npm test                    cargo test -p decka-core
-npm run build -w client    npm run build:ui            cargo build -p decka-agent
+npm run typecheck          npm test                    cargo test -p aisana-core
+npm run build -w client    npm run build:ui            cargo build -p aisana-agent
 npm run tauri dev          npm run release:agent       npm run release:apk
 node tools/ws-smoke.mjs pair|state|press|watch|raw <host:port> ...
 ```

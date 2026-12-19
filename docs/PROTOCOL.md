@@ -1,4 +1,4 @@
-# PROTOCOL.md — протокол Decka v1
+# PROTOCOL.md — протокол Aisana v1
 
 Единственный источник правды по сообщениям. Типы из этого файла переносятся в `/shared/src/protocol.ts` дословно, схемы — в `/shared/schemas/protocol.schema.json` дословно, примеры — в `/shared/fixtures/` (по одному файлу на пример, имя указано над примером).
 
@@ -26,7 +26,7 @@
 ## 2. Версионирование
 
 - Клиент передаёт `v` в `pair` и `hello`. Сервер поддерживает ровно список `SUPPORTED = [1]`.
-- `v` не из списка → сервер шлёт `error` с `code: "PROTOCOL_VERSION"`, `fatal: true`, затем закрывает сокет кодом 4426. Клиент показывает экран «Обновите приложение Decka».
+- `v` не из списка → сервер шлёт `error` с `code: "PROTOCOL_VERSION"`, `fatal: true`, затем закрывает сокет кодом 4426. Клиент показывает экран «Обновите приложение Aisana».
 - Совместимые изменения (версию НЕ меняют): новое необязательное поле, новый тип сообщения сервера, новая секция состояния, новый `kind` виджета, новый `type` действия, новый код ошибки.
 - Обязанности клиента ради совместимости: игнорировать неизвестное `t`; игнорировать неизвестную секцию в `patch`; неизвестный `kind` элемента раскладки рисовать как пустую плитку с текстом `?`; неизвестный код ошибки показывать через `message`.
 - Обязанность сервера: неизвестные поля во входящих сообщениях игнорировать (не ошибка).
@@ -399,7 +399,7 @@ M30: кнопки с действиями `notes_record` (начать или о
 - `level` по умолчанию `"info"`. Строки длиннее лимитов (title 120, body 500, source 40, text 80, group 40, label 60) → 400 `BAD_MESSAGE` (не обрезаются; исключение — text/plain выше).
 - `POST /api/status`: upsert по `id`, `source` всегда `"push"`. Если элемента нет и `label` не передан → `label = id`. Если элемент есть и `label`/`group` не переданы → сохраняются прежние; `text` не передан → очищается. `ttlSec` (целое 1..86400): по истечении без нового upsert элемент получает `state: "unknown"` и `text: "stale"`. Элемент с `source: "check"` через API изменить нельзя → 400.
 - `PUT /api/vars/{name}`: строковое значение ≤ 200 символов.
-- M15: переменные сборщиков зарезервированы — имена с префиксами `audio.`, `mic.`, `media.`, `obs.` (M16: и `ai.`). `PUT`/`DELETE` для них → 400 `BAD_MESSAGE`, `message: "reserved variable"`. `toggleVar` с таким именем в `actions.json` — ошибка валидации `toggleVar: "<name>" is set by Decka itself — remove it`.
+- M15: переменные сборщиков зарезервированы — имена с префиксами `audio.`, `mic.`, `media.`, `obs.` (M16: и `ai.`). `PUT`/`DELETE` для них → 400 `BAD_MESSAGE`, `message: "reserved variable"`. `toggleVar` с таким именем в `actions.json` — ошибка валидации `toggleVar: "<name>" is set by Aisana itself — remove it`.
 - M16, эндпоинты Claude Code (подробно — DATA_MODEL.md §6.8): `POST /api/cc/statusline` (тело — JSON statusline Claude Code, ответ — `text/plain` строка статуса) и `POST /api/cc/permission` (тело — JSON хука `PermissionRequest`, ответ держится до решения, затем JSON решения или пустое тело 200). Только с адреса 127.0.0.1/::1 (иначе 404), только `Authorization: Bearer <ai.hookToken>` (apiToken не подходит, иначе 401). Тело до 1 МБ (не 16 КБ), `Content-Type` не проверяется. В общий лимит 60/мин не входят; свой лимит — 20 запросов в секунду.
 - Лимит: 60 запросов в минуту на IP-адрес отправителя суммарно по всем авторизованным эндпоинтам → 429.
 - Неверный/отсутствующий токен → 401; после 10 ответов 401 за минуту с одного IP → 429 на 60 с.
@@ -412,7 +412,7 @@ M30: кнопки с действиями `notes_record` (начать или о
 ```
 `fixtures/http-status-req.json`
 ```json
-{ "id": "claude-decka", "label": "Claude: Decka", "state": "running", "text": "editing files", "group": "ai", "ttlSec": 900 }
+{ "id": "claude-aisana", "label": "Claude: Aisana", "state": "running", "text": "editing files", "group": "ai", "ttlSec": 900 }
 ```
 `fixtures/http-var-req.json`
 ```json
@@ -555,11 +555,11 @@ curl.exe -s -X POST http://127.0.0.1:9247/api/notify -H "Authorization: Bearer $
 2. S→C `{ "t":"challenge", "sn":"<16 байт base64url>", "agent":{"name","version"} }`.
 3. Обе стороны: `ikm` = `K_dev` | `S_qr` | `S_code`; `okm` = HKDF-SHA256(соль = `cn ‖ sn`, ikm, info = `"decka v2 keys"`, 96 байт) → `k_auth` (0..32), `k_c2s` (32..64), `k_s2c` (64..96).
 4. C→S `{ "t":"auth", "mac": base64url(HMAC-SHA256(k_auth, "C" ‖ cn ‖ sn)) }`. Сервер сверяет за постоянное время. Не совпало → закрытие 4401. Попытка засчитывается: для `pair_*` — в лимит 5 попыток кода, для `device` — в счётчик ошибок IP.
-5. S→C `{ "t":"auth_ok", "mac": base64url(HMAC-SHA256(k_auth, "S" ‖ cn ‖ sn)) }`. Клиент сверяет. Не совпало → закрытие и экран `This is not your PC — the answer did not match. Pair again if you reinstalled Decka.`: подмена агента, S14 закрыт. Повторов на этот адрес нет до ручного `Retry`.
+5. S→C `{ "t":"auth_ok", "mac": base64url(HMAC-SHA256(k_auth, "S" ‖ cn ‖ sn)) }`. Клиент сверяет. Не совпало → закрытие и экран `This is not your PC — the answer did not match. Pair again if you reinstalled Aisana.`: подмена агента, S14 закрыт. Повторов на этот адрес нет до ручного `Retry`.
 6. Дальше **только бинарные кадры**: `counter` (8 байт, big-endian) ‖ AES-256-GCM(ключ направления, nonce = `00 00 00 00` ‖ counter, AAD = `"decka2"`, открытый текст = прежнее JSON-сообщение v1 в UTF-8). Счётчик в каждом направлении начинается с 0 и растёт на 1. Получатель требует ровно ожидаемое значение, иначе закрытие 4400 — так отсекаются повтор, перестановка и выпадение кадра. Ключи новые на каждое соединение (свежие `cn`/`sn`), поэтому nonce не повторяется.
 7. Внутри — прежние сообщения v1 без изменений: `welcome`, `patch`, `press`, `perm_answer`, `ping`/`pong`… Лимит 4096 байт — на открытый текст кадра клиента. Для `pair_*` сервер после `auth_ok` шлёт зашифрованный `paired{deviceId, token}`, соединение закрывается, клиент переподключается в режиме `device`.
 
-**Совместимость:** `PROTOCOL_VERSION = 2`. v1 (`hello`/`pair` открытым текстом) агент принимает только с loopback (USB через `adb reverse`, разработка, тесты); из сети — `error{code:"PROTOCOL_VERSION", supported:[2]}` и закрытие 4426. Старое приложение показывает `Update Decka on the phone`. Клиент v2 **никогда** не откатывается на v1, даже если сервер его предлагает.
+**Совместимость:** `PROTOCOL_VERSION = 2`. v1 (`hello`/`pair` открытым текстом) агент принимает только с loopback (USB через `adb reverse`, разработка, тесты); из сети — `error{code:"PROTOCOL_VERSION", supported:[2]}` и закрытие 4426. Старое приложение показывает `Update Aisana on the phone`. Клиент v2 **никогда** не откатывается на v1, даже если сервер его предлагает.
 
 **Ограничения:** рукопожатий — 10 в минуту на IP (в общественной сети — 5); 5 неудачных `auth` с IP → блок на 60 с.
 
@@ -652,8 +652,8 @@ export interface IpcCommands {
   cancel_pairing(): void;
   list_devices(): DeviceInfo[];
   revoke_device(args: { deviceId: Id }): void;
-  send_test_notification(): void;                              // title "Decka test", level "info", source "decka"
-  list_window_apps(): string[];                                // M11: имена exe (нижний регистр, без повторов, по алфавиту) процессов с видимыми окнами верхнего уровня, без decka-agent.exe
+  send_test_notification(): void;                              // title "Aisana test", level "info", source "decka"
+  list_window_apps(): string[];                                // M11: имена exe (нижний регистр, без повторов, по алфавиту) процессов с видимыми окнами верхнего уровня, без aisana-agent.exe
   get_templates(): PageTemplate[];                             // M11: DATA_MODEL.md §7
   add_template(args: { templateId: string }): SaveResult;      // M11: добавляет действия и страницу шаблона, сохраняет оба файла
   open_config_dir(): void;
@@ -675,7 +675,7 @@ export interface IpcCommands {
 }
 ```
 
-Событие Rust → окно: `decka://status-changed` (payload `AgentStatus`) — при подключении/отключении клиента, изменении USB-состояния, завершении сопряжения.
+Событие Rust → окно: `aisana://status-changed` (payload `AgentStatus`) — при подключении/отключении клиента, изменении USB-состояния, завершении сопряжения.
 
 ### IPC M32: слово-пробуждение (T32.1)
 
