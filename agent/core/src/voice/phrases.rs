@@ -114,7 +114,7 @@ pub fn dir(config_dir: &Path) -> PathBuf {
     if std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("voice");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("voice")
+    crate::migrate::data_dir("voice")
 }
 
 /// The name of a sound file: the time of the phrase without the characters Windows does not allow.

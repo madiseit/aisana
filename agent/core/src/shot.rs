@@ -23,7 +23,7 @@ pub struct Picture {
 pub type Area = (i32, i32, i32, i32);
 
 pub fn shots_dir() -> PathBuf {
-    std::env::temp_dir().join("Decka").join("shots")
+    std::env::temp_dir().join("Aisana").join("shots")
 }
 
 /// `2026-11-27_01-40-05.png`, with `-2`, `-3` when that second has a picture already.

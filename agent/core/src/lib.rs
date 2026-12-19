@@ -24,6 +24,7 @@ pub mod lyrics;
 pub mod island;
 pub mod lyrics_overlay;
 pub mod media_control;
+pub mod migrate;
 pub mod model;
 pub mod netpolicy;
 pub mod notes;

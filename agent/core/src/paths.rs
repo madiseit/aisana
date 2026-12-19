@@ -22,7 +22,8 @@ pub fn log_old_env(taken: &[String]) {
     }
 }
 
-/// Config directory: explicit override, then env AISANA_CONFIG_DIR, then `<platform config dir>/Aisana`.
+/// Config directory: explicit override, then env AISANA_CONFIG_DIR, then `<platform config dir>/Aisana`
+/// (the folder of the old name while the settings are still there, `migrate`).
 pub fn config_dir(override_dir: Option<PathBuf>) -> PathBuf {
     if let Some(dir) = override_dir {
         return dir;
@@ -32,7 +33,7 @@ pub fn config_dir(override_dir: Option<PathBuf>) -> PathBuf {
             return PathBuf::from(dir);
         }
     }
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka")
+    crate::migrate::config_dir_in(&dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")))
 }
 
 #[cfg(test)]

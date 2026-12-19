@@ -513,7 +513,7 @@ pub fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 pub fn default_root() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("ai")
+    crate::migrate::data_dir("ai")
 }
 
 // ---- Layers on the video card ------------------------------------------------------------------------------------

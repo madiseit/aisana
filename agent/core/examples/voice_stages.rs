@@ -378,7 +378,7 @@ fn main() {
 }
 
 fn dirs_config() -> PathBuf {
-    PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA")).join("Decka")
+    PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA")).join("Aisana")
 }
 
 fn tokio_sleep(runtime: &tokio::runtime::Runtime, seconds: u64) {

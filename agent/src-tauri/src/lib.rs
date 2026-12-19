@@ -57,7 +57,10 @@ pub fn run() {
     if let Some(vosk) = aisana_core::voice::vosk_engine::WorkerArgs::parse(&args) {
         std::process::exit(aisana_core::voice::vosk_engine::run_worker(&vosk));
     }
+    // T70.0b: the folders of the old name move here, before any data file is opened.
+    let moved = aisana_core::migrate::run(std::env::var_os("AISANA_CONFIG_DIR").map(Into::into));
     aisana_core::logging::init_file_logging(&aisana_core::paths::config_dir(None));
+    aisana_core::migrate::log(&moved);
     aisana_core::paths::log_old_env(&old_env);
 
     let mut builder = tauri::Builder::default();

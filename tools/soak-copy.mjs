@@ -68,7 +68,7 @@ const env = {
   AISANA_VOICE_WAV: resolve(wav),
   AISANA_TEST_PRESS: "1",
 };
-const logs = () => ["decka.log", "voice.log"].map((f) => (existsSync(join(config, "logs", f)) ? readFileSync(join(config, "logs", f), "utf8") : ""));
+const logs = () => ["aisana.log", "voice.log"].map((f) => (existsSync(join(config, "logs", f)) ? readFileSync(join(config, "logs", f), "utf8") : ""));
 const from = logs().map((t) => t.length);
 const fresh = () => logs().map((t, i) => t.slice(from[i]));
 

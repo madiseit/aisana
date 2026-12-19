@@ -3629,7 +3629,7 @@ fn lyrics_dir(config_dir: &std::path::Path, explicit: bool) -> PathBuf {
     if explicit || std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("lyrics");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("lyrics")
+    crate::migrate::data_dir("lyrics")
 }
 
 /// `%LOCALAPPDATA%\Aisana\updates`; a test copy (explicit or env configuration folder) keeps it inside its own folder.
@@ -3637,7 +3637,7 @@ fn updates_dir(config_dir: &std::path::Path, explicit: bool) -> PathBuf {
     if explicit || std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("updates");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("updates")
+    crate::migrate::data_dir("updates")
 }
 
 fn blank_status(config_dir: &std::path::Path) -> AgentStatus {

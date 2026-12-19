@@ -15,6 +15,12 @@
   ${EndIf}
 !macroend
 
+; T70.0b: the program file was `decka-agent.exe` up to 0.93.1. It may still run from this folder when the installer is
+; started by hand, and the template only looks for the new name.
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\decka-agent.exe" "${PRODUCTNAME}"
+!macroend
+
 ; T59.3a: shortcuts only on a first install. An update passes `/NS` (Aisana-Setup in update mode, and the built-in
 ; updater through `installerArgs`, which also passes `/UPDATE`): the template then neither creates nor restores the
 ; desktop and Start menu shortcuts, so one the user removed stays removed.
@@ -31,6 +37,13 @@
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --minimized'
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Decka"
   ${EndIf}
+  ; T70.0b: the autostart the user has now points at the new file, and the old one goes. The template moves the
+  ; shortcuts itself, and the firewall rule below is made anew for the new file.
+  ReadRegStr $R9 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  ${If} $R9 != ""
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --minimized'
+  ${EndIf}
+  Delete "$INSTDIR\decka-agent.exe"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decka"
   DeleteRegKey HKCU "${MANUKEY}\Decka"
   ; Only the old program: its folder also holds the data (ai, logs, lyrics, updates, voice-training, tools).

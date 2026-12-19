@@ -248,7 +248,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
 }
 
-/// When a log line was written, seconds since 1970: `decka.log` starts with `2026-11-30T00:04:39…Z`, `voice.log` with the
+/// When a log line was written, seconds since 1970: `aisana.log` starts with `2026-11-30T00:04:39…Z`, `voice.log` with the
 /// seconds. `None` for a line that continues another.
 fn line_time(line: &str) -> Option<u64> {
     let first = line.split([' ', '\t']).next()?;
@@ -382,7 +382,7 @@ pub fn build(agent: &Agent, request: &Request, at: &Local) -> Vec<(String, Vec<u
         ("system.json".to_string(), pretty(&system)),
         ("config.json".to_string(), pretty(&clean_config(&config))),
         ("voice-check.json".to_string(), pretty(&clean_check(&request.voice_check, &secrets, &names))),
-        ("decka.log".to_string(), log_tail(&[logs.join("decka.log.1"), logs.join("decka.log")], &secrets, &names, since).into_bytes()),
+        ("aisana.log".to_string(), log_tail(&[logs.join("aisana.log.1"), logs.join("aisana.log")], &secrets, &names, since).into_bytes()),
     ];
     if let Some(path) = &request.voice_log {
         files.push(("voice.log".to_string(), log_tail(std::slice::from_ref(path), &secrets, &names, since).into_bytes()));

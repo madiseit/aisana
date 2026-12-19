@@ -411,7 +411,7 @@ pub fn recordings_dir(config_dir: &Path) -> PathBuf {
     if std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("voice-training");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("voice-training")
+    crate::migrate::data_dir("voice-training")
 }
 
 /// The file of one phrase: `<dir>/<session>/<kind>-<id>.wav` (16 kHz mono).

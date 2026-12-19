@@ -17,6 +17,8 @@ const EXPECTED: &str = env!("AISANA_INSTALL_BYTES_BUILT");
 const TICK: Duration = Duration::from_millis(100);
 /// The program inside the folder of the installation (`${MAINBINARYNAME}`).
 pub const PROGRAM: &str = "aisana-agent.exe";
+/// The same program up to 0.93.1; an update may find it running.
+const OLD_PROGRAM: &str = "decka-agent.exe";
 
 pub fn log_path() -> PathBuf {
     std::env::temp_dir().join("aisana-setup.log")
@@ -103,12 +105,14 @@ fn run(lang: &str, mode: &str, progress: &mut dyn FnMut(u8)) -> Result<(), Strin
     let mut meter = Meter::new(expected, installed_bytes(&dir));
     log(&format!("install {VERSION} into {} (expected {expected} bytes)", dir.display()));
     // An update while Aisana runs: NSIS's own closing of it ends the silent installation with code 2.
-    let c = crate::sys::close_program(&dir.join(PROGRAM));
-    if c.closed > 0 {
-        log(&format!("closed {} running process(es) of Aisana", c.closed));
-    }
-    if !c.forced.is_empty() {
-        log(&format!("still running after {} ms, ended by force: {:?}", crate::logic::EXIT_WAIT_MS, c.forced));
+    for program in [PROGRAM, OLD_PROGRAM] {
+        let c = crate::sys::close_program(&dir.join(program));
+        if c.closed > 0 {
+            log(&format!("closed {} running process(es) of {program}", c.closed));
+        }
+        if !c.forced.is_empty() {
+            log(&format!("still running after {} ms, ended by force: {:?}", crate::logic::EXIT_WAIT_MS, c.forced));
+        }
     }
     let args = crate::logic::nsis_args(mode);
     let mut last = None;

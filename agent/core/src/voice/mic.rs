@@ -51,7 +51,7 @@ pub fn log_path() -> Option<std::path::PathBuf> {
         return Some(std::path::PathBuf::from(own).join("logs").join("voice.log"));
     }
     let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).or_else(dirs::data_local_dir)?;
-    Some(base.join("Decka").join("logs").join("voice.log"))
+    Some(crate::migrate::data_dir_in(&base, "logs").join("voice.log"))
 }
 
 /// Versions before 0.51.0 wrote the texts of results into `voice.log`: those lines are cut to their first words.

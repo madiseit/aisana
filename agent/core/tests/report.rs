@@ -40,7 +40,7 @@ async fn the_report_holds_no_token_password_or_blob() {
     std::fs::create_dir_all(&logs).unwrap();
     let leaky = format!("old line\nINFO leak {api_token} {} {}\nINFO who {MAIL_USER}\nINFO end of the log\n", blobs[0], blobs[1]);
     let many: String = (0..aisana_core::report::LOG_LINES + 200).map(|i| format!("INFO filler number {i}\n")).collect();
-    std::fs::write(logs.join("decka.log"), format!("{many}{leaky}")).unwrap();
+    std::fs::write(logs.join("aisana.log"), format!("{many}{leaky}")).unwrap();
     let voice_log = dir.path().join("voice.log");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "aisana-user".to_string());
@@ -61,7 +61,7 @@ async fn the_report_holds_no_token_password_or_blob() {
 
     let files = aisana_core::zipfile::read(&std::fs::read(&first).unwrap(), 10 << 20).unwrap();
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["system.json", "config.json", "voice-check.json", "decka.log", "voice.log"]);
+    assert_eq!(names, ["system.json", "config.json", "voice-check.json", "aisana.log", "voice.log"]);
     let text: String = files.iter().map(|(_, d)| String::from_utf8_lossy(d).to_string()).collect();
     for (what, secret) in [
         ("API token", api_token.as_str()),

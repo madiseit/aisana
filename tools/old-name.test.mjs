@@ -36,12 +36,12 @@ const TEXT = [
   /name=\\"Decka\\"|rule\|Decka|decka\.exe|\("Decka"\.into/g, // firewall rules of old installations
   /Decka-(?=[0-9"]|Setup)/g, // files of old releases
   /"decka-agent(\.exe)?"|\\\\decka-agent\.exe/g, // the program under its old file name is still recognised
-  // Until T70.0b: the places on the disk of the user.
-  /join\("Decka"\)|decka\.log/g,
 ];
 
 /** Allowed in one file only. */
 const ONLY = {
+  // The move of the folders of the old name, and its tests.
+  "agent/core/src/migrate.rs": [/const OLD: &str = "Decka";|Decka[/\\]|join\("Decka\b|"Decka\/|decka\.log/g],
   "agent/core/src/backup.rs": [/\bdecka(?=: )|manifest\.decka/g],
   "agent/core/tests/backup.rs": [/"decka":/g], // the field of the manifest
 };
