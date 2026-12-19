@@ -22,6 +22,7 @@ use super::pipeline::{follow_up_after, key, msg, BoxFut, Driver, Ear, Event, Pha
 use super::face::{self, Face, FaceInfo};
 use super::training::{self, TrainEvent, TrainPhrase, TrainResult, TrainStatus};
 use super::winops;
+use super::said::{said, Said};
 use super::tools::{ActionRef, AppRef, ButtonRef, Context, MicOp, PageRef, RawCall, ToolCall, VolumeOp};
 use crate::actions::ActionRunner;
 use crate::agent::Agent;
@@ -2921,6 +2922,8 @@ impl Ports for Inner {
         let heavy = self.heavy.clone();
         let focus_timer = self.focus_timer.clone();
         let driver = self.driver().clone();
+        // T70.9: the answers without a key are written here, in the language of the phrase.
+        let speech = self.speech_language();
         // T62.5: only the insertion of a dictation reports the missed translation.
         let missed = matches!(call, ToolCall::TypeText { .. } | ToolCall::PasteText { .. }) && self.translate_missed.swap(false, Ordering::SeqCst);
         // M63: what is said while recording is part of it (a button that runs is noted where it runs).
@@ -2933,6 +2936,7 @@ impl Ports for Inner {
             if sup.commands_only() && needs_model(&call) {
                 return Err(super::pipeline::msg::SMART_ONLY.to_string());
             }
+            let reply = answer_language(driver.state().heard.as_deref(), &speech, &lang).to_string();
             // T29.P: while the model loads, the PC is busy and a window is read only in part ("did not find it"): the
             // search on the screen waits for the model, and the island says so.
             if matches!(call, ToolCall::FindOnScreen { .. } | ToolCall::UiAct { .. }) && !sup.is_up(Server::Llm) && sup.can_start(Server::Llm) {
@@ -3051,7 +3055,8 @@ impl Ports for Inner {
                         }
                         // T27.10 (modes) is run by the application: it knows the windows.
                         ToolCall::ModeRun { name } => {
-                            let done = super::modes::run(&slow_dir, &name)?;
+                            let (mode, started) = super::modes::run(&slow_dir, &name)?;
+                            let done = said(&reply, Said::Mode(&mode, started));
                             // T30.4: a mode with focus minutes starts the focus timer; its end is a note on the island and
                             // a notification (a toast on the phone).
                             let Some(minutes) = super::modes::focus_of(&super::modes::load(&slow_dir), &name) else { return Ok(done) };
@@ -3064,9 +3069,9 @@ impl Ports for Inner {
                                     agent.push_notification(crate::proto::NotifyReq { title, body: None, level: Some(crate::model::NotifLevel::Info), source: Some("focus".into()) });
                                 }
                             });
-                            Ok(format!("{done}. Focus: {minutes} min"))
+                            Ok(said(&reply, Said::Focus(&done, u32::from(minutes))))
                         }
-                        ToolCall::ModeSave { name } => super::modes::save(&slow_dir, &name),
+                        ToolCall::ModeSave { name } => super::modes::save(&slow_dir, &name).map(|_| said(&reply, Said::LayoutSaved(name.trim()))),
                         _ => unreachable!(),
                     };
                 }
@@ -3150,7 +3155,7 @@ impl Ports for Inner {
                 }
                 ToolCall::LyricsWindow { show } => {
                     agent.show_lyrics(*show)?;
-                    return Ok(if *show { "Lyrics shown".into() } else { "Lyrics hidden".into() });
+                    return Ok(said(&reply, Said::Lyrics(*show)));
                 }
                 ToolCall::TypeText { text } => {
                     *dictate.lock().unwrap() = None;
@@ -3162,10 +3167,10 @@ impl Ports for Inner {
                 }
                 ToolCall::MemoryAdd { text } => {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-                    return agent.memory().add(text, now).map(|f| format!("Remembered: {}", f.text));
+                    return agent.memory().add(text, now).map(|f| said(&reply, Said::Remembered(&f.text)));
                 }
                 ToolCall::MemoryRemove { text } => {
-                    return agent.memory().remove_matching(text).map(|f| format!("Forgot: {}", f.text));
+                    return agent.memory().remove_matching(text).map(|f| said(&reply, Said::Forgot(&f.text)));
                 }
                 ToolCall::DayBrief => {
                     return day_brief(&agent, &sup, lang).await;
@@ -3173,7 +3178,7 @@ impl Ports for Inner {
                 ToolCall::Remind { text, when, repeat } => {
                     let now = crate::assistant::Local::now();
                     let r = agent.assistant().add_reminder_repeat(text, when, *repeat, &now)?;
-                    return Ok(format!("Reminder set: {}", crate::assistant::reminders_text(&[r], &now)));
+                    return Ok(said(&reply, Said::Reminder(&crate::assistant::reminders_text(&[r], &now))));
                 }
                 ToolCall::RemindersShow => {
                     let now = crate::assistant::Local::now();
@@ -3267,7 +3272,7 @@ impl Ports for Inner {
                 }
                 ToolCall::Dictate => {
                     *dictate.lock().unwrap() = Some(Instant::now() + DICTATE_WINDOW);
-                    return Ok("Say the text to type".into());
+                    return Ok(said(&reply, Said::SayText));
                 }
                 ToolCall::Timer { minutes, label } => {
                     let Some(id) = timers.add(*minutes, winops::MAX_TIMERS, Instant::now()) else {
@@ -3332,11 +3337,14 @@ impl Ports for Inner {
                     agent.store().update_vars(|vars| {
                         vars.insert("voice.goto".to_string(), VarValue::Str(value));
                     });
-                    return Ok(format!("Page {name}"));
+                    return Ok(said(&reply, Said::Page(name)));
                 }
                 _ => {}
             }
-            let (action, text) = tool_action(&call)?;
+            let (action, mut text) = tool_action(&call)?;
+            if let ToolCall::OpenApp { name, .. } = &call {
+                text = said(&reply, Said::Opened(name));
+            }
             let runner = agent.runner().clone();
             // 0.81.0: "open <program>" of one that is open shows it; it is started only when there is nothing to show.
             let open_already = match &call {
@@ -3953,6 +3961,26 @@ mod tests {
             assert_eq!(serde_json::to_value(phone_info(&heard, lang)).unwrap()["lang"], lang);
             // A message nobody asked for keeps the language of the screen.
             assert!(serde_json::to_value(phone_info(&info("done", None), lang)).unwrap().get("lang").is_none());
+        }
+    }
+
+    /// T70.9: the fast path of "open …" and of the other frequent answers: what the pill shows is what the voice reads,
+    /// in the language of the phrase, for a request of the PC and of a phone.
+    #[test]
+    fn a_written_answer_keeps_the_language_of_the_phrase() {
+        for (lang, expected) in [("ru", "Открыла Яндекс Музыку"), ("kk", "Яндекс Музыка ашылды"), ("en", "Opened Яндекс Музыка")] {
+            let heard = Some("x".to_string());
+            let reply = answer_language(heard.as_deref(), lang, "en");
+            for what in [Said::Opened("Яндекс Музыка"), Said::Page("Игры"), Said::Lyrics(true), Said::SayText] {
+                let text = said(reply, what);
+                let done = State { phase: Phase::Done(text.clone()), heard: heard.clone(), ..state(Phase::Idle, Source::Pc) };
+                assert_eq!(speech_for(&done, &mut None, true, &text, lang, "en"), Some(Speech { text: text.clone(), lang: lang.into() }));
+                let phone = VoiceInfo { heard: heard.clone(), reply: Some(text.clone()), ..info("done", Some(Source::Phone)) };
+                let sent = serde_json::to_value(phone_info(&phone, lang)).unwrap();
+                assert_eq!((sent["reply"].as_str(), sent["lang"].as_str()), (Some(text.as_str()), Some(lang)));
+                assert!(sent.get("replyKey").is_none(), "no key: an older APK shows the text as it is");
+            }
+            assert_eq!(said(reply, Said::Opened("Яндекс Музыка")), expected);
         }
     }
 

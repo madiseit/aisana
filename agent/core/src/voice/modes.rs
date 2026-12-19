@@ -207,7 +207,7 @@ pub fn save_with(dir: &Path, name: &str, apps: Vec<ModeApp>) -> Result<String, S
 pub const NO_MODE: &str = "No mode called ";
 
 /// Opens what is missing and puts the windows in place.
-pub fn run(dir: &Path, name: &str) -> Result<String, String> {
+pub fn run(dir: &Path, name: &str) -> Result<(String, usize), String> {
     let modes = load(dir);
     let mode = find(&modes, name).ok_or_else(|| format!("{NO_MODE}{name}"))?.clone();
     let steps = plan(&mode, &running_programs());
@@ -232,7 +232,7 @@ pub fn run(dir: &Path, name: &str) -> Result<String, String> {
             place(&a.exe, r);
         }
     }
-    Ok(format!("Mode {}: {} program(s) started", mode.name, launched))
+    Ok((mode.name, launched))
 }
 
 #[cfg(windows)]
