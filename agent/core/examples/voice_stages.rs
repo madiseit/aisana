@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use aisana_core::ai::download::{parse_manifest, Downloader};
 use aisana_core::ai::service::{default_root, DetectProbe, NoLayerMemory, VoiceDeps, VoiceService};
-use aisana_core::voice::host::{build_context, is_command, pick_language, read_wake_stream, table_text};
+use aisana_core::voice::host::{build_context, is_command, pick_language, read_wake_stream, table_text, translit};
 use aisana_core::voice::wake::{self, Gate, Gated, Keyword, PreRoll, Sensitivity};
 use aisana_core::voice::wake_engine::Spotter;
 use aisana_core::voice::wake_host::Woken;
@@ -142,11 +142,13 @@ impl Ports for Bench {
             let words = tables.iter().skip(1).fold(tables[0].1.stt_prompt(), |w, t| joined_prompt(&w, &t.1.stt_prompt()));
             let command = |text: &str, language: &str| {
                 let heard = without_name(wake, collapse_command(text), &tables);
+                let (heard, language) = translit(&heard, &tables).unwrap_or_else(|| (heard, language.to_string()));
                 tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| is_command(&t.1, &c.1, &heard))
             };
             let said = sup.transcribe_command_among(&pcm, &langs[0], &langs[1..], Some(&words), &command).await?;
             let heard = without_name(wake, collapse_command(&said.text), &tables);
-            let spoken = pick_language(&heard, &said.language, &langs, |l| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone()));
+            let (heard, found) = translit(&heard, &tables).unwrap_or((heard, said.language));
+            let spoken = pick_language(&heard, &found, &langs, |l| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone()));
             *chosen.lock().unwrap() = spoken;
             let mut m = marks.lock().unwrap();
             m.recognized = Some(Instant::now());
@@ -166,8 +168,19 @@ impl Ports for Bench {
             let langs: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
             let Some((text, language)) = sup.hear_first(&pcm, &langs[0], &langs[1..]).await else { return false };
             let heard = without_name(wake, collapse_command(&text), &tables);
+            let (heard, language) = translit(&heard, &tables).unwrap_or((heard, language));
             eprintln!("probe: '{heard}' ({language})");
-            tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&heard, &t.1, &c.1))
+            let ends = |heard: &str, language: &str| tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(heard, &t.1, &c.1));
+            let mut whole = ends(&heard, &language);
+            if !whole && wake && sup.second_is_up() && langs.len() > 1 {
+                let strip = |text: &str| without_name(true, collapse_command(text), &tables);
+                let command = |text: &str, language: &str| ends(&strip(text), language);
+                if let Ok(said) = sup.transcribe_command_among(&pcm, &langs[0], &langs[1..], None, &command).await {
+                    eprintln!("probe, all languages: '{}' ({})", said.text, said.language);
+                    whole = command(&said.text, &said.language);
+                }
+            }
+            whole
         })
     }
 
@@ -184,17 +197,18 @@ impl Ports for Bench {
             let read = |heard: &str, language: &str| -> Option<bool> {
                 let command = match namecheck::strip(heard, &forms) {
                     Some(command) => command,
-                    None if heard.split_whitespace().count() > 1 => return Some(false),
-                    None => return None,
+                    None if heard.split_whitespace().count() < 2 => return None,
+                    None => heard.to_string(),
                 };
                 if command.is_empty() {
                     return None;
                 }
+                let (command, language) = translit(&command, &tables).unwrap_or_else(|| (command, language.to_string()));
                 Some(tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&command, &t.1, &c.1)))
             };
             let found = read(&heard, &language);
             eprintln!("after name: {found:?} again={again}");
-            if again && found != Some(true) && langs.len() > 1 {
+            if (again || sup.second_is_up()) && found != Some(true) && langs.len() > 1 {
                 let command = |text: &str, language: &str| read(&collapse_command(text), language) == Some(true);
                 if let Ok(said) = sup.transcribe_command_among(&pcm, &langs[0], &langs[1..], None, &command).await {
                     eprintln!("all languages: '{}' ({})", said.text, said.language);
@@ -255,6 +269,8 @@ impl Ports for Bench {
             let sup = self.service.supervisor().clone();
             let handle = tokio::runtime::Handle::current();
             std::thread::spawn(move || wake_capture(&library, &model, &path, driver, marks, &alive, move || {
+                let _runtime = handle.enter();
+                sup.preload_second(&["ru".to_string(), "en".to_string()]);
                 handle.spawn(async move { sup.ensure_stt().await });
             }));
             return;

@@ -151,7 +151,7 @@ impl Keyword {
     /// T35.2: how a text contains what the spotter takes for this word, in lower case.
     pub fn written(self) -> &'static [&'static str] {
         match self {
-            Keyword::Name => &["aisana", "isana", "асана", "айсана", "айсаны", "айсане", "айсану", "айсаной", "ай сана", "アイサナ", "艾萨娜", "آيسانا", "आइसाना"],
+            Keyword::Name => &["aisana", "isana", "asana", "асана", "айсана", "айсаны", "айсане", "айсану", "айсаной", "ай сана", "アイサナ", "艾萨娜", "آيسانا", "आइसाना"],
             Keyword::Stop => &["стоп", "stop"],
             Keyword::Enough => &["хватит"],
         }

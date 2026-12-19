@@ -6,7 +6,7 @@
     "pause": ["пос"],
     "next track": ["некст трек"],
     "previous track": ["привиэс трек", "превиус трек"],
-    "volume up": ["волюм ап", "воллим ап", "волим ап"],
+    "volume up": ["волм ап", "волюм ап", "воллим ап", "волим ап"],
     "volume down": ["волюм даун", "волим даун"],
     "turn the volume up": ["турн зе волм ап", "тернэ волим ап"],
     "quieter": ["квайте", "квайтер"],
@@ -21,7 +21,7 @@
     "show the desktop": ["шоу де деск топ", "шоу зе деск топ"],
     "take a screenshot": ["тэк э скриншот", "текк э скриншот"]
   },
-  "wakeForms": ["aisana","isana","i saw the","eizana","alzani","айсана","асана","айсаны","айсане","айсану","айсаной","ай сана"],
+  "wakeForms": ["aisana","isana","asana","i saw the","eizana","alzani","айсана","асана","айсаны","айсане","айсану","айсаной","ай сана"],
   "then_words": ["and then","and after that","after that","then","and also","and"],
   "fold_words": ["hide","hide it","hide that","hide this","collapse","collapse it","minimize","minimise","put it away","remove","remove it","remove that","dismiss"],
   "show_save": ["remember as {name}","save this as {name}","remember it as {name}"],

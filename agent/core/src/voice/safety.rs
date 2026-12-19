@@ -257,6 +257,13 @@ pub fn unworded(call: &ToolCall, phrase: &str) -> bool {
 pub fn ends_early(heard: &str, table: &Table, ctx: &Context) -> bool {
     use super::matcher::Match;
     use super::tools::{validate, RawCall, Resolved};
+    // T70.12: in English the time or the date asked as the table writes it is whole, also with the "?" the recognition puts: the
+    // answer cannot be of harm, and the question would else wait the full silence. In Russian "сколько времени" goes on.
+    let asked = heard.trim_end_matches(['?', '.', '!', ' ']);
+    let told = |i: &super::matcher::Intent| i.tool == "status" && matches!(i.args.get("topic").and_then(|t| t.as_str()), Some("time" | "date"));
+    if table.lang() == "en" && table.is_written_bare(asked) && matches!(table.matches(asked), Match::Hit(i) if told(&i)) {
+        return true;
+    }
     if table.negated(heard, &[]) || data().question_marks.iter().any(|m| heard.contains(m.as_str())) {
         return false;
     }

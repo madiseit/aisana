@@ -2828,7 +2828,10 @@ impl Ports for Inner {
             let mut whole = ends(&heard, &language);
             // T70.12: after the name the other languages are heard at once, when their recognition is in the memory.
             if !whole && named.is_some() && !others.is_empty() && sup.second_is_up() {
-                let strip = |text: &str| super::namecheck::strip(&super::transcript::collapse_command(text), &forms);
+                let strip = |text: &str| {
+                    let text = super::transcript::collapse_command(text);
+                    super::namecheck::strip(&text, &forms).or_else(|| (named == Some(false)).then_some(text))
+                };
                 let command = |text: &str, language: &str| strip(text).is_some_and(|c| ends(&c, language));
                 if let Ok(said) = sup.transcribe_command_among(&pcm, &main, &others, None, &command).await {
                     if let Some(command) = strip(&said.text).filter(|c| ends(c, &said.language)) {
@@ -2850,6 +2853,7 @@ impl Ports for Inner {
         let (actions, layout, installed) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone());
         let forms: Vec<String> = tables.iter().flat_map(|t| t.1.wake_forms()).cloned().collect();
         let (fired, id) = (self.fired.clone(), self.driver().state().id);
+        let strict = self.service.settings().name_check;
         Box::pin(async move {
             if !sup.is_up(Server::Stt) && sup.can_start(Server::Stt) {
                 let _ = sup.ensure_stt().await;
@@ -2858,10 +2862,13 @@ impl Ports for Inner {
             let heard = super::transcript::collapse_command(&text);
             let read = |heard: &str, language: &str| -> Option<bool> {
                 // A name that was heard as something else: two words or more still hold a command.
+                // T70.12: the second recognition leaves the name out or bends it ("What time is it?"): a whole command
+                // counts without it, as the finished phrase does when the name is not asked for.
                 let command = match super::namecheck::strip(heard, &forms) {
                     Some(command) => command,
-                    None if heard.split_whitespace().count() > 1 => return Some(false),
-                    None => return None,
+                    None if heard.split_whitespace().count() < 2 => return None,
+                    None if strict => return Some(false),
+                    None => heard.to_string(),
                 };
                 if command.is_empty() {
                     return None;

@@ -696,7 +696,8 @@ impl Table {
 
     /// T70.12: the command of this table that `heard` is, written in another alphabet ("тайм из ит").
     pub fn translit(&self, heard: &str) -> Option<&str> {
-        let heard = normalize(heard);
+        // The recognition splits the words as it likes ("плэймьюзик", "вол юм ап").
+        let heard = normalize(heard).replace(' ', "");
         self.translit.iter().find(|t| t.0 == heard).map(|t| t.1.as_str())
     }
 
@@ -777,7 +778,7 @@ impl Table {
             cues,
             lang: raw.lang,
             wake_forms: raw.wake_forms,
-            translit: raw.translit.iter().flat_map(|(said, ways)| ways.iter().map(move |w| (normalize(w), said.clone()))).collect(),
+            translit: raw.translit.iter().flat_map(|(said, ways)| ways.iter().map(move |w| (normalize(w).replace(' ', ""), said.clone()))).collect(),
             yes: words(raw.yes),
             no: words(raw.no),
             intents,

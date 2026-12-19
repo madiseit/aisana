@@ -1628,7 +1628,9 @@ impl Driver {
                         Some(_) | None => verdict,
                     };
                 }
-                _ if sh.early.probing => return if verdict == Verdict::NoSpeech { Verdict::Continue } else { verdict },
+                // T70.12: nothing ends the recording while it is being looked at: a command said with the name is not yet
+                // known, and the end of the sound would pass for silence ("not heard").
+                _ if sh.early.probing => return Verdict::Continue,
                 _ if decision.quiet_ms < PROBE_SILENCE_MS => return verdict,
                 _ => {}
             }
@@ -1946,6 +1948,15 @@ mod tests {
         }
         assert_eq!(host::translit("включи музыку", &tables), None);
         assert_eq!(host::translit("тайм из ит", &tables[..1]), None, "English is no language of speech here");
+    }
+
+    /// T70.12: "what time is it" ends the phrase as soon as "который час" does; more words after it are waited for.
+    #[test]
+    fn a_written_question_about_the_time_ends_the_phrase_early() {
+        let table = Table::parse(super::super::host::table_text("en")).unwrap();
+        let ends = |heard: &str| super::super::safety::ends_early(heard, &table, &pc("en"));
+        assert!(ends("what time is it") && ends("What time is it?"));
+        assert!(!ends("what time is it in london") && !ends("why is it so loud?"));
     }
 
     /// T70.11: "I saw the" is how the name is heard in English; said in ordinary speech it runs nothing.
