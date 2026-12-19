@@ -84,6 +84,12 @@ pub fn get_update_status(app: AppHandle) -> Result<aisana_core::updates::UpdateS
 }
 
 /// `Check now`: asks GitHub at once and returns the answer.
+/// T70.6a: the QR code of the phone app, for the pairing screen. The window passes nothing.
+#[tauri::command]
+pub async fn apk_qr(app: AppHandle) -> Result<aisana_core::updates::ApkQr, String> {
+    Ok(agent(&app)?.apk_qr().await)
+}
+
 #[tauri::command]
 pub async fn check_updates(app: AppHandle) -> Result<aisana_core::updates::UpdateStatus, String> {
     Ok(agent(&app)?.check_updates().await)

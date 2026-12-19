@@ -25,6 +25,12 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // T70.6a: the phone app as a QR code, asked for only while there is no phone yet.
+  const [apk, setApk] = useState<{ svg: string; url: string } | null>(null);
+  const newcomer = devices.length === 0;
+  useEffect(() => {
+    if (newcomer) call("apk_qr").then((r) => setApk(r ?? null)).catch(() => {});
+  }, [newcomer]);
   // Devices known when the code was issued; a new id means the pairing succeeded.
   const knownIds = useRef<Set<string>>(new Set());
   const active = useRef(Boolean(info));
@@ -118,6 +124,12 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
             {t("m37.open_download_page")}
           </button>
         </p>
+      )}
+      {newcomer && !info && apk?.svg && (
+        <div className="pair-apk">
+          <div className="qr qr-apk" dangerouslySetInnerHTML={{ __html: apk.svg }} />
+          <div className="pair-url">{apk.url}</div>
+        </div>
       )}
 
       <section className="card">

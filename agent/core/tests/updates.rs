@@ -117,6 +117,26 @@ async fn the_same_or_an_older_release_offers_nothing() {
     assert!(!status.failed);
 }
 
+/// T70.6a: the newest release with a phone app gives the QR code; without a network there is none.
+#[tokio::test]
+async fn the_apk_qr_comes_from_the_newest_release_that_has_the_phone_app() {
+    static LIST: &str = r#"[
+        { "draft": true, "assets": [{ "name": "Aisana-9.9.0.apk", "browser_download_url": "https://github.com/madiseit/aisana/releases/download/v9.9.0/Aisana-9.9.0.apk" }] },
+        { "draft": false, "assets": [{ "name": "Aisana-Setup-0.3.0.exe", "browser_download_url": "https://github.com/madiseit/aisana/releases/download/v0.3.0/Aisana-Setup-0.3.0.exe" }] },
+        { "assets": [{ "name": "Aisana-0.2.0.apk", "browser_download_url": "https://evil.example/Aisana-0.2.0.apk" }] },
+        { "assets": [{ "name": "Aisana-0.1.0.apk", "browser_download_url": "https://github.com/madiseit/aisana/releases/download/v0.1.0/Aisana-0.1.0.apk" }] }
+    ]"#;
+    let dir = tempfile::tempdir().unwrap();
+    let agent = start(dir.path()).await;
+    let (url, _) = fake_github(200, LIST).await;
+    let found = agent.apk_qr_at(&url).await;
+    assert_eq!(found.url, "https://github.com/madiseit/aisana/releases/download/v0.1.0/Aisana-0.1.0.apk");
+    assert!(found.svg.contains("<svg"));
+
+    let nowhere = agent.apk_qr_at("http://127.0.0.1:1/").await;
+    assert_eq!((nowhere.svg.as_str(), nowhere.url.as_str()), ("", ""));
+}
+
 #[tokio::test]
 async fn only_release_pages_of_the_project_can_be_opened() {
     let dir = tempfile::tempdir().unwrap();

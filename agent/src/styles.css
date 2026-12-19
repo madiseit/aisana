@@ -1727,6 +1727,9 @@ select.settings-select option,
 /* The tips of the editor wait until the first-run guide is gone: they covered its buttons. */
 body:has(.wizard) .editor-tip { display: none; }
 .pair-get-app { margin: 0; }
+.pair-apk { display: flex; gap: 16px; align-items: center; }
+.pair-apk .qr-apk { width: 132px; padding: 8px; }
+.pair-apk .qr-apk svg { width: 132px; height: 132px; }
 .report-preview { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 14px; }
 .report-preview p { margin: 0; }
 .report-preview summary { cursor: pointer; font-weight: 600; }

@@ -7,6 +7,10 @@ use serde::Serialize;
 
 /// Where the latest release is asked for (built into the code).
 pub const LATEST_URL: &str = "https://api.github.com/repos/madiseit/aisana/releases/latest";
+/// T70.6a: the releases, newest first, to find the last one that carries the phone app (rule T38.3b).
+pub const RELEASES_LIST_URL: &str = "https://api.github.com/repos/madiseit/aisana/releases?per_page=30";
+/// The only place an APK address may point to.
+const APK_PREFIX: &str = "https://github.com/madiseit/aisana/releases/download/";
 /// An `html_url` is accepted only when it starts with this.
 pub const RELEASES_PREFIX: &str = "https://github.com/madiseit/aisana/releases/";
 /// The address before the move: releases published earlier still name it.
@@ -101,6 +105,26 @@ pub fn parse_release(body: &str) -> Option<Release> {
 pub fn newer_release(body: &str, current: &str) -> Result<Option<UpdateInfo>, ()> {
     let release = parse_release(body).ok_or(())?;
     Ok(is_newer(&release.version, current).then_some(UpdateInfo { version: release.version, url: release.url, published_at: release.published_at }))
+}
+
+/// The address and QR code of the phone app, for the window of the PC; both empty when there is none to show.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ApkQr {
+    pub svg: String,
+    pub url: String,
+}
+
+/// The address of `Aisana-*.apk` in the newest release of the list that has one; drafts and pre-releases are skipped.
+pub fn latest_apk(body: &str) -> Option<String> {
+    let list: serde_json::Value = serde_json::from_str(body).ok()?;
+    let flag = |v: &serde_json::Value, name: &str| v.get(name).and_then(|f| f.as_bool()) == Some(true);
+    list.as_array()?.iter().filter(|r| !flag(r, "draft") && !flag(r, "prerelease")).find_map(|r| {
+        r.get("assets")?.as_array()?.iter().find_map(|a| {
+            let name = a.get("name")?.as_str()?;
+            let url = a.get("browser_download_url")?.as_str()?;
+            (name.starts_with("Aisana-") && name.ends_with(".apk") && url.starts_with(APK_PREFIX) && url.len() <= 300).then(|| url.to_string())
+        })
+    })
 }
 
 /// Asks `url` (normally `LATEST_URL`) and returns the body; any error -> `Err`. A `User-Agent` is required by the GitHub API.

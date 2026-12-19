@@ -2638,6 +2638,20 @@ impl Agent {
         self.inner.apk_gate.lock().unwrap().release(device_id, conn);
     }
 
+    /// T70.6a: the phone app of the last release that has one, as a QR code; empty without a network.
+    pub async fn apk_qr(&self) -> crate::updates::ApkQr {
+        self.apk_qr_at(crate::updates::RELEASES_LIST_URL).await
+    }
+
+    /// `apk_qr` against another address (the tests use a local server).
+    pub async fn apk_qr_at(&self, url: &str) -> crate::updates::ApkQr {
+        let body = crate::updates::fetch_latest(url).await.unwrap_or_default();
+        match crate::updates::latest_apk(&body) {
+            Some(url) => crate::updates::ApkQr { svg: crate::qr::qr_svg(&url), url },
+            None => Default::default(),
+        }
+    }
+
     /// `check_updates` against another address (the tests use a local server).
     pub async fn check_updates_at(&self, url: &str) -> crate::updates::UpdateStatus {
         let result = match crate::updates::fetch_latest(url).await {

@@ -408,6 +408,7 @@ export interface IpcCommands {
   cc_uninstall(): CcStatus;                                    // M16
   get_status(): AgentStatus;
   get_update_status(): UpdateStatus;                           // M14: the answer of the last check (ARCHITECTURE.md 8a)
+  apk_qr(): { svg: string; url: string };                      // T70.6a: the phone app as a QR code; both empty without a network
   check_updates(): UpdateStatus;                               // M14: `Check now`: asks GitHub at once
   open_release(args: { url: string }): void;                   // M14: `Download`; only release pages of the project are opened
   get_config(): ConfigFile;

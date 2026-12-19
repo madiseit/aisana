@@ -114,6 +114,7 @@ pub fn run() {
             commands::send_test_notification,
             commands::get_update_status,
             commands::check_updates,
+            commands::apk_qr,
             commands::open_release,
             commands::search_place,
             commands::obs_status,
