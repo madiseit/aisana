@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { NotifLevel } from "@decka/shared";
+import type { NotifLevel } from "@aisana/shared";
 import { openNotification } from "../app/controller";
 import { dismissToast, expireToasts, useAppState } from "../store/store";
-import { LEVEL_COLOR } from "@decka/ui";
+import { LEVEL_COLOR } from "@aisana/ui";
 import PhIcon, { type PhIconName } from "../ui/PhIcon";
 
 const LEVEL_ICON: Record<NotifLevel, PhIconName> = {

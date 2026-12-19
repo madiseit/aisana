@@ -4,12 +4,12 @@
 // it. Then the command is given five more times, and the time from the press to the first change of the screen where the
 // island stands is measured (the ring: <= 300 ms; keep that part of the primary screen still while it runs). A test copy
 // (docs/TESTING.md 4) with its own folders; no key is pressed: the command goes through the test hook of the copy
-// (`DECKA_TEST_PRESS`, the file `test-press`) with a WAV instead of the microphone.
+// (`AISANA_TEST_PRESS`, the file `test-press`) with a WAV instead of the microphone.
 //
 //   node tools/mem-probe.mjs --mode commands|ai --profile <folder> --wav <16 kHz mono wav> [--lang ru,kk,en] [--port 19281] [--rest 40] [--stt small|base]
 //
-// The profile holds `AppData\Local\Decka\ai\` (a copy of the voice files) and gets `config\` here. Only processes of
-// the built exe (`target\release\decka-agent.exe`) and their children are measured and stopped.
+// The profile holds `AppData\Local\Aisana\ai\` (a copy of the voice files) and gets `config\` here. Only processes of
+// the built exe (`target\release\aisana-agent.exe`) and their children are measured and stopped.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -20,7 +20,7 @@ export function group(p) {
   if (p.name.startsWith("msedgewebview2")) return "webview2";
   if (p.name.startsWith("whisper-server")) return "recognition";
   if (p.name.startsWith("llama-server")) return "llama-server";
-  if (p.name.startsWith("decka") || p.name.startsWith("aisana")) return p.type === "wake" ? "wake word" : p.type === "tts" ? "voice reply" : p.type === "stt" ? "stt-kkru" : "agent";
+  if (p.name.startsWith("aisana") || p.name.startsWith("aisana")) return p.type === "wake" ? "wake word" : p.type === "tts" ? "voice reply" : p.type === "stt" ? "stt-kkru" : "agent";
   return p.name.replace(/\.exe$/, "");
 }
 
@@ -71,7 +71,7 @@ async function main() {
     console.error("usage: node tools/mem-probe.mjs --mode commands|ai --profile <folder> --wav <file> [--port 19281] [--rest 40]");
     process.exit(2);
   }
-  const exe = join(repo, "target", "release", "decka-agent.exe");
+  const exe = join(repo, "target", "release", "aisana-agent.exe");
   const root = resolve(profile);
   const config = join(root, "config");
   mkdirSync(config, { recursive: true });
@@ -97,11 +97,11 @@ async function main() {
     USERPROFILE: root,
     LOCALAPPDATA: join(root, "AppData", "Local"),
     APPDATA: join(root, "AppData", "Roaming"),
-    DECKA_CONFIG_DIR: config,
-    DECKA_BIND: "127.0.0.1",
+    AISANA_CONFIG_DIR: config,
+    AISANA_BIND: "127.0.0.1",
     WEBVIEW2_USER_DATA_FOLDER: join(root, "webview2"),
-    DECKA_VOICE_WAV: resolve(wav),
-    DECKA_TEST_PRESS: "1",
+    AISANA_VOICE_WAV: resolve(wav),
+    AISANA_TEST_PRESS: "1",
   };
   const voiceLog = () => (existsSync(join(config, "logs", "voice.log")) ? readFileSync(join(config, "logs", "voice.log"), "utf8") : "");
   const ps = (script) => spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).stdout.trim();

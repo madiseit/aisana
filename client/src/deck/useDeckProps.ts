@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
-import { resolveFaceGlow, t, BACK_PAGE } from "@decka/shared";
-import { EMPTY_DATA, pressErrorTitle, type DeckCallbacks, type DeckData } from "@decka/ui";
+import { resolveFaceGlow, t, BACK_PAGE } from "@aisana/shared";
+import { EMPTY_DATA, pressErrorTitle, type DeckCallbacks, type DeckData } from "@aisana/ui";
 import { dismiss, openNotification, press, sendLyricsOffset, toggleListItem } from "../app/controller";
 import { lastTouchWokeScreen, useNightActive } from "../display/idle";
 import { hapticEvent } from "../platform/haptics";
@@ -10,7 +10,7 @@ import { confirmVoice, startVoice, stopVoice, useVoiceLevel, useVoiceRecording, 
 const ERROR_TOAST_MS = 4000;
 const NO_ICONS: Record<string, string> = {};
 
-/** Everything `@decka/ui` needs from the app: the data of the current state and the callbacks wired to the controller. */
+/** Everything `@aisana/ui` needs from the app: the data of the current state and the callbacks wired to the controller. */
 export function useDeckProps(): { data: DeckData } & Required<DeckCallbacks> {
   const online = useAppState((s) => s.conn === "online");
   const vars = useAppState((s) => s.state?.vars);

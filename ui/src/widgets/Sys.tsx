@@ -1,4 +1,4 @@
-import { t, type SysItem } from "@decka/shared";
+import { t, type SysItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { formatRate, percent } from "./format";
 import { sparklinePath } from "./sparkline";

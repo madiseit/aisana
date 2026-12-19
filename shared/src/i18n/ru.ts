@@ -4,7 +4,7 @@ type Base = keyof typeof en;
 /** Russian has two more plural forms than English: every `x.one` / `x.other` family needs `x.few` and `x.many`. */
 type ExtraPlural = Base extends infer K ? (K extends `${infer B}.other` ? `${B}.few` | `${B}.many` : never) : never;
 
-/** Russian (DESIGN.md 6). The glossary of DESIGN.md 6 is binding; `USB`, `Wi-Fi`, `QR`, `Decka` are not translated. */
+/** Russian (DESIGN.md 6). The glossary of DESIGN.md 6 is binding; `USB`, `Wi-Fi`, `QR`, `Aisana` are not translated. */
 export const ru: Record<Base | ExtraPlural, string> = {
   // ----- Phone: pairing and connection -----
   "phone.update_required": "Обнови приложение Aisana, чтобы продолжить.",
@@ -261,7 +261,6 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "commands.slot_app": "программа",
   "commands.my_phrases": "Мои фразы",
   "commands.my_phrases_empty": "Исправления из тренировки появятся здесь",
-  "about.formerly": "Раньше — Decka",
   "about.website": "Сайт",
   "about.github": "Код на GitHub",
   "wizard.welcome.title": "Привет, я Aisana",
@@ -1220,7 +1219,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.did.theme": "сменить тему",
   "voice.reply.theme_light": "Включила светлую тему Windows",
   "voice.reply.theme_dark": "Включила тёмную тему Windows",
-  "voice.reply.theme_decka": "Тема приложения Aisana выбирается в его настройках",
+  "voice.reply.theme_aisana": "Тема приложения Aisana выбирается в его настройках",
   "voice.reply.screenshot": "Снимок в буфере и сохранён",
   "voice.reply.shot_area": "Выдели область мышью (Esc — отмена)",
   "m29.type_screenshot": "Снимок экрана",

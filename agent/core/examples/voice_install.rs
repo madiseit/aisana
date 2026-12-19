@@ -1,15 +1,15 @@
 //! Installs the AI package of voice control (the same code as the button `Turn on voice control`) without the window:
-//! the files go to `%LOCALAPPDATA%\Decka\ai`, the settings of this run to the folder given by `--settings`.
+//! the files go to `%LOCALAPPDATA%\Aisana\ai`, the settings of this run to the folder given by `--settings`.
 //!
-//!   cargo run --release -p decka-core --example voice_install -- --model standard|light --settings <dir>
+//!   cargo run --release -p aisana-core --example voice_install -- --model standard|light --settings <dir>
 //!
 //! Used once at a release to run `voice_eval` against the real models.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use decka_core::ai::download::{parse_manifest, Downloader};
-use decka_core::ai::service::{default_root, DetectProbe, ModelChoice, VoiceDeps, VoiceService, VoiceSetArgs, VoiceState};
+use aisana_core::ai::download::{parse_manifest, Downloader};
+use aisana_core::ai::service::{default_root, DetectProbe, ModelChoice, VoiceDeps, VoiceService, VoiceSetArgs, VoiceState};
 
 #[tokio::main]
 async fn main() {
@@ -31,7 +31,7 @@ async fn main() {
             hardware: Arc::new(DetectProbe),
             mics: Arc::new(Vec::new),
             downloader: Downloader::default(),
-            layers: Arc::new(decka_core::ai::service::NoLayerMemory),
+            layers: Arc::new(aisana_core::ai::service::NoLayerMemory),
             emit: Arc::new(|_| {}),
             screen_help: Arc::new(|| false),
             language: Arc::new(|| "en".into()),

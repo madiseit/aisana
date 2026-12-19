@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { locale, t } from "@decka/shared";
+import { locale, t } from "@aisana/shared";
 import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
 import { PageHeader } from "../ui/SettingsGroup";

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { t, type ConfigFile, type DisplaySettings, type LanguageSetting, type LayoutFile, type ValidationIssue, type WindowStyle, type WindowTheme } from "@decka/shared";
+import { t, type ConfigFile, type DisplaySettings, type LanguageSetting, type LayoutFile, type ValidationIssue, type WindowStyle, type WindowTheme } from "@aisana/shared";
 import { applyAccent } from "../accent";
 import { call } from "../ipc";
 import { saveLanguage, saveLayoutKeepingLanguage } from "../language";

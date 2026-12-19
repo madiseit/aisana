@@ -105,7 +105,7 @@ pub fn newer_release(body: &str, current: &str) -> Result<Option<UpdateInfo>, ()
 
 /// Asks `url` (normally `LATEST_URL`) and returns the body; any error -> `Err`. A `User-Agent` is required by the GitHub API.
 pub async fn fetch_latest(url: &str) -> Result<String, ()> {
-    let client = reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("decka-agent/{}", crate::VERSION)).build().map_err(|_| ())?;
+    let client = reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("aisana-agent/{}", crate::VERSION)).build().map_err(|_| ())?;
     let response = client.get(url).send().await.map_err(|_| ())?;
     if !response.status().is_success() {
         return Err(());

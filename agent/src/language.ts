@@ -1,4 +1,4 @@
-import type { LanguageSetting, LayoutFile } from "@decka/shared";
+import type { LanguageSetting, LayoutFile } from "@aisana/shared";
 import { call } from "./ipc";
 
 /**
@@ -14,7 +14,7 @@ export async function saveLayoutKeepingLanguage(layout: LayoutFile) {
 }
 
 /** Fired on `window` after the language setting was saved; the root of the window applies it at once. */
-export const LANGUAGE_EVENT = "decka:language";
+export const LANGUAGE_EVENT = "aisana:language";
 
 /**
  * Saves `display.language` (only that field of the freshest layout) and tells the window. Returns whether the PC accepted

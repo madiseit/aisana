@@ -1,5 +1,5 @@
 // The event types are shared with the agent (`shared/src/island.ts`, T26.4); only the mapping to the face lives here.
-import type { IslandEvent, OrbState } from "@decka/shared";
+import type { IslandEvent, OrbState } from "@aisana/shared";
 import type { RingState } from "../ring/ringModel";
 
 export type {
@@ -13,7 +13,7 @@ export type {
   IslandLyricsState,
   IslandMediaKind,
   IslandEvent,
-} from "@decka/shared";
+} from "@aisana/shared";
 /** What the compact island shows for a song, derived from the shared event (no second protocol): see `IslandEvent`. */
 export interface SongView {
   playing: boolean;

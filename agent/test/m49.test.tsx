@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage, TABLES, type VoiceStatus, type WakeStatus } from "@decka/shared";
+import { setLanguage, TABLES, type VoiceStatus, type WakeStatus } from "@aisana/shared";
 import VoiceCheckPanel, { stepLine } from "../src/tabs/VoiceCheckPanel";
 import VoiceSection, { formatHardware } from "../src/tabs/VoiceSection";
 import WakeWordBlock, { wakeStateText } from "../src/tabs/WakeWordBlock";
@@ -75,7 +75,7 @@ describe("M49 T49.3 UI: commands only, smart answers, quiet & silent mic", () =>
         initialSteps={[
           { id: "mic", state: "ok", durationMs: 1200, quiet: true, detail: "Microphone is too quiet — raise its level in Windows" },
           { id: "stt", state: "ok", durationMs: 800, detail: "который час" },
-          { id: "model", state: "ok", durationMs: 4, errorKey: "voice.reply.commands_only", detail: "On this PC Decka understands commands only" },
+          { id: "model", state: "ok", durationMs: 4, errorKey: "voice.reply.commands_only", detail: "On this PC Aisana understands commands only" },
           { id: "action", state: "ok", durationMs: 5, detail: "Open" },
         ]}
       />,

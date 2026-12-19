@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ButtonItem } from "@decka/shared";
+import type { ButtonItem } from "@aisana/shared";
 import { keyHasNoData } from "../src/Button";
 
 const key = (v: string): ButtonItem => ({ id: "b", kind: "button", x: 0, y: 0, w: 1, h: 1, actionId: "a", bind: { var: v, states: { true: { color: "#b45309" } } } });

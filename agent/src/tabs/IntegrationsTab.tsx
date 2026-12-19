@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { t, type ConfigFile, type HttpCheck, type LyricsPcOverlay, type ValidationIssue } from "@decka/shared";
+import { t, type ConfigFile, type HttpCheck, type LyricsPcOverlay, type ValidationIssue } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

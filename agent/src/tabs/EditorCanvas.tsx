@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { resolveFaceGlow, t, tn, type InstalledApp, type LayoutFile, type LayoutItem, type Page, type SetPreview, type SysStats, type WeatherInfo } from "@decka/shared";
-import { cellRect, deckGeometry, EMPTY_DATA, GlassLayer, Grid, resolveTheme, turnedMisfits, type DeckData } from "@decka/ui";
+import { resolveFaceGlow, t, tn, type InstalledApp, type LayoutFile, type LayoutItem, type Page, type SetPreview, type SysStats, type WeatherInfo } from "@aisana/shared";
+import { cellRect, deckGeometry, EMPTY_DATA, GlassLayer, Grid, resolveTheme, turnedMisfits, type DeckData } from "@aisana/ui";
 import { call, navigate } from "../ipc";
 import Button from "../ui/Button";
 import { cellFromPoint, type DragPayload } from "./dragMachine";

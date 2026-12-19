@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { LayoutItem } from "@decka/shared";
+import type { LayoutItem } from "@aisana/shared";
 import { cellRect, deckGeometry, GRID_GAP, GRID_PAD, GRID_PAD_BOTTOM, gridMetrics, spanSize, transposeItemsForGrid, turnedMisfits } from "../src/gridMetrics";
 
 const fillsViewport = (w: number, h: number, cols: number, rows: number) => {

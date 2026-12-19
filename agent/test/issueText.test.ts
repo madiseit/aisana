@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { LayoutFile } from "@decka/shared";
-import layoutDefault from "@decka/shared/fixtures/layout.default.json";
+import type { LayoutFile } from "@aisana/shared";
+import layoutDefault from "@aisana/shared/fixtures/layout.default.json";
 import { describeIssue } from "../src/tabs/issueText";
 
 const layout = structuredClone(layoutDefault) as unknown as LayoutFile;

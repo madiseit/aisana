@@ -1,4 +1,4 @@
-import type { ActionsFile, InstalledApp, LayoutFile } from "@decka/shared";
+import type { ActionsFile, InstalledApp, LayoutFile } from "@aisana/shared";
 import { findFreeSpot } from "../tabs/layoutOps";
 import { addButtonAt, presetActions, type Choice } from "./addButton";
 

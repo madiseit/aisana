@@ -1,4 +1,4 @@
-import { t, type Action, type ActionsFile, type InstalledApp, type LayoutFile, type LayoutItem, type Orientation, type Page } from "@decka/shared";
+import { t, type Action, type ActionsFile, type InstalledApp, type LayoutFile, type LayoutItem, type Orientation, type Page } from "@aisana/shared";
 
 /** Grid size of the layout being edited (DATA_MODEL.md 3.1: cols 3..8, rows 2..5). */
 export interface Grid {

@@ -279,7 +279,7 @@ mod win {
             let (tx, rx) = mpsc::channel();
             let (id_tx, id_rx) = mpsc::channel();
             let join = std::thread::Builder::new()
-                .name("decka-hotkey".into())
+                .name("aisana-hotkey".into())
                 .spawn(move || {
                     let mut msg = MSG::default();
                     // SAFETY: touching the queue creates it, so that posted messages are not lost.

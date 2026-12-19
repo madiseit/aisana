@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { LayoutFile, Page } from "@decka/shared";
-import layoutDefault from "@decka/shared/fixtures/layout.default.json";
+import type { LayoutFile, Page } from "@aisana/shared";
+import layoutDefault from "@aisana/shared/fixtures/layout.default.json";
 import { newPopupPage, normalPages, popupPages, tapModeOf, tapModePatch } from "../src/tabs/layoutOps";
 import { addItem, findFreeSpot, fits, makeItem, movePage, newItemId, NO_SPACE, normalizeApp, removeItem, sizeRange, updateItem, withApps, withMediaDefaults } from "../src/tabs/layoutOps";
 

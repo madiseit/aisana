@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::{Agent, AgentOptions};
 use serde_json::{json, Value};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/fixtures");
@@ -17,11 +17,11 @@ struct Env {
 async fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     // The OS collectors would publish `focus` / `media` at times of their own and move `rev` under the tests.
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.audio = Some(decka_core::model::SwitchConfig { enabled: false });
-    decka_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.audio = Some(aisana_core::model::SwitchConfig { enabled: false });
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = Agent::start(AgentOptions { bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),
         client_dist: None,
@@ -224,8 +224,8 @@ async fn status_upsert_from_the_fixture_is_a_push_item() {
     let (status, body) = json_of(json_req(e.authed("/api/status"), fixture("http-status-req")).send().await.unwrap()).await;
     assert_eq!((status, body), (200, json!({ "ok": true })));
     let item = e.section("statuses")[0].clone();
-    assert_eq!(item["id"], "claude-decka");
-    assert_eq!(item["label"], "Claude: Decka");
+    assert_eq!(item["id"], "claude-aisana");
+    assert_eq!(item["label"], "Claude: Aisana");
     assert_eq!(item["source"], "push");
     assert_eq!(item["text"], "editing files");
     e.agent.shutdown().await;
@@ -235,9 +235,9 @@ async fn status_upsert_from_the_fixture_is_a_push_item() {
 async fn upsert_keeps_label_and_clears_text() {
     let e = env().await;
     json_req(e.authed("/api/status"), fixture("http-status-req")).send().await.unwrap();
-    json_req(e.authed("/api/status"), json!({ "id": "claude-decka", "state": "ok" })).send().await.unwrap();
+    json_req(e.authed("/api/status"), json!({ "id": "claude-aisana", "state": "ok" })).send().await.unwrap();
     let item = e.section("statuses")[0].clone();
-    assert_eq!(item["label"], "Claude: Decka");
+    assert_eq!(item["label"], "Claude: Aisana");
     assert_eq!(item["group"], "ai");
     assert_eq!(item["state"], "ok");
     assert!(item.get("text").is_none());

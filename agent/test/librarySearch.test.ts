@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { LayoutFile, LayoutItem } from "@decka/shared";
+import type { LayoutFile, LayoutItem } from "@aisana/shared";
 import { addToFirstFree } from "../src/tabs/layoutOps";
 import { highlightParts } from "../src/tabs/librarySearch";
 

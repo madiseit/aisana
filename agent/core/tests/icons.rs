@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_actions, default_config, default_layout, save_json_atomic};
-use decka_core::icons::{icons_dir, save_icon};
-use decka_core::model::{LayoutItem, Page};
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_actions, default_config, default_layout, save_json_atomic};
+use aisana_core::icons::{icons_dir, save_icon};
+use aisana_core::model::{LayoutItem, Page};
+use aisana_core::{Agent, AgentOptions, SaveResult};
 
 async fn start(dir: &std::path::Path) -> Agent {
     let mut config = default_config();
@@ -19,7 +19,7 @@ async fn start(dir: &std::path::Path) -> Agent {
         .unwrap()
 }
 
-fn set_first_button_icon(agent: &Agent, icon: &str) -> decka_core::model::LayoutFile {
+fn set_first_button_icon(agent: &Agent, icon: &str) -> aisana_core::model::LayoutFile {
     let mut layout = agent.layout();
     let page: &mut Page = &mut layout.pages[0];
     for item in &mut page.items {

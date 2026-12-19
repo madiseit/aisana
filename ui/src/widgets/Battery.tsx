@@ -1,4 +1,4 @@
-import { t, type BatteryItem } from "@decka/shared";
+import { t, type BatteryItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import Icon from "../Icon";
 import { batteryIcon, chargeLevel } from "./batteryIcon";

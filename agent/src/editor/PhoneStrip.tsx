@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import { call } from "../ipc";
 
 /** `Phone not connected — Pair a phone` over the preview, instead of silence (DESIGN.md 4.7). Disappears when a phone is connected. */
@@ -23,7 +23,7 @@ export default function PhoneStrip() {
   return (
     <div className="phone-strip" role="status">
       {t("strip.not_connected")} —{" "}
-      <button type="button" className="link" onClick={() => window.dispatchEvent(new CustomEvent("decka:go", { detail: { tab: "pairing" } }))}>
+      <button type="button" className="link" onClick={() => window.dispatchEvent(new CustomEvent("aisana:go", { detail: { tab: "pairing" } }))}>
         {t("strip.pair")}
       </button>
     </div>

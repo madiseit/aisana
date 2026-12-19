@@ -1,4 +1,4 @@
-import { t, type DisplaySettings } from "@decka/shared";
+import { t, type DisplaySettings } from "@aisana/shared";
 
 export type ScreenPreset = "off" | "balanced" | "maximum" | "custom";
 

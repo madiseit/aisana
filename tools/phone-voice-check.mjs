@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // T32.H.3: the whole chain of a phone voice request on this PC, doing nothing for real. Starts the dry-run copy of the
-// agent (`cargo build -p decka-core --example phone_voice`) with a settings folder of its own, pairs as a phone, sends the
+// agent (`cargo build -p aisana-core --example phone_voice`) with a settings folder of its own, pairs as a phone, sends the
 // WAV file as the phone does and expects the PC to say "done" and to print `DRY voice launch`.
 //   node tools/phone-voice-check.mjs <folder of the voice package> <say.wav> [lang] [port]
 // The WAV file (16 kHz, mono, 16 bit) should ask to open a program, e.g. "открой калькулятор".
@@ -17,11 +17,11 @@ if (!aiRoot || !wav) {
 }
 const tools = dirname(fileURLToPath(import.meta.url));
 const exe = join(tools, "..", "target", "debug", "examples", "phone_voice.exe");
-const config = mkdtempSync(join(tmpdir(), "decka-phone-voice-"));
+const config = mkdtempSync(join(tmpdir(), "aisana-phone-voice-"));
 const code = "ABCD2345";
 
 const agent = spawn(exe, ["--ai-root", resolve(aiRoot), "--port", port, "--pair-code", code, "--lang", lang], {
-  env: { ...process.env, DECKA_CONFIG_DIR: config, DECKA_BIND: "127.0.0.1", DECKA_VOICE_WAV: resolve(wav) },
+  env: { ...process.env, AISANA_CONFIG_DIR: config, AISANA_BIND: "127.0.0.1", AISANA_VOICE_WAV: resolve(wav) },
   stdio: ["ignore", "pipe", "inherit"],
 });
 let printed = "";

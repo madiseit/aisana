@@ -15,7 +15,7 @@ const CHANGELOG = "# Changelog\n\n## Unreleased\n\n### Added\n- A new thing.\n\n
 
 /** A temporary copy of the version files with a CHANGELOG. */
 function copy(changelog = CHANGELOG) {
-  const root = mkdtempSync(join(tmpdir(), "decka-version-"));
+  const root = mkdtempSync(join(tmpdir(), "aisana-version-"));
   for (const f of FILES) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     cpSync(join(repo, f), join(root, f));
@@ -82,7 +82,7 @@ test("the script refuses a dirty working tree and works on a clean one (tag incl
   git("init", "-q");
   git("add", "-A");
   git("commit", "-q", "-m", "start");
-  const run = () => spawnSync(process.execPath, [join(repo, "tools/bump-version.mjs"), "patch"], { env: { ...process.env, DECKA_BUMP_ROOT: root, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }, encoding: "utf8" });
+  const run = () => spawnSync(process.execPath, [join(repo, "tools/bump-version.mjs"), "patch"], { env: { ...process.env, AISANA_BUMP_ROOT: root, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }, encoding: "utf8" });
 
   writeFileSync(join(root, "stray.txt"), "dirty");
   const refused = run();
@@ -109,7 +109,7 @@ test("a release has the phone app only when it is asked for (T38.G)", async () =
 
 test("SHA256SUMS.txt has one `<hash>  <name>` line per release file", async () => {
   const { sumsText } = await import("./collect-release.mjs");
-  const dir = mkdtempSync(join(tmpdir(), "decka-sums-"));
+  const dir = mkdtempSync(join(tmpdir(), "aisana-sums-"));
   writeFileSync(join(dir, "a.bin"), "abc");
   writeFileSync(join(dir, "b.bin"), "");
   assert.equal(

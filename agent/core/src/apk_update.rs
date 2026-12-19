@@ -1,6 +1,6 @@
 //! Phone app update from the PC (T20.4). The agent fetches the APK of a newer release, checks its SHA-256 against
 //! `SHA256SUMS.txt` and the minisign signature of that file (the updater key, public part built in), keeps the APK in
-//! `%LOCALAPPDATA%\Decka\updates\` and hands it to paired phones in chunks inside the encrypted channel.
+//! `%LOCALAPPDATA%\Aisana\updates\` and hands it to paired phones in chunks inside the encrypted channel.
 //! The signature check is `minisign_verify` (the crate `tauri-plugin-updater` uses); no cryptography is written here.
 
 use std::collections::HashMap;
@@ -93,7 +93,7 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 fn client() -> Result<reqwest::Client, ApkError> {
-    reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("decka-agent/{}", crate::VERSION)).build().map_err(|_| ApkError::Network)
+    reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("aisana-agent/{}", crate::VERSION)).build().map_err(|_| ApkError::Network)
 }
 
 async fn fetch_small(client: &reqwest::Client, url: &str) -> Result<String, ApkError> {
@@ -115,7 +115,7 @@ async fn fetch_small(client: &reqwest::Client, url: &str) -> Result<String, ApkE
 }
 
 /// Fetches `SHA256SUMS.txt` and its signature from `base` (the release's download folder), checks them, then fetches the APK,
-/// checks its SHA-256 and stores it in `dir` as `Decka-<version>.apk` (atomic: the file appears only when it passed).
+/// checks its SHA-256 and stores it in `dir` as `Aisana-<version>.apk` (atomic: the file appears only when it passed).
 /// Older APKs in `dir` are removed. An APK already there that matches is not downloaded again.
 pub async fn prepare(base: &str, version: &str, dir: &Path, pubkey: &str) -> Result<AppUpdate, ApkError> {
     let client = client()?;

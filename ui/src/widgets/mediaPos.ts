@@ -1,4 +1,4 @@
-import type { MediaInfo } from "@decka/shared";
+import type { MediaInfo } from "@aisana/shared";
 
 /**
  * Where the track is now (whole seconds), by the formula of PROTOCOL.md 4.5: `positionSec + (now - positionAt) / 1000`,

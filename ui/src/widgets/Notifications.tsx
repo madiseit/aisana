@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type NotificationsItem } from "@decka/shared";
+import { t, type NotificationsItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { relTime } from "./relTime";
 import { LEVEL_COLOR } from "./statusOrder";

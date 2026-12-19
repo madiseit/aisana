@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dropIndex, moveStep } from "./seqOps";
-import { SEQUENCE_LIMITS, t, validateActions, type Action, type ActionsFile, type SequenceStep } from "@decka/shared";
+import { SEQUENCE_LIMITS, t, validateActions, type Action, type ActionsFile, type SequenceStep } from "@aisana/shared";
 import Button from "../ui/Button";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";

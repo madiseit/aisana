@@ -33,7 +33,7 @@ export interface SavedGuideStep {
   automationId: string;
 }
 
-/** `%APPDATA%/Decka/guides/<id>.json`. */
+/** `%APPDATA%/Aisana/guides/<id>.json`. */
 export interface SavedGuide {
   id: string;
   goal: string[];
@@ -49,7 +49,7 @@ export interface WorkModeApp {
   rect?: HighlightRect;
 }
 
-/** An entry of `%APPDATA%/Decka/modes.json`. */
+/** An entry of `%APPDATA%/Aisana/modes.json`. */
 export interface WorkMode {
   name: string;
   apps: WorkModeApp[];

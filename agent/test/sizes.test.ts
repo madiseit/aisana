@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { gbText, sizeNumber, setLanguage } from "@decka/shared";
+import { gbText, sizeNumber, setLanguage } from "@aisana/shared";
 import { downloadingText, enableLabel } from "../src/tabs/downloadEta";
 
 afterEach(() => setLanguage("en"));

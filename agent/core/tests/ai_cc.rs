@@ -1,10 +1,10 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::agent::CcDenied;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::agent::CcDenied;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::{Agent, AgentOptions, SaveResult};
 use serde_json::Value;
 
 async fn start(dir: &std::path::Path) -> Agent {
@@ -61,19 +61,19 @@ async fn a_statusline_call_fills_the_section() {
     let home = tempfile::tempdir().unwrap();
     let agent = start(cfg.path()).await;
     agent.cc_install_in(home.path()).unwrap();
-    let line = agent.cc_statusline(br#"{"session_id":"abcdef123456","cwd":"C:\\p\\decka","rate_limits":{"five_hour":{"used_percentage":23,"resets_at":4102444800}}}"#);
+    let line = agent.cc_statusline(br#"{"session_id":"abcdef123456","cwd":"C:\\p\\aisana","rate_limits":{"five_hour":{"used_percentage":23,"resets_at":4102444800}}}"#);
     assert_eq!(line, "Aisana · 5h 23%");
     // The section goes out at most every 2 seconds: the loop of the agent sends it.
     let mut ai = agent.store().get("ai");
     for _ in 0..80 {
-        if ai["sessions"][0]["project"] == "decka" {
+        if ai["sessions"][0]["project"] == "aisana" {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         ai = agent.store().get("ai");
     }
     assert_eq!(ai["claude"]["windows"][0]["label"], "5h");
-    assert_eq!(ai["sessions"][0]["project"], "decka");
+    assert_eq!(ai["sessions"][0]["project"], "aisana");
     // No phone is connected: the permission question goes to the terminal at once.
     assert_eq!(agent.cc_permission(br#"{"tool_name":"Bash","tool_input":{"command":"ls"}}"#, false).await, None);
     assert_eq!(agent.cc_permission(br#"{"tool_name":"Bash","tool_input":{"command":"ls"}}"#, true).await, None);
@@ -100,7 +100,7 @@ async fn codex_gets_its_own_hook_next_to_foreign_ones_and_it_goes_away_again() {
     let command = list[1]["hooks"][0]["command"].as_str().unwrap();
     assert!(command.contains("/api/cc/permission?agent=codex") && command.contains("curl.exe") && command.contains("Bearer dk_"), "{command}");
     assert_eq!(list[1]["hooks"][0]["type"], "command");
-    assert!(hooks_path.with_file_name("hooks.json.decka-bak").exists());
+    assert!(hooks_path.with_file_name("hooks.json.aisana-bak").exists());
 
     let status = agent.cc_uninstall_in(home.path()).unwrap();
     assert!(!status.codex_hook);
@@ -110,7 +110,7 @@ async fn codex_gets_its_own_hook_next_to_foreign_ones_and_it_goes_away_again() {
 }
 
 #[tokio::test]
-async fn a_hooks_file_made_only_for_decka_is_removed_with_it() {
+async fn a_hooks_file_made_only_for_aisana_is_removed_with_it() {
     let cfg = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(home.path().join(".codex").join("sessions")).unwrap();

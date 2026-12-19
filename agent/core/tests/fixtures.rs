@@ -1,7 +1,7 @@
 //! Round-trip every shared fixture through the Rust types: JSON -> type -> JSON must be identical.
 
-use decka_core::model::*;
-use decka_core::proto::*;
+use aisana_core::model::*;
+use aisana_core::proto::*;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 

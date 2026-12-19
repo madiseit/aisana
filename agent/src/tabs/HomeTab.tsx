@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { LANGUAGE_NAMES, locale, t, type AgentStatus, type FaceInfo, type Language, type VoiceStatus } from "@decka/shared";
-import { RingFace, type RingState } from "@decka/ui";
+import { LANGUAGE_NAMES, locale, t, type AgentStatus, type FaceInfo, type Language, type VoiceStatus } from "@aisana/shared";
+import { RingFace, type RingState } from "@aisana/ui";
 import { call, listen, onFace } from "../ipc";
 import type { useUpdates } from "../updates";
 import Button from "../ui/Button";

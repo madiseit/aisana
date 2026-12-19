@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { PatchMsg, WelcomeMsg } from "@decka/shared";
-import welcomeFixture from "@decka/shared/fixtures/s2c-welcome.json";
-import { getSysHistory, resetSysHistory } from "@decka/ui";
+import type { PatchMsg, WelcomeMsg } from "@aisana/shared";
+import welcomeFixture from "@aisana/shared/fixtures/s2c-welcome.json";
+import { getSysHistory, resetSysHistory } from "@aisana/ui";
 import { applyPatch, applyWelcome, expireToasts, getState, pushToast, resetState, setState } from "../src/store/store";
 
 const welcome = welcomeFixture as unknown as WelcomeMsg; // rev 42, one page

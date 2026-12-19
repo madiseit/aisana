@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { t, type LayoutFile } from "@decka/shared";
+import { t, type LayoutFile } from "@aisana/shared";
 import { addButtonAt } from "../src/editor/addButton";
 import { dragSize, resizeItem } from "../src/tabs/editorOps";
 import { defaultWidgetSize } from "../src/tabs/layoutOps";

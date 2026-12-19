@@ -2,17 +2,17 @@
 //! application, with a configuration folder of its own. Records the microphone and the PC sound, prints numbers only -
 //! never the words that were heard - and removes everything it wrote.
 //!
-//! `cargo run --release -p decka-core --example note_live -- --dir <empty folder> --seconds 120 --expect <word,word,...>`
+//! `cargo run --release -p aisana-core --example note_live -- --dir <empty folder> --seconds 120 --expect <word,word,...>`
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use decka_core::actions::DryRunner;
-use decka_core::ai::download::{parse_manifest, Downloader};
-use decka_core::ai::service::{default_root, DetectProbe, VoiceDeps, VoiceService};
-use decka_core::notes::Event;
-use decka_core::voice::host::Host;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::ai::download::{parse_manifest, Downloader};
+use aisana_core::ai::service::{default_root, DetectProbe, VoiceDeps, VoiceService};
+use aisana_core::notes::Event;
+use aisana_core::voice::host::Host;
+use aisana_core::{Agent, AgentOptions};
 
 #[tokio::main]
 async fn main() {
@@ -26,7 +26,7 @@ async fn main() {
         .await
         .expect("the agent starts");
     let manifest = parse_manifest(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/ai/manifest.json")).expect("manifest")).expect("manifest parses");
-    let deps = VoiceDeps { root: default_root(), settings_path: dir.join("voice.json"), manifest, hardware: Arc::new(DetectProbe), mics: Arc::new(decka_core::voice::mic::list_mics), downloader: Downloader::default(), layers: Arc::new(agent.clone()), emit: Arc::new(|_| {}), screen_help: Arc::new(|| false), language: Arc::new(|| "en".into()) };
+    let deps = VoiceDeps { root: default_root(), settings_path: dir.join("voice.json"), manifest, hardware: Arc::new(DetectProbe), mics: Arc::new(aisana_core::voice::mic::list_mics), downloader: Downloader::default(), layers: Arc::new(agent.clone()), emit: Arc::new(|_| {}), screen_help: Arc::new(|| false), language: Arc::new(|| "en".into()) };
     let service = VoiceService::new(tokio::runtime::Handle::current(), deps).expect("voice service");
     let _host = Host::new(tokio::runtime::Handle::current(), agent.clone(), service.clone(), Arc::new(|_| {}));
     let events = Arc::new(Mutex::new(Vec::new()));

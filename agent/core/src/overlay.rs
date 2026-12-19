@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn showing_a_guarded_window_does_not_change_the_active_window() {
         // SAFETY: a small popup of a system class, owned by this thread and destroyed below.
-        let window = unsafe { CreateWindowExW(Default::default(), w!("STATIC"), w!("decka overlay test"), WS_POPUP, 0, 0, 8, 8, None, None, None, None) }.unwrap();
+        let window = unsafe { CreateWindowExW(Default::default(), w!("STATIC"), w!("aisana overlay test"), WS_POPUP, 0, 0, 8, 8, None, None, None, None) }.unwrap();
         let hwnd = window.0 as isize;
         // SAFETY: plain queries.
         let before = unsafe { GetForegroundWindow() };

@@ -5,7 +5,7 @@
  *
  * Usage:
  *   node tools/voice-eval.mjs --check
- *   cargo run -q -p decka-core --bin voice-prompt-dump -- --lang en > en-prompt.json
+ *   cargo run -q -p aisana-core --bin voice-prompt-dump -- --lang en > en-prompt.json
  *   node tools/voice-eval.mjs --prompt en-prompt.json --port 8089 [--api-key <key>] [--url <http://...>] [--lang <en>]
  *   (the prompt file is required: the request is built from the agent's own prompt, not a stand-in)
  *
@@ -247,7 +247,7 @@ async function runCheck() {
 
 export function loadPromptDump(file) {
   if (!file) {
-    throw new Error("--prompt <file> is required: run `cargo run -q -p decka-core --bin voice-prompt-dump -- --lang <code>` and save its output");
+    throw new Error("--prompt <file> is required: run `cargo run -q -p aisana-core --bin voice-prompt-dump -- --lang <code>` and save its output");
   }
   // PowerShell 5.1 writes a BOM with Out-File / `>`; JSON.parse does not accept it.
   const dump = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));

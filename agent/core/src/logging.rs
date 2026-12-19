@@ -12,7 +12,7 @@ pub fn logs_dir(config_dir: &Path) -> PathBuf {
 }
 
 pub fn log_level() -> tracing::Level {
-    match std::env::var("DECKA_LOG").unwrap_or_default().to_ascii_lowercase().as_str() {
+    match std::env::var("AISANA_LOG").unwrap_or_default().to_ascii_lowercase().as_str() {
         "trace" => tracing::Level::TRACE,
         "debug" => tracing::Level::DEBUG,
         "warn" => tracing::Level::WARN,
@@ -62,7 +62,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("decka-log-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aisana-log-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

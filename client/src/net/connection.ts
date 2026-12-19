@@ -1,6 +1,6 @@
-import type { ApkChunkMsg, ClientInfo, ErrorCode, PairedMsg, PatchMsg, PressResultMsg, ServerMsg, VoiceCancelMsg, VoiceChunkMsg, VoiceConfirmMsg, VoiceEndMsg, VoiceStartMsg, WelcomeMsg } from "@decka/shared";
-import { PROTOCOL_VERSION } from "@decka/shared";
-import type { MediaInfo } from "@decka/shared";
+import type { ApkChunkMsg, ClientInfo, ErrorCode, PairedMsg, PatchMsg, PressResultMsg, ServerMsg, VoiceCancelMsg, VoiceChunkMsg, VoiceConfirmMsg, VoiceEndMsg, VoiceStartMsg, WelcomeMsg } from "@aisana/shared";
+import { PROTOCOL_VERSION } from "@aisana/shared";
+import type { MediaInfo } from "@aisana/shared";
 import { PhoneClock } from "./phoneClock";
 import { retryDelayMs } from "./linkState";
 import { Opener, Sealer, deriveKeys, fromB64u, kDev, mac, macEquals, randomBytes, sCode, toB64u, type Keys } from "./secure";

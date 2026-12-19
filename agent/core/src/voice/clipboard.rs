@@ -1,6 +1,6 @@
 //! The clipboard as a tool of voice control (DATA_MODEL.md 13.1, 13.2): paste a long dictation, or take the selected text
 //! (`Ctrl+C`) and put the result back (`Ctrl+V`). Everything the user had on the clipboard - text, pictures, files, any
-//! format - is saved first and restored afterwards, and neither the text Decka puts there for a moment nor the restored
+//! format - is saved first and restored afterwards, and neither the text Aisana puts there for a moment nor the restored
 //! content enters the clipboard history (Win+V) or the cloud clipboard (T29.P).
 //! The order of steps is pure over the `Clipboard` and `Keys` traits; `System*` are the thin Windows layer.
 
@@ -373,10 +373,10 @@ mod win {
             }
             // For the check of the history by hand: the first of these two must not show in Win+V, the second does.
             let pause = || std::thread::sleep(std::time::Duration::from_millis(1200));
-            cb.set_temporary("decka-temporary-check").unwrap();
+            cb.set_temporary("aisana-temporary-check").unwrap();
             pause();
-            if std::env::var_os("DECKA_HISTORY_CHECK").is_some() {
-                cb.set("decka-kept-check").unwrap();
+            if std::env::var_os("AISANA_HISTORY_CHECK").is_some() {
+                cb.set("aisana-kept-check").unwrap();
                 pause();
             }
             cb.set_temporary("a moment").unwrap();

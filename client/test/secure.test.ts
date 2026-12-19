@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils.js";
-import fixture from "@decka/shared/fixtures/crypto-v2.json";
+import fixture from "@aisana/shared/fixtures/crypto-v2.json";
 import { Opener, Sealer, deriveKeys, fromB64u, kDev, mac, macEquals, sCode, toB64u } from "../src/net/secure";
 
 const enc = new TextEncoder();

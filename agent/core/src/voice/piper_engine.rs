@@ -1,4 +1,4 @@
-//! T33.1: the worker process of the neural voice (`decka-agent --tts-worker ...`). A Piper voice runs through the
+//! T33.1: the worker process of the neural voice (`aisana-agent --tts-worker ...`). A Piper voice runs through the
 //! sherpa-onnx C API of the downloaded runtime (version pinned by the hash of the manifest, so the layout of its structs
 //! is fixed), Supertonic and Kokoro (T68.2) through the onnxruntime.dll of the same runtime (`tts_ort`). It synthesizes
 //! the codes it is given (phonemes; for Supertonic the characters of the sentence) and plays them, sentence after
@@ -446,7 +446,7 @@ mod engine {
 
         fn build<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: cpal::StreamConfig, queue: Arc<Mutex<Queue>>, started: mpsc::Sender<Mark>) -> Result<cpal::Stream, cpal::Error> {
             let channels = config.channels as usize;
-            let silent = std::env::var_os("DECKA_TTS_SILENT").is_some();
+            let silent = std::env::var_os("AISANA_TTS_SILENT").is_some();
             device.build_output_stream(
                 config,
                 move |out: &mut [T], _: &_| {
@@ -470,7 +470,7 @@ mod engine {
                             *s = T::from_sample(sample);
                         }
                     }
-                    // A measurement run is silent (`DECKA_TTS_SILENT`): the timing is the same, nothing is heard.
+                    // A measurement run is silent (`AISANA_TTS_SILENT`): the timing is the same, nothing is heard.
                     if silent {
                         out.iter_mut().for_each(|s| *s = T::from_sample(0.0));
                     }

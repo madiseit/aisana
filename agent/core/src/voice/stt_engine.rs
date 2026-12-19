@@ -1,5 +1,5 @@
 //! T56.3: recognition by a sherpa-onnx offline model on the processor, in a worker process of the agent
-//! (`decka-agent --stt-worker ...`). It loads the C API of the pinned release (the runtime of the wake word), then
+//! (`aisana-agent --stt-worker ...`). It loads the C API of the pinned release (the runtime of the wake word), then
 //! answers on a loopback port as the whisper server does: `GET /` once the model is loaded, `POST /inference` with a
 //! WAV as the body, `{"text": "..."}` back. The supervisor starts, unloads and restarts it like the other servers; a
 //! fault of the native library ends this process only.

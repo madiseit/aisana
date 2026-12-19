@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, test } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import Screensaver from "../src/display/Screensaver";
 import Toasts from "../src/deck/Toasts";
 import PhoneMenu from "../src/menu/PhoneMenu";

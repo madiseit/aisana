@@ -1,4 +1,4 @@
-import { t, type ConfigFile, type TranslationKey } from "@decka/shared";
+import { t, type ConfigFile, type TranslationKey } from "@aisana/shared";
 
 export type IntegrationCategory = "streaming" | "notifications" | "data" | "developers";
 export type IntegrationFilterChip = "all" | "connected" | IntegrationCategory;

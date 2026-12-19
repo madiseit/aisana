@@ -25,7 +25,7 @@ function Save-Speech([string]$Path, [string]$Text) {
 $n = 0
 foreach ($voice in $voices) {
   $speaker.SelectVoice($voice.Name)
-  $words = if ($voice.Culture.Name -like 'ru*') { @('Декка', 'Эй, Декка', 'Хей, Декка') } else { @('Decka', 'Hey Decka', 'Dekka') }
+  $words = if ($voice.Culture.Name -like 'ru*') { @('Айсана', 'Эй, Айсана', 'Хей, Айсана') } else { @('Aisana', 'Hey Aisana', 'Dekka') }
   foreach ($word in $words) {
     foreach ($rate in -3, -1, 0, 2, 4) {
       foreach ($volume in 100, 45) {
@@ -62,7 +62,7 @@ $speaker.Volume = 90
 $root = Split-Path $PSScriptRoot -Parent
 $russian = @($voices | Where-Object { $_.Culture.Name -like 'ru*' })
 $lines = Get-ChildItem (Join-Path $root 'docs') -Recurse -Filter *.md | ForEach-Object { Get-Content $_.FullName -Encoding UTF8 } |
-  Where-Object { $_.Length -gt 40 -and $_ -match '[а-яА-Я]{4}' -and $_ -notmatch '(?i)декк|decka|стоп|хватит|stop' }
+  Where-Object { $_.Length -gt 40 -and $_ -match '[а-яА-Я]{4}' -and $_ -notmatch '(?i)айсан|aisana|стоп|хватит|stop' }
 $part = 0
 $bytes = 0
 $block = New-Object System.Text.StringBuilder

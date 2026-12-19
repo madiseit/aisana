@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import { useAppState } from "../store/store";
 
 const OFFLINE_GRACE_MS = 3000;

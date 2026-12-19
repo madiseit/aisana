@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use decka_core::actions::DryRunner;
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::{Agent, AgentOptions, SaveResult};
 use serde_json::Value;
 
 async fn start(dir: &std::path::Path) -> Agent {
@@ -119,6 +119,6 @@ async fn removing_an_action_used_by_a_button_is_allowed() {
     assert_eq!(agent.save_actions(actions), SaveResult::Saved);
     assert!(!agent.actions().actions.contains_key("media-play"));
     // The layout keeps its dangling reference.
-    assert!(agent.layout().pages[0].items.iter().any(|i| matches!(i, decka_core::model::LayoutItem::Button(b) if b.action_id.as_deref() == Some("media-play"))));
+    assert!(agent.layout().pages[0].items.iter().any(|i| matches!(i, aisana_core::model::LayoutItem::Button(b) if b.action_id.as_deref() == Some("media-play"))));
     agent.shutdown().await;
 }

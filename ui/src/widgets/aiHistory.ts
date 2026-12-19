@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { pushBurnSample, type AiInfo, type BurnSample } from "@decka/shared";
+import { pushBurnSample, type AiInfo, type BurnSample } from "@aisana/shared";
 
 // The readings of every limit window of the last hour, for the forecast of the `ai` widget (DATA_MODEL.md 6.8). They live outside
 // the widget, so a page swipe does not lose them; the host clears them when the connection comes back.

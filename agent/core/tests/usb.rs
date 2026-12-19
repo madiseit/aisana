@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::{Agent, AgentOptions};
 
 async fn wait_until(secs: u64, mut done: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs(secs);

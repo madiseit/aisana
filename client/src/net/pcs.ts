@@ -1,5 +1,5 @@
 // T32.4: which of the paired PCs answer now. Only the current one has a real connection; the others are asked whether
-// their port opens a WebSocket, which says "Decka is running there" and sends nothing.
+// their port opens a WebSocket, which says "Aisana is running there" and sends nothing.
 import { useEffect, useState } from "react";
 import { loadPcs, type SavedConn } from "../store/storage";
 import type { WebSocketCtor } from "./connection";

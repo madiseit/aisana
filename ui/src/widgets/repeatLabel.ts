@@ -1,4 +1,4 @@
-import { locale, t, type ReminderRepeat } from "@decka/shared";
+import { locale, t, type ReminderRepeat } from "@aisana/shared";
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})/;
 

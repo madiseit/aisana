@@ -72,7 +72,7 @@ describe("ColorPicker utils (HEX <-> HSV/RGB)", () => {
 
   it("round-trips HEX -> HSV -> HEX accurately", () => {
     const testColors = [
-      "#7c5cff", // Decka violet
+      "#7c5cff", // Aisana violet
       "#3b82f6", // Blue
       "#06b6d4", // Cyan
       "#16a34a", // Green

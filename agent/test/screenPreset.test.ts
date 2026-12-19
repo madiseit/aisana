@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { DisplaySettings } from "@decka/shared";
+import type { DisplaySettings } from "@aisana/shared";
 import { applyScreenPreset, fracToPercent, minToSec, percentToFrac, screenPreset, secToMin } from "../src/editor/screenPreset";
 
 const base: DisplaySettings = { dimAfterSec: 60, dimLevel: 0.3, sleepAfterSec: 600, pixelShift: true, night: { enabled: false, from: "23:00", to: "07:00" } };

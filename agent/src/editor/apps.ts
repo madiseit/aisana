@@ -1,4 +1,4 @@
-import type { InstalledApp } from "@decka/shared";
+import type { InstalledApp } from "@aisana/shared";
 import { call } from "../ipc";
 
 /** The Start menu programs are read once per settings-window session (it takes seconds); `reloadApps` reads them again. */

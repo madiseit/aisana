@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Page } from "@decka/shared";
+import type { Page } from "@aisana/shared";
 import { navigableIndices, navigablePosition, placePopup, POPUP_GAP_PX, type Rect } from "../src/deck/popup";
 
 const viewport = { width: 915, height: 412 };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { MediaInfo } from "@decka/shared";
+import type { MediaInfo } from "@aisana/shared";
 import { currentPosition, formatTime } from "../src/widgets/mediaPos";
 
 const media = (over: Partial<MediaInfo> = {}): MediaInfo => ({

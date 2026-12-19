@@ -1,4 +1,4 @@
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 
 /**
  * QR scanner viewfinder overlay (DESIGN.md 4.16): 4 px accent corner brackets with dimmed surround.

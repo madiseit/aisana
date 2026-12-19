@@ -1,4 +1,4 @@
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import type { ConnState } from "../store/store";
 
 /** How long a finger must stay on an empty spot to open the menu (DESIGN.md 4.3). */

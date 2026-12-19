@@ -178,7 +178,7 @@ mod win {
 
     fn worker() -> Sender<Job> {
         let (tx, rx) = mpsc::channel::<Job>();
-        let spawned = std::thread::Builder::new().name("decka-focus".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("aisana-focus".into()).spawn(move || {
             // SAFETY: this thread stays in the multithreaded apartment for its whole life.
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             // SAFETY: creates the UI Automation client of this thread.
@@ -473,7 +473,7 @@ mod tests {
 
     fn no_sleep(_: Duration) {}
 
-    /// By hand: `cargo test -p decka-core --lib what_has_the_focus -- --ignored --nocapture`, then click into a field within 3 s.
+    /// By hand: `cargo test -p aisana-core --lib what_has_the_focus -- --ignored --nocapture`, then click into a field within 3 s.
     #[cfg(windows)]
     #[test]
     #[ignore]

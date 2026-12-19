@@ -21,7 +21,7 @@ describe("the YouTube pieces", () => {
     }
   });
 
-  test("youtube. variables belong to Decka", () => {
+  test("youtube. variables belong to Aisana", () => {
     expect(isReservedVar("youtube.viewers")).toBe(true);
     expect(isReservedVar("youtubers")).toBe(false);
   });

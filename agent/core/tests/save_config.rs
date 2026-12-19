@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::model::HttpCheck;
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::model::HttpCheck;
+use aisana_core::{Agent, AgentOptions, SaveResult};
 use serde_json::Value;
 
 fn check(id: &str) -> HttpCheck {
@@ -30,7 +30,7 @@ async fn wait_until(secs: u64, mut done: impl FnMut() -> bool) -> bool {
     done()
 }
 
-async fn start_with(dir: &std::path::Path, edit: impl FnOnce(&mut decka_core::model::ConfigFile)) -> Agent {
+async fn start_with(dir: &std::path::Path, edit: impl FnOnce(&mut aisana_core::model::ConfigFile)) -> Agent {
     let mut config = default_config();
     config.collectors.sys.interval_sec = 1;
     edit(&mut config);

@@ -127,7 +127,7 @@ pub fn split_pieces(text: &str, max: usize) -> Vec<String> {
 
 fn request(system: String, user: &str, schema: Value, max_tokens: u32) -> Value {
     json!({
-        "model": "decka",
+        "model": "aisana",
         "messages": [ { "role": "system", "content": system }, { "role": "user", "content": user } ],
         "response_format": { "type": "json_schema", "json_schema": { "name": "note", "strict": true, "schema": schema } },
         "temperature": 0.2,

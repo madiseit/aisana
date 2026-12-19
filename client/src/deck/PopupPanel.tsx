@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Page } from "@decka/shared";
-import { gridMetrics, PopupGrid, popupSize } from "@decka/ui";
+import type { Page } from "@aisana/shared";
+import { gridMetrics, PopupGrid, popupSize } from "@aisana/ui";
 import { closePopup } from "../store/store";
 import { placePopup, POPUP_CLOSE_DELAY_MS, POPUP_IDLE_MS, POPUP_SWIPE_DOWN_PX, type Rect } from "./popup";
 import { useDeckProps } from "./useDeckProps";

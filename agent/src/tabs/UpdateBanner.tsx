@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { t, type UpdateStatus } from "@decka/shared";
+import { t, type UpdateStatus } from "@aisana/shared";
 import { call } from "../ipc";
 import { installUpdate, type UpdatePhase } from "../updater";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 
 /**
- * `Decka X.Y.Z is available` + `Update to X.Y.Z` (downloads, verifies the signature, installs, restarts) + `Download`
+ * `Aisana X.Y.Z is available` + `Update to X.Y.Z` (downloads, verifies the signature, installs, restarts) + `Download`
  * (opens the release page: the fallback); nothing when there is no newer release.
  */
 export default function UpdateBanner({ status }: { status: UpdateStatus | null }) {

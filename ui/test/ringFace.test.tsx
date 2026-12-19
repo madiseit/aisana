@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToString } from "react-dom/server";
-import { setLanguage, t } from "@decka/shared";
+import { setLanguage, t } from "@aisana/shared";
 import {
   RING_CONFIG,
   RING_STATES,
@@ -29,7 +29,7 @@ describe("RingFace shared component", () => {
     expect(RING_STATES.think.eye).toBe("think");
   });
 
-  it("renders Decka captions and think mini face", () => {
+  it("renders Aisana captions and think mini face", () => {
     setLanguage("ru");
     const miniHtml = renderToString(<RingFace state="think" variant="mini" size={64} freezeAtSec={1.2} />);
     expect(miniHtml).toContain('data-ring-state="think"');

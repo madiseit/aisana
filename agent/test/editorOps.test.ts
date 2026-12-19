@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { LayoutItem, Page } from "@decka/shared";
+import type { LayoutItem, Page } from "@aisana/shared";
 import { canRedo, canUndo, dragSize, HISTORY_LIMIT, itemAt, moveItem, nearestFreeCell, newHistory, pushHistory, redo, resizeItem, swapItems, undo } from "../src/tabs/editorOps";
 
 const grid = { cols: 5, rows: 3 };

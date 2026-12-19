@@ -1,4 +1,4 @@
-//! T33.1: the neural voices outside the agent, in a folder of their own (nothing of an installed Decka is touched).
+//! T33.1: the neural voices outside the agent, in a folder of their own (nothing of an installed Aisana is touched).
 //!
 //!   piper_say <folder> install <voice id>...                the real download (voice, runtime, espeak-ng)
 //!   piper_say <folder> wav <voice id> <out.wav> <text> [speed]  synthesis to a file; prints its speed
@@ -6,16 +6,16 @@
 //!   piper_say <folder> fixture <espeak voice> <phrases.txt> <reference.jsonl> <out.json>
 //!                                                           phonemes of espeak-ng against those of piper-phonemize
 //!
-//! `DECKA_TTS_SILENT=1` makes a reading silent.
+//! `AISANA_TTS_SILENT=1` makes a reading silent.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
-use decka_core::ai::download::{parse_manifest, Downloader};
-use decka_core::voice::piper::{assemble, parse_config, sentences};
-use decka_core::voice::piper_engine::{run_worker, Model, Tts, VoiceFiles};
-use decka_core::voice::piper_host::{phonemize, Dirs, Piper, ReplySettings};
+use aisana_core::ai::download::{parse_manifest, Downloader};
+use aisana_core::voice::piper::{assemble, parse_config, sentences};
+use aisana_core::voice::piper_engine::{run_worker, Model, Tts, VoiceFiles};
+use aisana_core::voice::piper_host::{phonemize, Dirs, Piper, ReplySettings};
 
 fn wav(path: &Path, samples: &[f32], rate: u32) -> std::io::Result<()> {
     let data: Vec<u8> = samples.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
@@ -38,7 +38,7 @@ fn files(piper: &Piper, dirs: &Dirs, id: &str) -> (VoiceFiles, String) {
     let manifest = piper.voices();
     assert!(manifest.iter().any(|v| v.id == id), "no such voice");
     let runtime = std::fs::read_dir(dirs.ai.join("tts")).expect("tts").flatten().find(|e| e.file_name().to_string_lossy().starts_with("tts-runtime-")).expect("the runtime").path();
-    let library = decka_core::ai::service::find_file(&runtime, "sherpa-onnx-c-api.dll").expect("the library");
+    let library = aisana_core::ai::service::find_file(&runtime, "sherpa-onnx-c-api.dll").expect("the library");
     (VoiceFiles { library, model: Model::Piper { model: dir.join("model.onnx"), tokens: dir.join("tokens.txt"), noise: [config.noise_scale, config.noise_w, config.length_scale], speaker: 0 } }, config.espeak_voice)
 }
 
@@ -70,7 +70,7 @@ fn main() {
             let tts = Tts::open(&voice, 4).expect("the voice");
             let load = began.elapsed();
             let config = parse_config(&std::fs::read_to_string(dirs.voice(id).join("voice.json")).expect("config")).expect("config");
-            let said = decka_core::voice::spoken::for_speech(text, &id[..2]);
+            let said = aisana_core::voice::spoken::for_speech(text, &id[..2]);
             let (mut all, mut rate, mut phonemes_ms, mut synth_ms) = (Vec::new(), 22_050, 0.0, 0.0);
             for sentence in sentences(&said) {
                 let t = Instant::now();
@@ -96,7 +96,7 @@ fn main() {
         }
         Some("read") => {
             let (id, text) = (&args[2], &args[3]);
-            let said = decka_core::voice::spoken::for_speech(text, &id[..2]);
+            let said = aisana_core::voice::spoken::for_speech(text, &id[..2]);
             let peak = AtomicU64::new(0);
             let over = AtomicBool::new(false);
             std::thread::scope(|scope| {
@@ -153,7 +153,7 @@ fn main() {
                 if got == *wanted {
                     same += 1;
                 } else {
-                    println!("differs: {text}\n  decka     {got}\n  reference {wanted}");
+                    println!("differs: {text}\n  aisana     {got}\n  reference {wanted}");
                 }
                 items.push(serde_json::json!({ "text": text, "espeak": ipa, "reference": wanted, "same": got == *wanted }));
             }

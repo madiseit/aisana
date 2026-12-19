@@ -16,7 +16,7 @@ const EXPECTED: &str = env!("AISANA_INSTALL_BYTES_BUILT");
 /// At most 10 percentages a second.
 const TICK: Duration = Duration::from_millis(100);
 /// The program inside the folder of the installation (`${MAINBINARYNAME}`).
-pub const PROGRAM: &str = "decka-agent.exe";
+pub const PROGRAM: &str = "aisana-agent.exe";
 
 pub fn log_path() -> PathBuf {
     std::env::temp_dir().join("aisana-setup.log")

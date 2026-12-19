@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn launching_a_missing_program_fails() {
-        assert!(launch("decka-no-such-program.exe", &[], None, false).is_err());
+        assert!(launch("aisana-no-such-program.exe", &[], None, false).is_err());
     }
 
     #[test]

@@ -37,10 +37,10 @@ await build({
   root: join(root, "tools", "voice-shots"),
   resolve: {
     alias: {
-      "@decka/shared": join(root, "shared", "src", "index.ts"),
-      "@decka/ui": join(root, "ui", "src", "index.ts"),
-      "@decka/client": join(root, "client", "src", "index.ts"),
-      "@decka/agent": join(root, "agent", "src", "index.ts"),
+      "@aisana/shared": join(root, "shared", "src", "index.ts"),
+      "@aisana/ui": join(root, "ui", "src", "index.ts"),
+      "@aisana/client": join(root, "client", "src", "index.ts"),
+      "@aisana/agent": join(root, "agent", "src", "index.ts"),
     },
   },
   configFile: false,
@@ -532,7 +532,7 @@ const SHOTS = {
       [`dpr${p}-mini-dark`, [{ w: 360, h: 430, scale }, "scene=service&screen=tray&lang=ru&theme=dark&faceState=listen&replyMode=listen"]],
     ];
   })),
-  // The site (aisana-site, public/decka/phone-voice-ru*.png): not baselines.
+  // The site (aisana-site, public/aisana/phone-voice-ru*.png): not baselines.
   "site-phone-listening-ru": [PHONE, "scene=phone&state=listening&lang=ru"],
   "site-phone-listening-ru-light": [PHONE, "scene=phone&state=listening&theme=light&lang=ru"],
   "phone-idle": [PHONE, "scene=phone&state=idle"],
@@ -616,7 +616,7 @@ async function shoot(name, spec) {
 }
 
 async function shootOnce(name, [size, query, click]) {
-  const profile = mkdtempSync(join(tmpdir(), "decka-voiceshots-"));
+  const profile = mkdtempSync(join(tmpdir(), "aisana-voiceshots-"));
   const flags = stable ? ["--hide-scrollbars", "--force-color-profile=srgb", "--disable-gpu", "--disable-lcd-antialiasing", "--font-render-hinting=none"] : [];
   // Port 0: Chrome picks a free one and writes it into its profile, so parallel jobs cannot collide.
   const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--lang=en-US", `--window-size=${size.w},${size.h}`, ...flags, "about:blank"], { stdio: "ignore" });
@@ -822,7 +822,7 @@ async function runStable() {
 
 try {
   if (process.env.BENCH_ORB) {
-    const profile = mkdtempSync(join(tmpdir(), "decka-orbbench-"));
+    const profile = mkdtempSync(join(tmpdir(), "aisana-orbbench-"));
     const port = 9390 + Math.floor(Math.random() * 200);
     const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=400,400", "about:blank"], { stdio: "ignore" });
     try {

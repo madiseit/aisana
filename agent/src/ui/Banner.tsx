@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { RingFace } from "@decka/ui";
+import { RingFace } from "@aisana/ui";
 import PhIcon from "./PhIcon";
 
 export default function Banner({ kind, children }: { kind: "info" | "error" | "success" | "warning"; children: ReactNode }) {

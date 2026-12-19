@@ -170,9 +170,9 @@ pub fn choose(settings: &ReplySettings, voices: &[Voice], installed: &dyn Fn(&st
 /// Where everything of the neural voice lives.
 #[derive(Debug, Clone)]
 pub struct Dirs {
-    /// `%LOCALAPPDATA%\Decka\ai`
+    /// `%LOCALAPPDATA%\Aisana\ai`
     pub ai: PathBuf,
-    /// `%LOCALAPPDATA%\Decka\tools`
+    /// `%LOCALAPPDATA%\Aisana\tools`
     pub tools: PathBuf,
 }
 
@@ -271,7 +271,7 @@ pub struct Piper {
 
 impl Piper {
     pub fn new(dirs: Dirs, manifest: Vec<ManifestEntry>, downloader: Downloader, settings: Settings) -> Piper {
-        let worker_exe = std::env::current_exe().unwrap_or_else(|_| "decka-agent.exe".into());
+        let worker_exe = std::env::current_exe().unwrap_or_else(|_| "aisana-agent.exe".into());
         Piper { dirs, manifest, downloader, settings, worker_exe, workers: Mutex::new(Vec::new()), ids: AtomicU64::new(0), download: Mutex::new(None) }
     }
 

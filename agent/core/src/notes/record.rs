@@ -84,7 +84,7 @@ mod device {
     fn loopback(mixer: Arc<Mutex<Mixer>>, stop: Arc<AtomicBool>) -> Result<JoinHandle<()>, String> {
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
         let thread = std::thread::Builder::new()
-            .name("decka-loopback".into())
+            .name("aisana-loopback".into())
             .spawn(move || {
                 let build = || -> Result<cpal::Stream, String> {
                     let device = cpal::default_host().default_output_device().ok_or("no output device")?;
@@ -158,7 +158,7 @@ mod device {
         }
         let halt = stop.clone();
         let clock = std::thread::Builder::new()
-            .name("decka-note-mix".into())
+            .name("aisana-note-mix".into())
             .spawn(move || {
                 let started = Instant::now();
                 loop {

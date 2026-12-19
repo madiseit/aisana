@@ -1,4 +1,4 @@
-import { t, type LayoutItem } from "@decka/shared";
+import { t, type LayoutItem } from "@aisana/shared";
 import { useDeckEnv } from "./deckEnv";
 import Icon from "./Icon";
 import Button from "./Button";

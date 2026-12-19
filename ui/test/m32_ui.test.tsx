@@ -1,11 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import { setLanguage, type LayoutItem } from "@decka/shared";
+import { setLanguage, type LayoutItem } from "@aisana/shared";
 import { DeckEnvContext, EMPTY_DATA, type DeckData, type DeckEnv } from "../src/deckEnv";
 import { DeckMetricsContext } from "../src/metricsContext";
 import Tile from "../src/Tile";
 import TrayMiniPanel from "../src/tray/TrayMiniPanel";
-import type { CalendarInfo } from "@decka/shared";
+import type { CalendarInfo } from "@aisana/shared";
 
 const NOOP = () => {};
 

@@ -1,4 +1,4 @@
-import type { ListRow, ReminderRow } from "@decka/shared";
+import type { ListRow, ReminderRow } from "@aisana/shared";
 
 /** `2026-11-25T18:30` of a `datetime-local` value (the same text, the browser gives `YYYY-MM-DDTHH:MM`). */
 export const isLocalTime = (s: string): boolean => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { PermRequest } from "@decka/shared";
+import type { PermRequest } from "@aisana/shared";
 import { PERM_HOLD_MS, offersAlways } from "../src/deck/PermSheet";
 
 const base: PermRequest = { reqId: "0123456789abcdef", provider: "claude", tool: "Bash", summary: "git status", project: "p", sessionId: "abcdef12", expiresAt: 1 };

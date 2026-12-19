@@ -1,4 +1,4 @@
-// @decka/ui: the deck itself (keys, widgets, grid) as presentational components.
+// @aisana/ui: the deck itself (keys, widgets, grid) as presentational components.
 // Data and callbacks come in as props; nothing here knows about sockets, stores or the settings window.
 import "./deck.css";
 import "./island/island.css";
@@ -92,4 +92,4 @@ export { default as HighlightOverlay, computeBubblePlacement, type BubblePlaceme
 export { default as GuidePanel, type GuidePanelProps } from "./m27/GuidePanel";
 export { default as Calendar } from "./widgets/Calendar";
 export { default as TrayMiniPanel, type TrayMiniAction, type TrayMiniNextEvent, type TrayMiniPanelProps } from "./tray/TrayMiniPanel";
-export type { HighlightRect, HighlightEvent, GuideStepEvent, SavedGuideStep, SavedGuide, WorkModeApp, WorkMode, VoiceModelTier } from "@decka/shared";
+export type { HighlightRect, HighlightEvent, GuideStepEvent, SavedGuideStep, SavedGuide, WorkModeApp, WorkMode, VoiceModelTier } from "@aisana/shared";

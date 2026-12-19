@@ -1,4 +1,4 @@
-//! T32.H.4: Decka leaves nothing behind. Every helper it starts (the model servers, the worker of the wake word) joins a
+//! T32.H.4: Aisana leaves nothing behind. Every helper it starts (the model servers, the worker of the wake word) joins a
 //! Job Object that kills it when the agent is gone (`ai::supervisor::Job`); this file finds what an earlier run left anyway
 //! and ends it before new ones are started.
 
@@ -16,7 +16,7 @@ pub struct Seen {
 }
 
 /// The helpers of an earlier run: programs of the AI package (`root`) and workers of the wake word whose parent is gone. A
-/// process id that was given to a younger process is not a parent. Helpers of a Decka that runs have a living parent and
+/// process id that was given to a younger process is not a parent. Helpers of a Aisana that runs have a living parent and
 /// are left alone.
 pub fn orphans(all: &[Seen], root: &Path, me: u32) -> Vec<u32> {
     let root = format!("{}\\", root.to_string_lossy().to_lowercase().trim_end_matches('\\'));
@@ -24,7 +24,8 @@ pub fn orphans(all: &[Seen], root: &Path, me: u32) -> Vec<u32> {
         .filter(|p| p.pid != me)
         .filter(|p| {
             let exe = p.exe.to_lowercase();
-            let worker = exe.ends_with("\\decka-agent.exe") && p.args.iter().any(|a| a == crate::voice::wake_engine::FLAG || a == crate::voice::wake_engine::SCORE_FLAG || a == crate::voice::piper_engine::FLAG || a == crate::voice::stt_engine::FLAG || a == crate::voice::vosk_engine::FLAG);
+            // T70.0b: a worker left behind by the program under its old file name is ended too.
+            let worker = (exe.ends_with("\\aisana-agent.exe") || exe.ends_with("\\decka-agent.exe")) && p.args.iter().any(|a| a == crate::voice::wake_engine::FLAG || a == crate::voice::wake_engine::SCORE_FLAG || a == crate::voice::piper_engine::FLAG || a == crate::voice::stt_engine::FLAG || a == crate::voice::vosk_engine::FLAG);
             exe.starts_with(&root) || worker
         })
         .filter(|p| !p.parent.is_some_and(|parent| all.iter().any(|o| o.pid == parent && o.started <= p.started)))
@@ -79,12 +80,12 @@ mod tests {
 
     #[test]
     fn only_helpers_without_a_parent_are_ended() {
-        let root = Path::new(r"C:\Users\a\AppData\Local\Decka\ai");
-        let llama = r"C:\Users\a\AppData\Local\Decka\AI\runtime\llama\llama-server.exe";
-        let agent = r"C:\Program Files\Decka\decka-agent.exe";
+        let root = Path::new(r"C:\Users\a\AppData\Local\Aisana\ai");
+        let llama = r"C:\Users\a\AppData\Local\Aisana\AI\runtime\llama\llama-server.exe";
+        let agent = r"C:\Program Files\Aisana\aisana-agent.exe";
         let all = [
             p(10, Some(1), 100, agent, &[agent]),
-            // A running Decka and its helpers.
+            // A running Aisana and its helpers.
             p(11, Some(10), 110, llama, &[]),
             p(12, Some(10), 111, agent, &[agent, "--wake-worker"]),
             // Left by an earlier run: the parent is gone, or its id now belongs to a younger process.
@@ -94,7 +95,7 @@ mod tests {
             // Not ours: another folder, an agent that is not a worker, a program an action started.
             p(40, Some(999), 50, r"C:\tools\llama-server.exe", &[]),
             p(41, Some(999), 50, agent, &[agent, "--minimized"]),
-            p(42, Some(999), 50, r"C:\Users\a\AppData\Local\Decka\ai-old\llama-server.exe", &[]),
+            p(42, Some(999), 50, r"C:\Users\a\AppData\Local\Aisana\ai-old\llama-server.exe", &[]),
         ];
         assert_eq!(orphans(&all, root, 10), [20, 21]);
         assert_eq!(orphans(&all, root, 20), [21], "never itself");

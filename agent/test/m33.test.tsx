@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import ReplyVoiceBlock, { previewId, type ReplyVoiceState } from "../src/tabs/ReplyVoiceBlock";
 import { VOICE_COMMAND_GROUPS } from "../src/tabs/voiceCommandsData";
 

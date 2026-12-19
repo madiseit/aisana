@@ -18,9 +18,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build -w client
-      - run: cargo test -p decka-core
+      - run: cargo test -p aisana-core
       - run: npm run build:ui
-      - run: cargo build -p decka-agent
+      - run: cargo build -p aisana-agent
 
   # Screens against tools/visual-baseline (T31.1). Not required for a merge: fonts and rendering of the
   # runner may differ from the machine that wrote the baselines.

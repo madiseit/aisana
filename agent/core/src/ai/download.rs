@@ -155,7 +155,7 @@ impl Downloader {
         reqwest::Client::builder()
             .redirect(policy)
             .http1_only()
-            .user_agent(format!("decka-agent/{}", crate::VERSION))
+            .user_agent(format!("aisana-agent/{}", crate::VERSION))
             .connect_timeout(std::time::Duration::from_secs(20))
             .read_timeout(std::time::Duration::from_secs(60))
             .build()

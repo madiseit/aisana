@@ -1,4 +1,4 @@
-/* Floating Decka Island (TASKS.md §T26.5b) */
+/* Floating Aisana Island (TASKS.md §T26.5b) */
 
 .island-host {
   display: flex;
@@ -908,7 +908,7 @@
   margin-top: 2px;
 }
 
-/* T43.2: the thin line that runs out while Decka waits for a continuation. Island colours, no new tokens. */
+/* T43.2: the thin line that runs out while Aisana waits for a continuation. Island colours, no new tokens. */
 .island-follow {
   width: 100%;
   height: 2px;

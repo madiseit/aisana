@@ -4,10 +4,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::model::{Action, ActionsFile, SwitchConfig, YoutubeConfig, YoutubeOp};
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::model::{Action, ActionsFile, SwitchConfig, YoutubeConfig, YoutubeOp};
+use aisana_core::{Agent, AgentOptions, SaveResult};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -186,7 +186,7 @@ async fn plain_errors_and_checked_actions() {
     let mut live = ActionsFile { version: 1, actions: Default::default() };
     live.actions.insert("g".into(), Action::Youtube { name: "G".into(), toggle_var: None, op: YoutubeOp::Start, message: Some("x".into()) });
     assert!(matches!(agent.save_actions(live), SaveResult::Rejected(_)));
-    assert!(decka_core::validate::is_reserved_var("youtube.viewers"));
+    assert!(aisana_core::validate::is_reserved_var("youtube.viewers"));
     agent.shutdown().await;
 
     // A refused client: Google's own words.

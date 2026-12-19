@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, tn, type PageTemplate, type ValidationIssue } from "@decka/shared";
+import { t, tn, type PageTemplate, type ValidationIssue } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

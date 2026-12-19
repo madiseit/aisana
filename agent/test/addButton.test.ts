@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { validateActions, validateLayout } from "@decka/shared";
-import type { ActionsFile, InstalledApp, LayoutFile } from "@decka/shared";
+import { validateActions, validateLayout } from "@aisana/shared";
+import type { ActionsFile, InstalledApp, LayoutFile } from "@aisana/shared";
 import { actionFromApp, actionFromKeys, actionFromUrl, addButtonAt, domainOf, findSameAction, formatChord, makeActionId, presetActions } from "../src/editor/addButton";
 
 const layout = (): LayoutFile => ({

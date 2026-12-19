@@ -449,7 +449,7 @@ mod tests {
         assert!(list_installed_apps().iter().any(|a| store_family(a.voice_target()).is_some()));
     }
 
-    /// By hand: `cargo test -p decka-core --lib spoken_names_on_this_pc -- --ignored --nocapture`. Reads only.
+    /// By hand: `cargo test -p aisana-core --lib spoken_names_on_this_pc -- --ignored --nocapture`. Reads only.
     #[cfg(windows)]
     #[test]
     #[ignore]

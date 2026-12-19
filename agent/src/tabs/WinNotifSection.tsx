@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { effectivePrivacy, t, type ConfigFile, type NotifPrivacy, type WindowsNotificationsConfig, type WindowsNotificationsStatus } from "@decka/shared";
+import { effectivePrivacy, t, type ConfigFile, type NotifPrivacy, type WindowsNotificationsConfig, type WindowsNotificationsStatus } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Select from "../ui/Select";

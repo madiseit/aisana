@@ -1,4 +1,4 @@
-//! Work modes (T27.10): `%APPDATA%/Decka/modes.json` is a list of named layouts - which programs, where on the screen. "Remember the
+//! Work modes (T27.10): `%APPDATA%/Aisana/modes.json` is a list of named layouts - which programs, where on the screen. "Remember the
 //! layout as work" saves the windows that are open now; "work mode" opens the missing programs and puts every window in its place.
 //! Only the programs written in the saved mode are ever started, and the file is the owner's: nothing a phone or a phrase says
 //! becomes a command.
@@ -111,7 +111,7 @@ impl FocusTimer {
     }
 }
 
-/// The notification at the end of a focus, in the language of Decka: the phone shows it as it is.
+/// The notification at the end of a focus, in the language of Aisana: the phone shows it as it is.
 pub fn focus_over(lang: &str) -> &'static str {
     match lang {
         "ru" => "Фокус закончен",
@@ -283,7 +283,7 @@ fn running_programs() -> Vec<String> {
     windows_of_programs().into_iter().map(|w| w.1).collect()
 }
 
-/// The program windows open now: one entry per program (its largest window), without Decka itself and the shell.
+/// The program windows open now: one entry per program (its largest window), without Aisana itself and the shell.
 pub fn current_layout() -> Vec<ModeApp> {
     let me = std::env::current_exe().ok().map(|p| p.to_string_lossy().to_lowercase());
     let mut out: Vec<ModeApp> = Vec::new();

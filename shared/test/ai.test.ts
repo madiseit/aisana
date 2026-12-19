@@ -16,7 +16,7 @@ describe("the ai widget (DATA_MODEL.md 6.8)", () => {
     expect(fitWidgetSize("ai", 4, 2, 2, 8)).toEqual({ w: 2, h: 2 });
   });
 
-  test("ai. variables belong to Decka", () => {
+  test("ai. variables belong to Aisana", () => {
     expect(isReservedVar("ai.claude.5h")).toBe(true);
     expect(isReservedVar("ai")).toBe(false);
     expect(isReservedVar("aid.x")).toBe(false);

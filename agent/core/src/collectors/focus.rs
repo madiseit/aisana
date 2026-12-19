@@ -15,7 +15,7 @@ const POLL: Duration = Duration::from_millis(250);
 /// How long a value must stay in front before it is published.
 pub const HOLD_MS: u64 = 700;
 /// Our own windows never count: while the settings window is in front the phone keeps its page.
-pub const IGNORED: [&str; 2] = ["decka-agent.exe", "decka-headless.exe"];
+pub const IGNORED: [&str; 3] = ["aisana-agent.exe", "aisana-headless.exe", "decka-agent.exe"];
 
 fn is_ignored(app: &str) -> bool {
     IGNORED.contains(&app)
@@ -75,7 +75,7 @@ impl FocusCollector {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("decka-focus-collector".to_string())
+            .name("aisana-focus-collector".to_string())
             .spawn(move || run(store, on_change, flag))
             .expect("spawn focus collector thread");
         FocusCollector { stop, thread: Some(thread) }
@@ -231,16 +231,16 @@ mod tests {
         let samples = vec![
             (0, s("code.exe")),
             (250, s("code.exe")),
-            (500, s("decka-agent.exe")),
+            (500, s("aisana-agent.exe")),
             (750, s("code.exe")),
-            (1000, s("decka-agent.exe")),
-            (1250, s("decka-headless.exe")),
+            (1000, s("aisana-agent.exe")),
+            (1250, s("aisana-headless.exe")),
             (1500, s("code.exe")),
         ];
         assert_eq!(stable_value(&samples), Some(s("code.exe")));
         // Even a long stay in the settings window leaves the previous value.
         let mut long: Vec<(u64, Option<String>)> = samples;
-        long.extend((0..10).map(|i| (2000 + i * 250, s("decka-agent.exe"))));
+        long.extend((0..10).map(|i| (2000 + i * 250, s("aisana-agent.exe"))));
         assert_eq!(stable_value(&long), Some(s("code.exe")));
     }
 

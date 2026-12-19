@@ -1,4 +1,4 @@
-import { t, type LayoutFile, type LayoutItem, type Page } from "@decka/shared";
+import { t, type LayoutFile, type LayoutItem, type Page } from "@aisana/shared";
 
 /** `Moved`, `Moved 2`... (a user's page name from now on, so it is made in the language of the window). */
 const movedName = (popup: boolean, n: number): string => {

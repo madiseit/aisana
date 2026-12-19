@@ -4,7 +4,7 @@
 //!   aisana_say <folder> wav <out folder>        the sample phrase of T68.1 in every language of the voice
 //!   aisana_say <folder> measure                 first sound and whole answer on ru en de ar kk and Heart, memory
 //!   aisana_say <folder> whole                   T68.5: a short and a long answer on ru en kk are played to their end
-//! `<folder>` stands for `%LOCALAPPDATA%\Decka`: the files go into its `ai` and `tools`. A measurement is silent.
+//! `<folder>` stands for `%LOCALAPPDATA%\Aisana`: the files go into its `ai` and `tools`. A measurement is silent.
 
 #[cfg(not(windows))]
 fn main() {}
@@ -12,8 +12,8 @@ fn main() {}
 #[cfg(windows)]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(worker) = decka_core::voice::piper_engine::VoiceFiles::parse(&args) {
-        std::process::exit(decka_core::voice::piper_engine::run_worker(&worker));
+    if let Some(worker) = aisana_core::voice::piper_engine::VoiceFiles::parse(&args) {
+        std::process::exit(aisana_core::voice::piper_engine::run_worker(&worker));
     }
     win::main(&args);
 }
@@ -25,8 +25,8 @@ mod win {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use decka_core::ai::download::{extract_archive, parse_manifest, sha256_file, Downloader};
-    use decka_core::voice::piper_host::{prepare_voice, Dirs, Engine, Piper, ReplySettings};
+    use aisana_core::ai::download::{extract_archive, parse_manifest, sha256_file, Downloader};
+    use aisana_core::voice::piper_host::{prepare_voice, Dirs, Engine, Piper, ReplySettings};
 
     /// The phrase of T68.1, in every language of the voice.
     const SAMPLES: [(&str, &str); 10] = [
@@ -152,7 +152,7 @@ mod win {
     /// T68.5: what the worker says each sentence sounds is what was synthesized (+-50 ms), and the reading does not end
     /// before that has passed. Silent; the speed is the owner's 120 %, where words were lost.
     fn whole(folder: &Path) {
-        std::env::set_var("DECKA_TTS_SILENT", "1");
+        std::env::set_var("AISANA_TTS_SILENT", "1");
         let voices = piper(folder, false);
         let mut failed = false;
         for (lang, long) in [
@@ -165,7 +165,7 @@ mod win {
                 // The pause the renderer and the worker put after every sentence is not speech.
                 let mut say = voices.renderer(&id, 1.2).unwrap();
                 let (samples, rate) = say(text).unwrap();
-                let sentences = decka_core::voice::piper::sentences(text).len();
+                let sentences = aisana_core::voice::piper::sentences(text).len();
                 let made = samples.len() as f64 / f64::from(rate) - 0.125 * sentences as f64;
                 drop(say);
                 let (mut told, mut first) = (0.0, None);
@@ -187,7 +187,7 @@ mod win {
     }
 
     fn measure(folder: &Path) {
-        std::env::set_var("DECKA_TTS_SILENT", "1");
+        std::env::set_var("AISANA_TTS_SILENT", "1");
         println!("| voice | first sound, short p50 (max) | whole short answer p50 (max) | sample: first sound | sample: whole | load | memory while speaking | after 2 min 10 s |");
         println!("|---|---|---|---|---|---|---|---|");
         for (label, lang) in [("ru F5", "ru"), ("en F5", "en"), ("de F5", "de"), ("ar F5", "ar"), ("kk issai Raya", "kk"), ("en Heart", "en")] {

@@ -2,7 +2,7 @@
 //! owner's set of `tools/intent-eval/phrases.json` through the whole path of a request. Nothing is run. The
 //! `llama-server` is started by hand (see `tools/intent-eval/README.md`):
 //!
-//!   cargo run -p decka-core --release --example intent_eval -- --port <p> --key <k> [--lang ru,en,...] [--no-ai]
+//!   cargo run -p aisana-core --release --example intent_eval -- --port <p> --key <k> [--lang ru,en,...] [--no-ai]
 //!       [--record] [--report <file.json>] [--verbose]
 //!
 //! `--set chains` (T43.F) runs `tools/intent-eval/chains.json`: several commands in a phrase, music in a program, YouTube.
@@ -14,8 +14,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use decka_core::voice::intent_eval::{cases, context, eval_cases, eval_context, intent, run, run_chain, table_for, Case, Outcome};
-use decka_core::voice::llm::ask_at;
+use aisana_core::voice::intent_eval::{cases, context, eval_cases, eval_context, intent, run, run_chain, table_for, Case, Outcome};
+use aisana_core::voice::llm::ask_at;
 
 const LANGS: [&str; 11] = ["ru", "en", "es", "de", "fr", "pt", "zh", "hi", "ar", "ja", "kk"];
 
@@ -33,7 +33,7 @@ async fn main() {
     let get = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let flag = |name: &str| args.iter().any(|a| a == name);
     if let Some(phrase) = get("--request") {
-        println!("{}", decka_core::voice::llm::request_body(&phrase, &context(), "ru"));
+        println!("{}", aisana_core::voice::llm::request_body(&phrase, &context(), "ru"));
         return;
     }
     let no_ai = flag("--no-ai");

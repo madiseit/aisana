@@ -78,10 +78,10 @@ export default function VoiceFab({ glow, hideUi = false }: VoiceFabProps = {}) {
       setEnabled(loadVoiceButtonEnabled());
     };
     window.addEventListener("storage", onStorage);
-    window.addEventListener("decka:voice:enabled", onMenuChange);
+    window.addEventListener("aisana:voice:enabled", onMenuChange);
     return () => {
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("decka:voice:enabled", onMenuChange);
+      window.removeEventListener("aisana:voice:enabled", onMenuChange);
     };
   }, []);
 
@@ -104,8 +104,8 @@ export default function VoiceFab({ glow, hideUi = false }: VoiceFabProps = {}) {
 
   useEffect(() => {
     const onToggle = () => tap();
-    window.addEventListener("decka:voice:toggle", onToggle);
-    return () => window.removeEventListener("decka:voice:toggle", onToggle);
+    window.addEventListener("aisana:voice:toggle", onToggle);
+    return () => window.removeEventListener("aisana:voice:toggle", onToggle);
   }, [tap]);
 
   // "Didn't hear anything": the request was cancelled on the phone, so the PC has nothing to show; the screen says it.

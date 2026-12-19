@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::{Agent, AgentOptions};
 use serde_json::{json, Value};
 
 async fn start(dir: &std::path::Path, port: u16) -> Agent {
@@ -31,7 +31,7 @@ async fn health_and_not_found() {
     assert!(res.headers().get("access-control-allow-origin").is_none());
     assert_eq!(res.headers().get("x-content-type-options").unwrap(), "nosniff");
     let body: Value = serde_json::from_str(&res.text().await.unwrap()).unwrap();
-    assert_eq!(body, json!({ "name": "decka", "version": decka_core::VERSION, "protocol": 2 }));
+    assert_eq!(body, json!({ "name": "decka", "version": aisana_core::VERSION, "protocol": 2 }));
 
     let res = reqwest::get(format!("{base}/api/nope")).await.unwrap();
     assert_eq!(res.status(), 404);
@@ -50,7 +50,7 @@ async fn health_and_not_found() {
 async fn static_client_is_served_with_spa_fallback() {
     let dir = tempfile::tempdir().unwrap();
     let dist = tempfile::tempdir().unwrap();
-    std::fs::write(dist.path().join("index.html"), "<html>decka</html>").unwrap();
+    std::fs::write(dist.path().join("index.html"), "<html>aisana</html>").unwrap();
     let agent = Agent::start(AgentOptions { bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),
         client_dist: Some(dist.path().to_path_buf()),
@@ -66,7 +66,7 @@ async fn static_client_is_served_with_spa_fallback() {
         let res = reqwest::get(format!("{base}{path}")).await.unwrap();
         assert_eq!(res.status(), 200, "{path}");
         assert_eq!(res.headers().get("cache-control").unwrap(), "no-cache", "{path}");
-        assert_eq!(res.text().await.unwrap(), "<html>decka</html>");
+        assert_eq!(res.text().await.unwrap(), "<html>aisana</html>");
     }
     agent.shutdown().await;
 }

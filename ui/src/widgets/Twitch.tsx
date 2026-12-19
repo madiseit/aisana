@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type TwitchItem } from "@decka/shared";
+import { t, type TwitchItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { obsElapsed } from "./obsTime";
 import WidgetEmpty from "./WidgetEmpty";

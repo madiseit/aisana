@@ -542,7 +542,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.shot_area",
     "voice.reply.theme_light",
     "voice.reply.theme_dark",
-    "voice.reply.theme_decka",
+    "voice.reply.theme_aisana",
     "voice.reply.mic_off",
     "voice.reply.mic_on",
     "voice.reply.discord_mute",

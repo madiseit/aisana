@@ -1,4 +1,4 @@
-import type { LayoutItem, Orientation } from "@decka/shared";
+import type { LayoutItem, Orientation } from "@aisana/shared";
 
 export interface GridMetrics {
   side: number;

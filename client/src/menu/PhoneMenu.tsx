@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { phoneTooOld, t } from "@decka/shared";
-import { Icon } from "@decka/ui";
+import { phoneTooOld, t } from "@aisana/shared";
+import { Icon } from "@aisana/ui";
 import { BatteryCharging, Check, LayoutGrid, Monitor, PlusCircle, Usb, Wifi, WifiOff } from "lucide-react";
 import pkg from "../../package.json";
 import { connectAgain, startAppUpdate } from "../app/controller";
@@ -163,7 +163,7 @@ export default function PhoneMenu({
                 onChange={(val) => {
                   setVoiceButton(val);
                   saveVoiceButtonEnabled(val);
-                  window.dispatchEvent(new CustomEvent("decka:voice:enabled"));
+                  window.dispatchEvent(new CustomEvent("aisana:voice:enabled"));
                 }}
               />
             </div>

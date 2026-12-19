@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { setLanguage, type FaceState } from "@decka/shared";
+import { setLanguage, type FaceState } from "@aisana/shared";
 import Screensaver from "../src/display/Screensaver";
 import { resetState, setState } from "../src/store/store";
 import VoiceScreen, { ringStateFromVoice } from "../src/voice/VoiceScreen";

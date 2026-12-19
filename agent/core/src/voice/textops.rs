@@ -184,7 +184,7 @@ pub fn request_body(op: Op, target: Option<&str>, user_lang: &str, text: &str) -
 pub fn request_body_at(op: Op, target: Option<&str>, user_lang: &str, text: &str, temperature: f64) -> Value {
     let max_tokens = (text.chars().count() * 2 + 128).min(4096);
     json!({
-        "model": "decka",
+        "model": "aisana",
         "messages": [
             { "role": "system", "content": instruction(op, target, user_lang) },
             { "role": "user", "content": text },

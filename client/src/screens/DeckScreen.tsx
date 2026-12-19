@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { resolveFaceGlow, t } from "@decka/shared";
+import { resolveFaceGlow, t } from "@aisana/shared";
 import { useVoiceRecording } from "../voice/api";
 import { connectAgain, setPage, switchPc, unpair } from "../app/controller";
 import ConnBadge from "../deck/ConnBadge";
@@ -8,7 +8,7 @@ import DimOverlay from "../display/DimOverlay";
 import { useDisplayMode, useNightActive } from "../display/idle";
 import Screensaver from "../display/Screensaver";
 import { usePixelShift } from "../display/pixelShift";
-import { applyTheme, GlassLayer, PageDots, resolveTheme, useFrost } from "@decka/ui";
+import { applyTheme, GlassLayer, PageDots, resolveTheme, useFrost } from "@aisana/ui";
 import { loadReduced, measureFps, saveReduced, shouldReduce } from "../platform/glassPerf";
 import { hapticEvent, isHapticsEnabled, setHapticsEnabled } from "../platform/haptics";
 import PhoneMenu from "../menu/PhoneMenu";
@@ -82,7 +82,7 @@ export default function DeckScreen() {
     let live = true;
     void measureFps().then((fps) => {
       if (!live) return;
-      console.log(`decka glass: ${fps === null ? "unknown" : fps.toFixed(1)} fps`);
+      console.log(`aisana glass: ${fps === null ? "unknown" : fps.toFixed(1)} fps`);
       if (fps === null) return;
       const slow = shouldReduce(fps);
       saveReduced(slow);

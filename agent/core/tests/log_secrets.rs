@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use decka_core::actions::DryRunner;
-use decka_core::secure::{self, Opener, Sealer};
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::secure::{self, Opener, Sealer};
+use aisana_core::{Agent, AgentOptions};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::time::timeout;
@@ -51,12 +51,12 @@ async fn pairing_login_permissions_obs_and_mail_leave_no_secret_in_the_log() {
     tracing_subscriber::fmt().with_writer(log.clone()).with_max_level(tracing::Level::DEBUG).with_ansi(false).init();
 
     let dir = tempfile::tempdir().unwrap();
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
     config.obs = Some(serde_json::from_value(json!({ "enabled": true, "port": 1999 })).unwrap());
     config.mail = Some(serde_json::from_value(json!({ "accounts": [{ "id": "m1", "name": "Mail", "host": "localhost", "port": 1, "user": "me@example.org" }] })).unwrap());
-    decka_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = Agent::start(AgentOptions { bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),
         client_dist: None,

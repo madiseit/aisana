@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
-import type { AiInfo, BatteryInfo, FaceInfo, ListsSection, MailInfo, MediaInfo, Notification, Page, RemindersSection, ObsInfo, StatusItem, SysStats, TwitchInfo, VarValue, WeatherInfo, YoutubeInfo } from "@decka/shared";
-import type { CalendarInfo, LyricsInfo } from "@decka/shared";
+import type { AiInfo, BatteryInfo, FaceInfo, ListsSection, MailInfo, MediaInfo, Notification, Page, RemindersSection, ObsInfo, StatusItem, SysStats, TwitchInfo, VarValue, WeatherInfo, YoutubeInfo } from "@aisana/shared";
+import type { CalendarInfo, LyricsInfo } from "@aisana/shared";
 
 /** Live voice pipeline state displayed in the Assistant widget (`PROTOCOL.md §M21`). */
 export interface AssistantVoiceInfo {

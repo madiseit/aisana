@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type AgentStatus, type LayoutFile, type PageTemplate } from "@decka/shared";
+import { t, type AgentStatus, type LayoutFile, type PageTemplate } from "@aisana/shared";
 import { call, onStatus } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

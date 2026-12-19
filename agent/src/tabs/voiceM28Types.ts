@@ -1,4 +1,4 @@
-import { t, type VoiceCheckStep, type VoiceErrorReason } from "@decka/shared";
+import { t, type VoiceCheckStep, type VoiceErrorReason } from "@aisana/shared";
 
 /** The words of the voice failure reasons and of `Check voice` (TASKS.md §T28.2, §T28.3, §T28.2b). */
 export type { VoiceCheckStep, VoiceErrorReason };

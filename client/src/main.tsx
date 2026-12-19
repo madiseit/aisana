@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { resolveLanguage, setLanguage } from "@decka/shared";
+import { resolveLanguage, setLanguage } from "@aisana/shared";
 import App from "./App";
 import { init } from "./app/controller";
 import { keepAwake } from "./platform/native";

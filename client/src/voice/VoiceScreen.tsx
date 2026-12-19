@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { X, Square } from "lucide-react";
-import { t, tVoice, type FaceInfo } from "@decka/shared";
-import { formatWorkCaption, RingFace, type RingState } from "@decka/ui";
+import { t, tVoice, type FaceInfo } from "@aisana/shared";
+import { formatWorkCaption, RingFace, type RingState } from "@aisana/ui";
 import { confirmVoice, type VoiceInfo } from "./api";
 
 export interface DerivedPhoneVoice {

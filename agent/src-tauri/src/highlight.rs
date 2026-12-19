@@ -1,13 +1,13 @@
 //! The window of the highlight (T27.2): one transparent, click-through, always-on-top window over the monitor that holds the element.
 //! The page (`index.html?highlight=1`) draws a frame and a bubble from the event `highlight`; the decision when it ends is
-//! `decka_core::voice::highlight` (tested there); this file feeds it the focused window and the clicks.
+//! `aisana_core::voice::highlight` (tested there); this file feeds it the focused window and the clicks.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use decka_core::overlay;
-use decka_core::voice::highlight::{Highlight, HighlightSink, Highlighter, Watch};
+use aisana_core::overlay;
+use aisana_core::voice::highlight::{Highlight, HighlightSink, Highlighter, Watch};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Listener, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
@@ -127,8 +127,8 @@ impl HighlightSink for WindowSink {
 /// The events of a guide go to the island (`guide_step`), which shows the goal, the step and the buttons.
 pub struct GuideEmitter(pub AppHandle);
 
-impl decka_core::voice::screenrun::GuideSink for GuideEmitter {
-    fn event(&self, e: decka_core::voice::screenrun::GuideEvent) {
+impl aisana_core::voice::screenrun::GuideSink for GuideEmitter {
+    fn event(&self, e: aisana_core::voice::screenrun::GuideEvent) {
         if let Some(shared) = self.0.try_state::<Arc<crate::island::Shared>>() {
             shared.set_guide(e.active);
         }
@@ -152,7 +152,7 @@ pub fn setup(app: &AppHandle) -> Highlighter {
     let watcher = highlighter.clone();
     let started = std::time::Instant::now();
     std::thread::Builder::new()
-        .name("decka-highlight-watch".into())
+        .name("aisana-highlight-watch".into())
         .spawn(move || {
             let mut was_down = false;
             loop {
@@ -161,10 +161,10 @@ pub fn setup(app: &AppHandle) -> Highlighter {
                     was_down = false;
                     continue;
                 }
-                let (down, at) = decka_core::voice::winops::left_button_and_cursor();
+                let (down, at) = aisana_core::voice::winops::left_button_and_cursor();
                 let click = (down && !was_down).then_some(at);
                 was_down = down;
-                watcher.watch(&Watch { now_ms: started.elapsed().as_millis() as u64, foreground: decka_core::voice::winops::foreground_handle(), click, stop: false });
+                watcher.watch(&Watch { now_ms: started.elapsed().as_millis() as u64, foreground: aisana_core::voice::winops::foreground_handle(), click, stop: false });
             }
         })
         .expect("spawn highlight watcher");

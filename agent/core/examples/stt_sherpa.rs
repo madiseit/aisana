@@ -3,7 +3,7 @@
 //! how long it took. The commands and the word errors are scored from these lines (`stt_commands --heard`,
 //! `tools/voice-eval/wer.mjs`).
 //!
-//!   cargo run --release -p decka-core --example stt_sherpa -- <sherpa-onnx-c-api.dll> --kind parakeet|nemo-ctc|omnilingual
+//!   cargo run --release -p aisana-core --example stt_sherpa -- <sherpa-onnx-c-api.dll> --kind parakeet|nemo-ctc|omnilingual
 //!       --model <folder> --list <list.json> --out <heard.jsonl> [--threads 4] [--hotwords <file, one phrase a line>]
 
 #[cfg(not(windows))]
@@ -17,7 +17,7 @@ fn main() {
     use std::path::PathBuf;
     use std::time::Instant;
 
-    use decka_core::voice::stt_engine::{wav_samples, Kind, Recognizer};
+    use aisana_core::voice::stt_engine::{wav_samples, Kind, Recognizer};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let get = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();

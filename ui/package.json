@@ -1,5 +1,5 @@
 {
-  "name": "@decka/ui",
+  "name": "@aisana/ui",
   "version": "0.93.1",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@decka/shared": "*",
+    "@aisana/shared": "*",
     "lucide-react": "^1.73.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

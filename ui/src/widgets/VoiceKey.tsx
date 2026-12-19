@@ -1,4 +1,4 @@
-import { t, type VoiceItem } from "@decka/shared";
+import { t, type VoiceItem } from "@aisana/shared";
 import Key from "../Key";
 
 export default function VoiceKey({ item }: { item: VoiceItem }) {
@@ -10,7 +10,7 @@ export default function VoiceKey({ item }: { item: VoiceItem }) {
       label={label}
       onTap={() => {
         if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("decka:voice:toggle"));
+          window.dispatchEvent(new CustomEvent("aisana:voice:toggle"));
         }
       }}
     />

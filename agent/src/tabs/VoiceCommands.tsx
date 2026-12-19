@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { locale, t, type TranslationKey } from "@decka/shared";
+import { locale, t, type TranslationKey } from "@aisana/shared";
 import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
 import { Group, SectionHeader } from "../ui/SettingsGroup";

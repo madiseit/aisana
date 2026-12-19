@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { gbNumber, sizeNumber, t, type IslandSettings, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@decka/shared";
-import type { SavedGuide, VoiceModelTier, WorkMode } from "@decka/ui";
+import { gbNumber, sizeNumber, t, type IslandSettings, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@aisana/shared";
+import type { SavedGuide, VoiceModelTier, WorkMode } from "@aisana/ui";
 import { call, onVoiceStatus } from "../ipc";
 import Button from "../ui/Button";
 import Banner from "../ui/Banner";

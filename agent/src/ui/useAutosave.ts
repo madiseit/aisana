@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import { showToast } from "./Toast";
 
 export interface AutosaveControllerOptions<T> {

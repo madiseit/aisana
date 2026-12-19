@@ -2,7 +2,7 @@
 // FLEURS phrases, time per phrase and the Private Working Set of the recognizer. Nothing goes into the repository and
 // nothing is downloaded here: <work> holds the models and the sounds (layout below).
 //
-//   cargo build --release -p decka-core --example stt_commands --example stt_sherpa
+//   cargo build --release -p aisana-core --example stt_commands --example stt_sherpa
 //   node tools/voice-eval/bench.mjs --work <folder> [--only whisper-small,parakeet] [--set fleurs] [--owner] [--rescore]
 //
 //   <work>/cmd/list.json                  tools/stt-eval/commands.mjs

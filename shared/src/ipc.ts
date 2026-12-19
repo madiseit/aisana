@@ -120,7 +120,7 @@ export interface VoiceStatus {
   unloadAfterMin: number;          // T29.A: minutes without voice before the model leaves the memory; 0 = never
   speak: boolean;
   followUpSec?: number;            // T43.2: seconds a continuation is waited for after an answer: 0 = off, else 2..10 (default 4)
-  startSound?: boolean;            // T43.3: a short soft signal when Decka starts to listen (on by default)
+  startSound?: boolean;            // T43.3: a short soft signal when Aisana starts to listen (on by default)
   speechPercent: number;           // T33.2: speed of speech, percent of the normal one (80..130, default 105)
   phoneButton: boolean;
   mic?: string;
@@ -254,7 +254,7 @@ export interface VoiceSetArgs {
   nameCheck?: boolean;             // T48.3b
 }
 
-/** M32 (T32.1): the wake word "Decka". */
+/** M32 (T32.1): the wake word "Aisana". */
 export type WakeSensitivity = "low" | "medium" | "high";
 export interface WakeStatus {
   enabled: boolean;
@@ -263,7 +263,7 @@ export interface WakeStatus {
   state: "off" | "downloading" | "starting" | "listening" | "paused" | "error";
   reason: string | null;
   percent: number | null;   // only while downloading
-  heard: number;            // detections since the agent started (the indicator of "Say Decka")
+  heard: number;            // detections since the agent started (the indicator of "Say Aisana")
   testing: boolean;
   size: number;             // bytes downloaded the first time
   silent: boolean;          // listening, but the microphone sent only silence in the last 5 s
@@ -427,8 +427,8 @@ export interface IpcCommands {
   list_devices(): DeviceInfo[];
   revoke_device(args: { deviceId: Id }): void;
   set_can_approve(args: { deviceId: Id; allowed: boolean }): boolean;   // M18: `Can answer Claude Code`
-  send_test_notification(): void;                              // title "Decka test", level "info", source "decka"
-  list_window_apps(): string[];                                // M11: exe names (lower case, unique, sorted) of processes with visible top-level windows, without decka-agent.exe
+  send_test_notification(): void;                              // title "Aisana test", level "info", source "aisana"
+  list_window_apps(): string[];                                // M11: exe names (lower case, unique, sorted) of processes with visible top-level windows, without aisana-agent.exe
   get_templates(): PageTemplate[];                             // M11: DATA_MODEL.md 7
   add_template(args: { templateId: string }): SaveResult;      // M11: adds the template's actions and page, saves both files
   open_config_dir(): void;

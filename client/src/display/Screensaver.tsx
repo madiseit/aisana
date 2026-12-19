@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { resolveFaceGlow, t } from "@decka/shared";
-import { formatClock, formatDate, formatWorkCaption, RingFace } from "@decka/ui";
+import { resolveFaceGlow, t } from "@aisana/shared";
+import { formatClock, formatDate, formatWorkCaption, RingFace } from "@aisana/ui";
 import { useNightActive } from "./idle";
 import { useAppState } from "../store/store";
 

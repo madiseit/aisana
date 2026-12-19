@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::testing::RecordingRunner;
-use decka_core::config::{default_actions, default_config, save_json_atomic};
-use decka_core::model::{Action, SwitchConfig, WindowSpec, WindowState};
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::testing::RecordingRunner;
+use aisana_core::config::{default_actions, default_config, save_json_atomic};
+use aisana_core::model::{Action, SwitchConfig, WindowSpec, WindowState};
+use aisana_core::{Agent, AgentOptions};
 
 async fn start(runner: Arc<RecordingRunner>) -> (Agent, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();

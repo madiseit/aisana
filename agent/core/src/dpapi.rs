@@ -27,7 +27,7 @@ fn protect_bytes(plain: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = CRYPT_INTEGER_BLOB::default();
     // SAFETY: `input` points at `plain` for the length given; `out` is filled by the call and freed with LocalFree below.
     unsafe {
-        CryptProtectData(&input, windows::core::w!("Decka"), None, None, None, 0, &mut out).map_err(|e| e.message())?;
+        CryptProtectData(&input, windows::core::w!("Aisana"), None, None, None, 0, &mut out).map_err(|e| e.message())?;
         let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
         let _ = LocalFree(Some(HLOCAL(out.pbData as *mut core::ffi::c_void)));
         Ok(bytes)

@@ -2,18 +2,18 @@
 //! and waits; the processor time of this process (the reading of the window) and of the process of the window (which
 //! answers UI Automation) is taken over the wait.
 //!
-//! `cargo run --release -p decka-core --example guide_cpu -- --hwnd <handle> --pid <pid of the window> [--seconds 60]`
+//! `cargo run --release -p aisana-core --example guide_cpu -- --hwnd <handle> --pid <pid of the window> [--seconds 60]`
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use decka_core::voice::guides::Guides;
-use decka_core::voice::highlight::{Highlighter, Recorder};
-use decka_core::voice::screenhelp::UiAction;
-use decka_core::voice::screenrun::{BoxFut, NoGuideSink, Screen, ScreenRun, StepAsker};
-use decka_core::voice::tools::GuideCtl;
-use decka_core::voice::ui_snapshot::{self, Rect, Snapshot};
+use aisana_core::voice::guides::Guides;
+use aisana_core::voice::highlight::{Highlighter, Recorder};
+use aisana_core::voice::screenhelp::UiAction;
+use aisana_core::voice::screenrun::{BoxFut, NoGuideSink, Screen, ScreenRun, StepAsker};
+use aisana_core::voice::tools::GuideCtl;
+use aisana_core::voice::ui_snapshot::{self, Rect, Snapshot};
 use windows::Win32::Foundation::{CloseHandle, FILETIME};
 use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
@@ -44,7 +44,7 @@ impl Screen for OneWindow {
         None
     }
     fn watch(&self, events: tokio::sync::mpsc::UnboundedSender<()>) -> Option<Box<dyn Send>> {
-        decka_core::voice::uia_events::watch(Some(self.handle), events).map(|w| Box::new(w) as Box<dyn Send>)
+        aisana_core::voice::uia_events::watch(Some(self.handle), events).map(|w| Box::new(w) as Box<dyn Send>)
     }
 }
 
@@ -79,7 +79,7 @@ async fn main() {
     // `--events`: only count the news of the window over the time (does UI Automation tell about it at all?).
     if args.iter().any(|a| a == "--events") {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let watch = decka_core::voice::uia_events::watch(Some(handle), tx);
+        let watch = aisana_core::voice::uia_events::watch(Some(handle), tx);
         tokio::time::sleep(Duration::from_secs(seconds)).await;
         drop(watch);
         let mut count = 0;
@@ -92,7 +92,7 @@ async fn main() {
     let looks = Arc::new(AtomicU64::new(0));
     let screen = Arc::new(OneWindow { handle, started: Instant::now(), looks: looks.clone() });
     let elements = ui_snapshot::window(Some(handle)).map_or(0, |s| s.elements.len());
-    let dir = std::env::temp_dir().join("decka-guide-cpu");
+    let dir = std::env::temp_dir().join("aisana-guide-cpu");
     let run = Arc::new(ScreenRun::new(screen, Highlighter::new(Arc::new(Recorder::default())), Guides::new(&dir), Arc::new(NoGuideSink), vec![]));
     let running = run.clone();
     let guide = tokio::spawn(async move { running.guide("measure", "English", &First).await });

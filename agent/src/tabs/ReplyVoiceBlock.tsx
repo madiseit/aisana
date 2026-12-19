@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getLanguage, LANGUAGE_NAMES, t, type Language } from "@decka/shared";
+import { getLanguage, LANGUAGE_NAMES, t, type Language } from "@aisana/shared";
 import { invoke } from "@tauri-apps/api/core";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

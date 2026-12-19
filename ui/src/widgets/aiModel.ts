@@ -1,4 +1,4 @@
-import type { AiWindow } from "@decka/shared";
+import type { AiWindow } from "@aisana/shared";
 
 /** Pure rules of the AI limits widget (DESIGN.md 4.11): colours, short times, which window and how much text fits. */
 

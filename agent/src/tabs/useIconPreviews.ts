@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Page } from "@decka/shared";
+import type { Page } from "@aisana/shared";
 import { call } from "../ipc";
 
 /** Pictures of the `img:` icons used on a page, for the preview (`hash -> data URL`). */

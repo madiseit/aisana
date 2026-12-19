@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage, type ShowStep } from "@decka/shared";
+import { setLanguage, type ShowStep } from "@aisana/shared";
 import ShowCard from "../src/tabs/ShowCard";
 
 // T63.1: the temporary button and card of "show me once".

@@ -1,9 +1,9 @@
 //! M48 (T48.6): the `assistant` widget, `display.assistant` and `display.faceGlow` (DATA_MODEL.md 3.1, 3.2 rule 13).
 
-use decka_core::config::{default_actions, default_layout};
-use decka_core::model::LayoutFile;
-use decka_core::state::{assistant_on, for_phone};
-use decka_core::validate::validate_layout;
+use aisana_core::config::{default_actions, default_layout};
+use aisana_core::model::LayoutFile;
+use aisana_core::state::{assistant_on, for_phone};
+use aisana_core::validate::validate_layout;
 use serde_json::{json, Value};
 
 fn layout(pages: Value) -> LayoutFile {

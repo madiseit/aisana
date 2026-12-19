@@ -1,4 +1,4 @@
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import { Ear, EarOff, Mic, MicOff, Music, Pause, Play, Settings, SkipBack, SkipForward, Video, Volume2, VolumeX } from "lucide-react";
 import Icon from "../Icon";
 import RingFace from "../ring/RingFace";

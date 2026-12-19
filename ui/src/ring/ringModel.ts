@@ -1,5 +1,5 @@
-import type { FaceInfo } from "@decka/shared";
-import { t } from "@decka/shared";
+import type { FaceInfo } from "@aisana/shared";
+import { t } from "@aisana/shared";
 import type { IslandEvent } from "../island/islandTypes";
 
 export type RingState =

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import PhIcon from "./PhIcon";
 import Button from "./Button";
 import { clamp, hexToHsv, hsvToHex, normalizeHex, type HSV } from "./colorUtils";

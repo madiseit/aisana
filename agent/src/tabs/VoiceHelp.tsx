@@ -1,4 +1,4 @@
-import { locale, t, type TranslationKey } from "@decka/shared";
+import { locale, t, type TranslationKey } from "@aisana/shared";
 import { SectionHeader } from "../ui/SettingsGroup";
 import ar from "../../../shared/voice/ar.json";
 import de from "../../../shared/voice/de.json";

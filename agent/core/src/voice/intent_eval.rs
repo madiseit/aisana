@@ -237,7 +237,7 @@ pub fn label(call: &ToolCall) -> String {
         ToolCall::SaveButton { .. } => "save_button".into(),
         ToolCall::Screenshot(area) => format!("screenshot:{}", match area { ShotArea::Screen => "screen", ShotArea::Window => "window", ShotArea::Region => "region" }),
         ToolCall::SystemTheme(wanted) => format!("system_theme:{}", format!("{wanted:?}").to_lowercase()),
-        ToolCall::AppearanceSettings => "system_theme:decka".into(),
+        ToolCall::AppearanceSettings => "system_theme:aisana".into(),
         ToolCall::Dictate => "dictate".into(),
         ToolCall::Timer { minutes, .. } => format!("timer:{minutes}"),
         ToolCall::System(op) => format!("system:{}", match op {
@@ -349,7 +349,7 @@ pub fn raw_of(call: &ToolCall) -> (&'static str, Value) {
         ToolCall::SaveButton { .. } => ("save_button", json!({})),
         ToolCall::Screenshot(_) => ("screenshot", json!({ "area": tail })),
         ToolCall::SystemTheme(_) => ("system_theme", json!({ "mode": tail })),
-        ToolCall::AppearanceSettings => ("system_theme", json!({ "target": "decka" })),
+        ToolCall::AppearanceSettings => ("system_theme", json!({ "target": "aisana" })),
         ToolCall::Dictate => ("dictate", json!({})),
         ToolCall::Timer { minutes, label } => ("timer", json!({ "minutes": minutes, "label": label })),
         ToolCall::System(_) => ("system", json!({ "op": tail })),
@@ -535,7 +535,7 @@ mod tests {
 
     const PHRASES: &str = include_str!("../../../../tools/intent-eval/phrases.json");
     /// The answers of the local model of the last measurement: `{ "<phrase>": [ {tool, args}, ... ] }`, one entry per
-    /// question to the model (written by `cargo run -p decka-core --example intent_eval -- ... --record`).
+    /// question to the model (written by `cargo run -p aisana-core --example intent_eval -- ... --record`).
     const RECORDED: &str = include_str!("../../../../tools/intent-eval/recorded.json");
 
     /// M51 (12.4b): how many commands said the way people say them (synonyms, mishearings) the tables alone carry out.
@@ -569,7 +569,7 @@ mod tests {
         for f in &failed {
             println!("MISSED {f}");
         }
-        if std::env::var_os("DECKA_ACCURACY_REPORT_ONLY").is_none() {
+        if std::env::var_os("AISANA_ACCURACY_REPORT_ONLY").is_none() {
             // What is missed is listed above (a word the table knows as another word is left alone, by design).
             assert!(failed.len() <= 4, "{failed:#?}");
         }
@@ -718,7 +718,7 @@ mod tests {
 
     /// T67.1c: how many polite requests ("can you pause?") are done. When the tables leave a phrase to the model, the
     /// model answers with the right call: what is measured is whether the pipeline lets it through.
-    /// `cargo test -p decka-core --lib polite_requests_are_done -- --nocapture`
+    /// `cargo test -p aisana-core --lib polite_requests_are_done -- --nocapture`
     #[test]
     fn polite_requests_are_done() {
         #[derive(Deserialize)]
@@ -758,7 +758,7 @@ mod tests {
     ];
 
     /// T47.4: how the slack of a guess was chosen. Of the phrases the tables leave without a command (no model), how
-    /// many get a guess, and how many of those are right, per slack. `cargo test -p decka-core --lib
+    /// many get a guess, and how many of those are right, per slack. `cargo test -p aisana-core --lib
     /// guesses_are_measured_on_the_sets -- --ignored --nocapture`
     #[test]
     #[ignore]

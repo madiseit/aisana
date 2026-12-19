@@ -93,7 +93,7 @@ pub fn watch(handle: Option<isize>, events: UnboundedSender<()>) -> Option<Watch
     let (stop, stopped) = std::sync::mpsc::channel();
     #[cfg(windows)]
     {
-        std::thread::Builder::new().name("decka-uia-events".into()).spawn(move || win::watch(handle, events, stopped)).ok()?;
+        std::thread::Builder::new().name("aisana-uia-events".into()).spawn(move || win::watch(handle, events, stopped)).ok()?;
         Some(Watch { _stop: stop })
     }
     #[cfg(not(windows))]

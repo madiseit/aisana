@@ -130,7 +130,7 @@ impl MediaCollector {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("decka-media-collector".to_string())
+            .name("aisana-media-collector".to_string())
             .spawn(move || run(store, flag))
             .expect("spawn media collector thread");
         MediaCollector { stop, thread: Some(thread) }

@@ -1,6 +1,6 @@
 // T29.P: the stored (protected) header values of a webhook never come to the form as text and survive an edit.
 import { describe, expect, it } from "vitest";
-import type { Action } from "@decka/shared";
+import type { Action } from "@aisana/shared";
 import { fromDraft, HEADER_MASK, toDraft } from "../src/tabs/actionForm";
 
 const hook: Action = { type: "http", name: "Hook", method: "GET", url: "https://example.com/hook", headers: { Authorization: "dpapi:QUJD", "X-Plain": "1" } };

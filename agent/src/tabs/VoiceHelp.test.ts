@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage, type Language } from "@decka/shared";
+import { setLanguage, type Language } from "@aisana/shared";
 import VoiceHelp, {
   getExamplesForCategory,
   VOICE_HELP_CATEGORIES,

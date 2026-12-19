@@ -58,7 +58,7 @@ pub struct Inputs<'a> {
     /// `VoiceInfo.state` of the request: `idle`, `listening`, `recognizing`, `loading`, `thinking`, `confirm`, `done`,
     /// `error`.
     pub voice: &'a str,
-    /// Decka reads an answer aloud.
+    /// Aisana reads an answer aloud.
     pub speaking: bool,
     /// The share of a long task with a known end (a download of models), 0..1.
     pub work: Option<f32>,

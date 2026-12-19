@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { t, tVoice, type FaceInfo, type IslandEvent, type IslandVoiceState, type LanguageSetting, type TrayState } from "@decka/shared";
-import { DeckEnvContext, EMPTY_DATA, TrayMiniPanel, useApplyLanguage } from "@decka/ui";
+import { t, tVoice, type FaceInfo, type IslandEvent, type IslandVoiceState, type LanguageSetting, type TrayState } from "@aisana/shared";
+import { DeckEnvContext, EMPTY_DATA, TrayMiniPanel, useApplyLanguage } from "@aisana/ui";
 import { applyAccent } from "./accent";
 import { call, listen, onFace } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";

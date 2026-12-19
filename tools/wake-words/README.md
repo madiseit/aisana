@@ -1,7 +1,7 @@
 # wake-words — candidates for a new wake word (T45.1)
 
 Measures only: how often a word is heard when nobody said it, and how often it is caught when somebody did, in the same
-recognizer, gate and settings as "Decka" (`wake_eval`). Nothing of the product changes. The result of 2026-12-01 is in
+recognizer, gate and settings as "Aisana" (`wake_eval`). Nothing of the product changes. The result of 2026-12-01 is in
 `docs/BLOCKERS.md`.
 
 ## What is needed (all in `.tmp\t45`, not in git)
@@ -19,7 +19,7 @@ them. The measurement used all 11 voices.
 ## Run
 
 ```powershell
-cargo build --release -p decka-core --example wake_eval --example piper_say
+cargo build --release -p aisana-core --example wake_eval --example piper_say
 python -m venv $env:TEMP\wake-venv; $py = "$env:TEMP\wake-venv\Scripts\python.exe"
 & $py -I -m pip install numpy sentencepiece soundfile miniaudio
 & $py -I tools\wake-words\measure.py .tmp\t45 prep
@@ -35,8 +35,8 @@ measurement goes on where it stopped.
 ## How the words are compared
 
 Every word is written the three ways the Russian model may hear it (the stressed vowel as it is, reduced, hard) and cut
-into pieces by the model's own `bpe.model` (for "Decka" this gives exactly the spellings the product ships). Each word
-gets the same three levels (bonus and threshold): careful 2.0 / 0.20, medium 2.0 / 0.12, keen 3.0 / 0.08. `decka-product`
+into pieces by the model's own `bpe.model` (for "Aisana" this gives exactly the spellings the product ships). Each word
+gets the same three levels (bonus and threshold): careful 2.0 / 0.20, medium 2.0 / 0.12, keen 3.0 / 0.08. `aisana-product`
 is what the product ships at "medium". The "stop" words are in every keyword file, as in the product.
 
 ## T45.2: traps and the owner's voice

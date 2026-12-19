@@ -1,4 +1,4 @@
-import { sizeAllowed, type LayoutItem, type Page } from "@decka/shared";
+import { sizeAllowed, type LayoutItem, type Page } from "@aisana/shared";
 import { fits, sizeRange, type Grid } from "./layoutOps";
 
 /** The item that covers cell (x, y), if any. */

@@ -1,7 +1,7 @@
-import { TrayMiniPanel } from "@decka/ui";
+import { TrayMiniPanel } from "@aisana/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { setLanguage, type CalendarStatus, type ConfigFile, type TrayState, type WakeStatus } from "@decka/shared";
+import { setLanguage, type CalendarStatus, type ConfigFile, type TrayState, type WakeStatus } from "@aisana/shared";
 import WakeWordBlock from "../src/tabs/WakeWordBlock";
 import CalendarSection from "../src/tabs/CalendarSection";
 import TrayFavoritesSection, { favoriteCandidates } from "../src/tabs/TrayFavoritesSection";
@@ -57,7 +57,7 @@ describe("M32 settings (wake word, calendar, tray favorites, voice help)", () =>
     const dictionaries = import.meta.glob("../../shared/src/i18n/*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     expect(Object.keys(dictionaries).length).toBeGreaterThanOrEqual(11);
     for (const [file, text] of Object.entries(dictionaries)) {
-      expect(text, file).not.toMatch(/(?<![a-zа-я])(hey|hi|эй|хей|әй|嘿)[,，、]?\s*[«"„“]?(decka|декка)/iu);
+      expect(text, file).not.toMatch(/(?<![a-zа-я])(hey|hi|эй|хей|әй|嘿)[,，、]?\s*[«"„“]?(aisana|айсана)/iu);
     }
     setLanguage("ru");
     expect(renderToStaticMarkup(<WakeWordBlock />)).toMatch(/aria-checked="true"[^>]*>Средняя</);

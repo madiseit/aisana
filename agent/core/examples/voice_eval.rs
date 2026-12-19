@@ -2,19 +2,19 @@
 //! goes through the phrase table (fast path) and, when the table does not know it, through the local `llama-server` with
 //! the very prompt and schema the agent uses (`voice::llm`). Prints one row per language.
 //!
-//!   cargo run -p decka-core --example voice_eval -- --port <p> --key <k> [--lang ru] [--no-ai]
+//!   cargo run -p aisana-core --example voice_eval -- --port <p> --key <k> [--lang ru] [--no-ai]
 //!
 //! The server is started by hand (`llama-server -m <gguf> -c 4096 -ngl 99 --jinja --port <p> --api-key <k>`).
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use decka_core::ai::download::{parse_manifest, Downloader};
-use decka_core::ai::service::{default_root, DetectProbe, ModelChoice, VoiceDeps, VoiceService, VoiceSetArgs};
-use decka_core::voice::host::table_text;
-use decka_core::voice::llm::{adjust, ask_at};
-use decka_core::voice::matcher::{Match, Table};
-use decka_core::voice::tools::{validate, ActionRef, AppRef, ButtonRef, Context, PageRef, RawCall, Resolved};
+use aisana_core::ai::download::{parse_manifest, Downloader};
+use aisana_core::ai::service::{default_root, DetectProbe, ModelChoice, VoiceDeps, VoiceService, VoiceSetArgs};
+use aisana_core::voice::host::table_text;
+use aisana_core::voice::llm::{adjust, ask_at};
+use aisana_core::voice::matcher::{Match, Table};
+use aisana_core::voice::tools::{validate, ActionRef, AppRef, ButtonRef, Context, PageRef, RawCall, Resolved};
 use serde_json::Value;
 
 const LANGS: [&str; 11] = ["en", "ru", "es", "de", "fr", "pt", "zh", "hi", "ar", "ja", "kk"];
@@ -86,7 +86,7 @@ async fn main() {
             let manifest = parse_manifest(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/ai/manifest.json")).expect("manifest")).expect("manifest parses");
             let service = VoiceService::new(
                 tokio::runtime::Handle::current(),
-                VoiceDeps { root: default_root(), settings_path: settings.join("voice.json"), manifest, hardware: Arc::new(DetectProbe), mics: Arc::new(Vec::new), downloader: Downloader::default(), layers: Arc::new(decka_core::ai::service::NoLayerMemory), emit: Arc::new(|_| {}), screen_help: Arc::new(|| false), language: Arc::new(|| "en".into()) },
+                VoiceDeps { root: default_root(), settings_path: settings.join("voice.json"), manifest, hardware: Arc::new(DetectProbe), mics: Arc::new(Vec::new), downloader: Downloader::default(), layers: Arc::new(aisana_core::ai::service::NoLayerMemory), emit: Arc::new(|_| {}), screen_help: Arc::new(|| false), language: Arc::new(|| "en".into()) },
             )
             .expect("service");
             service.set(VoiceSetArgs { model: Some(model), keep_loaded: Some(true), ..Default::default() }).expect("model");
@@ -143,13 +143,13 @@ async fn main() {
             // As the agent does: the arguments are put in shape first (T27.0); a calc counts when it works out to the same number.
             let got = got.map(|mut c| {
                 if let Value::Object(m) = &c.args {
-                    c.args = Value::Object(decka_core::voice::tools::normalize(&c.tool, m, &decka_core::assistant::Local::now()));
+                    c.args = Value::Object(aisana_core::voice::tools::normalize(&c.tool, m, &aisana_core::assistant::Local::now()));
                 }
                 c
             });
             let calc_same = |c: &RawCall| {
                 let (a, b) = (item["args"]["expr"].as_str(), c.args["expr"].as_str());
-                matches!((a.map(decka_core::voice::calc::eval), b.map(decka_core::voice::calc::eval)), (Some(Ok(x)), Some(Ok(y))) if (x - y).abs() < 1e-9)
+                matches!((a.map(aisana_core::voice::calc::eval), b.map(aisana_core::voice::calc::eval)), (Some(Ok(x)), Some(Ok(y))) if (x - y).abs() < 1e-9)
             };
             if got.as_ref().is_some_and(|c| c.tool == tool && (args_match(&item["args"], &c.args) || (tool == "calc" && calc_same(c)))) {
                 correct += 1;

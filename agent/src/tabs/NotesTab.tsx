@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Feather } from "lucide-react";
-import { t, type NoteEntry } from "@decka/shared";
+import { t, type NoteEntry } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

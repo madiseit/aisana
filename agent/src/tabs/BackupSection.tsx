@@ -1,13 +1,13 @@
 // T31.4: save everything but the secrets into one `.decka` file, and restore it after showing what would change.
 import { useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { t, type BackupChanges, type BackupPreview, type BackupRestored, type BackupSecret, type TranslationKey } from "@decka/shared";
+import { t, type BackupChanges, type BackupPreview, type BackupRestored, type BackupSecret, type TranslationKey } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { Group, Row, SectionHeader } from "../ui/SettingsGroup";
 
-const FILTERS = [{ name: "Aisana", extensions: ["decka"] }];
+const FILTERS = [{ name: "Aisana", extensions: ["aisana", "decka"] }];
 
 const SETTING_NAMES: Record<string, TranslationKey> = {
   display: "backup.set_display",
@@ -138,7 +138,7 @@ export default function BackupSection({ onRestored }: { onRestored: () => Promis
 
   const exportFile = () =>
     run(async () => {
-      const path = await save({ defaultPath: "decka.decka", filters: FILTERS });
+      const path = await save({ defaultPath: "aisana.aisana", filters: FILTERS });
       if (!path) return;
       clear();
       setSaved(await call("backup_export", { path }));
@@ -158,7 +158,7 @@ export default function BackupSection({ onRestored }: { onRestored: () => Promis
       const result = await call("backup_apply", { path: checked.path, digest: checked.preview.digest });
       setChecked(null);
       setRestored(result);
-      window.dispatchEvent(new CustomEvent("decka:restored"));
+      window.dispatchEvent(new CustomEvent("aisana:restored"));
       await onRestored();
     });
 

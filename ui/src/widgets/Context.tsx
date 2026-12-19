@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { t, type ButtonItem, type ContextItem } from "@decka/shared";
+import { t, type ButtonItem, type ContextItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { useDeckMetrics } from "../metricsContext";
 import Tile from "../Tile";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type ActionsFile, type LayoutFile } from "@decka/shared";
+import { t, type ActionsFile, type LayoutFile } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Checkbox from "../ui/Checkbox";

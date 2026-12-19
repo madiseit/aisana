@@ -1,6 +1,6 @@
 // M29: the settings of the voice and the island that live in `config.json` (T29.3, T29.5). They are always read from the PC
 // when the page opens and written through IPC; the PC's answer is what the page shows, and a failure is reported.
-import type { IpcCommands, IslandSettings } from "@decka/shared";
+import type { IpcCommands, IslandSettings } from "@aisana/shared";
 
 export type Call = <K extends keyof IpcCommands>(cmd: K, args?: Parameters<IpcCommands[K]>[0]) => Promise<ReturnType<IpcCommands[K]>>;
 

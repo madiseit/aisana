@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { TABLES, type Language } from "@decka/shared";
+import { TABLES, type Language } from "@aisana/shared";
 import { aiMode, closestWindow, compactFit, formatReset, levelOf, MIN_TEXT, rowsFit, textWidth, windowLabel } from "../src/widgets/aiModel";
 
 const units = (lang: Language) => ({ d: TABLES[lang]["ai.unit_d"] as string, h: TABLES[lang]["ai.unit_h"] as string, m: TABLES[lang]["ai.unit_m"] as string });

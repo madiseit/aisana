@@ -1,6 +1,6 @@
 ﻿// T32.G: captions of keys.
 import { describe, expect, test } from "vitest";
-import { CATALOG, setLanguage } from "@decka/shared";
+import { CATALOG, setLanguage } from "@aisana/shared";
 import { localizedButtonLabel } from "../src/look";
 
 describe("captions of keys", () => {

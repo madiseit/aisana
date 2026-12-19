@@ -108,14 +108,13 @@ for (const [lang, stop] of Object.entries(ADDRESS_STOP)) {
 }
 
 // T53.3: the old name is not visible anywhere. Paths of data, `@decka/*`, `decka-core` and the `.decka` backup
-// extension are not visible text and are not in these files; the one intended mention is «Formerly Decka».
+// extension are not visible text and are not in these files.
 const OLD_NAME = /Decka|Декк\p{L}*/u;
-const OLD_NAME_KEYS = new Set(["about.formerly"]);
 const listed = (dir, ext) => readdirSync(join(ROOT, dir)).filter((n) => n.endsWith(ext)).map((n) => join(dir, n));
 for (const file of listed("shared/src/i18n", ".ts")) {
   const source = readFileSync(join(ROOT, file), "utf8");
   for (const m of source.matchAll(/^\s*"([^"]+)":\s*("(?:[^"\\]|\\.)*")/gm)) {
-    if (OLD_NAME.test(JSON.parse(m[2])) && !OLD_NAME_KEYS.has(m[1])) findings.push(`${file}  ${m[1]}: the old name (T53.3)`);
+    if (OLD_NAME.test(JSON.parse(m[2]))) findings.push(`${file}  ${m[1]}: the old name (T53.3)`);
   }
 }
 const visibleFiles = [

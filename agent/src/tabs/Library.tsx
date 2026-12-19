@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { highlightParts } from "./librarySearch";
 import EntryIcon from "../ui/EntryIcon";
-import { CATALOG, SETS, catalogItem, categoryItems, getLanguage, insertSet, pickText, searchCatalog, textHits, t, type ActionsFile, type CatalogItem, type CatalogSet, type InstalledApp, type LayoutFile } from "@decka/shared";
+import { CATALOG, SETS, catalogItem, categoryItems, getLanguage, insertSet, pickText, searchCatalog, textHits, t, type ActionsFile, type CatalogItem, type CatalogSet, type InstalledApp, type LayoutFile } from "@aisana/shared";
 import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
 import { hintOf } from "../editor/libraryHint";

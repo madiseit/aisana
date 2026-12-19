@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { t, type ListRow, type ReminderRepeat, type ReminderRow } from "@decka/shared";
-import { formatRepeatLabel } from "@decka/ui";
+import { t, type ListRow, type ReminderRepeat, type ReminderRow } from "@aisana/shared";
+import { formatRepeatLabel } from "@aisana/ui";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

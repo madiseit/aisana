@@ -17,7 +17,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const VOICE = resolve(here, "..", "..", "shared", "voice");
 
 export function defaultFile() {
-  const base = process.env.DECKA_CONFIG_DIR ? join(process.env.DECKA_CONFIG_DIR, "voice") : join(process.env.LOCALAPPDATA ?? ".", "Decka", "voice");
+  const own = process.env.AISANA_CONFIG_DIR ?? process.env.DECKA_CONFIG_DIR;
+  const base = own ? join(own, "voice") : join(process.env.LOCALAPPDATA ?? ".", "Aisana", "voice");
   return join(base, "phrases.jsonl");
 }
 
@@ -158,7 +159,7 @@ function replay(entries, journalDir, outDir) {
   for (const e of entries.filter((x) => x.audio)) {
     const src = join(journalDir, "audio", e.audio);
     const dst = join(outDir, `${e.audio.replace(/\.[^.]+$/, "")}.wav`);
-    const r = spawnSync("cargo", ["run", "-q", "-p", "decka-core", "--bin", "voice-phrases-decode", "--", src, dst], { stdio: "inherit" });
+    const r = spawnSync("cargo", ["run", "-q", "-p", "aisana-core", "--bin", "voice-phrases-decode", "--", src, dst], { stdio: "inherit" });
     if (r.status === 0) {
       n++;
       writeFileSync(dst.replace(/\.wav$/, ".txt"), e.heard);

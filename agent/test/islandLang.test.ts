@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { kk, ru, setLanguage, type IslandEvent } from "@decka/shared";
+import { kk, ru, setLanguage, type IslandEvent } from "@aisana/shared";
 import { localized } from "../src/IslandApp";
 
 afterEach(() => setLanguage("en"));

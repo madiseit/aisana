@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { CatalogItem } from "@decka/shared";
+import type { CatalogItem } from "@aisana/shared";
 import { hintOf } from "../src/editor/libraryHint";
 
 const item = (name: string, extra: Record<string, unknown>): CatalogItem => ({ id: "x", label: { en: name, ru: name }, name: { en: name, ru: name }, icon: "lucide:x", ...extra }) as unknown as CatalogItem;

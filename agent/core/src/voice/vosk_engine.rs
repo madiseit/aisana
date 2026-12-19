@@ -1,5 +1,5 @@
 //! T64.5 (D-57): Kazakh commands heard by Vosk (`vosk-model-small-kz`) with a grammar made of the phrase table, in a
-//! worker process of the agent (`decka-agent --vosk-worker ...`). It loads `libvosk.dll` of the pinned release, then
+//! worker process of the agent (`aisana-agent --vosk-worker ...`). It loads `libvosk.dll` of the pinned release, then
 //! answers on a loopback port as the other recognition workers do: `GET /` once the model is loaded, `POST /inference`
 //! with a WAV as the body, `{"text": "...", "conf": 0.93}` back. The library is loaded only here, only when Kazakh is
 //! among the languages of speech, so a fault of it ends this process and nothing else.

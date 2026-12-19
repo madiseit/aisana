@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { t, type ListItem } from "@decka/shared";
+import { t, type ListItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import Icon from "../Icon";
 import { activeGuesses, listRows, NO_GUESS, tapped } from "./listLogic";

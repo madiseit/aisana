@@ -1,9 +1,9 @@
 //! T32.H.3: the agent with voice control for a phone, doing nothing for real: an action is only printed (`DRY <id>
 //! <type>`). For the automatic check of the whole chain of a phone request.
 //!
-//!   $env:DECKA_CONFIG_DIR = "<empty folder>"      # required: the settings and the log of this copy
-//!   $env:DECKA_VOICE_WAV = "<any 16 kHz wav>"     # stands in for the microphone of the PC, should it be asked for
-//!   cargo run -p decka-core --example phone_voice -- --ai-root <folder of the voice package> --port 19252 --pair-code ABCD2345 --lang ru
+//!   $env:AISANA_CONFIG_DIR = "<empty folder>"      # required: the settings and the log of this copy
+//!   $env:AISANA_VOICE_WAV = "<any 16 kHz wav>"     # stands in for the microphone of the PC, should it be asked for
+//!   cargo run -p aisana-core --example phone_voice -- --ai-root <folder of the voice package> --port 19252 --pair-code ABCD2345 --lang ru
 //!   node tools/ws-smoke.mjs pair  127.0.0.1:19252 ABCD2345
 //!   node tools/ws-smoke.mjs voice 127.0.0.1:19252 <token> say.wav
 //!
@@ -12,18 +12,18 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use decka_core::actions::DryRunner;
-use decka_core::ai::download::{parse_manifest, Downloader};
-use decka_core::ai::service::{DetectProbe, NoLayerMemory, VoiceDeps, VoiceService, VoiceSetArgs};
-use decka_core::voice::dictation::{DictationSettings, Trigger};
-use decka_core::voice::host::Host;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::ai::download::{parse_manifest, Downloader};
+use aisana_core::ai::service::{DetectProbe, NoLayerMemory, VoiceDeps, VoiceService, VoiceSetArgs};
+use aisana_core::voice::dictation::{DictationSettings, Trigger};
+use aisana_core::voice::host::Host;
+use aisana_core::{Agent, AgentOptions};
 
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let get = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
-    let config = PathBuf::from(std::env::var_os("DECKA_CONFIG_DIR").expect("set DECKA_CONFIG_DIR to an empty folder"));
+    let config = PathBuf::from(std::env::var_os("AISANA_CONFIG_DIR").expect("set AISANA_CONFIG_DIR to an empty folder"));
     let root = PathBuf::from(get("--ai-root").expect("--ai-root <folder of the voice package>"));
     let agent = Agent::start(AgentOptions {
         // Loopback only: no question of the firewall about this copy.

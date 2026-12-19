@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { t, tVoice, type TranslationKey } from "@decka/shared";
+import { t, tVoice, type TranslationKey } from "@aisana/shared";
 import { call, listen } from "../ipc";
 import Button from "../ui/Button";
 import PhIcon from "../ui/PhIcon";

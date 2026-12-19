@@ -1,10 +1,10 @@
 // The M29 settings are written to config.json and come back after the agent restarts.
 use std::sync::Arc;
 
-use decka_core::actions::testing::RecordingRunner;
-use decka_core::island::{Align, Rest};
-use decka_core::model::IslandConfig;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::testing::RecordingRunner;
+use aisana_core::island::{Align, Rest};
+use aisana_core::model::IslandConfig;
+use aisana_core::{Agent, AgentOptions};
 
 async fn start(dir: &std::path::Path) -> Agent {
     Agent::start(AgentOptions { config_dir: Some(dir.to_path_buf()), port_override: Some(0), bind_override: Some("127.0.0.1".into()), client_dist: None, runner: Arc::new(RecordingRunner::default()), fixed_pair_code: None }).await.unwrap()

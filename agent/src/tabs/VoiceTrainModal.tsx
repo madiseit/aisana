@@ -4,8 +4,8 @@ import {
   type TrainEvent,
   type TrainPhrase,
   type VoiceTrainResult,
-} from "@decka/shared";
-import { RingFace } from "@decka/ui";
+} from "@aisana/shared";
+import { RingFace } from "@aisana/ui";
 import { call, onVoiceTrain } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CATALOG, setLanguage, type ConfigFile } from "@decka/shared";
+import { CATALOG, setLanguage, type ConfigFile } from "@aisana/shared";
 import VoiceSection from "../src/tabs/VoiceSection";
 import VoiceCommands from "../src/tabs/VoiceCommands";
 import ScreenHelpTab from "../src/tabs/ScreenHelpTab";

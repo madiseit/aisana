@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
-import { t, type AssistantItem } from "@decka/shared";
+import { t, type AssistantItem } from "@aisana/shared";
 import {
   ASSISTANT_REPLY_FADE_MS,
   assistantRingLayout,

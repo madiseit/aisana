@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { validateLayout } from "@decka/shared";
-import type { LayoutFile, LayoutItem } from "@decka/shared";
+import { validateLayout } from "@aisana/shared";
+import type { LayoutFile, LayoutItem } from "@aisana/shared";
 import { overflowItems, resizeGridMoving } from "../src/editor/gridResize";
 
 const btn = (id: string, x: number, y: number): LayoutItem => ({ id, kind: "button", x, y, w: 1, h: 1, label: id, actionId: "lock" });

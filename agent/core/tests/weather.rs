@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::model::{SwitchConfig, WeatherConfig};
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::model::{SwitchConfig, WeatherConfig};
+use aisana_core::{Agent, AgentOptions};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -94,10 +94,10 @@ async fn saving_the_settings_turns_the_loop_on_and_off() {
     let agent = start(dir.path(), Some(almaty(false))).await;
     let mut on = agent.config();
     on.weather = Some(almaty(true));
-    assert_eq!(agent.save_config(on), decka_core::SaveResult::Saved); // the loop starts (and may ask the real host: nothing here depends on the answer)
+    assert_eq!(agent.save_config(on), aisana_core::SaveResult::Saved); // the loop starts (and may ask the real host: nothing here depends on the answer)
     let mut off = agent.config();
     off.weather = Some(almaty(false));
-    assert_eq!(agent.save_config(off), decka_core::SaveResult::Saved);
+    assert_eq!(agent.save_config(off), aisana_core::SaveResult::Saved);
     assert_eq!(agent.store().get("weather"), Value::Null);
     agent.shutdown().await;
 }
@@ -113,7 +113,7 @@ async fn the_place_search_gives_up_to_five_places_and_checks_the_query() {
     let request = seen.lock().unwrap().clone();
     assert!(request.contains("name=Alma+Ata") && request.contains("count=5"), "{request}");
     // The answer is asked for in the language of the deck (`auto` follows Windows, so the code depends on this PC).
-    let language = decka_core::tray_text::agent_language(None);
+    let language = aisana_core::tray_text::agent_language(None);
     assert!(request.contains(&format!("language={language}")), "{request}");
 
     assert!(agent.search_place_at(&url, "a").await.is_err());

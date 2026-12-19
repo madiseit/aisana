@@ -1,5 +1,5 @@
 // T54.2: the phrases of `shared/voice/eval/<lang>.json` said by the Piper voices of each language, for the measurement of
-// the recognition models without AI (`cargo run --release -p decka-core --example stt_commands`).
+// the recognition models without AI (`cargo run --release -p aisana-core --example stt_commands`).
 //
 //   node tools/stt-eval/commands.mjs --work <folder> --piper <folder with ai/tts> [--langs ru,en,kk] [--n 100]
 //

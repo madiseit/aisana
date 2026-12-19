@@ -144,7 +144,7 @@ describe("M31 settings & island UI tokens contrast (WCAG AA >= 4.5:1)", () => {
         expect(contrast(tok[fg], tok.hover), `${name} ${fg} on hover`).toBeGreaterThanOrEqual(MIN);
       }
     }
-    // Primary button white text on light default accent (#2563eb) and darkened Decka purple (#694ee0).
+    // Primary button white text on light default accent (#2563eb) and darkened Aisana purple (#694ee0).
     expect(contrast("#ffffff", "#2563eb")).toBeGreaterThanOrEqual(MIN);
     expect(contrast("#ffffff", "#694ee0")).toBeGreaterThanOrEqual(MIN);
   });

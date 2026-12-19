@@ -719,7 +719,7 @@ pub async fn fetch(link: &str) -> Result<String, String> {
     });
     let client = reqwest::Client::builder()
         .redirect(policy)
-        .user_agent(format!("decka-agent/{}", crate::VERSION))
+        .user_agent(format!("aisana-agent/{}", crate::VERSION))
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| e.without_url().to_string())?;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { t, type ShowState, type ShowStep } from "@decka/shared";
+import { t, type ShowState, type ShowStep } from "@aisana/shared";
 import { call, onShowState } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

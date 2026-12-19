@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { t } from "@decka/shared";
-import { ICONS } from "@decka/ui";
+import { t } from "@aisana/shared";
+import { ICONS } from "@aisana/ui";
 import { call } from "../ipc";
 import Button from "../ui/Button";
 import Select from "../ui/Select";

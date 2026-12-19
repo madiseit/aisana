@@ -1,6 +1,6 @@
 import { memo } from "react";
-import type { Page } from "@decka/shared";
-import { Grid } from "@decka/ui";
+import type { Page } from "@aisana/shared";
+import { Grid } from "@aisana/ui";
 import { useAppState } from "../store/store";
 import { useDeckProps } from "./useDeckProps";
 

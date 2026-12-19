@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use decka_core::actions::DryRunner;
-use decka_core::netpolicy::Category;
-use decka_core::secure;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::netpolicy::Category;
+use aisana_core::secure;
+use aisana_core::{Agent, AgentOptions};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
@@ -28,11 +28,11 @@ struct Env {
 
 async fn env(allow_public: Option<bool>, category: Category) -> Env {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.network = allow_public.map(|allow_public| decka_core::model::NetworkConfig { allow_public });
-    decka_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.network = allow_public.map(|allow_public| aisana_core::model::NetworkConfig { allow_public });
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = Agent::start(AgentOptions { bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),
         client_dist: None,

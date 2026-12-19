@@ -1,13 +1,13 @@
 //! T32.3: the window of the mini panel of the tray. Made at the click on the icon, never active (like the island), gone after
-//! a click outside or Esc, destroyed 30 s later. Where it stands and when it goes away: `decka_core::tray_panel`.
+//! a click outside or Esc, destroyed 30 s later. Where it stands and when it goes away: `aisana_core::tray_panel`.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use decka_core::overlay;
-use decka_core::tray_panel::{self, Area, HEIGHT, KEEP, MARGIN, REOPEN_GUARD, WIDTH};
-use decka_core::Agent;
+use aisana_core::overlay;
+use aisana_core::tray_panel::{self, Area, HEIGHT, KEEP, MARGIN, REOPEN_GUARD, WIDTH};
+use aisana_core::Agent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const LABEL: &str = "tray";

@@ -1,12 +1,12 @@
 {
-  "name": "decka",
+  "name": "aisana",
   "version": "0.93.1",
   "private": true,
   "workspaces": ["shared", "ui", "client", "agent", "installer/ui"],
   "engines": { "node": ">=22.12" },
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present && node tools/check-i18n.mjs && node tools/check-version.mjs && node tools/check-ipc.mjs && node tools/voice-eval.mjs --check && node --test tools/version.test.mjs tools/latest.test.mjs tools/check-ipc.test.mjs tools/png-diff.test.mjs tools/logo-guard.test.mjs tools/voice-eval/record/record.test.mjs tools/voice-eval/record/page.test.mjs tools/stt-eval.test.mjs tools/voice-phrases-report/report.test.mjs",
+    "test": "npm run test --workspaces --if-present && node tools/check-i18n.mjs && node tools/check-version.mjs && node tools/check-ipc.mjs && node tools/voice-eval.mjs --check && node --test tools/version.test.mjs tools/latest.test.mjs tools/check-ipc.test.mjs tools/png-diff.test.mjs tools/logo-guard.test.mjs tools/old-name.test.mjs tools/voice-eval/record/record.test.mjs tools/voice-eval/record/page.test.mjs tools/stt-eval.test.mjs tools/voice-phrases-report/report.test.mjs",
     "version:bump": "node tools/bump-version.mjs",
     "release:collect": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-collect.ps1",
     "build:ui": "npm run build -w client && npm run build -w agent",

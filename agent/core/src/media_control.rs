@@ -200,7 +200,7 @@ mod win {
             .get_or_init(|| {
                 let (tx, rx) = mpsc::channel::<Job>();
                 std::thread::Builder::new()
-                    .name("decka-media-control".to_string())
+                    .name("aisana-media-control".to_string())
                     .spawn(move || {
                         // SAFETY: first WinRT call on this thread.
                         if let Err(e) = unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {

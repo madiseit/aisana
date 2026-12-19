@@ -136,7 +136,7 @@ fn args_schema(tool: &str, ctx: &Context) -> Value {
         "ui_act" => obj(json!({ "target": { "type": "string", "minLength": 1, "maxLength": 100 }, "action": { "enum": ["click", "scroll_down", "scroll_up", "close_tab", "right_click", "double_click", "page_up", "page_down", "scroll_top", "scroll_bottom"] } }), &["action"]),
         "guide" | "guide_record" => obj(json!({ "goal": { "type": "string", "minLength": 1, "maxLength": 200 } }), &["goal"]),
         "guide_control" => obj(json!({ "kind": { "enum": ["next", "back", "stop", "done"] } }), &["kind"]),
-        "system_theme" => obj(json!({ "mode": { "enum": ["light", "dark", "toggle"] }, "target": { "enum": ["windows", "decka"] } }), &["mode"]),
+        "system_theme" => obj(json!({ "mode": { "enum": ["light", "dark", "toggle"] }, "target": { "enum": ["windows", "aisana"] } }), &["mode"]),
         "screenshot" => obj(json!({ "area": { "enum": ["screen", "window", "region"] } }), &["area"]),
         "add_button" => obj(json!({ "catalogId": { "enum": super::addbutton::button_ids() }, "page": s }), &["catalogId"]),
         "notes_record" => obj(json!({ "op": { "enum": ["start", "stop", "toggle"] } }), &["op"]),
@@ -371,7 +371,7 @@ Tools:\n\
 - smalltalk(op hello|how_are_you|thanks|who_are_you|what_can_you_do): a greeting or thanks, not a question to answer.\n\
 - notes_record(op start|stop): starts or stops the SOUND RECORDING of a meeting, only when the phrase says to record (запиши встречу, заметка); never for lights, music, summaries or dictation.\n\
 - mode_run(name): ONLY \"режим ...\", a saved work mode; mode_save(name): save the windows as they are now under a name, only when told to save them; add_button(catalogId, page): only to add a button to the deck.\n\
-- system_theme(mode light|dark|toggle): theme of Windows (target decka only when Decka is named); dark or light as said.\n\
+- system_theme(mode light|dark|toggle): theme of Windows (target aisana only when Aisana is named); dark or light as said.\n\
 Telling them apart, in any language: pressing a button that is named in Buttons = press_button (not ui_act); going to a page named in Pages = go_page; bringing a running program forward = switch_app; starting it = open_app. \
 Taking something off a list (cross off, delete, remove from the list) = list_remove with the list and the item; reading a list = list_show. Forgetting a remembered fact = memory_remove. \
 Something to be reminded of, at a time or after a while = remind; only a countdown without anything to remember = timer. A question about an error, a text or a picture that is on the screen now = screen_ask.\n\
@@ -449,7 +449,7 @@ pub fn request_body(text: &str, ctx: &Context, lang: &str) -> Value {
 
 fn request_body_within(text: &str, ctx: &Context, lang: &str, budget: usize) -> Value {
     json!({
-        "model": "decka",
+        "model": "aisana",
         "messages": [
             { "role": "system", "content": system_prompt_within(ctx, lang, budget) },
             { "role": "user", "content": text },

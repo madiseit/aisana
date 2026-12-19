@@ -9,18 +9,18 @@ $ErrorActionPreference = 'Stop'
 $out = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '.tmp\t45\live'
 New-Item -ItemType Directory -Force $out | Out-Null
 
-Add-Type -Namespace Decka -Name Mci -MemberDefinition @'
+Add-Type -Namespace Aisana -Name Mci -MemberDefinition @'
 [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
 public static extern int mciSendString(string command, System.Text.StringBuilder answer, int length, System.IntPtr window);
 '@
 function Send-Mci([string]$Command) {
-  $code = [Decka.Mci]::mciSendString($Command, $null, 0, [IntPtr]::Zero)
+  $code = [Aisana.Mci]::mciSendString($Command, $null, 0, [IntPtr]::Zero)
   if ($code -ne 0) { throw "microphone: MCI error $code ($Command)" }
 }
 
 # id, as it is said in the phrase
 $words = @(
-  @('decka', 'Декка'), @('karixa', 'Карикса'), @('nixi', 'Никси'), @('heynixi', 'Хей Никси'),
+  @('aisana', 'Айсана'), @('karixa', 'Карикса'), @('nixi', 'Никси'), @('heynixi', 'Хей Никси'),
   @('palira', 'Палира'), @('salira', 'Салира'), @('zelira', 'Зелира'), @('kelira', 'Келира'),
   @('tidoka', 'Тидока'), @('zarteka', 'Зартека'), @('kesdora', 'Кесдора'), @('resvika', 'Ресвика')
 )
@@ -35,16 +35,16 @@ foreach ($word in $mine) {
     Write-Host ''
     Write-Host ("«{0}, включи музыку» — {1}" -f $word[1], $ways[$n]) -ForegroundColor Cyan
     Start-Sleep -Milliseconds 900
-    Send-Mci 'open new type waveaudio alias deckarec'
+    Send-Mci 'open new type waveaudio alias aisanarec'
     try {
-      Send-Mci 'set deckarec bitspersample 16 samplespersec 16000 channels 1 bytespersec 32000 alignment 2'
+      Send-Mci 'set aisanarec bitspersample 16 samplespersec 16000 channels 1 bytespersec 32000 alignment 2'
       Write-Host 'ГОВОРИТЕ' -ForegroundColor Green
-      Send-Mci 'record deckarec'
+      Send-Mci 'record aisanarec'
       Start-Sleep -Seconds 3
-      Send-Mci 'stop deckarec'
-      Send-Mci ('save deckarec "{0}"' -f $file)
+      Send-Mci 'stop aisanarec'
+      Send-Mci ('save aisanarec "{0}"' -f $file)
     } finally {
-      [void][Decka.Mci]::mciSendString('close deckarec', $null, 0, [IntPtr]::Zero)
+      [void][Aisana.Mci]::mciSendString('close aisanarec', $null, 0, [IntPtr]::Zero)
     }
   }
 }

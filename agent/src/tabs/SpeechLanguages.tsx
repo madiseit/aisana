@@ -1,4 +1,4 @@
-import { gbNumber, getLanguage, LANGUAGE_NAMES, languageOrder, sizeNumber, t, type Language, type VoiceStatus } from "@decka/shared";
+import { gbNumber, getLanguage, LANGUAGE_NAMES, languageOrder, sizeNumber, t, type Language, type VoiceStatus } from "@aisana/shared";
 import Button from "../ui/Button";
 import PhIcon from "../ui/PhIcon";
 

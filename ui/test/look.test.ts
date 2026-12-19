@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ButtonItem } from "@decka/shared";
+import type { ButtonItem } from "@aisana/shared";
 import { pressErrorTitle, resolveLook } from "../src/look";
 
 const mute: ButtonItem = {

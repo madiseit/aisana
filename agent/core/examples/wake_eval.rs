@@ -1,12 +1,12 @@
 //! T32.1: measures the wake word on recordings, through the same gate and spotter as the worker.
 //!
-//! `cargo run --release -p decka-core --example wake_eval -- <sherpa-onnx-c-api.dll> <model folder> <low|medium|high> <positives> <negatives>`
+//! `cargo run --release -p aisana-core --example wake_eval -- <sherpa-onnx-c-api.dll> <model folder> <low|medium|high> <positives> <negatives>`
 //!
 //! `positives`: one wake word per WAV file (16-bit PCM) - a file without a detection is a miss. `negatives`: any speech and
 //! music without the word - every detection is a false alarm. `stop words` (T34.2): one "stop" or "enough" per file. The model folder is the one the agent downloads
-//! (`%LOCALAPPDATA%\Decka\ai\wake\model-...`).
+//! (`%LOCALAPPDATA%\Aisana\ai\wake\model-...`).
 //!
-//! T48.3b, the second check of the name: `DECKA_WAKE_CLIPS=<folder>` writes for every detection what the agent would
+//! T48.3b, the second check of the name: `AISANA_WAKE_CLIPS=<folder>` writes for every detection what the agent would
 //! recognise (the 1.5 s before it and up to 5 s after). `wake_eval check <tsv>` (lines `language<TAB>text`) prints 1 for a
 //! text that passes the check and 0 for one that does not; `wake_eval prompts` prints the prompt of the recognition.
 
@@ -14,9 +14,9 @@
 fn main() -> Result<(), String> {
     use std::path::Path;
 
-    use decka_core::voice::audio::{calculate_rms, resample_to_16k};
-    use decka_core::voice::wake::{keywords, Cooldown, Gate, Gated, Keyword, PreRoll, Sensitivity, GATE_MIN};
-    use decka_core::voice::wake_engine::Spotter;
+    use aisana_core::voice::audio::{calculate_rms, resample_to_16k};
+    use aisana_core::voice::wake::{keywords, Cooldown, Gate, Gated, Keyword, PreRoll, Sensitivity, GATE_MIN};
+    use aisana_core::voice::wake_engine::Spotter;
 
     /// Mono 16 kHz samples of a 16-bit PCM WAV file.
     fn read(path: &Path) -> Result<Vec<i16>, String> {
@@ -47,12 +47,12 @@ fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let table = |lang: &str| {
         let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../shared/voice/{lang}.json"))).map_err(|e| e.to_string())?;
-        decka_core::voice::matcher::Table::parse(&text)
+        aisana_core::voice::matcher::Table::parse(&text)
     };
     if args.first().is_some_and(|a| a == "prompts") {
         for lang in ["ru", "kk", "en", "de", "es", "fr", "pt"] {
-            let parts = decka_core::voice::sttprompt::Parts { commands: table(lang)?.stt_prompt(), ..Default::default() };
-            println!("{lang}\t{}", decka_core::voice::sttprompt::build(&parts));
+            let parts = aisana_core::voice::sttprompt::Parts { commands: table(lang)?.stt_prompt(), ..Default::default() };
+            println!("{lang}\t{}", aisana_core::voice::sttprompt::build(&parts));
         }
         return Ok(());
     }
@@ -60,7 +60,7 @@ fn main() -> Result<(), String> {
         if mode == "check" {
             for line in std::fs::read_to_string(file).map_err(|e| e.to_string())?.lines() {
                 let (lang, text) = line.split_once('\t').ok_or("a line without a tab")?;
-                println!("{}", u8::from(decka_core::voice::namecheck::strip(text, table(lang)?.wake_forms()).is_some()));
+                println!("{}", u8::from(aisana_core::voice::namecheck::strip(text, table(lang)?.wake_forms()).is_some()));
             }
             return Ok(());
         }
@@ -69,8 +69,8 @@ fn main() -> Result<(), String> {
         return Err("usage: wake_eval <dll> <model folder> <low|medium|high> <positives> <negatives> [stop words]".into());
     };
     let sensitivity = Sensitivity::parse(level).ok_or("sensitivity: low, medium or high")?;
-    // `DECKA_WAKE_KEYWORDS`: a file with other keyword lines, to compare spellings and thresholds.
-    let words = match std::env::var("DECKA_WAKE_KEYWORDS") {
+    // `AISANA_WAKE_KEYWORDS`: a file with other keyword lines, to compare spellings and thresholds.
+    let words = match std::env::var("AISANA_WAKE_KEYWORDS") {
         Ok(file) => std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?,
         Err(_) => keywords(sensitivity),
     };
@@ -105,8 +105,8 @@ fn main() -> Result<(), String> {
                         if expected.is_some_and(|k| found.contains(&k) || (k == Keyword::Stop && found.contains(&Keyword::Enough))) {
                             first.get_or_insert(i as i64);
                         }
-                        // T35.2: what would end a reading of the sentence in `DECKA_WAKE_SAID`.
-                        if let Ok(said) = std::env::var("DECKA_WAKE_SAID") {
+                        // T35.2: what would end a reading of the sentence in `AISANA_WAKE_SAID`.
+                        if let Ok(said) = std::env::var("AISANA_WAKE_SAID") {
                             for k in &found {
                                 let own = k.written().iter().any(|f| said.to_lowercase().contains(f));
                                 println!("{}: heard {k:?} at {:.1} s -> {}", file.display(), i as f64 / 10.0 - 1.0, if own { "ignored (in the sentence)" } else { "ends the reading" });
@@ -117,11 +117,11 @@ fn main() -> Result<(), String> {
                         }
                         if found.contains(&Keyword::Name) && cooldown.accept(start + std::time::Duration::from_millis(i as u64 * 100)) {
                             here += 1;
-                            if let Ok(folder) = std::env::var("DECKA_WAKE_CLIPS") {
+                            if let Ok(folder) = std::env::var("AISANA_WAKE_CLIPS") {
                                 let from = (i + 1).saturating_sub(PreRoll::CHUNKS) * 1600;
                                 let to = ((i + 51) * 1600).min(padded.len());
                                 let stem = file.file_stem().unwrap_or_default().to_string_lossy();
-                                let wav = decka_core::voice::audio::encode_wav_pcm16(&padded[from..to], 16_000);
+                                let wav = aisana_core::voice::audio::encode_wav_pcm16(&padded[from..to], 16_000);
                                 std::fs::write(Path::new(&folder).join(format!("{stem}__{here}.wav")), wav).map_err(|e| e.to_string())?;
                             }
                         }
@@ -137,7 +137,7 @@ fn main() -> Result<(), String> {
                 missed += 1;
                 println!("missed: {}", file.display());
             } else if expected.is_none() && here + stopped > 0 {
-                println!("false alarm decka x{here} stop x{stopped}: {}", file.display());
+                println!("false alarm aisana x{here} stop x{stopped}: {}", file.display());
             }
         }
         let load = busy.as_secs_f64() / seconds.max(0.001) * 100.0;
@@ -145,7 +145,7 @@ fn main() -> Result<(), String> {
         let at = |q: usize| late.get(late.len().saturating_sub(1) * q / 100).copied().unwrap_or(0);
         match expected {
             Some(word) => println!("{word:?}: {} files, missed {missed} ({:.1} %), heard after the end of the sound: median {} ms, 90 % {} ms; processor {load:.1} % of one core", files.len(), f64::from(missed) * 100.0 / files.len().max(1) as f64, at(50), at(90)),
-            None => println!("negatives: {:.1} min, false alarms: decka {hits} ({:.2} per hour), stop {stops} ({:.2} per hour); processor {load:.1} % of one core", seconds / 60.0, f64::from(hits) * 3600.0 / seconds.max(0.001), f64::from(stops) * 3600.0 / seconds.max(0.001)),
+            None => println!("negatives: {:.1} min, false alarms: aisana {hits} ({:.2} per hour), stop {stops} ({:.2} per hour); processor {load:.1} % of one core", seconds / 60.0, f64::from(hits) * 3600.0 / seconds.max(0.001), f64::from(stops) * 3600.0 / seconds.max(0.001)),
         }
     }
     Ok(())

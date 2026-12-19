@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { Page, WelcomeMsg } from "@decka/shared";
-import welcomeFixture from "@decka/shared/fixtures/s2c-welcome.json";
+import type { Page, WelcomeMsg } from "@aisana/shared";
+import welcomeFixture from "@aisana/shared/fixtures/s2c-welcome.json";
 import { decideContextPage, type ContextInput } from "../src/deck/context";
 import { applyPatch, applyWelcome, getState, navigateManually, noteTouch, resetState, runContext, setState } from "../src/store/store";
 

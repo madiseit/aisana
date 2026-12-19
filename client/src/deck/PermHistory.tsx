@@ -1,5 +1,5 @@
-import { burnEta, locale, t, type AiInfo, type PermLog } from "@decka/shared";
-import { burnKey, formatReset, levelColor, ProviderMark, useAiHistory, windowLabel } from "@decka/ui";
+import { burnEta, locale, t, type AiInfo, type PermLog } from "@aisana/shared";
+import { burnKey, formatReset, levelColor, ProviderMark, useAiHistory, windowLabel } from "@aisana/ui";
 import { closePermHistory, useAppState } from "../store/store";
 
 const MARK: Record<PermLog["decision"], string> = { allow: "✓", auto: "⚡", deny: "✗", pc: "↩" };

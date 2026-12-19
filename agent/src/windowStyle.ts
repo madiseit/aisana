@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { WindowStyle } from "@decka/shared";
+import type { WindowStyle } from "@aisana/shared";
 
 export const WINDOW_STYLE_STORAGE_KEY = "decka.windowStyle";
-export const WINDOW_STYLE_EVENT = "decka:window-style";
+export const WINDOW_STYLE_EVENT = "aisana:window-style";
 
 export function normalizeWindowStyle(val: unknown): WindowStyle {
   return val === "graphite" || val === "classic" || val === "moon" ? val : "moon";

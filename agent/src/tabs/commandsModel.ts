@@ -1,4 +1,4 @@
-import { t, type TranslationKey } from "@decka/shared";
+import { t, type TranslationKey } from "@aisana/shared";
 import { formatPattern, type VoiceHelpCategory, type VoiceTable } from "./VoiceHelp";
 
 export interface CommandEntry {

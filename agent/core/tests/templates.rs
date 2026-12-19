@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_actions, default_config, default_layout, save_json_atomic};
-use decka_core::model::{Action, ActionsFile, LayoutFile, LayoutItem, Page};
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_actions, default_config, default_layout, save_json_atomic};
+use aisana_core::model::{Action, ActionsFile, LayoutFile, LayoutItem, Page};
+use aisana_core::{Agent, AgentOptions, SaveResult};
 
 async fn start(dir: &std::path::Path, edit: impl FnOnce(&mut LayoutFile, &mut ActionsFile)) -> Agent {
     let mut config = default_config();
@@ -152,7 +152,7 @@ async fn on_a_portrait_deck_the_template_needs_the_turned_grid_and_is_laid_out_t
     for id in ["vscode", "browser", "zoom", "spotify"] {
         let dir = tempfile::tempdir().unwrap();
         let agent = start(dir.path(), |layout, _| {
-            layout.grid = decka_core::model::Grid { cols: 4, rows: 7 };
+            layout.grid = aisana_core::model::Grid { cols: 4, rows: 7 };
             layout.display.orientation = Some("portrait".into());
             layout.pages = vec![Page { id: "main".into(), name: "Main".into(), items: vec![], apps: None, popup: None, stay_open: None, time: None }];
         })
@@ -170,7 +170,7 @@ async fn on_a_portrait_deck_the_template_needs_the_turned_grid_and_is_laid_out_t
     // A 3x7 portrait deck is too narrow: the message names the turned size.
     let dir = tempfile::tempdir().unwrap();
     let agent = start(dir.path(), |layout, _| {
-        layout.grid = decka_core::model::Grid { cols: 3, rows: 7 };
+        layout.grid = aisana_core::model::Grid { cols: 3, rows: 7 };
         layout.display.orientation = Some("portrait".into());
         layout.pages = vec![Page { id: "main".into(), name: "Main".into(), items: vec![], apps: None, popup: None, stay_open: None, time: None }];
     })

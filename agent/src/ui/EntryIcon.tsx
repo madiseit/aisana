@@ -1,4 +1,4 @@
-import { ICONS } from "@decka/ui";
+import { ICONS } from "@aisana/ui";
 import PhIcon from "./PhIcon";
 
 /**

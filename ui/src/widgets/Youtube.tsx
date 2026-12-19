@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type YoutubeItem } from "@decka/shared";
+import { t, type YoutubeItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { obsElapsed } from "./obsTime";
 import WidgetEmpty from "./WidgetEmpty";

@@ -45,7 +45,7 @@ const only = process.env.ONLY?.split(",");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function shoot(name, query) {
-  const profile = mkdtempSync(join(tmpdir(), "decka-aishots-"));
+  const profile = mkdtempSync(join(tmpdir(), "aisana-aishots-"));
   const port = 9340 + Math.floor(Math.random() * 400);
   const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=800,360", "about:blank"], { stdio: "ignore" });
   try {

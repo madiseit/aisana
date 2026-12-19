@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { PatchMsg, PermRequest, WelcomeMsg } from "@decka/shared";
-import welcomeFixture from "@decka/shared/fixtures/s2c-welcome.json";
+import type { PatchMsg, PermRequest, WelcomeMsg } from "@aisana/shared";
+import welcomeFixture from "@aisana/shared/fixtures/s2c-welcome.json";
 import { applyPatch, applyWelcome, currentPerm, getState, markPermAnswered, onAttention, reopenPerm, resetState } from "../src/store/store";
 
 const welcome = welcomeFixture as unknown as WelcomeMsg;
 const patch = (rev: number, value: unknown) => ({ t: "patch", rev, section: "ai", value }) as unknown as PatchMsg;
-const request = (reqId: string): PermRequest => ({ reqId, provider: "codex", tool: "Bash", summary: "ls", project: "decka", sessionId: "abcdef12", expiresAt: 9_999_999_999_999 });
+const request = (reqId: string): PermRequest => ({ reqId, provider: "codex", tool: "Bash", summary: "ls", project: "aisana", sessionId: "abcdef12", expiresAt: 9_999_999_999_999 });
 const ai = (...ids: string[]) => ({ claude: null, codex: null, sessions: [], pending: ids.map(request) });
 
 beforeEach(() => {

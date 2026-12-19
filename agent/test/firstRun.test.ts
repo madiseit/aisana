@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { ActionsFile, InstalledApp, LayoutFile } from "@decka/shared";
-import layoutDefault from "@decka/shared/fixtures/layout.default.json";
+import type { ActionsFile, InstalledApp, LayoutFile } from "@aisana/shared";
+import layoutDefault from "@aisana/shared/fixtures/layout.default.json";
 import { launchActionOf, newAppActionId, planAppButtons } from "../src/tabs/layoutOps";
 
 const layout = layoutDefault as unknown as LayoutFile;

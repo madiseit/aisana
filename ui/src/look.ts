@@ -1,4 +1,4 @@
-import { CATALOG, getLanguage, pickText, t, type ButtonItem, type ButtonLook, type CatalogItem, type LocalizedText, type VarValue } from "@decka/shared";
+import { CATALOG, getLanguage, pickText, t, type ButtonItem, type ButtonLook, type CatalogItem, type LocalizedText, type VarValue } from "@aisana/shared";
 
 /** Captions the first layout and the templates wrote that differ from the catalog's. */
 const TEMPLATE_CAPTIONS: Record<string, string> = { "tasks": "win.taskmgr", "play / pause": "media.play" };

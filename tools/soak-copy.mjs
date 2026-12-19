@@ -4,9 +4,9 @@
 //
 //   node tools/soak-copy.mjs <minutes 10..30> --profile <folder> --wav <16 kHz mono wav> [--every 5] [--port 19280]
 //
-// The profile holds everything of the copy: `config\`, `AppData\Local\Decka\ai\` (the voice files) and `token.txt` with
+// The profile holds everything of the copy: `config\`, `AppData\Local\Aisana\ai\` (the voice files) and `token.txt` with
 // the token of a paired phone (`node tools/ws-smoke.mjs pair 127.0.0.1:<port> <code>`). The log is `<profile>\soak.log`.
-// Only processes of the built exe (`target\release\decka-agent.exe`) and their children are measured and stopped.
+// Only processes of the built exe (`target\release\aisana-agent.exe`) and their children are measured and stopped.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -28,7 +28,7 @@ if (!(minutes >= 1 && minutes <= 30) || !profile || !wav || !(every >= 1)) {
   console.error("usage: node tools/soak-copy.mjs <minutes 1..30> --profile <folder> --wav <file> [--every 5] [--port 19280]");
   process.exit(2);
 }
-const exe = join(repo, "target", "release", "decka-agent.exe");
+const exe = join(repo, "target", "release", "aisana-agent.exe");
 const config = join(resolve(profile), "config");
 const out = join(resolve(profile), "soak.log");
 const token = readFileSync(join(resolve(profile), "token.txt"), "utf8").replace(/^﻿/, "").trim();
@@ -60,20 +60,20 @@ const env = {
   USERPROFILE: root,
   LOCALAPPDATA: join(root, "AppData", "Local"),
   APPDATA: join(root, "AppData", "Roaming"),
-  DECKA_CONFIG_DIR: config,
+  AISANA_CONFIG_DIR: config,
   // T43.F: the copy listens on the loopback only.
-  DECKA_BIND: "127.0.0.1",
+  AISANA_BIND: "127.0.0.1",
   WEBVIEW2_USER_DATA_FOLDER: join(root, "webview2"),
-  DECKA_FAKE_MUSIC: "compact",
-  DECKA_VOICE_WAV: resolve(wav),
-  DECKA_TEST_PRESS: "1",
+  AISANA_FAKE_MUSIC: "compact",
+  AISANA_VOICE_WAV: resolve(wav),
+  AISANA_TEST_PRESS: "1",
 };
 const logs = () => ["decka.log", "voice.log"].map((f) => (existsSync(join(config, "logs", f)) ? readFileSync(join(config, "logs", f), "utf8") : ""));
 const from = logs().map((t) => t.length);
 const fresh = () => logs().map((t, i) => t.slice(from[i]));
 
 const ps = (script) => spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).stdout.trim();
-/** The process tree of the test agent (only copies of the built exe, never an installed Decka). */
+/** The process tree of the test agent (only copies of the built exe, never an installed Aisana). */
 function tree() {
   const script = `$all = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,ExecutablePath,PrivatePageCount,CommandLine
 $roots = @($all | Where-Object { $_.ExecutablePath -eq '${exe}' })
@@ -92,13 +92,13 @@ $all | Where-Object { $ids.Contains([int]$_.ProcessId) } | ForEach-Object { "$($
 const memory = (list) => {
   const by = {};
   for (const p of list) {
-    const key = p.name.startsWith("msedgewebview2") ? "webview" : p.name.startsWith("decka") ? (p.type === "wake" ? "wake" : "agent") : p.name.replace(".exe", "");
+    const key = p.name.startsWith("msedgewebview2") ? "webview" : p.name.startsWith("aisana") ? (p.type === "wake" ? "wake" : "agent") : p.name.replace(".exe", "");
     by[key] = (by[key] ?? 0) + p.mb;
   }
   by.total = list.reduce((s, p) => s + p.mb, 0);
   return by;
 };
-const mainAgent = (list) => list.find((p) => p.name.startsWith("decka") && p.type !== "wake" && !list.some((q) => q.pid === p.parent));
+const mainAgent = (list) => list.find((p) => p.name.startsWith("aisana") && p.type !== "wake" && !list.some((q) => q.pid === p.parent));
 const run = (command, timeout) =>
   new Promise((done) => {
     const c = spawn(process.execPath, command, { stdio: ["ignore", "pipe", "pipe"] });
@@ -169,7 +169,7 @@ while (elapsed() < minutes && !gone) {
       while (back === null && Date.now() - at < 60000) {
         await sleep(300);
         const now = tree();
-        next = now.find((p) => p.name.startsWith("decka") && p.type !== "wake" && p.pid !== agent.pid && !now.some((q) => q.pid === p.parent));
+        next = now.find((p) => p.name.startsWith("aisana") && p.type !== "wake" && p.pid !== agent.pid && !now.some((q) => q.pid === p.parent));
         if (next && (await healthy()) && now.some((p) => p.name.startsWith("msedgewebview2") && p.parent === next.pid)) back = (Date.now() - at) / 1000;
       }
       log(`webview kill: browser ${browser.pid}; ${back === null ? "NOT recovered in 60 s" : `recovered in ${back.toFixed(1)} s (agent ${agent.pid} -> ${next.pid})`}`);
@@ -210,7 +210,7 @@ const dumps = (dir) => {
 };
 log(`requests ok=${ok} failed=${failed}; panic lines=${count(agentLog + voiceLog, /panic/gi)}; "did not stop|did not finish" lines=${count(agentLog, /did not (stop|finish)/g)}; capture stalled=${count(voiceLog, /capture stalled/g)}; wake word detections=${count(voiceLog, /^\d+ wake word$/gm)}; new dump files=${dumps(root)}`);
 phone.kill();
-for (const p of tree().filter((p) => p.name.startsWith("decka"))) ps(`Stop-Process -Id ${p.pid} -Force -Confirm:$false -ErrorAction SilentlyContinue`);
+for (const p of tree().filter((p) => p.name.startsWith("aisana"))) ps(`Stop-Process -Id ${p.pid} -Force -Confirm:$false -ErrorAction SilentlyContinue`);
 await sleep(3000);
 log(`stopped; processes left=${tree().length}`);
 console.log(readFileSync(out, "utf8").split("\n").filter((l) => !/ sample /.test(l)).join("\n"));

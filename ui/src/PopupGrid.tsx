@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Page } from "@decka/shared";
+import type { Page } from "@aisana/shared";
 import { DeckEnvContext, type DeckCallbacks, type DeckData } from "./deckEnv";
 import { DeckMetricsContext } from "./metricsContext";
 import Tile from "./Tile";

@@ -1,4 +1,4 @@
-import type { DisplaySettings, ThemeId, WallpaperId } from "@decka/shared";
+import type { DisplaySettings, ThemeId, WallpaperId } from "@aisana/shared";
 import { DEFAULT_ACCENT } from "./colors";
 
 export { DEFAULT_ACCENT };

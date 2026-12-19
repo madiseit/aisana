@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { LayoutFile } from "@decka/shared";
+import type { LayoutFile } from "@aisana/shared";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("../src/ipc", () => ({ call }));

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Decka glass probe</title>
+<title>Aisana glass probe</title>
 <!--
-  T13.5 prototype (not part of the build): does this WebView support `backdrop-filter: url(#decka-glass) ...` and how fast is it?
+  T13.5 prototype (not part of the build): does this WebView support `backdrop-filter: url(#aisana-glass) ...` and how fast is it?
   Open as glass-probe.html?mode=url (refraction filter) or ?mode=plain (blur + saturate only).
   Results are written to the page and to console.log ("GLASSPROBE {...}"), which `adb logcat -s chromium` shows.
 -->
@@ -28,17 +28,17 @@
     box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), inset 0 -1px 1px rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.35);
     display: flex; align-items: center; justify-content: center; color: #fff; font-size: 4vmin; font-weight: 600;
   }
-  body.url .key { -webkit-backdrop-filter: url(#decka-glass) blur(16px) saturate(180%); backdrop-filter: url(#decka-glass) blur(16px) saturate(180%); }
+  body.url .key { -webkit-backdrop-filter: url(#aisana-glass) blur(16px) saturate(180%); backdrop-filter: url(#aisana-glass) blur(16px) saturate(180%); }
   /* ?bg=stripes: a sharp pattern with only the url() filter (no blur), so any displacement is easy to see. */
   body.stripes .wall { background: repeating-linear-gradient(90deg, #fff 0 14px, #111 14px 28px); animation: none; }
-  body.stripes.url .key { -webkit-backdrop-filter: url(#decka-glass); backdrop-filter: url(#decka-glass); background: transparent; }
+  body.stripes.url .key { -webkit-backdrop-filter: url(#aisana-glass); backdrop-filter: url(#aisana-glass); background: transparent; }
   body.stripes.plain .key { -webkit-backdrop-filter: none; backdrop-filter: none; background: transparent; }
   #out { position: fixed; left: 8px; bottom: 6px; color: #fff; font: 12px/1.3 monospace; background: rgba(0,0,0,.55); padding: 4px 6px; border-radius: 4px; max-width: 90vw; }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="decka-glass" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+  <filter id="aisana-glass" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
     <feTurbulence type="fractalNoise" baseFrequency="0.008" numOctaves="2" seed="3" result="noise"/>
     <feGaussianBlur in="noise" stdDeviation="2" result="soft"/>
     <feDisplacementMap in="SourceGraphic" in2="soft" scale="26" xChannelSelector="R" yChannelSelector="G"/>
@@ -59,7 +59,7 @@
     mode,
     ua: navigator.userAgent,
     supportsBlur: supports("blur(16px) saturate(180%)"),
-    supportsUrl: supports("url(#decka-glass) blur(16px) saturate(180%)"),
+    supportsUrl: supports("url(#aisana-glass) blur(16px) saturate(180%)"),
     computed: getComputedStyle(sample).backdropFilter || getComputedStyle(sample).webkitBackdropFilter,
     dpr: devicePixelRatio, w: innerWidth, h: innerHeight,
   };

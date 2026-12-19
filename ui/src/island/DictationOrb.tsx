@@ -1,4 +1,4 @@
-import { t, type FaceInfo } from "@decka/shared";
+import { t, type FaceInfo } from "@aisana/shared";
 import type { OrbState } from "./islandTypes";
 import RingFace from "../ring/RingFace";
 import type { RingState } from "../ring/ringModel";

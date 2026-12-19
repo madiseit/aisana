@@ -1,5 +1,5 @@
 import { Repeat } from "lucide-react";
-import { locale, t, type RemindersItem } from "@decka/shared";
+import { locale, t, type RemindersItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { formatReminderTime } from "./remindersTime";
 import { formatRepeatLabel } from "./repeatLabel";

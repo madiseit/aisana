@@ -23,7 +23,7 @@ test("a manifest is read back; a broken one is refused", () => {
   assert.equal(parseLatest("not json"), null);
   assert.equal(parseLatest(JSON.stringify({ version: "0.11.0", platforms: {} })), null);
   const foreign = latestJson(input);
-  foreign.platforms["windows-x86_64"].url = "https://example.com/Decka.exe";
+  foreign.platforms["windows-x86_64"].url = "https://example.com/Aisana.exe";
   assert.equal(parseLatest(JSON.stringify(foreign)), null);
 });
 

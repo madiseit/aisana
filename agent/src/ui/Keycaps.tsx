@@ -1,4 +1,4 @@
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import Button from "./Button";
 
 export interface KeycapsProps {
