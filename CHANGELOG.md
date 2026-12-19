@@ -4,6 +4,12 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.93.1 — 2026-12-19
+
+### Fixed
+- A spoken answer no longer breaks off in the middle of a word.
+- Long lists of programs no longer break recognition.
+
 ## 0.93.0 — 2026-12-18
 
 ### Added
