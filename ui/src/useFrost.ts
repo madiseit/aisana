@@ -43,10 +43,12 @@ export function useFrost(enabled: boolean): void {
     const observer = new MutationObserver(schedule);
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
     schedule();
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
       if (frame) cancelAnimationFrame(frame);
       for (const el of Array.from(document.querySelectorAll<HTMLElement>(SELECTOR))) {
         el.style.removeProperty("--frost-pos");
