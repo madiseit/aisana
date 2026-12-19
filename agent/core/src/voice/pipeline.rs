@@ -1559,6 +1559,15 @@ impl Driver {
     /// T67.2: the verdict about the chunk that was just pushed. While the PC listens for a command, the first moment of a
     /// pause has the recording heard in the background, and a pause after a whole command ends it early.
     pub fn smart_end(&self, verdict: super::endpoint::Verdict, decision: &super::endpoint::Decision) -> super::endpoint::Verdict {
+        let ended = self.end_of_phrase(verdict, decision);
+        // T70.11a: the wait after the last word is part of the time of a command, and the log has no other trace of it.
+        if ended == super::endpoint::Verdict::End && !cfg!(test) {
+            super::mic::log_line(&format!("end of phrase: quiet={} ms", decision.quiet_ms));
+        }
+        ended
+    }
+
+    fn end_of_phrase(&self, verdict: super::endpoint::Verdict, decision: &super::endpoint::Decision) -> super::endpoint::Verdict {
         use super::endpoint::{Verdict, EARLY_END_SILENCE_MS, MIN_SPEECH_MS, PROBE_SILENCE_MS};
         // T70.10: said in one breath with the name, the command is over when the recording begins.
         if decision.speech_ms < MIN_SPEECH_MS && !self.ports.dictating() {
