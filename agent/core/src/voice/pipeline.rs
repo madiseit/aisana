@@ -391,6 +391,9 @@ pub struct VoiceInfo {
     pub reply_key: Option<&'static str>,
     #[serde(rename = "replyArgs", skip_serializing_if = "BTreeMap::is_empty")]
     pub reply_args: BTreeMap<String, String>,
+    /// The language of the request: a phone translates `replyKey` into it. Absent when nothing was heard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confirm: Option<ConfirmInfo>,
     /// `dictate` or `screen` while the request runs: the pill says `Dictating...` or `Looking at the screen`.
@@ -457,6 +460,7 @@ impl State {
             reply: waiting.map_or(reply, |f| Some(cut(&f.reply)).filter(|r| !r.is_empty())),
             reply_key: key.map(|k| k.key),
             reply_args: key.map(|k| k.args.clone()).unwrap_or_default(),
+            lang: None,
             confirm,
             activity: self.activity.filter(|_| matches!(state, "listening" | "recognizing" | "thinking" | "loading")),
             follow_ms: waiting.map(|f| f.window_ms),

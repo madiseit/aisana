@@ -17,6 +17,7 @@ export interface VoiceInfo {
   confirm?: { text: string; key?: string; args?: Record<string, string> };
   replyKey?: string;
   replyArgs?: Record<string, string>;
+  lang?: string;
 }
 
 /** Level of the microphone (0..1) and whether this phone records now: small stores for the button. */

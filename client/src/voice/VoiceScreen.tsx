@@ -21,13 +21,13 @@ function captionForFace(face: FaceInfo, voice: VoiceInfo | null): string {
     case "think":
       return t("ring.state.think");
     case "speak":
-      return tVoice(voice?.replyKey, voice?.replyArgs, voice?.reply) || t("ring.state.speak");
+      return tVoice(voice?.replyKey, voice?.replyArgs, voice?.reply, voice?.lang) || t("ring.state.speak");
     case "ask":
-      return tVoice(voice?.confirm?.key, voice?.confirm?.args, voice?.confirm?.text) || t("ring.state.ask");
+      return tVoice(voice?.confirm?.key, voice?.confirm?.args, voice?.confirm?.text, voice?.lang) || t("ring.state.ask");
     case "error":
-      return tVoice(voice?.replyKey, voice?.replyArgs, voice?.reply) || t("ring.state.error");
+      return tVoice(voice?.replyKey, voice?.replyArgs, voice?.reply, voice?.lang) || t("ring.state.error");
     case "happy":
-      return tVoice(voice?.replyKey, voice?.replyArgs, voice?.reply) || t("ring.state.happy");
+      return tVoice(voice?.replyKey, voice?.replyArgs, voice?.reply, voice?.lang) || t("ring.state.happy");
     case "work":
       return formatWorkCaption(t("ring.state.work"), face.progress);
     case "muted":
@@ -91,7 +91,7 @@ export function ringStateFromVoice(
     };
   }
   if (voice?.state === "confirm" || voice?.confirm) {
-    const confirmText = tVoice(voice?.confirm?.key, voice?.confirm?.args, voice?.confirm?.text);
+    const confirmText = tVoice(voice?.confirm?.key, voice?.confirm?.args, voice?.confirm?.text, voice?.lang);
     return {
       ringState: "ask",
       caption: confirmText || t("ring.state.ask"),
@@ -101,7 +101,7 @@ export function ringStateFromVoice(
     };
   }
   if (voice?.state === "error") {
-    const errText = tVoice(voice.replyKey, voice.replyArgs, voice.reply);
+    const errText = tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang);
     return {
       ringState: "error",
       caption: errText || t("ring.state.error"),
@@ -111,7 +111,7 @@ export function ringStateFromVoice(
     };
   }
   if (voice?.state === "done") {
-    const reply = tVoice(voice.replyKey, voice.replyArgs, voice.reply);
+    const reply = tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang);
     return {
       ringState: "happy",
       caption: reply || t("ring.state.happy"),

@@ -206,4 +206,14 @@ describe("T63.1 windows not found", () => {
     expect(tVoice("voice.reply.windows_missing", { count: "3" }, "fallback")).toBe("Не нашла 3 окна");
     setLanguage("en");
   });
+  test("the answer is in the language of the request, not of the screen (T70.5)", () => {
+    for (const language of ["ru", "kk", "en"] as const) {
+      expect(tVoice("voice.reply.no_speech", undefined, "fallback", language)).toBe(translate(language, "voice.reply.no_speech"));
+    }
+    expect(tVoice("voice.reply.no_speech", undefined, "fallback", "ru")).not.toBe(tVoice("voice.reply.no_speech", undefined, "fallback", "en"));
+    // No language, or one this build does not know: the language of the screen.
+    for (const language of [undefined, "xx"]) {
+      expect(tVoice("voice.reply.no_speech", undefined, "fallback", language)).toBe(translate("en", "voice.reply.no_speech"));
+    }
+  });
 });

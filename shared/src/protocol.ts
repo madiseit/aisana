@@ -55,6 +55,8 @@ export interface VoiceInfo {
   id?: string; source?: "pc" | "phone"; heard?: string; reply?: string; confirm?: { text: string; key?: string; args?: Record<string, string> };
   /** i18n key (`voice.reply.*`) of a fixed agent phrase; `reply` is the free text or the fallback. */
   replyKey?: string; replyArgs?: Record<string, string>;
+  /** The language of the request: `replyKey` and `confirm.key` are translated into it. */
+  lang?: string;
   /** M22 (DATA_MODEL.md 13.7): what the running request is, for the label of the pill. */
   activity?: "dictate" | "screen";
 }

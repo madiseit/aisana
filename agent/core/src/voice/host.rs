@@ -167,6 +167,12 @@ fn player_to_open(outcome: crate::media_control::SessionOutcome, installed: &Opt
 
 /// T65.7, T68.3: the language the answer of a request is given in: the one the phrase was said in; without a phrase (a
 /// chip, a notice) the language of the interface.
+/// The `voice` section a phone gets: the request's own language goes with what was heard, so that the answer is not
+/// translated into the language of the phone's screen (T70.5).
+fn phone_info(info: &VoiceInfo, speech: &str) -> VoiceInfo {
+    VoiceInfo { lang: info.heard.is_some().then(|| speech.to_string()), ..info.clone() }
+}
+
 fn answer_language<'a>(heard: Option<&str>, speech: &'a str, interface: &'a str) -> &'a str {
     match heard {
         Some(_) => speech,
@@ -2409,6 +2415,7 @@ impl Inner {
             reply_key: key.filter(|_| reply.is_some()),
             reply_args: if reply.is_some() { args.clone() } else { Default::default() },
             reply,
+            lang: None,
             confirm: None,
             activity: None,
             follow_ms: None,
@@ -3571,7 +3578,7 @@ impl Ports for Inner {
             self.dictation_request.store(false, Ordering::SeqCst);
             self.dictation_translate.store(false, Ordering::SeqCst);
         }
-        self.agent.store().set("voice", serde_json::to_value(&info).unwrap_or(Value::Null));
+        self.agent.store().set("voice", serde_json::to_value(phone_info(&info, &self.speech_language())).unwrap_or(Value::Null));
         // M48 (T48.4): the face hears of every change at once, so that a short question or a joy is never missed.
         if info.state != "listening" {
             self.mic_level.store(0, Ordering::Relaxed);
@@ -3935,7 +3942,18 @@ mod tests {
     }
 
     fn info(state: &'static str, source: Option<Source>) -> VoiceInfo {
-        VoiceInfo { state, id: Some("x".into()), source, heard: None, reply: None, reply_key: None, reply_args: Default::default(), confirm: None, activity: None, follow_ms: None, actions: Vec::new(), understood: None, executing: false, card: None }
+        VoiceInfo { state, id: Some("x".into()), source, heard: None, reply: None, reply_key: None, reply_args: Default::default(), lang: None, confirm: None, activity: None, follow_ms: None, actions: Vec::new(), understood: None, executing: false, card: None }
+    }
+
+    /// T70.5: the phone is told the language of the request, in each of the three languages.
+    #[test]
+    fn a_phone_is_told_the_language_of_the_request() {
+        for lang in ["ru", "kk", "en"] {
+            let heard = VoiceInfo { heard: Some("x".into()), ..info("done", Some(Source::Phone)) };
+            assert_eq!(serde_json::to_value(phone_info(&heard, lang)).unwrap()["lang"], lang);
+            // A message nobody asked for keeps the language of the screen.
+            assert!(serde_json::to_value(phone_info(&info("done", None), lang)).unwrap().get("lang").is_none());
+        }
     }
 
     /// T23.B: a wave of request N queued after the `Destroy` of request N must not bring the pill back.

@@ -21,7 +21,7 @@ export default function VoiceConfirmSheet() {
       >
         <div className="sheet-handle" aria-hidden="true" />
         <div className="phone-group-title">{t("voice.confirm_title")}</div>
-        <h2 className="sheet-title">{tVoice(confirm.key, confirm.args, confirm.text)}</h2>
+        <h2 className="sheet-title">{tVoice(confirm.key, confirm.args, confirm.text, voice?.lang)}</h2>
         <div className="service-actions" style={{ marginTop: 12 }}>
           <button
             type="button"

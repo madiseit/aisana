@@ -33,7 +33,7 @@ export default function VoiceBubble({ state, fabPos }: Props) {
   }
 
   const { state: phase, heard, replyKey, replyArgs } = cachedState;
-  const reply = tVoice(replyKey, replyArgs, cachedState.reply);
+  const reply = tVoice(replyKey, replyArgs, cachedState.reply, cachedState.lang);
 
   let statusText = "";
   if (phase === "listening") {
