@@ -4,6 +4,20 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.94.0 — 2026-12-19
+
+### Added
+- **New light glass theme** on the phone: frosted keys over your wallpaper.
+- A QR code of the phone app on the pairing screen of the PC window, before the first phone is connected.
+
+### Changed
+- The PC window is simpler: connecting the first phone comes first, and the voice page is split into three parts.
+- The old name is gone from the computer: the program file and its folders are now called Aisana. Your buttons, phones and downloaded models are moved at the first start; nothing is downloaded again.
+- Recognition and the neural voice free their memory together with the AI model after a quiet time.
+
+### Fixed
+- The phone shows an answer in the language of the phrase, not of the phone's screen.
+
 ## 0.93.1 — 2026-12-19
 
 ### Fixed
