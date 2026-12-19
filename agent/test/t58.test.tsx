@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import { speechDeleteBlock, speechDeleteText } from "../src/tabs/SpeechLanguages";
 import { downloadingText } from "../src/tabs/downloadEta";
 

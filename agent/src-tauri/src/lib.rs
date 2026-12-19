@@ -7,8 +7,8 @@ mod voice;
 
 use std::sync::Arc;
 
-use decka_core::actions::WindowsRunner;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::WindowsRunner;
+use aisana_core::{Agent, AgentOptions};
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -16,7 +16,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 /// Makes the OS autostart entry match `config.autostart` (only touches it when they differ).
 pub fn sync_autostart(app: &AppHandle, wanted: bool) {
     // A test copy never changes the autostart of the installed agent (the same entry of Windows).
-    if std::env::var_os("DECKA_CONFIG_DIR").is_some() {
+    if std::env::var_os("AISANA_CONFIG_DIR").is_some() {
         return;
     }
     let manager = app.autolaunch();
@@ -34,33 +34,39 @@ pub fn sync_autostart(app: &AppHandle, wanted: bool) {
 }
 
 pub fn run() {
+    // T70.0a: before anything reads a variable.
+    let old_env = aisana_core::paths::adopt_old_env();
     // T32.1: the same executable is the worker of the wake word; it has no window and no agent.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(worker) = decka_core::voice::wake_engine::WorkerArgs::parse(&args) {
-        std::process::exit(decka_core::voice::wake_engine::run_worker(&worker));
+    if let Some(worker) = aisana_core::voice::wake_engine::WorkerArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::wake_engine::run_worker(&worker));
     }
     // M47 (T47.2): and the one that tries the thresholds of the wake word on the recordings of a voice training.
-    if let Some(score) = decka_core::voice::wake_engine::ScoreArgs::parse(&args) {
-        std::process::exit(decka_core::voice::wake_engine::run_score(&score));
+    if let Some(score) = aisana_core::voice::wake_engine::ScoreArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::wake_engine::run_score(&score));
     }
     // T33.1: the same executable is the process of the neural voice.
-    if let Some(voice) = decka_core::voice::piper_engine::VoiceFiles::parse(&args) {
-        std::process::exit(decka_core::voice::piper_engine::run_worker(&voice));
+    if let Some(voice) = aisana_core::voice::piper_engine::VoiceFiles::parse(&args) {
+        std::process::exit(aisana_core::voice::piper_engine::run_worker(&voice));
     }
     // T56.3: and the recognition of ru and kk.
-    if let Some(stt) = decka_core::voice::stt_engine::WorkerArgs::parse(&args) {
-        std::process::exit(decka_core::voice::stt_engine::run_worker(&stt));
+    if let Some(stt) = aisana_core::voice::stt_engine::WorkerArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::stt_engine::run_worker(&stt));
     }
     // T64.5: and the Kazakh commands of Vosk.
-    if let Some(vosk) = decka_core::voice::vosk_engine::WorkerArgs::parse(&args) {
-        std::process::exit(decka_core::voice::vosk_engine::run_worker(&vosk));
+    if let Some(vosk) = aisana_core::voice::vosk_engine::WorkerArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::vosk_engine::run_worker(&vosk));
     }
-    decka_core::logging::init_file_logging(&decka_core::paths::config_dir(None));
+    // T70.0b: the folders of the old name move here, before any data file is opened.
+    let moved = aisana_core::migrate::run(std::env::var_os("AISANA_CONFIG_DIR").map(Into::into));
+    aisana_core::logging::init_file_logging(&aisana_core::paths::config_dir(None));
+    aisana_core::migrate::log(&moved);
+    aisana_core::paths::log_old_env(&old_env);
 
     let mut builder = tauri::Builder::default();
-    // Registered first: a second launch just brings the first window forward. A test copy (`DECKA_CONFIG_DIR` set, a separate
+    // Registered first: a second launch just brings the first window forward. A test copy (`AISANA_CONFIG_DIR` set, a separate
     // configuration folder) does not take part, so that it can run next to the installed agent without taking its place.
-    if std::env::var_os("DECKA_CONFIG_DIR").is_none() {
+    if std::env::var_os("AISANA_CONFIG_DIR").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_settings(app)));
     }
     builder
@@ -78,7 +84,7 @@ pub fn run() {
                 api.prevent_close();
                 // M47 (T47.2): closing the settings window cancels a voice training.
                 if window.label() == "settings" {
-                    if let Some(host) = window.app_handle().try_state::<decka_core::voice::host::Host>() {
+                    if let Some(host) = window.app_handle().try_state::<aisana_core::voice::host::Host>() {
                         host.train_cancel_any();
                     }
                 }
@@ -259,7 +265,7 @@ pub fn run() {
         ])
         .setup(|app| {
             let minimized = std::env::args().any(|a| a == "--minimized");
-            let first_run = !decka_core::paths::config_dir(None).join("config.json").exists();
+            let first_run = !aisana_core::paths::config_dir(None).join("config.json").exists();
 
             // The bundled web client; without it the server still runs and `/` answers "client not bundled".
             let client_dist = app.path().resolve("client", BaseDirectory::Resource).ok().filter(|p| p.exists());
@@ -276,13 +282,13 @@ pub fn run() {
                 Ok(agent) => {
                     sync_autostart(app.handle(), agent.config().autostart);
 
-                    // Forward every status change to the window as `decka://status-changed`.
+                    // Forward every status change to the window as `aisana://status-changed`.
                     let handle = app.handle().clone();
                     let mut status = agent.subscribe_status();
                     tauri::async_runtime::spawn(async move {
                         while status.changed().await.is_ok() {
                             let snapshot = status.borrow_and_update().clone();
-                            let _ = handle.emit("decka://status-changed", snapshot);
+                            let _ = handle.emit("aisana://status-changed", snapshot);
                         }
                     });
 
@@ -311,7 +317,7 @@ pub fn run() {
                             let (counter, missing) = watched.layout_missing();
                             if counter != last {
                                 last = counter;
-                                island::on_notice(&handle, decka_core::island::windows_missing_payload(missing));
+                                island::on_notice(&handle, aisana_core::island::windows_missing_payload(missing));
                             }
                         }
                     });
@@ -322,7 +328,7 @@ pub fn run() {
                     tauri::async_runtime::spawn(async move {
                         while updates.changed().await.is_ok() {
                             let snapshot = updates.borrow_and_update().clone();
-                            let _ = handle.emit("decka://update-changed", snapshot.clone());
+                            let _ = handle.emit("aisana://update-changed", snapshot.clone());
                             tray::show_update(&handle, snapshot.available.as_ref().map(|a| a.version.as_str()));
                         }
                     });
@@ -330,7 +336,7 @@ pub fn run() {
                     voice::setup(app.handle(), &agent);
                     island::setup(app.handle(), &agent);
                     let highlighter = highlight::setup(app.handle());
-                    if let Some(host) = app.try_state::<decka_core::voice::host::Host>() {
+                    if let Some(host) = app.try_state::<aisana_core::voice::host::Host>() {
                         host.attach_screen(highlighter, std::sync::Arc::new(highlight::GuideEmitter(app.handle().clone())), Vec::new());
                         host.start_notices();
                         // T29.6: a button that asks for something is finished in the settings window.
@@ -348,8 +354,8 @@ pub fn run() {
 
             tray::setup(app.handle())?;
 
-            // For checks of a test copy only (as `DECKA_ISLAND_THEME`): opens the mini panel without a click on the tray.
-            if std::env::var_os("DECKA_CONFIG_DIR").is_some() && std::env::var_os("DECKA_OPEN_TRAY").is_some() {
+            // For checks of a test copy only (as `AISANA_ISLAND_THEME`): opens the mini panel without a click on the tray.
+            if std::env::var_os("AISANA_CONFIG_DIR").is_some() && std::env::var_os("AISANA_OPEN_TRAY").is_some() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(4));
@@ -362,12 +368,12 @@ pub fn run() {
 
             // For checks of a test copy only: leaves as "Quit" of the tray does, after so many seconds (T37.5; the menu of the
             // tray cannot be pressed by a script).
-            if std::env::var_os("DECKA_CONFIG_DIR").is_some() {
-                if let Some(seconds) = std::env::var("DECKA_QUIT_AFTER_SEC").ok().and_then(|s| s.parse::<u64>().ok()) {
+            if std::env::var_os("AISANA_CONFIG_DIR").is_some() {
+                if let Some(seconds) = std::env::var("AISANA_QUIT_AFTER_SEC").ok().and_then(|s| s.parse::<u64>().ok()) {
                     let handle = app.handle().clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_secs(seconds));
-                        tracing::info!("quit asked by DECKA_QUIT_AFTER_SEC");
+                        tracing::info!("quit asked by AISANA_QUIT_AFTER_SEC");
                         let target = handle.clone();
                         let _ = handle.run_on_main_thread(move || tray::quit(&target));
                     });
@@ -375,13 +381,13 @@ pub fn run() {
             }
 
             // For checks of a test copy only (T38.4): the file `test-press` in its folder presses the voice hotkey once.
-            if std::env::var_os("DECKA_TEST_PRESS").is_some() {
-                if let Some(file) = std::env::var_os("DECKA_CONFIG_DIR").map(|d| std::path::PathBuf::from(d).join("test-press")) {
+            if std::env::var_os("AISANA_TEST_PRESS").is_some() {
+                if let Some(file) = std::env::var_os("AISANA_CONFIG_DIR").map(|d| std::path::PathBuf::from(d).join("test-press")) {
                     let handle = app.handle().clone();
                     std::thread::spawn(move || loop {
                         std::thread::sleep(std::time::Duration::from_millis(200));
                         if std::fs::remove_file(&file).is_ok() {
-                            if let Some(host) = handle.try_state::<decka_core::voice::host::Host>() {
+                            if let Some(host) = handle.try_state::<aisana_core::voice::host::Host>() {
                                 host.press();
                             }
                         }
@@ -407,7 +413,7 @@ pub fn run() {
                 }
                 // T29.3: sounds that were turned down come back before the process is gone.
                 tauri::RunEvent::Exit => {
-                    if let Some(host) = app.try_state::<decka_core::voice::host::Host>() {
+                    if let Some(host) = app.try_state::<aisana_core::voice::host::Host>() {
                         host.quit();
                     }
                 }

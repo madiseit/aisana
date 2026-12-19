@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import { chordFromEvent } from "./keyName";
 import { formatChord } from "./addButton";
 import { chordToState, keyLabel, MODIFIERS, searchKeys, stateToChord, type ChordState, type Modifier } from "./chord";

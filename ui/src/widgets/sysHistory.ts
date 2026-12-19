@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { SysStats } from "@decka/shared";
+import type { SysStats } from "@aisana/shared";
 import { HISTORY_LENGTH } from "./sparkline";
 import { percent } from "./format";
 

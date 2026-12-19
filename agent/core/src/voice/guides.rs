@@ -1,4 +1,4 @@
-//! Saved guides, "recipes" (T27.6): `%APPDATA%/Decka/guides/<id>.json` with the steps a person took, found again by the goal and the
+//! Saved guides, "recipes" (T27.6): `%APPDATA%/Aisana/guides/<id>.json` with the steps a person took, found again by the goal and the
 //! program. A recipe is only a list of what to look for in the snapshot (role, name, automation id): it is followed without the model,
 //! and every step is checked against the live window. Local only; nothing leaves the PC.
 

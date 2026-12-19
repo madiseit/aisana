@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DisplaySettings } from "@decka/shared";
+import type { DisplaySettings } from "@aisana/shared";
 import { onAttention, setToastGate, useAppState } from "../store/store";
 
 export type DisplayMode = "active" | "dim" | "sleep";

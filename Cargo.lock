@@ -18,8 +18,65 @@ dependencies = [
 ]
 
 [[package]]
+name = "aisana-agent"
+version = "0.93.1"
+dependencies = [
+ "aisana-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "webview2-com",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "aisana-core"
+version = "0.93.1"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "cpal",
+ "dirs 7.0.0",
+ "enigo",
+ "futures-util",
+ "local-ip-address",
+ "minisign-verify",
+ "notify",
+ "ort",
+ "qrcode",
+ "rand 0.10.3",
+ "reqwest",
+ "ring",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sysinfo",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "aisana-setup"
-version = "0.93.0"
+version = "0.93.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -988,63 +1045,6 @@ dependencies = [
  "libc",
  "libdbus-sys",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "decka-agent"
-version = "0.93.0"
-dependencies = [
- "decka-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-process",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "webview2-com",
- "windows-core 0.62.2",
-]
-
-[[package]]
-name = "decka-core"
-version = "0.93.0"
-dependencies = [
- "axum",
- "base64 0.23.1",
- "cpal",
- "dirs 7.0.0",
- "enigo",
- "futures-util",
- "local-ip-address",
- "minisign-verify",
- "notify",
- "ort",
- "qrcode",
- "rand 0.10.3",
- "reqwest",
- "ring",
- "rustls-platform-verifier",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "sysinfo",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.30.0",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "url",
- "windows 0.62.2",
- "windows-core 0.62.2",
 ]
 
 [[package]]

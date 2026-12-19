@@ -689,7 +689,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_program_that_does_not_run_has_nothing_to_bring_forward() {
-        assert_eq!(bring_forward("C:\\none\\decka-no-such-program.exe"), Forward::NoWindow);
+        assert_eq!(bring_forward("C:\\none\\aisana-no-such-program.exe"), Forward::NoWindow);
     }
 
     fn r(left: i32, top: i32, right: i32, bottom: i32) -> Rect {

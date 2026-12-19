@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { describe, expect, test } from "vitest";
 import { renderToString } from "react-dom/server";
-import type { ListRow, ReminderRow } from "@decka/shared";
+import type { ListRow, ReminderRow } from "@aisana/shared";
 import { editItems, isLocalTime, nextHour, visibleReminders } from "../src/tabs/remindersModel";
 import { fromLines, toLines } from "../src/tabs/DictationBlock";
 import TimePickerPopover from "../src/ui/TimePickerPopover";
@@ -39,9 +39,9 @@ describe("Reminders window model (DATA_MODEL.md 13.7)", () => {
   });
 
   test("the dictionary is one phrase per line", () => {
-    expect(fromLines("  Kazakhstan \r\n\r\nDecka\n  \nOpenAI  ")).toEqual(["Kazakhstan", "Decka", "OpenAI"]);
+    expect(fromLines("  Kazakhstan \r\n\r\nAisana\n  \nOpenAI  ")).toEqual(["Kazakhstan", "Aisana", "OpenAI"]);
     expect(toLines(["a", "b"])).toBe("a\nb");
-    expect(fromLines(toLines(["Алматы", "Decka"]))).toEqual(["Алматы", "Decka"]);
+    expect(fromLines(toLines(["Алматы", "Aisana"]))).toEqual(["Алматы", "Aisana"]);
   });
 
   test("TimePickerPopover renders Once, Daily, Weekdays, Weekly segments when repeat handler is provided", () => {

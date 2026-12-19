@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import EntryIcon from "../ui/EntryIcon";
-import { CATALOG, categoryItems, getLanguage, pickText, t, type ActionsFile, type InstalledApp, type Orientation, type Page } from "@decka/shared";
+import { CATALOG, categoryItems, getLanguage, pickText, t, type ActionsFile, type InstalledApp, type Orientation, type Page } from "@aisana/shared";
 import { call } from "../ipc";
 import Button from "../ui/Button";
 import PhIcon from "../ui/PhIcon";

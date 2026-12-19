@@ -1,8 +1,8 @@
-# DATA_MODEL.md — файлы и модель данных Decka
+# DATA_MODEL.md — файлы и модель данных Aisana
 
 ## 1. Каталог конфигурации
 
-Путь: `%APPDATA%\Decka\` (в Rust: `dirs::config_dir()` + `Decka`). Переопределяется переменной окружения `DECKA_CONFIG_DIR` (используется тестами и headless-режимом).
+Путь: `%APPDATA%\Aisana\` (в Rust: `dirs::config_dir()` + `Aisana`). Переопределяется переменной окружения `AISANA_CONFIG_DIR` (используется тестами и headless-режимом).
 
 | Файл | Кто пишет | Содержимое |
 |---|---|---|
@@ -213,7 +213,7 @@ export type ClientLayout = Omit<LayoutFile, "version">;
 13. (M15) Размеры: `volume` — 1×2..1×4 (вертикальный) или 2×1..4×1 (горизонтальный); `timer` — 1×1, 2×1, 2×2; `weather` — 1×1, 2×1, 3×2, 4×2; `obs` — 2×1..4×2; `sys` с `graph: true` — 2×1..4×2. `upAction`/`downAction`/`muteAction` у `volume` — существующие действия. `navigate: "$back"` допустим только у кнопки обычной страницы. `timer.presets` — 1..4 целых 1..180. (M16) `ai` — 2×1, 2×2, 3×2, 4×2 (`fitWidgetSize` — по тем же правилам). (M48) `assistant` — 2×3, 2×4, 3×2, 4×2, не больше одного на странице (ошибка на втором: `One assistant per page`); на popup-странице запрещён.
 11. (M12) см. §8.2.
 
-Проверки 1–4, 6–8 выражены в JSON Schema там, где это возможно (§5); пересечения, уникальность, ссылки (п. 3, 5) проверяются кодом — одинаково в Rust (`decka-core::config::validate_layout`) и в TS (`shared/src/validate.ts`, используется редактором в окне настроек).
+Проверки 1–4, 6–8 выражены в JSON Schema там, где это возможно (§5); пересечения, уникальность, ссылки (п. 3, 5) проверяются кодом — одинаково в Rust (`aisana-core::config::validate_layout`) и в TS (`shared/src/validate.ts`, используется редактором в окне настроек).
 
 Если `actions.json` изменился так, что кнопка ссылается на удалённое действие: раскладка остаётся в силе, кнопка рисуется, нажатие вернёт `UNKNOWN_ACTION`; в окне настроек показывается предупреждение.
 
@@ -483,7 +483,7 @@ export interface DeviceInfo { id: Id; name: string; createdAt: number; lastSeenA
 
 ### 6.3 Погода (M15)
 
-- **Источник:** Open-Meteo (без ключа). Запросы делает **только агент**, телефон в интернет не ходит. Прогноз: `GET https://api.open-meteo.com/v1/forecast?latitude=<lat>&longitude=<lon>&current=temperature_2m,weather_code,is_day,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=3&timezone=auto` (+ `&temperature_unit=fahrenheit&wind_speed_unit=mph` для `imperial`). Координаты округляются до 2 знаков (≈ 1 км) — точнее не отправляем. Геокодинг (только из окна, `search_place`): `GET https://geocoding-api.open-meteo.com/v1/search?name=<query>&count=5&language=<en|ru>`. Хосты вшиты в код, таймаут 10 с, `User-Agent: decka-agent/<версия>`.
+- **Источник:** Open-Meteo (без ключа). Запросы делает **только агент**, телефон в интернет не ходит. Прогноз: `GET https://api.open-meteo.com/v1/forecast?latitude=<lat>&longitude=<lon>&current=temperature_2m,weather_code,is_day,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=3&timezone=auto` (+ `&temperature_unit=fahrenheit&wind_speed_unit=mph` для `imperial`). Координаты округляются до 2 знаков (≈ 1 км) — точнее не отправляем. Геокодинг (только из окна, `search_place`): `GET https://geocoding-api.open-meteo.com/v1/search?name=<query>&count=5&language=<en|ru>`. Хосты вшиты в код, таймаут 10 с, `User-Agent: aisana-agent/<версия>`.
 - **Расписание:** при старте, раз в 30 мин, при сохранении настроек погоды, по `refresh_weather`. Ошибка — секция не меняется; если данным больше 3 ч — `weather = null`.
 - **Настройка:** `More → Integrations → Weather`: переключатель, поле поиска города (результаты списком: `Almaty, Kazakhstan`), единицы `°C` / `°F`. Подпись под блоком: `Weather data by Open-Meteo.com (CC BY 4.0)` — обязательна.
 - **Виджет:** `1×1` — иконка и температура; `2×1` — иконка, температура, `min / max` сегодня, место; `3×2`/`4×2` — сверху «сейчас», снизу 3 дня (день недели по языку интерфейса, иконка, `max / min`). `weather = null` → иконка `cloud` и `—`. Иконки по коду WMO — таблица DESIGN.md §2.3.
@@ -520,7 +520,7 @@ export interface DeviceInfo { id: Id; name: string; createdAt: number; lastSeenA
 Всё локально: агент читает только то, что Claude Code и Codex сами пишут на этом ПК. В интернет ничего не уходит, OAuth-токены и `~/.claude/.credentials.json` NEVER не читаются.
 
 **Установка в Claude Code (`cc_install`)** — правит `%USERPROFILE%\.claude\settings.json` (пользовательский уровень):
-1. Перед первой записью — копия `settings.json.decka-bak` (если копии ещё нет). Нет файла — создать `{}`. Файл не JSON — ничего не менять, ошибка `settings.json is not valid JSON`.
+1. Перед первой записью — копия `settings.json.aisana-bak` (если копии ещё нет). Нет файла — создать `{}`. Файл не JSON — ничего не менять, ошибка `settings.json is not valid JSON`.
 2. Создать `ai.hookToken`, если нет. Порт — текущий из конфигурации.
 3. `statusLine`: если отсутствует или уже наш (команда содержит `/api/cc/statusline`) → записать
    `{ "type": "command", "command": "curl.exe -s -m 2 --data-binary @- -H \"Authorization: Bearer <hookToken>\" http://127.0.0.1:<port>/api/cc/statusline" }`.
@@ -535,7 +535,7 @@ export interface DeviceInfo { id: Id; name: string; createdAt: number; lastSeenA
 - `rate_limits` есть → `ai.claude = { windows: [5h, 7d], updatedAt }`; нет поля → прежнее значение не трогать (у API-ключа и в начале сессии его нет).
 - Сессия → `ai.sessions` (upsert по id, `lastSeen = now`; старше 10 мин удаляются раз в минуту; максимум 6).
 - Рассылка `patch ai` — не чаще 1 раза в 2 с (изменения копятся).
-- Ответ `text/plain; charset=utf-8` — строка статуса для терминала: `Decka · 5h 23% · 7d 41%` (окон нет → `Decka`). Ответ отдаётся сразу, до рассылки.
+- Ответ `text/plain; charset=utf-8` — строка статуса для терминала: `Aisana · 5h 23% · 7d 41%` (окон нет → `Aisana`). Ответ отдаётся сразу, до рассылки.
 
 **`POST /api/cc/permission`** (хук `PermissionRequest`; Claude Code ждёт ответа, терминальный диалог не показывается, пока хук не ответит):
 1. Выключено `claude.approvals`, нет ни одного подключённого телефона или уже 5 запросов в `pending` → сразу 200 с пустым телом. Claude Code покажет обычный вопрос в терминале.
@@ -549,17 +549,17 @@ export interface DeviceInfo { id: Id; name: string; createdAt: number; lastSeenA
 3. Добавить в `ai.pending`, сразу разослать `patch ai` (без задержки 2 с), ждать: ответа `perm_answer`, истечения `timeoutSec` или обрыва HTTP-соединения (пользователь ответил в терминале или прервал Claude — запрос удаляется, guard на Drop).
 4. Ответ:
    - `allow` → `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`;
-   - `deny` → `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from the Decka phone panel"}}}`;
+   - `deny` → `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from the Aisana phone panel"}}}`;
    - `pc` или таймаут → 200 с пустым телом (вопрос появится в терминале).
    Каждый исход удаляет запрос из `pending` и рассылает `patch ai`. Первый ответ побеждает; повторные `perm_answer` с тем же `reqId` игнорируются.
 
 **Лимиты Claude без строки статуса (T17.7, 2026-11-20, пересмотр D-48).** Расширение Claude Code для VS Code не выполняет `statusLine`. У владельца так и есть: установка верная, но данных нет. Поэтому добавлен второй источник, **включается явно**: `config.ai.claude.accountLimits: boolean`, по умолчанию `false`.
-- **Как получаем:** раз в 5 мин читаем `%USERPROFILE%\.claude\.credentials.json` → `claudeAiOauth.accessToken` и `expiresAt` (мс). Затем `GET https://api.anthropic.com/api/oauth/usage` с заголовками `Authorization: Bearer <accessToken>`, `anthropic-beta: oauth-2025-04-20`, `User-Agent: decka-agent/<версия>`, таймаут 10 с.
+- **Как получаем:** раз в 5 мин читаем `%USERPROFILE%\.claude\.credentials.json` → `claudeAiOauth.accessToken` и `expiresAt` (мс). Затем `GET https://api.anthropic.com/api/oauth/usage` с заголовками `Authorization: Bearer <accessToken>`, `anthropic-beta: oauth-2025-04-20`, `User-Agent: aisana-agent/<версия>`, таймаут 10 с.
 - **Ответ** (недокументированный, разбирать терпимо): `five_hour` и `seven_day` → `{ utilization: number 0..100, resets_at: ISO-строка | null }` → окна `5h` / `7d`. Неизвестные поля игнорируются; нет ни одного окна → данные не меняются.
 - **Токен:** никуда не сохраняется и не логируется, читается из файла перед каждым запросом и уходит только на `api.anthropic.com` (вшит, S18). Токен истёк (`expiresAt` в прошлом) или ответ 401/403 → запроса нет до следующего цикла. Статус в окне: `Open Claude Code once to refresh the sign-in`. Файла нет → `Not signed in to Claude Code`.
 - **Приоритет:** данные строки статуса новее 5 мин важнее. Иначе — данные аккаунта.
-- **Окно** (`AI coding`): переключатель `Read limits from my Claude account (needed for the VS Code extension)`, под ним мелко `Decka reads the Claude Code sign-in on this PC and asks Anthropic for your usage. Nothing else is sent.`
-- **Виджет:** при `claude = null` подсказка меняется на `Using VS Code? Turn on "Read limits from my Claude account" in Decka`.
+- **Окно** (`AI coding`): переключатель `Read limits from my Claude account (needed for the VS Code extension)`, под ним мелко `Aisana reads the Claude Code sign-in on this PC and asks Anthropic for your usage. Nothing else is sent.`
+- **Виджет:** при `claude = null` подсказка меняется на `Using VS Code? Turn on "Read limits from my Claude account" in Aisana`.
 
 **Codex** (`codex.enabled`): раз в 60 с найти самый новый `rollout-*.jsonl` в `%USERPROFILE%\.codex\sessions\YYYY\MM\DD\` — идти по папкам дат по убыванию, не сканировать всё дерево; смотреть не дальше 14 последних дней. Прочитать последние 256 КБ файла, найти последнюю строку с `"rate_limits"` и взять `payload.rate_limits`:
 ```json
@@ -576,7 +576,7 @@ export interface DeviceInfo { id: Id; name: string; createdAt: number; lastSeenA
 **Виджет `ai`:**
 - **Строка окна:** имя провайдера (`Claude` / `Codex`, у Codex — с планом мелко), полоса заполнения, `23%`, `resets in 2h 14m` (меньше часа — `14m`; больше суток — `3d 4h`). Цвет полосы — акцент; ≥ 80% — цвет уровня `warning` темы; ≥ 95% — `error`. Прогноз — строкой под полосой, цветом `warning`.
 - **Размеры:** `2×1` — только короткое окно каждого провайдера, без подписей сброса. `2×2` — оба окна. `3×2` — оба окна и прогноз. `4×2` — слева лимиты, справа список сессий: проект, модель, `ctx 34%`; сессия с ожидающим запросом — с точкой цвета `warning`.
-- **Нет данных:** `claude = null` → `Claude: no data yet` (подпись мелко: `Install in Decka → Integrations`); у `codex = null` строка Codex скрыта. `show` ограничивает провайдеров.
+- **Нет данных:** `claude = null` → `Claude: no data yet` (подпись мелко: `Install in Aisana → Integrations`); у `codex = null` строка Codex скрыта. `show` ограничивает провайдеров.
 - **Бейдж:** при `pending.length > 0` в углу виджета — число запросов, тап открывает лист разрешений.
 
 **Лист разрешений (телефон):** появляется поверх любой страницы, когда в `pending` есть запрос. Сохраняется при переключении страниц и при затемнении экрана; экран выходит из затемнения. Виброотклик `confirm`.
@@ -680,7 +680,7 @@ export interface PageTemplate {
 - **M14 (режим «Большая иконка», DESIGN.md §2.1):** новые иконки из `icon_from_program` и `icon_from_image` — PNG **256×256**, предел data URL — **131 072** символа. Если PNG 256 больше предела — повтор с 192×192, затем 128×128; иначе ошибка `Icon is too large`. Существующие файлы 96×96 остаются валидными. Команда `refresh_program_icons` (PROTOCOL.md §9) для каждой кнопки с `img:`-иконкой и действием `launch` извлекает иконку заново, если текущий файл меньше 256 px, заменяет `icon` в раскладке и сохраняет её; старые файлы не удаляются (на них могут ссылаться другие кнопки). SVG-иконки (§8.4) не затрагиваются.
 - **Маленькие иконки без версии 256 (уточнение 2026-11-15, пример — 7-Zip: крошечный знак в рамке посреди 256-px поля).** Для `icon_from_program` порядок: 1) `SHDefExtractIconW(path, 0, 0, &large, null, 256)` — самая большая иконка из ресурсов файла, без рамки Shell; ошибка → 2) `IShellItemImageFactory` как раньше. Затем для любого источника: обрезать прозрачные поля по рамке пикселей с альфой > 16 и вписать содержимое в 256×256 с полем 6% (качественное масштабирование `BitmapInterpolationMode::Fant`). Если в результате шага 2 по краю остаётся однотонная рамка толщиной 1–2 px (все пиксели внешнего контура одного цвета ±8 по каналам, альфа > 200) — это рамка Shell: срезать её и повторить обрезку.
 - Источники: (а) `icon_from_program(path)` — системная иконка exe через Shell (`IShellItemImageFactory::GetImage` с размером 96×96, флаг «только иконка», не миниатюра); (б) `icon_from_image(path)` — файл png/jpg/ico/bmp, декодирование и масштабирование до 96×96 с сохранением пропорций и прозрачными полями (`Windows.Graphics.Imaging`, как в T11.4b). Результат кодируется в PNG через `BitmapEncoder` (`PngEncoderId`).
-- Иконки никогда не скачиваются из интернета и не поставляются с Decka (DECISIONS.md D-35).
+- Иконки никогда не скачиваются из интернета и не поставляются с Aisana (DECISIONS.md D-35).
 - Файлы, на которые не ссылается ни одна кнопка, не удаляются автоматически (в MVP; занимают килобайты).
 
 ### 8.2 Секция `icons`
@@ -781,7 +781,7 @@ export interface CatalogSet {
 
 ## 12. Голосовое управление и локальный ИИ (M21+, решение владельца 2026-11-21, D-52)
 
-Цель: Decka — универсальный инструмент управления ПК: кнопками на телефоне и голосом (с ПК по горячей клавише или с телефона плавающей кнопкой) на языке интерфейса (11 языков). Всё локально: модель и распознавание речи работают на ПК, в интернет уходят только загрузки файлов. Идеи — по образцу Nixi (heynixi), код не заимствуется (строка в NOTICE).
+Цель: Aisana — универсальный инструмент управления ПК: кнопками на телефоне и голосом (с ПК по горячей клавише или с телефона плавающей кнопкой) на языке интерфейса (11 языков). Всё локально: модель и распознавание речи работают на ПК, в интернет уходят только загрузки файлов. Идеи — по образцу Nixi (heynixi), код не заимствуется (строка в NOTICE).
 
 **Принцип простоты для пользователя:** одна кнопка `Turn on voice control` → одна полоса загрузки → готово. Ни Ollama, ни консоли, ни отдельной установки. Серверы моделей — внутренние дочерние процессы агента, пользователь их не видит. Размер установщика и APK не меняется: всё скачивается по кнопке.
 
@@ -805,7 +805,7 @@ export interface CatalogSet {
 
 - **Хосты загрузки** (S18, вшиты): `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `huggingface.co`, `cdn-lfs.hf.co`, `cas-bridge.xethub.hf.co`. Редиректы — только на эти хосты.
 - **Если любого файла из таблицы нет** под таким именем — BLOCKERS, другой не подставлять. Файлы `mmproj-*.gguf` (зрение, 0,63 ГБ) сейчас не скачиваются — понадобятся для экранной помощи (§12.10).
-- **Хранение:** `%LOCALAPPDATA%\Decka\ai\runtime\<id>-<версия>\`, `%LOCALAPPDATA%\Decka\ai\models\`.
+- **Хранение:** `%LOCALAPPDATA%\Aisana\ai\runtime\<id>-<версия>\`, `%LOCALAPPDATA%\Aisana\ai\models\`.
 - **Загрузка:**
   - с докачкой (`Range`) во временный файл `*.part`, затем проверка SHA-256; не совпало — файл удалить, ошибка `Download damaged — try again`;
   - архивы распаковываются встроенным `tar.exe -xf <zip> -C <dir>` (Windows 10 1803+), без новых библиотек, во временную папку → переименование.
@@ -818,7 +818,7 @@ export interface CatalogSet {
 - **Подпись в окне:** `This PC: NVIDIA GeForce RTX 2060 SUPER (8 GB), 15.8 GB RAM — standard model`.
 - **Смена модели:** только в `Advanced` — переключатель `Use the light model (faster, less accurate)`. Смена скачивает другую модель и удаляет прежнюю.
 - **Слабый ПК (M49, решение архитектора 2026-12-04 по журналу рабочего ПК владельца: i5-10400T, 8 ГБ ОЗУ, встроенная графика — ответ модели 80 с):** слабый = нет дискретной видеокарты с ≥ 4 ГБ видеопамяти **и** ОЗУ < 16 ГБ. Встроенная графика (Intel UHD/Iris, AMD с общей памятью; признак — `DedicatedVideoMemory` < 1 ГБ или флаг интегрированной) видеокартой не считается: `-ngl 0`, потоки = физические ядра.
-  - На слабом ПК по умолчанию режим **«Только команды»**: модель ИИ не скачивается и не запускается; фраза идёт в таблицы и переспрос T47.4; вопрос, который таблицы не поняли, — ответ `On this PC Decka understands commands only` / `На этом ПК Декка понимает только команды`. Распознавание речи — как обычно.
+  - На слабом ПК по умолчанию режим **«Только команды»**: модель ИИ не скачивается и не запускается; фраза идёт в таблицы и переспрос T47.4; вопрос, который таблицы не поняли, — ответ `On this PC Aisana understands commands only` / `На этом ПК Aisana понимает только команды`. Распознавание речи — как обычно.
   - В `Advanced` — переключатель «Умные ответы (медленно на этом ПК, до минуты)», включает `llm-light` на процессоре.
   - Подпись железа: `This PC: … — commands only (faster)` / `Этот ПК: … — только команды (быстрее)`.
   - **С 0.81.0 (M54, владелец 2026-12-10):** «Только команды» — выбор на любом ПК: «Голос → Режим»: `Smart (AI)` / `Commands only` (`Умный (ИИ)` / `Только команды`), в `config.json` — `voice.mode: "ai" | "commands"` (по умолчанию `commands` на слабом ПК, иначе `ai`). В режиме `commands`: `llama-server` не запускается вовсе (0 МБ), уже скачанная модель ИИ не удаляется, удалить — кнопкой. Распознавание — модель `stt-small` (whisper small q5_1, ≈ 0,19 ГБ, скачивается только для этого режима) или `stt-base` по итогам замера T54.2; `stt` (turbo) — по выбору «Точнее (больше памяти)». Модель распознавания грузится **при срабатывании** слова вызова / клавиши / кнопки и выгружается через 60 с без речи (настройка `voice.sttKeepLoaded`, по умолчанию false в `commands`, true в `ai`). Слово вызова (sherpa-onnx) работает всегда. Бюджет памяти Aisana в режиме `commands`: в покое ≤ 300 МБ (агент + окна + слово вызова), во время команды ≤ 850 МБ всего, через 70 с — не больше покоя + 50 МБ; замер — **сумма Private Working Set** всех процессов Aisana (без двойного счёта общих страниц WebView2), Working Set и Private Bytes — только для сведения (решение архитектора 2026-12-11 по T54.3). Модель по умолчанию в `commands` — `stt-small`, если укладывается в бюджет по этой мере; иначе — `stt-base`. Второй вариант — «Легче»/«Точнее» в настройках (`voice.lighterStt: bool`, IPC `voice_settings_get/set`). Окно острова **не уничтожается** — после команды прячется (кольцо «Слушает» ≤ 300 мс после срабатывания; цена — ~95 МБ в покое, в бюджете 300 МБ); звук начала записи окна не ждёт. **Распознавание в режиме `commands` — всегда на процессоре** (решение архитектора 2026-12-11 по замеру T54.3: контекст CUDA сам по себе ≈ 1 ГБ и не освобождается полностью; для коротких команд процессор base даёт 0,4–0,9 с). Видеокарта для распознавания — только в режиме `ai` или по выбору «Точнее (больше памяти)».
@@ -874,7 +874,7 @@ export interface CatalogSet {
    - плашка или телефон показывают, что будет сделано, и кнопки `Yes` / `No`;
    - ответ голосом — короткие «да/нет» на языке пользователя быстрым путём;
    - ожидание 10 с, затем отмена.
-6. **Исполнение** — только существующими исполнителями Decka. Результат: текст `say` или стандартный (`Done` / `Opened Calculator`) — на плашке ПК и в листе на телефоне.
+6. **Исполнение** — только существующими исполнителями Aisana. Результат: текст `say` или стандартный (`Done` / `Opened Calculator`) — на плашке ПК и в листе на телефоне.
    - Озвучка — по желанию, `Windows.Media.SpeechSynthesis`, если для языка установлен голос. По умолчанию выключена; голоса нет — пункт серый с подсказкой.
 
 ### 12.5 Инструменты (вся власть голоса — только здесь)
@@ -908,7 +908,7 @@ export interface CatalogSet {
 - **Языки речи.** Настройка `voice.speechLangs`: основной язык (по умолчанию — язык интерфейса) и до одного дополнительного из 11. Один язык — как сейчас, `language=<код>` принудительно. Два — `language=auto`, `response_format=verbose_json`; если найденный язык не из пары или его вероятность < 0,5 — повтор распознавания с основным языком. Быстрый путь пробует таблицы обоих языков, первым — найденный. Подсказка распознавателю (`prompt`) — из команд обоих языков в пределах прежней длины.
 - **Не понял — научи.** Последние 10 фраз, которые не совпали ни с чем и не ушли в ИИ, хранятся **только локально** в памяти агента (не в журнале, не на диске) и видны в окне голоса. Кнопка «Это была команда…» → выбор команды из списка → запись в `profile.corrections` (как тренировка T47). Очистка — при перезапуске агента.
 - **Журнал фраз для дообучения** (владелец 2026-12-05). Настройка `voice.keepPhrases` — «Сохранять фразы для улучшения распознавания», **выключена по умолчанию**, пояснение: «Только на этом ПК. Никуда не отправляется».
-  - Файл `%LOCALAPPDATA%\Decka\voice\phrases.jsonl`, одна строка на запрос: `{ "at", "lang", "heard", "fixed"?, "intent"?, "path": "fast|ai|none", "result": "done|failed|not_understood|cancelled|confirmed_no", "taught"?, "ms", "audio"? }`. `taught` — команда, выбранная через «Это была команда…».
+  - Файл `%LOCALAPPDATA%\Aisana\voice\phrases.jsonl`, одна строка на запрос: `{ "at", "lang", "heard", "fixed"?, "intent"?, "path": "fast|ai|none", "result": "done|failed|not_understood|cancelled|confirmed_no", "taught"?, "ms", "audio"? }`. `taught` — команда, выбранная через «Это была команда…».
   - Звук пишется только для неудач (`failed`, `not_understood`) — **AAC в `.m4a`** через встроенный в Windows Media Foundation (Sink Writer; новой зависимости нет — только фича `Win32_Media_MediaFoundation` у уже подключённого крейта `windows`, версию не менять), минимальные параметры, которые принимает встроенный кодировщик (на практике 44,1 кГц, 96 кбит/с; вход 16 кГц ресемплирует Sink Writer) — примерно в 2,5 раза меньше WAV; так и оставляем (решение 2026-12-07, T51.1), около 800 фраз в 30 МБ. Windows без Media Foundation (редакции N) → WAV. Файл `voice\audio\<at>.m4a`; **тишина по краям обрезается** (оставить 200 мс до и после речи по порогу §12.6a); не больше 1000 файлов и 30 МБ (≈ 10 КБ на фразу в AAC; в WAV раньше упрётся в 30 МБ), старые удаляются первыми. `tools/voice-phrases-report --replay` декодирует обратно в WAV тем же Media Foundation и прогоняет через `whisper-server` — так проверяются новые `fixes` и подсказки. Текстовый файл — не больше 10 МБ (≈ 40 000 фраз), затем старые строки отрезаются.
   - Кнопки в окне голоса: «Открыть папку», «Очистить». Выключение настройки предлагает удалить файлы.
   - Отчёт для архитектора и исполнителя: `tools/voice-phrases-report` читает файл и выдаёт частые неудачи, кандидатов в `fixes` (пары «услышано → выбрано через научи» и близкие к глаголам слова) и долю выполненных команд по дням. Готовые предложения применяются вручную в таблицы — сам агент таблицы не меняет.
@@ -953,7 +953,7 @@ export interface CatalogSet {
 | `media` (дополнить) | `seek_forward`, `seek_back` (10 с), `shuffle`, `repeat` | Через SMTC текущего плеера; плеер не поддерживает → `This player can't do that` / `Этот плеер так не умеет` |
 | `theme` | `dark`, `light`, `toggle` | `HKCU\…\Themes\Personalize` `AppsUseLightTheme` и `SystemUsesLightTheme` + рассылка `WM_SETTINGCHANGE` |
 | `radio` | `wifi_on`, `wifi_off`, `bluetooth_on`, `bluetooth_off` | WinRT `Windows.Devices.Radios`; доступа нет → открыть `ms-settings:` нужного раздела |
-| `alarm` | `at` `HH:MM` (сегодня или завтра), `label?` ≤ 60, `list`, `cancel` | Как `timer`, но к времени суток; переживает перезапуск агента (файл в `%APPDATA%\Decka`, ≤ 20 будильников) |
+| `alarm` | `at` `HH:MM` (сегодня или завтра), `label?` ≤ 60, `list`, `cancel` | Как `timer`, но к времени суток; переживает перезапуск агента (файл в `%APPDATA%\Aisana`, ≤ 20 будильников) |
 | `stopwatch` | `start`, `stop`, `lap`, `reset` | Секундомер агента, время в плашке |
 | `convert` | `value` + `from` + `to` из таблицы единиц | Своя таблица: длина, масса, температура, объём, скорость, площадь, время, данные (КБ…ТБ). Валют нет (нужен интернет) |
 | `random` | `coin`, `dice`, `number` + `max` 2..1 000 000 | Ответ в плашке |
@@ -978,7 +978,7 @@ export interface CatalogSet {
 - **Телефон, звук:**
   - `getUserMedia({audio})` → `AudioContext` → понижение до 16 кГц → PCM16 кусками по 100 мс;
   - куски идут по зашифрованному каналу (§10 PROTOCOL): `voice_start`, `voice_chunk`, `voice_end`, `voice_cancel`;
-  - Android: разрешение `RECORD_AUDIO` при первом использовании; отказ → подсказка `Allow the microphone for Decka in Android settings`.
+  - Android: разрешение `RECORD_AUDIO` при первом использовании; отказ → подсказка `Allow the microphone for Aisana in Android settings`.
 - **Обратная связь:** секция `voice` (PROTOCOL.md §3) — состояние, распознанный текст, ответ, запрос подтверждения. Ответ на подтверждение — `voice_confirm{id, yes}`.
 - **Источник звука ПК** — микрофон по умолчанию (`cpal` 0.18.2). Выбор устройства — в окне.
 
@@ -992,8 +992,8 @@ export interface CatalogSet {
 - **Сторож:** плашка и кнопка не могут висеть в `Listening…`/`Thinking…`: если состояние не меняется 30 с, агент отменяет запрос и показывает `Something went wrong, try again`. Ошибка захвата микрофона (устройство не открылось, нет кусков 1 с) — сразу ошибка `Microphone is unavailable` / `Микрофон недоступен`.
 - **Уровень для волны:** ПК шлёт в окно плашки `VoiceStatus.level` (0–1, RMS с усилением и сглаживанием: подъём мгновенно, спад 150 мс) не чаще 20 раз/с; на телефоне уровень считается локально из того же RMS. Пять столбиков волны — высота от уровня (средние выше крайних, коэффициенты 0.6/0.85/1/0.85/0.6, минимум 4 px); в тишине столбики лежат, а не стоят точками. Кольцо телефонной кнопки — радиус по тому же уровню.
 - **Остаток загрузки (T38.4):** `VoiceStatus.remainingBytes?: number` — сколько байт ещё скачать для голосового управления (сумма недокачанных файлов манифеста). Есть, когда `state: "off"` и часть файлов уже на диске (пауза или обрыв); кнопка тогда — «Продолжить (осталось N ГБ)». Нет поля — ничего не скачано или всё готово.
-- **Разговор и звук запуска (M43):** в настройках голоса `followUpSec: number` (по умолчанию 4, от 2 до 10; 0 — выключено) — сколько секунд после ответа Декка ждёт продолжения без слова «Декка»; `startSound: boolean` (по умолчанию true) — короткий мягкий сигнал, когда Декка начинает слушать.
-- **Профиль голоса (M47, T47.2):** в настройках голоса `profile?: { trainedAt: string; noiseFloor: number; endSilenceMs: number; kwsThreshold: number; corrections: { heard: string; meant: string; lang: Language }[]; keepRecordings: boolean; wakeName?: string; retrainAsk?: boolean }` и `accurateStt: boolean` (T47.3, по умолчанию false). С 0.80.0 (T48.3b): `wakeName` — имя, на которое обучен профиль (`"aisana"`; нет поля — старое «Декка»); при первом запуске такой профиль получает `kwsThreshold` текущей чувствительности, `corrections` остаются, `retrainAsk = true` до первого ответа на вопрос о тренировке. Настройка голоса `nameCheck: boolean` — вторая проверка имени по тексту; **по умолчанию false** (замер T48.3b: ложные 2 → 0, но захват −4,2 п. п. > порога 3). В «Голос» — переключатель «Строгая проверка имени» с пояснением «Меньше случайных срабатываний, но иногда придётся повторить имя». Нет `profile` — значения по умолчанию, как сейчас. Записи тренировки — `%LOCALAPPDATA%\Decka\voice-training\`, удаляются после настройки, если `keepRecordings` = false.
+- **Разговор и звук запуска (M43):** в настройках голоса `followUpSec: number` (по умолчанию 4, от 2 до 10; 0 — выключено) — сколько секунд после ответа Aisana ждёт продолжения без слова «Aisana»; `startSound: boolean` (по умолчанию true) — короткий мягкий сигнал, когда Aisana начинает слушать.
+- **Профиль голоса (M47, T47.2):** в настройках голоса `profile?: { trainedAt: string; noiseFloor: number; endSilenceMs: number; kwsThreshold: number; corrections: { heard: string; meant: string; lang: Language }[]; keepRecordings: boolean; wakeName?: string; retrainAsk?: boolean }` и `accurateStt: boolean` (T47.3, по умолчанию false). С 0.80.0 (T48.3b): `wakeName` — имя, на которое обучен профиль (`"aisana"`; нет поля — старое «Aisana»); при первом запуске такой профиль получает `kwsThreshold` текущей чувствительности, `corrections` остаются, `retrainAsk = true` до первого ответа на вопрос о тренировке. Настройка голоса `nameCheck: boolean` — вторая проверка имени по тексту; **по умолчанию false** (замер T48.3b: ложные 2 → 0, но захват −4,2 п. п. > порога 3). В «Голос» — переключатель «Строгая проверка имени» с пояснением «Меньше случайных срабатываний, но иногда придётся повторить имя». Нет `profile` — значения по умолчанию, как сейчас. Записи тренировки — `%LOCALAPPDATA%\Aisana\voice-training\`, удаляются после настройки, если `keepRecordings` = false.
 
 ### 12.7 Окно настроек: `More → Voice`
 Одна карточка, без лишнего:
@@ -1082,9 +1082,9 @@ export interface CatalogSet {
 - **Включение:** `config.json` `media.lyrics.enabled`, по умолчанию `false`. Карточка `Lyrics` / `Тексты песен` в каталоге интеграций (чип `Data`), переключатель и пояснение `Song title and artist are sent to lrclib.net to find lyrics` / `Название и исполнитель песни отправляются на lrclib.net для поиска текста`. Выключено — ни одного запроса. С 0.30 — `media.lyrics.pcOverlay`: `"off" | "auto" | "always"`, по умолчанию `"auto"` (окно текста на ПК, DESIGN §4.17); неизвестное значение → `"auto"`.
 - **Ключ трека:** очистка названия → `trackKey` = первые 16 hex SHA-256 от `lower(artist)|lower(title)|durationSec`.
 - **Очистка названия** (YouTube и браузер): если `artist` пуст или это имя канала, а в `title` есть ` - ` — делить на исполнителя и название; убрать хвосты после ` | `, скобки с `official`, `video`, `audio`, `lyric(s)`, `mv`, `hd`, `4k`, `remaster(ed)`, `live` (регистр любой, ru/en: `клип`, `премьера`, `текст`), `feat./ft.` и всё после; пробелы схлопнуть.
-- **Запрос** (только при смене трека и `enabled`): `GET https://lrclib.net/api/get?artist_name=&track_name=&duration=`; 404 → `GET /api/search?track_name=&artist_name=`, берётся первый результат с длительностью ±3 с, иначе первый. `User-Agent: Decka/<версия> (https://github.com/iqonkz/decka)`, тайм-аут 5 с, без повторов. В запрос — только исполнитель, название, длительность.
+- **Запрос** (только при смене трека и `enabled`): `GET https://lrclib.net/api/get?artist_name=&track_name=&duration=`; 404 → `GET /api/search?track_name=&artist_name=`, берётся первый результат с длительностью ±3 с, иначе первый. `User-Agent: Aisana/<версия> (https://github.com/iqonkz/decka)`, тайм-аут 5 с, без повторов. В запрос — только исполнитель, название, длительность.
 - **Выбор текста:** есть `syncedLyrics` и длительность записи ±3 с от трека → `synced: true`; иначе `plainLyrics` (или строки `syncedLyrics` без меток) → `synced: false`; `instrumental: true` или ничего → `null`. Лимиты PROTOCOL; длиннее — обрезка.
-- **Кэш:** `%LOCALAPPDATA%\Decka\lyrics\<trackKey>.json`, ≤ 500 файлов (старые по дате доступа удаляются); «не найдено» кэшируется 7 дней. Сдвиги — `lyrics_offsets.json` в каталоге конфигурации, ≤ 1000 записей.
+- **Кэш:** `%LOCALAPPDATA%\Aisana\lyrics\<trackKey>.json`, ≤ 500 файлов (старые по дате доступа удаляются); «не найдено» кэшируется 7 дней. Сдвиги — `lyrics_offsets.json` в каталоге конфигурации, ≤ 1000 записей.
 - **Отметка времени на телефоне:** текущая строка = последняя с `t ≤ positionSec×1000 + (now − positionAt) + offsetMs` (если играет).
 - **Не делать:** Яндекс Музыку и другие закрытые API, хранение текстов вне кэша, отправку текста куда-либо.
 
@@ -1104,11 +1104,11 @@ export interface CatalogSet {
 - **Состояние:** WebSocket `<url>/api/websocket` (`auth` → `subscribe_events state_changed` + `get_states`), переподключение 1…60 с. Для отмеченных устройств и устройств из действий `ha` — переменные `ha.<entityId>` (`on`/`open`/`playing` → `true`; `off`/`closed`/`paused`/`idle`/`standby` → `false`; иначе переменной нет). Префикс `ha.` зарезервирован. Нет связи — переменных нет.
 - **Голос:** инструмент `ha { entity | name, service }` — только отмеченные в настройках устройства; модели даётся `enum` их id и список «Home devices». Замки, двери/ворота (`cover`), сигнализация, краны и сирены — после «да». Без отмеченных устройств инструмент модели не предлагается.
 
-## 17. M32 — слово-пробуждение «Декка» (T32.1)
+## 17. M32 — слово-пробуждение «Aisana» (T32.1)
 - **`<config>\wake.json`:** `{ "enabled": false, "sensitivity": "medium" }` (`low` | `medium` | `high`); нет файла или он повреждён — выключено. В резервную копию не входит.
-- **Файлы** (`shared/ai/manifest.json`, `kind: "wake"`, все Apache-2.0, ≈ 38 МБ, скачиваются при первом включении в `%LOCALAPPDATA%\Decka\ai\wake\`): `wake-runtime` — sherpa-onnx 2.0.3 (C API + ONNX Runtime), `wake-encoder|decoder|joiner|tokens` — `alphacep/vosk-model-small-streaming-ru` (zipformer2). Пакет голоса их не включает.
-- **Слова:** «Декка», «Дэка», «Дэкка», «Дека» (строже); «Hey Decka» срабатывает по тому же слову. Список в `voice/wake.rs::keywords`. Чувствительность: порог 0,35 / 0,22 / 0,12, бонус 1,0 / 1,5 / 2,0.
-- **Процесс:** `decka-agent.exe --wake-worker --library <dll> --model <папка> --sensitivity <уровень> [--mic <имя>]`; печатает `ready`, `wake`, `error <текст>`; завершается, когда закрыт его stdin. Перед моделью — порог громкости (в тишине модель не работает). Звук не сохраняется и не отправляется.
+- **Файлы** (`shared/ai/manifest.json`, `kind: "wake"`, все Apache-2.0, ≈ 38 МБ, скачиваются при первом включении в `%LOCALAPPDATA%\Aisana\ai\wake\`): `wake-runtime` — sherpa-onnx 2.0.3 (C API + ONNX Runtime), `wake-encoder|decoder|joiner|tokens` — `alphacep/vosk-model-small-streaming-ru` (zipformer2). Пакет голоса их не включает.
+- **Слова:** «Aisana», «Дэка», «Дэкка», «Дека» (строже); «Hey Aisana» срабатывает по тому же слову. Список в `voice/wake.rs::keywords`. Чувствительность: порог 0,35 / 0,22 / 0,12, бонус 1,0 / 1,5 / 2,0.
+- **Процесс:** `aisana-agent.exe --wake-worker --library <dll> --model <папка> --sensitivity <уровень> [--mic <имя>]`; печатает `ready`, `wake`, `error <текст>`; завершается, когда закрыт его stdin. Перед моделью — порог громкости (в тишине модель не работает). Звук не сохраняется и не отправляется.
 - **Пауза (процесс остановлен, микрофон закрыт):** идёт заметка, программа на весь экран, «Проверить голос». Голосовое управление выключено — слово не слушается.
 - **Срабатывание:** то же, что клавиша голоса, только когда запрос не идёт; повтор в течение 2,5 с не считается. Пока слово включено и установлено — точка на значке в трее.
 
@@ -1142,7 +1142,7 @@ export interface CatalogSet {
 Протокол v2 — PROTOCOL.md §10.
 
 ### 11.2 Общественные сети
-Правило брандмауэра остаётся `profile=private,public`, потому что владелец пользуется Decka и в общественных сетях. Политику соблюдает сам агент **для каждого соединения**:
+Правило брандмауэра остаётся `profile=private,public`, потому что владелец пользуется Aisana и в общественных сетях. Политику соблюдает сам агент **для каждого соединения**:
 - **Тип сети соединения:** локальный адрес принятого сокета → адаптер (`GetAdaptersAddresses`, имя адаптера = GUID) → категория сети (`INetworkListManager::GetNetworkConnections` → `GetAdapterId`, `GetNetwork().GetCategory()`). Признаки `windows` 0.62.2: `Win32_NetworkManagement_IpHelper`, `Win32_Networking_NetworkListManager`, `Win32_Networking_WinSock`. Loopback → `local`. Категория `DOMAIN`/`PRIVATE` → `private`. `PUBLIC` или не удалось определить → `public`. Кэш на 30 с.
 - **`local`:** всё, включая v1.
 - **`private`:** только v2. Веб-клиент отдаётся, ручной код разрешён, HTTP `/api/*` работает с `apiToken`.
@@ -1152,7 +1152,7 @@ export interface CatalogSet {
   - HTTP `/api/*` из сети → 404, с loopback — как обычно;
   - лимит рукопожатий 5 в минуту.
 - **Настройка** `config.network.allowPublic: boolean`, по умолчанию `true`. `false` → соединения из общественной сети закрываются сразу после TCP-приёма.
-- **Окно:** страница `Phone`, строка состояния: `Public network — encrypted, only the Decka app, pairing by QR` / `Private network` / `USB`. Переключатель `Allow phones on public networks`.
+- **Окно:** страница `Phone`, строка состояния: `Public network — encrypted, only the Aisana app, pairing by QR` / `Private network` / `USB`. Переключатель `Allow phones on public networks`.
 
 ### 11.3 Разрешения Claude Code с телефона
 - **Кто может отвечать:** `devices.json` → `canApprove: boolean`. При обновлении существующим телефонам ставится `true`, новым — `false`. Переключатель `Can answer Claude Code` на странице `Phone`. Нет подключённого телефона с `canApprove` → запроса на телефоне нет, вопрос сразу в терминале. `perm_answer` от телефона без права игнорируется и пишется в лог.
@@ -1184,9 +1184,9 @@ export interface CatalogSet {
 ## 10. M17 — список владельца 2026-11-19 (D-49)
 
 ### 10.1 Скорость и память
-Замер на ПК владельца 2026-11-19: дерево процессов `decka-agent.exe` — 232 МБ private, из них агент 21 МБ, остальное — 6 процессов WebView2 скрытого окна настроек.
-- **Окно настроек уничтожается при закрытии** (крестик или Esc; `WebviewWindow::destroy`, не `hide`). Открывается заново из трея, при повторном запуске exe или по `decka://`, создаётся с теми же параметрами. Вкладка и прокрутка восстанавливаются из `localStorage`. Агент не зависит от существования окна: события в отсутствующее окно не отправляются, ошибок нет.
-- **Цель:** окно закрыто 10 с → у `decka-agent.exe` нет дочерних `msedgewebview2.exe`, дерево ≤ 60 МБ private. Открытие окна из трея ≤ 1,5 с.
+Замер на ПК владельца 2026-11-19: дерево процессов `aisana-agent.exe` — 232 МБ private, из них агент 21 МБ, остальное — 6 процессов WebView2 скрытого окна настроек.
+- **Окно настроек уничтожается при закрытии** (крестик или Esc; `WebviewWindow::destroy`, не `hide`). Открывается заново из трея, при повторном запуске exe или по `aisana://`, создаётся с теми же параметрами. Вкладка и прокрутка восстанавливаются из `localStorage`. Агент не зависит от существования окна: события в отсутствующее окно не отправляются, ошибок нет.
+- **Цель:** окно закрыто 10 с → у `aisana-agent.exe` нет дочерних `msedgewebview2.exe`, дерево ≤ 60 МБ private. Открытие окна из трея ≤ 1,5 с.
 - **Сборщики:** `sysinfo` обновляет только нужное: CPU и память — раз в 2 с; сеть — раз в 2 с; диски — раз в 30 с. Списки процессов не обновляются. Сборщики, чьих секций нет ни в одной раскладке и которые не нужны переменным `bind`, не запускаются: `media`, `audio`, `weather`, `obs`, `ai`, `battery`, `mail`. Секция `sys` нужна, только если в раскладке есть виджет `sys`.
 - **Телефон:** раскладка не перерисовывается целиком на `patch` секции. Виджет подписан только на свою секцию, кнопки — только на `vars`, `statuses` и `icons`, и только в части своих `bind`. Изображения иконок декодируются один раз (кэш `Map<hash, HTMLImageElement>` или `img` с `decoding="async"`).
 
@@ -1211,11 +1211,11 @@ Windows перехватывает часть сочетаний (`Win+D`, `Win+
   - Не работает (ошибка доступа или `Denied` без запроса пользователю) → запись в BLOCKERS.md, пункт пропускается целиком. Пакеты с внешним расположением (sparse package) и чтение базы `wpndatabase.db` — **не делать**: это решение архитектора.
 - **Включение:** `More → Integrations → Windows notifications`: переключатель → `RequestAccessAsync` → Windows показывает свой запрос → статус `Allowed` / `Blocked in Windows Settings → Privacy → Notifications`. По умолчанию выключено. Список `Don't show from:` — приложения, уже присылавшие уведомления; отмечаются флажками.
 - **Исправление 2026-11-20 (T17.7).** У владельца уведомления не включены: в `config.json` нет `windowsNotifications`, виджет пуст. Поэтому:
-  1. Пока функция выключена, пустой виджет `notifications` показывает `Windows notifications are off` и подпись `Turn on in Decka → Integrations → Windows notifications`. Кнопки включения на телефоне нет: телефон не меняет настройки ПК. Состояние агент сообщает переменной `notif.windows`: при включённой функции — `true`, при выключенной переменной нет (принято 2026-11-20; префикс `notif.` зарезервирован).
+  1. Пока функция выключена, пустой виджет `notifications` показывает `Windows notifications are off` и подпись `Turn on in Aisana → Integrations → Windows notifications`. Кнопки включения на телефоне нет: телефон не меняет настройки ПК. Состояние агент сообщает переменной `notif.windows`: при включённой функции — `true`, при выключенной переменной нет (принято 2026-11-20; префикс `notif.` зарезервирован).
   2. ~~Разовое предложение тостом Windows~~ — снято 2026-11-20: тост от агента — отдельная функция, а подписи в виджете достаточно.
   3. При включении уже лежащие в Центре уведомлений тосты (до 20, новые первыми) сразу попадают в секцию. Раньше первый проход их только запоминал, и виджет оставался пустым до нового уведомления.
-- **Чтение:** событие `NotificationChanged` (Added), а если подписка недоступна для непакетного приложения — опрос `GetNotificationsAsync` раз в 3 с с запоминанием виденных `Id`. Из уведомления берутся: `AppInfo.DisplayInfo.DisplayName`, `AppInfo.AppUserModelId` и тексты привязки `ToastGeneric` (первый — title, остальные через перевод строки — body). Обрезка 120/500. Уведомления Decka не пересылаются.
-- **Доставка:** в существующую секцию `notifications` (≤ 20, новые первыми) с полями `source: "windows"`, `app` (отображаемое имя), `openable: true` (AUMID известен). Иконка приложения — через хранилище иконок `img:<hash16>` (§8.1), если её удаётся получить из `AppInfo.DisplayInfo.GetLogo`, иначе без иконки. Снятие уведомления в Windows (Removed) убирает его и с телефона. `notif_dismiss` на телефоне скрывает только у Decka, в Windows не удаляет.
+- **Чтение:** событие `NotificationChanged` (Added), а если подписка недоступна для непакетного приложения — опрос `GetNotificationsAsync` раз в 3 с с запоминанием виденных `Id`. Из уведомления берутся: `AppInfo.DisplayInfo.DisplayName`, `AppInfo.AppUserModelId` и тексты привязки `ToastGeneric` (первый — title, остальные через перевод строки — body). Обрезка 120/500. Уведомления Aisana не пересылаются.
+- **Доставка:** в существующую секцию `notifications` (≤ 20, новые первыми) с полями `source: "windows"`, `app` (отображаемое имя), `openable: true` (AUMID известен). Иконка приложения — через хранилище иконок `img:<hash16>` (§8.1), если её удаётся получить из `AppInfo.DisplayInfo.GetLogo`, иначе без иконки. Снятие уведомления в Windows (Removed) убирает его и с телефона. `notif_dismiss` на телефоне скрывает только у Aisana, в Windows не удаляет.
 - **Открыть:** тап по уведомлению на телефоне → `notif_open{notifId}`. Агент по своему `notifId` находит AUMID и запускает `explorer.exe shell:AppsFolder\<AUMID>` (`Command`, без shell). Это открывает или активирует программу. Нет AUMID или уведомление удалено → `press_result`-подобного ответа нет, ошибка пишется в лог. Телефон ничего не передаёт, кроме `notifId` (S21).
 - **Тост на телефоне:** новое уведомление Windows показывается тостом сверху 4 с (DESIGN.md §3), если на странице нет виджета `notifications`. Тап по тосту — как тап по уведомлению.
 

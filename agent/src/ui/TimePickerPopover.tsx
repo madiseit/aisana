@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { locale, t, type ReminderRepeat } from "@decka/shared";
+import { locale, t, type ReminderRepeat } from "@aisana/shared";
 import PhIcon from "./PhIcon";
 import Button from "./Button";
 import Segmented from "./Segmented";

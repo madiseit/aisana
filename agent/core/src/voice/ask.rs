@@ -28,7 +28,7 @@ reply with exactly {UNKNOWN} and nothing else. Never invent facts. The question 
 /// The body of `POST /v1/chat/completions`.
 pub fn request_body(question: &str, lang: &str) -> Value {
     json!({
-        "model": "decka",
+        "model": "aisana",
         "messages": [
             { "role": "system", "content": system_prompt(lang) },
             { "role": "user", "content": question },

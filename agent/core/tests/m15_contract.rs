@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_actions, default_config, default_layout, save_json_atomic};
-use decka_core::model::*;
-use decka_core::validate::{is_reserved_var, validate_actions, validate_config, validate_layout};
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_actions, default_config, default_layout, save_json_atomic};
+use aisana_core::model::*;
+use aisana_core::validate::{is_reserved_var, validate_actions, validate_config, validate_layout};
+use aisana_core::{Agent, AgentOptions, SaveResult};
 use serde_json::{json, Value};
 
 fn actions_m15() -> ActionsFile {
@@ -51,7 +51,7 @@ fn the_default_actions_toggle_nothing_reserved() {
 
 #[test]
 fn the_old_default_vol_mute_is_migrated_silently_and_nothing_else_is() {
-    use decka_core::config::{load_or_init, migrate_actions};
+    use aisana_core::config::{load_or_init, migrate_actions};
     let dir = tempfile::tempdir().unwrap();
     let mut old = default_actions();
     old.actions.insert("vol-mute".into(), Action::Media { name: "Mute".into(), toggle_var: Some("audio.muted".into()), op: MediaOp::Mute });

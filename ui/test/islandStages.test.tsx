@@ -1,7 +1,7 @@
 // T28.3: a command shows its stages on the island: "Heard" -> "Understood" -> "Doing it".
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import { Island } from "../src";
 
 describe("the previous line of a song (T28.5b)", () => {

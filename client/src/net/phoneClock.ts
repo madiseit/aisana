@@ -1,4 +1,4 @@
-import type { MediaInfo } from "@decka/shared";
+import type { MediaInfo } from "@aisana/shared";
 
 /**
  * `positionAt` is a PC timestamp, but the phone counts the track on from it with its own clock, so the difference

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { t } from "@decka/shared";
-import { GlassLayer, resolveTheme, useApplyLanguage } from "@decka/ui";
+import { t } from "@aisana/shared";
+import { GlassLayer, resolveTheme, useApplyLanguage } from "@aisana/ui";
 import { connectAgain, retryConnection } from "./app/controller";
 import ConnectingScreen from "./screens/ConnectingScreen";
 import LinkCard, { useLinkView } from "./screens/LinkCard";

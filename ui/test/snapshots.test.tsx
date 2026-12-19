@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import type { AiInfo, LayoutItem, Page, TwitchInfo, YoutubeInfo } from "@decka/shared";
+import type { AiInfo, LayoutItem, Page, TwitchInfo, YoutubeInfo } from "@aisana/shared";
 import { DeckEnvContext, EMPTY_DATA, type DeckData, type DeckEnv } from "../src/deckEnv";
 import { DeckMetricsContext } from "../src/metricsContext";
 import Tile from "../src/Tile";
@@ -30,7 +30,7 @@ const at = (kind: string, w: number, h: number, extra: object = {}) => ({ id: "w
 const ai: AiInfo = {
   claude: { windows: [{ label: "5h", pct: 62, resetsAt: NOW + 3_600_000 }, { label: "7d", pct: 91, resetsAt: NOW + 86_400_000 }], plan: "Max", updatedAt: NOW },
   codex: { windows: [{ label: "30d", pct: 4, resetsAt: NOW + 86_400_000 * 20 }], updatedAt: NOW },
-  sessions: [{ id: "abc12345", project: "decka", model: "Opus", ctxPct: 41, lastSeen: NOW }],
+  sessions: [{ id: "abc12345", project: "aisana", model: "Opus", ctxPct: 41, lastSeen: NOW }],
   pending: [],
   history: [],
 };
@@ -42,7 +42,7 @@ describe("widget markup", () => {
     expect(render(at("ai", 3, 2), { ai })).toMatchSnapshot();
     expect(render(at("ai", 2, 1, { show: "claude" }), { ai })).toMatchSnapshot();
     expect(render(at("ai", 2, 1, { show: "codex" }), { ai })).toMatchSnapshot();
-    const waiting: AiInfo = { ...ai, pending: [{ reqId: "0123456789abcdef", provider: "claude", tool: "Bash", summary: "git status", project: "decka", sessionId: "abc12345", expiresAt: NOW + 60_000 }] };
+    const waiting: AiInfo = { ...ai, pending: [{ reqId: "0123456789abcdef", provider: "claude", tool: "Bash", summary: "git status", project: "aisana", sessionId: "abc12345", expiresAt: NOW + 60_000 }] };
     expect(render(at("ai", 3, 2), { ai: waiting })).toContain("ai-badge");
     expect(render(at("ai", 2, 1), { ai: null })).toMatchSnapshot();
   });

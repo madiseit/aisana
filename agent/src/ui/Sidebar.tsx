@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { t, type FaceInfo, type TranslationKey } from "@decka/shared";
-import { RingFace } from "@decka/ui";
+import { t, type FaceInfo, type TranslationKey } from "@aisana/shared";
+import { RingFace } from "@aisana/ui";
 import { call, onFace } from "../ipc";
 import PhIcon from "./PhIcon";
 import { revealAnchor, searchRegistry, targetForPage, type SearchEntry, type SearchTargetPage } from "./searchRegistry";

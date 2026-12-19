@@ -48,7 +48,7 @@ pub fn signals(state: &State, on: bool) -> bool {
 }
 
 /// T43.2: whether the answer is over: it was on show for `wait` and nothing is being read. Until then the microphone
-/// stays closed, so what Decka says is never taken for a command.
+/// stays closed, so what Aisana says is never taken for a command.
 pub fn answer_is_over(shown: Duration, wait: Duration, speaking: bool) -> bool {
     shown >= wait && !speaking
 }
@@ -1120,7 +1120,7 @@ struct Inner {
     mic_level: Arc<AtomicU32>,
     /// A new level of the microphone: the face does not wait for its clock.
     level_ready: Arc<tokio::sync::Notify>,
-    /// The level of the speech of Decka (the output of the PC), only read while it speaks.
+    /// The level of the speech of Aisana (the output of the PC), only read while it speaks.
     speech_meter: OnceLock<crate::audio::PeakMeter>,
     /// T29.1: the window and the element that had the focus when the request began.
     focus: FocusMemory,
@@ -1175,7 +1175,7 @@ impl Host {
         let dictation = DictationSettings::load(agent.config_dir());
         let config_dir = agent.config_dir().to_path_buf();
         let (root, manifest, downloader) = service.package();
-        let exe = std::env::current_exe().unwrap_or_else(|_| "decka-agent.exe".into());
+        let exe = std::env::current_exe().unwrap_or_else(|_| "aisana-agent.exe".into());
         // T33.1: the neural voice of the answers, with the same files list and downloader.
         let settings = service.clone();
         let piper = Arc::new(super::piper_host::Piper::new(super::piper_host::Dirs::of(&root), manifest.clone(), downloader.clone(), Box::new(move || settings.reply_settings())));
@@ -1624,7 +1624,7 @@ impl Host {
         *self.inner.face_hook.lock().unwrap() = Some(hook);
     }
 
-    // ---- "Teach Decka your voice" (M47, T47.2; PROTOCOL "IPC M47") ---------------------------------------------
+    // ---- "Teach Aisana your voice" (M47, T47.2; PROTOCOL "IPC M47") ---------------------------------------------
 
     pub fn train_status(&self) -> TrainStatus {
         let profile = self.inner.service.settings().profile;
@@ -2475,7 +2475,7 @@ fn check_recording(broke: Option<String>, recording: Recording) -> Result<Record
 #[cfg(windows)]
 fn record_for_check(wanted: Option<String>, max: Duration, to_the_pause: bool) -> Result<Recording, StepError> {
     // The test input of `capture` (T21.11) stands in for the microphone here too.
-    if let Some(bytes) = std::env::var_os("DECKA_VOICE_WAV").and_then(|p| std::fs::read(p).ok()) {
+    if let Some(bytes) = std::env::var_os("AISANA_VOICE_WAV").and_then(|p| std::fs::read(p).ok()) {
         return Ok(Recording { pcm: bytes.get(44..).unwrap_or_default().to_vec(), level: 0.5, sound: true, speech: true, peak: 1.0 });
     }
     let failed = |e: String| {
@@ -2551,7 +2551,7 @@ impl FaceRun {
 /// Where the window hears of a recording of the training (event `voice-train`).
 pub type TrainSink = Arc<dyn Fn(TrainEvent) + Send + Sync>;
 
-/// A session of "Teach Decka your voice".
+/// A session of "Teach Aisana your voice".
 pub struct Training {
     session: String,
     lang: &'static str,
@@ -3301,7 +3301,7 @@ impl Ports for Inner {
                 ToolCall::AppearanceSettings => {
                     let Some(open) = settings else { return Err("Open Aisana settings to change its theme".into()) };
                     open("appearance");
-                    return Ok(super::status::encode(&super::status::Answer { key: "voice.reply.theme_decka", args: Default::default(), text: "The theme of Aisana is chosen in its settings".into() }));
+                    return Ok(super::status::encode(&super::status::Answer { key: "voice.reply.theme_aisana", args: Default::default(), text: "The theme of Aisana is chosen in its settings".into() }));
                 }
                 ToolCall::SetupButton { catalog_id } => {
                     let Some(open) = settings else { return Err("Open Aisana settings to add this button".into()) };
@@ -3376,8 +3376,8 @@ impl Ports for Inner {
                 }
                 return;
             }
-            // Test input (T21.11): `DECKA_VOICE_WAV` = a 16 kHz mono PCM16 WAV that is fed instead of the microphone, in real time.
-            if let Some(path) = std::env::var_os("DECKA_VOICE_WAV") {
+            // Test input (T21.11): `AISANA_VOICE_WAV` = a 16 kHz mono PCM16 WAV that is fed instead of the microphone, in real time.
+            if let Some(path) = std::env::var_os("AISANA_VOICE_WAV") {
                 let read = std::fs::read(&path);
                 mic::log_line(&format!("test wav: {}", match &read { Ok(b) => format!("{} bytes", b.len()), Err(e) => e.to_string() }));
                 if let Ok(bytes) = read {
@@ -3419,8 +3419,8 @@ impl Ports for Inner {
                 let mut waiting = follow.is_some();
                 mic::ring_clear();
                 let decided = Arc::new(AtomicBool::new(false));
-                // The decisions of the first requests after the start (or all of them with `DECKA_VOICE_DEBUG`) go to voice.log.
-                let log = std::env::var_os("DECKA_VOICE_DEBUG").is_some() || LOGGED_REQUESTS.fetch_add(1, Ordering::SeqCst) < LOGGED_FIRST;
+                // The decisions of the first requests after the start (or all of them with `AISANA_VOICE_DEBUG`) go to voice.log.
+                let log = std::env::var_os("AISANA_VOICE_DEBUG").is_some() || LOGGED_REQUESTS.fetch_add(1, Ordering::SeqCst) < LOGGED_FIRST;
                 mic::start_as(
                     listen,
                     wanted,

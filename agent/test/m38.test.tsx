@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { LANGUAGES, setLanguage, t, type VoiceStatus } from "@decka/shared";
+import { LANGUAGES, setLanguage, t, type VoiceStatus } from "@aisana/shared";
 import { enableLabel } from "../src/tabs/downloadEta";
 import VoiceSection from "../src/tabs/VoiceSection";
 import { resolveTarget } from "../src/App";

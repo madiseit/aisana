@@ -213,12 +213,12 @@ pub fn export(agent: &Agent) -> Result<Vec<u8>, String> {
     crate::zipfile::write(&files, &at).map_err(|e| e.to_string())
 }
 
-/// `export` into a file the user chose; `.decka` is added to a name without it.
+/// `export` into a file the user chose; `.aisana` is added to a name without it (or `.decka`).
 pub fn export_to(agent: &Agent, path: &Path) -> Result<PathBuf, String> {
     let mut path = path.to_path_buf();
-    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("decka")) {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("aisana") || e.eq_ignore_ascii_case("decka")) {
         let mut name = path.into_os_string();
-        name.push(".decka");
+        name.push(".aisana");
         path = PathBuf::from(name);
     }
     std::fs::write(&path, export(agent)?).map_err(|e| format!("cannot write the backup: {e}"))?;
@@ -611,7 +611,7 @@ pub fn apply(agent: &Agent, path: &Path, digest: &str) -> Result<Applied, String
     std::fs::create_dir_all(&backups).map_err(|e| format!("cannot make the safety copy: {e}"))?;
     let at = Local::now();
     let stem = format!("before-restore-{:04}{:02}{:02}-{:02}{:02}", at.year, at.month, at.day, at.hour, at.minute);
-    let safety_copy = crate::report::write_new(&backups, &stem, "decka", &export(agent)?)?;
+    let safety_copy = crate::report::write_new(&backups, &stem, "aisana", &export(agent)?)?;
 
     let failed = |what: &str, why: String| format!("{what} was not restored: {why}. The state before is in {}", safety_copy.display());
     let saved = |what: &str, result: SaveResult| match result {

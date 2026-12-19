@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { effectiveMediaPositionMs } from "@decka/ui";
-import type { PatchMsg, WelcomeMsg } from "@decka/shared";
-import welcomeFixture from "@decka/shared/fixtures/s2c-welcome.json";
+import { effectiveMediaPositionMs } from "@aisana/ui";
+import type { PatchMsg, WelcomeMsg } from "@aisana/shared";
+import welcomeFixture from "@aisana/shared/fixtures/s2c-welcome.json";
 import { buildCandidates } from "../src/net/candidates";
 import { Connection, type ConnFailure, type FatalCode, type WebSocketLike } from "../src/net/connection";
 import { Opener, Sealer, deriveKeys, fromB64u, kDev, mac, randomBytes, sCode, toB64u } from "../src/net/secure";

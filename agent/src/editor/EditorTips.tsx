@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import Button from "../ui/Button";
 
 export const TIPS_KEY = "decka.editor.tips.v1";

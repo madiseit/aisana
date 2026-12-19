@@ -1,4 +1,4 @@
-import type { TranslationKey } from "@decka/shared";
+import type { TranslationKey } from "@aisana/shared";
 
 export type CommandBadge = "no_ai" | "ai" | "screen" | "confirm";
 

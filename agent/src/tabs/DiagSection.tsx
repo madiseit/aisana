@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { t, type DiagCheck, type TranslationKey } from "@decka/shared";
+import { t, type DiagCheck, type TranslationKey } from "@aisana/shared";
 import { call } from "../ipc";
 import Button from "../ui/Button";
 

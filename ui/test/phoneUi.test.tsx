@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import { setLanguage, type LayoutItem } from "@decka/shared";
+import { setLanguage, type LayoutItem } from "@aisana/shared";
 import { DeckEnvContext, EMPTY_DATA, type DeckData, type DeckEnv } from "../src/deckEnv";
 import { localizedButtonLabel } from "../src/look";
 import { DeckMetricsContext } from "../src/metricsContext";

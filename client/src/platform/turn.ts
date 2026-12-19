@@ -1,5 +1,5 @@
 import type { OrientationLockType } from "@capacitor/screen-orientation";
-import type { Orientation } from "@decka/shared";
+import type { Orientation } from "@aisana/shared";
 
 /** Which way up the phone stands (DATA_MODEL.md 10.9). Kept on this phone only. */
 export type Turn = "auto" | "normal" | "flipped";

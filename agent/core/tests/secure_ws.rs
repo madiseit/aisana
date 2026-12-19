@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use decka_core::actions::DryRunner;
-use decka_core::secure::{self, Opener, Sealer};
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::secure::{self, Opener, Sealer};
+use aisana_core::{Agent, AgentOptions};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
@@ -26,10 +26,10 @@ struct Env {
 }
 
 async fn env_in(dir: tempfile::TempDir) -> Env {
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
-    decka_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = Agent::start(AgentOptions { bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),
         client_dist: None,
@@ -158,12 +158,12 @@ async fn pair_by_code_then_device_login_gives_an_encrypted_welcome() {
     let welcome = s.recv().await;
     assert_eq!((welcome["t"].as_str(), welcome["v"].as_u64(), welcome["deviceId"].as_str()), (Some("welcome"), Some(2), Some(id.as_str())));
     // T38.G: the phone is told the oldest app this PC works with, which is not the version of the PC.
-    assert_eq!(welcome["agent"]["phoneMin"].as_str(), Some(decka_core::PHONE_MIN));
+    assert_eq!(welcome["agent"]["phoneMin"].as_str(), Some(aisana_core::PHONE_MIN));
     s.send(json!({ "t": "ping", "ts": 7 })).await;
     let pong = s.recv().await;
     assert_eq!((pong["t"].as_str(), pong["ts"].as_i64()), (Some("pong"), Some(7)));
     // T53.6: the answer carries the PC clock, by which the phone finds the difference of the two.
-    let pc = decka_core::auth::now_ms();
+    let pc = aisana_core::auth::now_ms();
     assert!(pong["now"].as_u64().is_some_and(|now| now <= pc && pc - now < 5_000), "{pong}");
     e.agent.shutdown().await;
 }
@@ -352,7 +352,7 @@ async fn v1_works_from_loopback_and_is_refused_from_the_network() {
     // From another address of this PC the same message gets 4426 and the supported list. The agent of this test listens on
     // 127.0.0.1 only (no firewall prompt on a developer PC), so the address of the network card refuses the connection: the
     // refusal of v1 from the network is then covered by `netpolicy.rs`, which fakes the category of the connection.
-    let Some(ip) = decka_core::agent::lan_ips().into_iter().next() else { return e.agent.shutdown().await };
+    let Some(ip) = aisana_core::agent::lan_ips().into_iter().next() else { return e.agent.shutdown().await };
     let Ok((mut ws, _)) = connect_async(format!("ws://{ip}:{}/ws", e.port)).await else { return e.agent.shutdown().await };
     ws.send(Message::text(json!({ "t": "hello", "v": 1, "token": "x".repeat(43), "client": client() }).to_string())).await.unwrap();
     let err = recv_text(&mut ws).await;
@@ -466,8 +466,8 @@ async fn voice_messages_are_checked_and_answered_with_protocol_errors() {
 
     // A pipeline is attached: the id must be 16 hex characters, a chunk needs a recording.
     struct Sink;
-    impl decka_core::voice::PhoneSink for Sink {
-        fn start(&self, _: &str) -> Result<(), decka_core::voice::VoiceError> {
+    impl aisana_core::voice::PhoneSink for Sink {
+        fn start(&self, _: &str) -> Result<(), aisana_core::voice::VoiceError> {
             Ok(())
         }
         fn audio(&self, _: &[u8]) {}
@@ -500,8 +500,8 @@ async fn voice_messages_are_checked_and_answered_with_protocol_errors() {
 #[tokio::test]
 async fn assistant_off_hides_voice_and_face_and_refuses_voice_start() {
     struct Sink;
-    impl decka_core::voice::PhoneSink for Sink {
-        fn start(&self, _: &str) -> Result<(), decka_core::voice::VoiceError> {
+    impl aisana_core::voice::PhoneSink for Sink {
+        fn start(&self, _: &str) -> Result<(), aisana_core::voice::VoiceError> {
             Ok(())
         }
         fn audio(&self, _: &[u8]) {}
@@ -517,7 +517,7 @@ async fn assistant_off_hides_voice_and_face_and_refuses_voice_start() {
     let with_assistant = |on: bool| {
         let mut layout = e.agent.layout();
         layout.display.assistant = Some(on);
-        assert_eq!(e.agent.save_layout(layout), decka_core::SaveResult::Saved);
+        assert_eq!(e.agent.save_layout(layout), aisana_core::SaveResult::Saved);
     };
     e.agent.store().set("face", json!({ "state": "idle" }));
     with_assistant(false);

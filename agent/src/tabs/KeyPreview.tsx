@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { t, type ButtonItem, type DisplaySettings, type Page } from "@decka/shared";
-import { EMPTY_DATA, GlassLayer, Grid, resolveTheme } from "@decka/ui";
+import { t, type ButtonItem, type DisplaySettings, type Page } from "@aisana/shared";
+import { EMPTY_DATA, GlassLayer, Grid, resolveTheme } from "@aisana/ui";
 import PhoneFrame from "./PhoneFrame";
 import { useIconPreviews } from "./useIconPreviews";
 

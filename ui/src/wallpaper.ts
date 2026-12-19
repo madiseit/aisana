@@ -1,4 +1,4 @@
-import type { WallpaperId } from "@decka/shared";
+import type { WallpaperId } from "@aisana/shared";
 import interiorPortrait from "./theme/wallpapers/interior-portrait.webp";
 import interiorLandscape from "./theme/wallpapers/interior-landscape.webp";
 import morningPortrait from "./theme/wallpapers/morning-portrait.webp";

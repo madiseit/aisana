@@ -1,7 +1,7 @@
 import { createElement, type FunctionComponent } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import { setLanguage, type VoiceStatus } from "@decka/shared";
+import { setLanguage, type VoiceStatus } from "@aisana/shared";
 import FirstRun from "../src/tabs/FirstRun";
 import VoiceSection from "../src/tabs/VoiceSection";
 import { etaText, secondsLeft } from "../src/tabs/downloadEta";
@@ -70,8 +70,8 @@ describe("T37.3 report a problem", () => {
     const closed = renderToString(createElement(ProblemReport as FunctionComponent<{ initialFiles?: unknown }>, {}));
     expect(closed).toContain("Сообщить о проблеме");
     expect(closed).not.toContain("Сохранить отчёт о проблеме");
-    const shown = renderToString(createElement(ProblemReport as FunctionComponent<{ initialFiles?: unknown }>, { initialFiles: [{ name: "decka.log", text: "INFO listening" }] }));
-    expect(shown).toContain("decka.log");
+    const shown = renderToString(createElement(ProblemReport as FunctionComponent<{ initialFiles?: unknown }>, { initialFiles: [{ name: "aisana.log", text: "INFO listening" }] }));
+    expect(shown).toContain("aisana.log");
     expect(shown).toContain("INFO listening");
     expect(shown).toContain("Никуда не отправляется");
     expect(shown).toContain("Сохранить отчёт о проблеме");

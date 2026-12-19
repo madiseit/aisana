@@ -1,6 +1,6 @@
 {
-  "name": "@decka/client",
-  "version": "0.93.0",
+  "name": "@aisana/client",
+  "version": "0.93.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,8 +18,8 @@
     "@capacitor/core": "^8.6.2",
     "@capacitor/haptics": "8.0.2",
     "@capacitor/screen-orientation": "^8.0.2",
-    "@decka/shared": "*",
-    "@decka/ui": "*",
+    "@aisana/shared": "*",
+    "@aisana/ui": "*",
     "@noble/ciphers": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@phosphor-icons/core": "^2.1.1",

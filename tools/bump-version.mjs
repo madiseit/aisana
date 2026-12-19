@@ -22,8 +22,8 @@ export function bump(root, kind, date) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  // `DECKA_BUMP_ROOT` points the script at a copy (the tests); normally it is the repository it lives in.
-  const root = process.env.DECKA_BUMP_ROOT ?? new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  // `AISANA_BUMP_ROOT` points the script at a copy (the tests); normally it is the repository it lives in.
+  const root = process.env.AISANA_BUMP_ROOT ?? new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
   const kind = process.argv[2];
   try {
     const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).trim();

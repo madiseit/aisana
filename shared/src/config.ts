@@ -39,7 +39,7 @@ export interface MailConfig { accounts: MailAccount[]; }
 /** `password` is only ever "dpapi:<base64>" on disk and is written only by `set_mail_password`; `get_config` leaves it out and says `passwordSet`. */
 export interface MailAccount { id: Id; name: string; host: string; port: number; user: string; password?: string; passwordSet?: boolean; openActionId?: Id; }
 /** The client id is the id of the owner's own Google OAuth client ("TVs and Limited Input devices"). The client secret
- * (`set_youtube_secret`) and the sign-in (`channel`, the tokens) are written by Decka only; `get_config` leaves the secret and the
+ * (`set_youtube_secret`) and the sign-in (`channel`, the tokens) are written by Aisana only; `get_config` leaves the secret and the
  * tokens out and says `secretSet` / `tokensSet`. */
 export interface YoutubeConfig { enabled: boolean; clientId: string; secret?: string; channel?: string; tokens?: string; secretSet?: boolean; tokensSet?: boolean; }
 /** The client id is the id of the owner's own Twitch application (a public client: there is no secret). The sign-in

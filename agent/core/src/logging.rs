@@ -1,4 +1,4 @@
-//! Log file of the tray application: `<configDir>\logs\decka.log` (headless keeps writing to stderr).
+//! Log file of the tray application: `<configDir>\logs\aisana.log` (headless keeps writing to stderr).
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -12,7 +12,7 @@ pub fn logs_dir(config_dir: &Path) -> PathBuf {
 }
 
 pub fn log_level() -> tracing::Level {
-    match std::env::var("DECKA_LOG").unwrap_or_default().to_ascii_lowercase().as_str() {
+    match std::env::var("AISANA_LOG").unwrap_or_default().to_ascii_lowercase().as_str() {
         "trace" => tracing::Level::TRACE,
         "debug" => tracing::Level::DEBUG,
         "warn" => tracing::Level::WARN,
@@ -39,12 +39,12 @@ pub fn rotate_if_large(log: &Path, max: u64) -> io::Result<()> {
 fn open_log(dir: &Path) -> io::Result<File> {
     let logs = logs_dir(dir);
     fs::create_dir_all(&logs)?;
-    let path = logs.join("decka.log");
+    let path = logs.join("aisana.log");
     rotate_if_large(&path, MAX_LOG_BYTES)?;
     OpenOptions::new().create(true).append(true).open(path)
 }
 
-/// Starts logging into `<dir>\logs\decka.log` (append). Falls back to stderr when the file cannot be opened.
+/// Starts logging into `<dir>\logs\aisana.log` (append). Falls back to stderr when the file cannot be opened.
 pub fn init_file_logging(dir: &Path) {
     match open_log(dir) {
         Ok(file) => {
@@ -62,7 +62,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("decka-log-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aisana-log-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -71,33 +71,33 @@ mod tests {
     #[test]
     fn a_small_log_is_kept() {
         let dir = temp_dir("small");
-        let log = dir.join("decka.log");
+        let log = dir.join("aisana.log");
         fs::write(&log, "x").unwrap();
         rotate_if_large(&log, 10).unwrap();
-        assert!(log.exists() && !dir.join("decka.log.1").exists());
+        assert!(log.exists() && !dir.join("aisana.log.1").exists());
     }
 
     #[test]
     fn a_large_log_becomes_dot_one_and_replaces_the_old_one() {
         let dir = temp_dir("large");
-        let log = dir.join("decka.log");
+        let log = dir.join("aisana.log");
         fs::write(&log, "0123456789ab").unwrap();
-        fs::write(dir.join("decka.log.1"), "older").unwrap();
+        fs::write(dir.join("aisana.log.1"), "older").unwrap();
         rotate_if_large(&log, 10).unwrap();
         assert!(!log.exists());
-        assert_eq!(fs::read_to_string(dir.join("decka.log.1")).unwrap(), "0123456789ab");
+        assert_eq!(fs::read_to_string(dir.join("aisana.log.1")).unwrap(), "0123456789ab");
     }
 
     #[test]
     fn a_missing_log_is_fine() {
         let dir = temp_dir("missing");
-        rotate_if_large(&dir.join("decka.log"), 10).unwrap();
+        rotate_if_large(&dir.join("aisana.log"), 10).unwrap();
     }
 
     #[test]
     fn opening_creates_the_folder_and_appends() {
         let dir = temp_dir("open");
         drop(open_log(&dir).unwrap());
-        assert!(logs_dir(&dir).join("decka.log").exists());
+        assert!(logs_dir(&dir).join("aisana.log").exists());
     }
 }

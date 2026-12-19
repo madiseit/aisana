@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import { PageHeader, Row, SettingsEmpty } from "../src/ui/SettingsGroup";
 import VoiceCommands from "../src/tabs/VoiceCommands";
 import Sidebar from "../src/ui/Sidebar";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type HaStatus } from "@decka/shared";
+import { t, type HaStatus } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

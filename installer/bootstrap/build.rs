@@ -35,7 +35,7 @@ fn main() {
         Ok(v) => v.trim().parse::<u64>().unwrap_or_else(|_| fail("AISANA_INSTALL_BYTES must be a number of bytes")),
         Err(_) if stub => 1,
         Err(_) => measure(&payload).unwrap_or_else(|| {
-            fail("AISANA_INSTALL_BYTES is not set and the built program is not next to the payload (target\\release\\decka-agent.exe, client\\, ai\\manifest.json)")
+            fail("AISANA_INSTALL_BYTES is not set and the built program is not next to the payload (target\\release\\aisana-agent.exe, client\\, ai\\manifest.json)")
         }),
     };
     println!("cargo:rustc-env=AISANA_INSTALL_BYTES_BUILT={bytes}");
@@ -53,7 +53,7 @@ fn fail(msg: &str) -> ! {
 /// (the files `src/setup.rs::installed_bytes` counts), from `target\release` next to `bundle\nsis\<payload>`.
 fn measure(payload: &Path) -> Option<u64> {
     let release = payload.parent()?.parent()?.parent()?;
-    let exe = fs::metadata(release.join("decka-agent.exe")).ok()?.len();
+    let exe = fs::metadata(release.join("aisana-agent.exe")).ok()?.len();
     let manifest = fs::metadata(release.join("ai").join("manifest.json")).ok()?.len();
     let client = dir_size(&release.join("client"))?;
     Some(exe + manifest + client)

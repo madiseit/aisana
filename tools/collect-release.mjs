@@ -23,7 +23,7 @@ export const apkName = (version) => `Aisana-${version}.apk`;
 export const installBlock = (version, { apk = false } = {}) => `## Install
 
 1. Windows: run ${installerName(version)}. SmartScreen may warn because the installer is not code-signed: More info → Run anyway.
-2. ${apk ? `Android: open this page on the phone, download ${apkName(version)}, allow installing from this source, open it. If you have an older Decka or Aisana (debug-signed) installed, uninstall it first: the APK is signed with a new key, so it cannot be installed over the old one. Then pair again.` : "Android: the phone app did not change in this release. If it is already installed, keep it; if not, download the `Aisana-….apk` of the newest release on the Releases page that has one."}
+2. ${apk ? `Android: open this page on the phone, download ${apkName(version)}, allow installing from this source, open it. If you have an older Aisana or Aisana (debug-signed) installed, uninstall it first: the APK is signed with a new key, so it cannot be installed over the old one. Then pair again.` : "Android: the phone app did not change in this release. If it is already installed, keep it; if not, download the `Aisana-….apk` of the newest release on the Releases page that has one."}
 3. Scan the QR code shown in the Aisana window on the PC.
 
 To check a download, compare \`Get-FileHash .\\${installerName(version)}\` with the line in \`SHA256SUMS.txt\`.

@@ -66,8 +66,8 @@ mod tests {
         ] {
             assert!(!allowed(no, &names, &[]), "{no}");
         }
-        let extra = vec!["decka.tail1234.ts.net".to_string(), "".to_string()];
-        assert!(allowed("Decka.Tail1234.ts.net:8787", &names, &extra));
+        let extra = vec!["aisana.tail1234.ts.net".to_string(), "".to_string()];
+        assert!(allowed("Aisana.Tail1234.ts.net:8787", &names, &extra));
         assert!(!allowed("x.decka.tail1234.ts.net", &names, &extra) && !allowed("", &names, &extra));
         assert!(!allowed(".local", &[String::new()], &[]));
     }

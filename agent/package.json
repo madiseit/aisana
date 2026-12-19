@@ -1,6 +1,6 @@
 {
-  "name": "@decka/agent",
-  "version": "0.93.0",
+  "name": "@aisana/agent",
+  "version": "0.93.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@decka/shared": "*",
+    "@aisana/shared": "*",
     "@phosphor-icons/core": "2.1.1",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",

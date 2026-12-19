@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::sync::Arc;
 
-use decka_core::actions::{ActionRunner, DryRunner, WindowsRunner};
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::{ActionRunner, DryRunner, WindowsRunner};
+use aisana_core::{Agent, AgentOptions};
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("{msg}");
@@ -11,7 +11,7 @@ fn usage_error(msg: &str) -> ! {
 }
 
 fn log_level() -> tracing::Level {
-    match std::env::var("DECKA_LOG").unwrap_or_default().to_ascii_lowercase().as_str() {
+    match std::env::var("AISANA_LOG").unwrap_or_default().to_ascii_lowercase().as_str() {
         "trace" => tracing::Level::TRACE,
         "debug" => tracing::Level::DEBUG,
         "warn" => tracing::Level::WARN,
@@ -22,6 +22,7 @@ fn log_level() -> tracing::Level {
 
 #[tokio::main]
 async fn main() {
+    let old_env = aisana_core::paths::adopt_old_env();
     let mut args = std::env::args().skip(1);
     let mut opts = AgentOptions {
         bind_override: None,
@@ -35,7 +36,7 @@ async fn main() {
         let mut value = |name: &str| args.next().unwrap_or_else(|| usage_error(&format!("{name} needs a value")));
         match arg.as_str() {
             "--version" => {
-                println!("decka-headless {}", decka_core::VERSION);
+                println!("aisana-headless {}", aisana_core::VERSION);
                 exit(0);
             }
             "--port" => {
@@ -51,6 +52,7 @@ async fn main() {
 
     // Logs go to stderr so stdout carries only LISTENING / LISTEN_ERROR / DRY lines.
     tracing_subscriber::fmt().with_max_level(log_level()).with_writer(std::io::stderr).init();
+    aisana_core::paths::log_old_env(&old_env);
 
     let agent = match Agent::start(opts).await {
         Ok(a) => a,

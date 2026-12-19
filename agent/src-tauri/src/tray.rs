@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use decka_core::tray_text::{agent_language, tray_text, update_available_text, TrayKey};
-use decka_core::voice::face::FaceState;
-use decka_core::voice::host::Host;
-use decka_core::Agent;
+use aisana_core::tray_text::{agent_language, tray_text, update_available_text, TrayKey};
+use aisana_core::voice::face::FaceState;
+use aisana_core::voice::host::Host;
+use aisana_core::Agent;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
@@ -50,7 +50,7 @@ fn open_settings(app: &AppHandle, target: Option<&str>) {
     let window = match app.get_webview_window("settings") {
         Some(w) => {
             if let Some(target) = target {
-                let _ = app.emit("decka://navigate", target);
+                let _ = app.emit("aisana://navigate", target);
             }
             w
         }
@@ -101,7 +101,7 @@ pub fn quit(app: &AppHandle) {
 /// A copy that has already recovered does it again only after this long: a browser that keeps dying must not make the app
 /// start over and over.
 const RECOVER_AGAIN: Duration = Duration::from_secs(300);
-const RECOVERED: &str = "DECKA_RECOVERED";
+const RECOVERED: &str = "AISANA_RECOVERED";
 /// When the tray appeared, which is when the app was ready.
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -205,7 +205,7 @@ pub fn show_update(app: &AppHandle, version: Option<&str>) {
     }
 }
 
-/// T48.5: static 24 px tray icon frames generated from `@decka/ui` `RingFace` ("Кольцо").
+/// T48.5: static 24 px tray icon frames generated from `@aisana/ui` `RingFace` ("Кольцо").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayRingState {
     Idle,
@@ -313,11 +313,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             "open" => show_settings(app),
             "pair" => {
                 show_settings(app);
-                let _ = app.emit("decka://navigate", "pairing");
+                let _ = app.emit("aisana://navigate", "pairing");
             }
             "update" => {
                 show_settings(app);
-                let _ = app.emit("decka://navigate", "about");
+                let _ = app.emit("aisana://navigate", "about");
             }
             "quit" => quit(app),
             _ => {}

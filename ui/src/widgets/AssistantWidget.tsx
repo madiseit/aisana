@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { t, tVoice, type AssistantItem, type FaceInfo } from "@decka/shared";
+import { t, tVoice, type AssistantItem, type FaceInfo } from "@aisana/shared";
 import { useDeckEnv, type AssistantVoiceInfo } from "../deckEnv";
 import { useDeckMetrics } from "../metricsContext";
 import RingFace from "../ring/RingFace";

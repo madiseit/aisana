@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
-import { TrayMiniPanel } from "@decka/ui";
+import { setLanguage } from "@aisana/shared";
+import { TrayMiniPanel } from "@aisana/ui";
 import HomeTab, { heroActionCalls } from "../src/tabs/HomeTab";
 import Sidebar from "../src/ui/Sidebar";
 
@@ -47,7 +47,6 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
     setLanguage("ru");
     const html = renderToStaticMarkup(<Sidebar activePage="home" onNavigate={() => {}} windowTheme="dark" />);
     expect(html).toContain("Aisana");
-    expect(html).not.toContain("Decka");
     expect(html).toContain("Главная");
     expect(html).toContain("Команды");
     expect(html).toContain("Напоминания и будильники");

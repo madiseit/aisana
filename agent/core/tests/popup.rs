@@ -1,8 +1,8 @@
 //! Rule 12 (popup groups) in the Rust validator: same paths and texts as shared/src/validate.ts.
 
-use decka_core::config::default_actions;
-use decka_core::model::{LayoutFile, LayoutItem};
-use decka_core::validate::validate_layout;
+use aisana_core::config::default_actions;
+use aisana_core::model::{LayoutFile, LayoutItem};
+use aisana_core::validate::validate_layout;
 
 const FIXTURE: &str = include_str!("../../../shared/fixtures/layout.popup.json");
 
@@ -16,7 +16,7 @@ fn problems(mutate: impl FnOnce(&mut LayoutFile)) -> Vec<(String, String)> {
     validate_layout(&layout, &default_actions()).into_iter().map(|i| (i.path, i.message)).collect()
 }
 
-fn button<'a>(layout: &'a mut LayoutFile, id: &str) -> &'a mut decka_core::model::ButtonItem {
+fn button<'a>(layout: &'a mut LayoutFile, id: &str) -> &'a mut aisana_core::model::ButtonItem {
     layout
         .pages
         .iter_mut()

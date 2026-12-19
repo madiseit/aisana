@@ -1,9 +1,9 @@
 // T65.7 p. 1: every theme of the picker is saved by the window's path and is what a phone is sent.
 use std::sync::Arc;
 
-use decka_core::actions::testing::RecordingRunner;
-use decka_core::model::LayoutFile;
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::testing::RecordingRunner;
+use aisana_core::model::LayoutFile;
+use aisana_core::{Agent, AgentOptions, SaveResult};
 
 async fn start(dir: &std::path::Path) -> Agent {
     Agent::start(AgentOptions { config_dir: Some(dir.to_path_buf()), port_override: Some(0), bind_override: Some("127.0.0.1".into()), client_dist: None, runner: Arc::new(RecordingRunner::default()), fixed_pair_code: None }).await.unwrap()
@@ -53,7 +53,7 @@ async fn the_chosen_kazakh_survives_a_restart() {
     for _ in 0..2 {
         let again = start(dir.path()).await;
         assert_eq!(again.layout().display.language.as_deref(), Some("kk"));
-        assert_eq!(decka_core::tray_text::agent_language(again.layout().display.language.as_deref()), "kk");
+        assert_eq!(aisana_core::tray_text::agent_language(again.layout().display.language.as_deref()), "kk");
         again.shutdown().await;
     }
 }

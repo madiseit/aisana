@@ -1,6 +1,6 @@
 ﻿import { useEffect, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
-import { HighlightOverlay, type HighlightEvent } from "@decka/ui";
+import { HighlightOverlay, type HighlightEvent } from "@aisana/ui";
 import { applyAccent } from "./accent";
 import { call } from "./ipc";
 

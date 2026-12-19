@@ -347,7 +347,7 @@ mod accent_tests {
     #[test]
     fn only_the_old_default_accent_moves_and_only_once() {
         for (before, after) in [(Some("#7C5CFF"), Some("#49C9F4")), (Some("#16a34a"), Some("#16a34a")), (None, None)] {
-            let dir = std::env::temp_dir().join(format!("decka-accent-{}", random_bytes(8).iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            let dir = std::env::temp_dir().join(format!("aisana-accent-{}", random_bytes(8).iter().map(|b| format!("{b:02x}")).collect::<String>()));
             fs::create_dir_all(&dir).unwrap();
             assert_eq!(start(&dir, before).as_deref(), after);
             // The violet chosen after the move stays.
@@ -385,7 +385,7 @@ mod gpu_layers_tests {
     /// T35.R: the note "on the processor" of an older version goes at the first start of 0.71.2, and only then.
     #[test]
     fn the_processor_note_of_an_older_version_is_forgotten_once() {
-        let dir = std::env::temp_dir().join(format!("decka-gpu-layers-{}", random_bytes(8).iter().map(|b| format!("{b:02x}")).collect::<String>()));
+        let dir = std::env::temp_dir().join(format!("aisana-gpu-layers-{}", random_bytes(8).iter().map(|b| format!("{b:02x}")).collect::<String>()));
         fs::create_dir_all(&dir).unwrap();
         let mut old = default_config();
         with_layers(&mut old, 0);

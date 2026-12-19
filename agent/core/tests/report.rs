@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::agent::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::agent::{Agent, AgentOptions};
 use serde_json::json;
 
 const MAIL_PASSWORD: &str = "SECRET-MAIL-PASSWORD-31";
@@ -13,12 +13,12 @@ const MAIL_USER: &str = "somebody@example.org";
 #[tokio::test(flavor = "multi_thread")]
 async fn the_report_holds_no_token_password_or_blob() {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
     config.obs = Some(serde_json::from_value(json!({ "enabled": false, "port": 1998 })).unwrap());
     config.mail = Some(serde_json::from_value(json!({ "accounts": [{ "id": "m1", "name": "Home box", "host": "localhost", "port": 1, "user": MAIL_USER }] })).unwrap());
-    decka_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = Agent::start(AgentOptions {
         bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),
@@ -36,32 +36,32 @@ async fn the_report_holds_no_token_password_or_blob() {
     let blobs = [saved.obs.unwrap().password.unwrap(), saved.mail.unwrap().accounts[0].password.clone().unwrap()];
 
     // A log that holds everything it never should.
-    let logs = decka_core::logging::logs_dir(dir.path());
+    let logs = aisana_core::logging::logs_dir(dir.path());
     std::fs::create_dir_all(&logs).unwrap();
     let leaky = format!("old line\nINFO leak {api_token} {} {}\nINFO who {MAIL_USER}\nINFO end of the log\n", blobs[0], blobs[1]);
-    let many: String = (0..decka_core::report::LOG_LINES + 200).map(|i| format!("INFO filler number {i}\n")).collect();
-    std::fs::write(logs.join("decka.log"), format!("{many}{leaky}")).unwrap();
+    let many: String = (0..aisana_core::report::LOG_LINES + 200).map(|i| format!("INFO filler number {i}\n")).collect();
+    std::fs::write(logs.join("aisana.log"), format!("{many}{leaky}")).unwrap();
     let voice_log = dir.path().join("voice.log");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let user = std::env::var("USERNAME").unwrap_or_else(|_| "decka-user".to_string());
+    let user = std::env::var("USERNAME").unwrap_or_else(|_| "aisana-user".to_string());
     std::fs::write(&voice_log, format!("{} stage of last week\n{now} note {api_token}\n{now} stage listening C:\\Users\\{user}\\x by {user}\n", now - 7 * 86_400)).unwrap();
 
     let out = tempfile::tempdir().unwrap();
-    let request = decka_core::report::Request {
+    let request = aisana_core::report::Request {
         out_dir: out.path().to_path_buf(),
         voice_log: Some(voice_log),
         voice_status: json!({ "state": "ready", "model": "standard", "mics": ["Somebody's headset"] }),
         voice_check: json!([{ "id": "stt", "state": "ok", "detail": "the words that were said" }]),
         webview: Some("140.0".into()),
     };
-    let first = decka_core::report::save(&agent, &request).unwrap();
-    let second = decka_core::report::save(&agent, &request).unwrap();
+    let first = aisana_core::report::save(&agent, &request).unwrap();
+    let second = aisana_core::report::save(&agent, &request).unwrap();
     assert_ne!(first, second, "an earlier report is not overwritten");
     agent.shutdown().await;
 
-    let files = decka_core::zipfile::read(&std::fs::read(&first).unwrap(), 10 << 20).unwrap();
+    let files = aisana_core::zipfile::read(&std::fs::read(&first).unwrap(), 10 << 20).unwrap();
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["system.json", "config.json", "voice-check.json", "decka.log", "voice.log"]);
+    assert_eq!(names, ["system.json", "config.json", "voice-check.json", "aisana.log", "voice.log"]);
     let text: String = files.iter().map(|(_, d)| String::from_utf8_lossy(d).to_string()).collect();
     for (what, secret) in [
         ("API token", api_token.as_str()),
@@ -79,7 +79,7 @@ async fn the_report_holds_no_token_password_or_blob() {
         assert!(!text.contains(secret), "the report holds the {what}");
     }
     let log = String::from_utf8_lossy(&files[3].1).to_string();
-    assert_eq!(log.lines().count(), decka_core::report::LOG_LINES);
+    assert_eq!(log.lines().count(), aisana_core::report::LOG_LINES);
     assert!(log.contains("end of the log") && !log.contains("filler number 3\n"));
     // The name of the Windows user appears nowhere; its folder is named as Windows names it.
     if user.len() >= 3 {

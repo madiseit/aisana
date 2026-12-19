@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { t } from "@decka/shared";
-import { gridMetrics, Skeleton } from "@decka/ui";
+import { t } from "@aisana/shared";
+import { gridMetrics, Skeleton } from "@aisana/ui";
 import { savedOrientation } from "../platform/orientation";
 import { useAppState } from "../store/store";
 

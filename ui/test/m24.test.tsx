@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import type { LayoutItem, LyricsInfo, RemindersSection, WeatherInfo } from "@decka/shared";
+import type { LayoutItem, LyricsInfo, RemindersSection, WeatherInfo } from "@aisana/shared";
 import { DeckEnvContext, EMPTY_DATA, type DeckData, type DeckEnv } from "../src/deckEnv";
 import { DeckMetricsContext } from "../src/metricsContext";
 import Tile from "../src/Tile";

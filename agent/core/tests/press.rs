@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use decka_core::actions::testing::RecordingRunner;
-use decka_core::config::{default_actions, default_config, save_json_atomic};
-use decka_core::model::{Action, SwitchConfig};
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::testing::RecordingRunner;
+use aisana_core::config::{default_actions, default_config, save_json_atomic};
+use aisana_core::model::{Action, SwitchConfig};
+use aisana_core::{Agent, AgentOptions};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
@@ -23,7 +23,7 @@ struct Env {
 
 async fn env(runner: Arc<RecordingRunner>) -> Env {
     let dir = tempfile::tempdir().unwrap();
-    // The default actions plus one that toggles a user variable (`vol-mute` no longer toggles `audio.muted`: Decka sets it).
+    // The default actions plus one that toggles a user variable (`vol-mute` no longer toggles `audio.muted`: Aisana sets it).
     let mut actions = default_actions();
     actions.actions.insert("flag".into(), Action::Hotkey { name: "Flag".into(), toggle_var: Some("test.flag".into()), keys: vec!["f13".into()] });
     save_json_atomic(&dir.path().join("actions.json"), &actions).unwrap();

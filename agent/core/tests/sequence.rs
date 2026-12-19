@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use decka_core::actions::testing::RecordingRunner;
-use decka_core::config::{default_actions, default_config, save_json_atomic};
-use decka_core::model::{Action, SequenceStep, SwitchConfig};
-use decka_core::proto::ErrorCode;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::testing::RecordingRunner;
+use aisana_core::config::{default_actions, default_config, save_json_atomic};
+use aisana_core::model::{Action, SequenceStep, SwitchConfig};
+use aisana_core::proto::ErrorCode;
+use aisana_core::{Agent, AgentOptions};
 use serde_json::json;
 
 fn run(id: &str) -> SequenceStep {

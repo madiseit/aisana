@@ -4,11 +4,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use decka_core::actions::DryRunner;
-use decka_core::assistant::{Day, Local, When};
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::model::SwitchConfig;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::assistant::{Day, Local, When};
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::model::SwitchConfig;
+use aisana_core::{Agent, AgentOptions};
 use serde_json::Value;
 
 async fn start(dir: &std::path::Path) -> Agent {
@@ -85,9 +85,9 @@ async fn the_phone_gets_at_most_five_reminders_and_fifty_items() {
 
 #[test]
 fn the_two_widgets_are_valid_layout_items_with_the_documented_sizes() {
-    use decka_core::config::{default_actions, default_layout};
-    use decka_core::model::LayoutItem;
-    use decka_core::validate::validate_layout;
+    use aisana_core::config::{default_actions, default_layout};
+    use aisana_core::model::LayoutItem;
+    use aisana_core::validate::validate_layout;
     let mut layout = default_layout();
     layout.pages[0].items.clear();
     let item = |json: serde_json::Value| serde_json::from_value::<LayoutItem>(json).unwrap();

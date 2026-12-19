@@ -1,4 +1,4 @@
-import type { StatusItemTile } from "@decka/shared";
+import type { StatusItemTile } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { useDeckMetrics } from "../metricsContext";
 import { STATE_COLOR } from "./statusOrder";

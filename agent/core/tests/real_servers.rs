@@ -1,14 +1,14 @@
-//! T28.1 / T28.2 on the real servers of the installed AI package (`%LOCALAPPDATA%\Decka\ai`). Ignored: it needs the
+//! T28.1 / T28.2 on the real servers of the installed AI package (`%LOCALAPPDATA%\Aisana\ai`). Ignored: it needs the
 //! package and starts `llama-server` and `whisper-server` (children of the test, killed with it).
 //!
-//!   cargo test -p decka-core --test real_servers -- --ignored --nocapture --test-threads=1
+//!   cargo test -p aisana-core --test real_servers -- --ignored --nocapture --test-threads=1
 
 use std::path::PathBuf;
 
-use decka_core::ai::failure::{Reason, Server};
-use decka_core::ai::gpu;
-use decka_core::ai::service::{default_root, find_file};
-use decka_core::ai::supervisor::{Supervisor, SupervisorConfig};
+use aisana_core::ai::failure::{Reason, Server};
+use aisana_core::ai::gpu;
+use aisana_core::ai::service::{default_root, find_file};
+use aisana_core::ai::supervisor::{Supervisor, SupervisorConfig};
 
 fn dir_starting(root: &std::path::Path, prefix: &str) -> Option<PathBuf> {
     std::fs::read_dir(root).ok()?.flatten().map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(prefix)))
@@ -66,9 +66,9 @@ async fn the_model_loads_with_a_part_of_its_layers_and_with_none() {
         let started = std::time::Instant::now();
         let (port, key) = sup.ensure_llm().await.unwrap_or_else(|f| panic!("-ngl {ngl}: {f:?}"));
         let ready = started.elapsed();
-        let ctx = decka_core::voice::tools::Context::default();
+        let ctx = aisana_core::voice::tools::Context::default();
         let asked = std::time::Instant::now();
-        let answer = decka_core::voice::llm::ask_at(port, &key, "what time is it", &ctx, "en").await;
+        let answer = aisana_core::voice::llm::ask_at(port, &key, "what time is it", &ctx, "en").await;
         println!("-ngl {ngl}: ready in {:.1} s, answered in {:.1} s: {:?}", ready.as_secs_f64(), asked.elapsed().as_secs_f64(), answer.map(|(c, _)| c.tool));
         sup.stop().await;
     }

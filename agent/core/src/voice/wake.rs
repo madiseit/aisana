@@ -90,7 +90,7 @@ impl WakeSettings {
 }
 
 /// T34.2: the words that end a reading, "stop" (as a Russian and as an English voice says it) and "enough". They act only
-/// while Decka speaks, the same at every level.
+/// while Aisana speaks, the same at every level.
 const STOP_SPELLINGS: [(&str, f32, f32); 4] = [("▁сто п", 2.0, 0.15), ("▁с то п", 2.0, 0.15), ("▁с т о п", 2.0, 0.15), ("▁с та п", 2.0, 0.15)];
 const ENOUGH_SPELLINGS: [(&str, f32, f32); 2] = [("▁х ва ти т", 2.0, 0.15), ("▁х ва т и т", 2.0, 0.15)];
 
@@ -199,7 +199,7 @@ pub struct Conditions {
     pub recording_note: bool,
     pub fullscreen: bool,
     pub checking: bool,
-    /// Decka reads something aloud: "stop" ends it (T34.2), also when the wake word is off.
+    /// Aisana reads something aloud: "stop" ends it (T34.2), also when the wake word is off.
     pub speaking: bool,
 }
 
@@ -493,7 +493,7 @@ mod tests {
         for c in [Conditions { recording_note: true, ..ok }, Conditions { fullscreen: true, ..ok }, Conditions { checking: true, ..ok }] {
             assert_eq!(wanted(c), WakeState::Paused);
         }
-        // T34.2: while Decka speaks, "stop" is listened for with the word off and over a full screen; not during the check
+        // T34.2: while Aisana speaks, "stop" is listened for with the word off and over a full screen; not during the check
         // of the voice, and not without the files.
         let speaking = Conditions { speaking: true, installed: true, ..Default::default() };
         assert_eq!(wanted(speaking), WakeState::Starting);

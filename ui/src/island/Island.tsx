@@ -22,7 +22,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { LANGUAGE_NAMES, LANGUAGES, locale, t, type FaceInfo, type Language, type ShowState } from "@decka/shared";
+import { LANGUAGE_NAMES, LANGUAGES, locale, t, type FaceInfo, type Language, type ShowState } from "@aisana/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
 import { compactWidth, currentWraps } from "./compactWidth";

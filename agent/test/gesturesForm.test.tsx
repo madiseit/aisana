@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToString } from "react-dom/server";
-import { setLanguage, type ActionsFile, type ButtonItem, type DisplaySettings, type Page } from "@decka/shared";
+import { setLanguage, type ActionsFile, type ButtonItem, type DisplaySettings, type Page } from "@aisana/shared";
 import ItemForm from "../src/tabs/itemForm";
 
 const DISPLAY: DisplaySettings = {

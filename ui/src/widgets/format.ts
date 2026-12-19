@@ -1,4 +1,4 @@
-import { getLanguage, locale, t, translate, type Language, type MessageKey, type TranslationKey } from "@decka/shared";
+import { getLanguage, locale, t, translate, type Language, type MessageKey, type TranslationKey } from "@aisana/shared";
 
 /** "<n> Kbps" below 1000, otherwise "<n.n> Mbps" (Кбит/с, Мбит/с in Russian, with a decimal comma). */
 export function formatRate(kbps: number): string {

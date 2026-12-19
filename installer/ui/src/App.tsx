@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { isRtl, setLanguage, t, type Language } from "@decka/shared";
-import { RingFace, type RingState } from "@decka/ui";
+import { isRtl, setLanguage, t, type Language } from "@aisana/shared";
+import { RingFace, type RingState } from "@aisana/ui";
 import { setupBridge, type SetupInfo } from "./bridge";
 
 type Screen = "welcome" | "progress" | "done" | "error";

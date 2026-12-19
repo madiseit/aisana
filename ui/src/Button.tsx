@@ -1,4 +1,4 @@
-import { BACK_PAGE, isReservedVar, t, type ButtonItem } from "@decka/shared";
+import { BACK_PAGE, isReservedVar, t, type ButtonItem } from "@aisana/shared";
 import { useDeckEnv } from "./deckEnv";
 import Key from "./Key";
 import { labelShown, resolveFace } from "./faceLayout";

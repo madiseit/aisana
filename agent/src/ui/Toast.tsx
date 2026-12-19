@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RingFace } from "@decka/ui";
+import { RingFace } from "@aisana/ui";
 
 export interface ToastInfo {
   id: number;

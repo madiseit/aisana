@@ -1,5 +1,5 @@
 // T26.4: the "island" of the PC (TASKS.md M26) - one window at the top of the main monitor for the voice assistant and the lyrics.
-// The agent decides the mode (a pure state machine in decka-core) and sends `island_state`; the page only draws it and reports the
+// The agent decides the mode (a pure state machine in aisana-core) and sends `island_state`; the page only draws it and reports the
 // rectangle of its visible panel (`island_rect`) so that the rest of the window lets clicks through.
 
 export type IslandMode = "hidden" | "tab" | "compact" | "expanded" | "orb";

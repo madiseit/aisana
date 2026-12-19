@@ -62,7 +62,7 @@ impl ChecksCollector {
         }
         let client = reqwest::Client::builder()
             .redirect(Policy::none())
-            .user_agent(format!("decka/{}", crate::VERSION))
+            .user_agent(format!("aisana/{}", crate::VERSION))
             .build()
             .expect("HTTP client builds");
 

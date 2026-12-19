@@ -1402,7 +1402,7 @@ pub trait Ports: Send + Sync + 'static {
     fn model_failure(&self) -> Option<&'static str> {
         None
     }
-    /// Runs a validated call with Decka's own executors; the text is the result for the user.
+    /// Runs a validated call with Aisana's own executors; the text is the result for the user.
     fn execute(&self, call: ToolCall) -> BoxFut<Result<String, String>>;
     /// T43.1: waits until what `call` started is ready for the next command (default: it is at once).
     fn settle(&self, _call: ToolCall) -> BoxFut<Result<(), String>> {

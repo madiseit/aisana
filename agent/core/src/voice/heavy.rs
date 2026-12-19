@@ -1,8 +1,8 @@
 //! "What uses the memory" (TASKS.md T30.2): the heaviest programs of the user, and closing one of them on a "yes" -
 //! politely first (`WM_CLOSE`, so the program can ask about unsaved work), by force only after a second "yes".
 //!
-//! What is never offered and never closed: everything that does not run as the user who runs Decka (SYSTEM and the
-//! services), the parts of Windows in `SYSTEM_NAMES`, and Decka itself with the processes it started.
+//! What is never offered and never closed: everything that does not run as the user who runs Aisana (SYSTEM and the
+//! services), the parts of Windows in `SYSTEM_NAMES`, and Aisana itself with the processes it started.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -17,13 +17,13 @@ pub const NOT_ALLOWED: &str = "Aisana does not close this program";
 pub const NOT_RUNNING: &str = "That program is not running any more";
 pub const NOT_CLOSED: &str = "Windows did not let Aisana close it";
 
-/// Parts of Windows and of Decka, by the name of the file without `.exe`.
+/// Parts of Windows and of Aisana, by the name of the file without `.exe`.
 const SYSTEM_NAMES: &[&str] = &[
     "system", "registry", "secure system", "memory compression", "memcompression", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso",
     "svchost", "fontdrvhost", "dwm", "explorer", "sihost", "taskhostw", "ctfmon", "runtimebroker", "shellexperiencehost", "startmenuexperiencehost",
     "searchhost", "searchapp", "searchindexer", "textinputhost", "shellhost", "conhost", "dllhost", "audiodg", "spoolsv", "wudfhost", "msmpeng", "nissrv",
     "securityhealthservice", "securityhealthsystray", "smartscreen", "applicationframehost", "backgroundtaskhost", "systemsettings", "lockapp",
-    "useroobebroker", "widgets", "widgetservice", "wmiprvse", "vmmem", "vmmemwsl", "vmmemwsl2", "msedgewebview2", "decka", "decka-agent", "decka-headless",
+    "useroobebroker", "widgets", "widgetservice", "wmiprvse", "vmmem", "vmmemwsl", "vmmemwsl2", "msedgewebview2", "aisana", "aisana-agent", "aisana-headless", "decka-agent",
     "llama-server", "whisper-server",
 ];
 
@@ -33,7 +33,7 @@ pub struct Proc {
     pub parent: Option<u32>,
     /// The full path of the program.
     pub exe: String,
-    /// Runs as the same user as Decka. `false` also when Windows does not say.
+    /// Runs as the same user as Aisana. `false` also when Windows does not say.
     pub mine: bool,
     pub bytes: u64,
 }
@@ -59,12 +59,12 @@ fn stem_of(exe: &str) -> String {
     }
 }
 
-/// Whether Decka may show and close the program of `p`.
+/// Whether Aisana may show and close the program of `p`.
 pub fn allowed(p: &Proc) -> bool {
     p.mine && !p.exe.is_empty() && !SYSTEM_NAMES.contains(&stem_of(&p.exe).to_lowercase().as_str())
 }
 
-/// Decka and everything it started.
+/// Aisana and everything it started.
 fn own(procs: &[Proc], me: u32) -> HashSet<u32> {
     let mut out = HashSet::from([me]);
     loop {
@@ -348,7 +348,7 @@ mod tests {
             p(30, "game.exe", true, 300),
             p(40, "explorer.exe", true, 5_000),
             p(50, "service.exe", false, 4_000),
-            p(60, "decka-agent.exe", true, 400),
+            p(60, "aisana-agent.exe", true, 400),
             p(61, "helper.exe", true, 700),
             p(70, "msedgewebview2.exe", true, 3_000),
         ];
@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn the_heaviest_programs_are_those_of_the_user_without_windows_parts_and_decka() {
+    fn the_heaviest_programs_are_those_of_the_user_without_windows_parts_and_aisana() {
         let titles = HashMap::from([(11, "YouTube - Google Chrome".to_string())]);
         let none = |_: &str| None;
         let top = heaviest(&table(), &titles, &none, 60, SHOWN);
@@ -372,8 +372,8 @@ mod tests {
     }
 
     #[test]
-    fn nothing_of_the_system_of_others_or_of_decka_is_closed() {
-        for exe in [r"C:\Apps\explorer.exe", r"C:\Apps\service.exe", r"C:\Apps\decka-agent.exe", r"C:\Apps\helper.exe", r"C:\Apps\msedgewebview2.exe"] {
+    fn nothing_of_the_system_of_others_or_of_aisana_is_closed() {
+        for exe in [r"C:\Apps\explorer.exe", r"C:\Apps\service.exe", r"C:\Apps\aisana-agent.exe", r"C:\Apps\helper.exe", r"C:\Apps\msedgewebview2.exe"] {
             let ops = Fake::new(table());
             assert_eq!(close(&ops, exe, false), Err(NOT_ALLOWED.into()), "{exe}");
             assert_eq!(close(&ops, exe, true), Err(NOT_ALLOWED.into()), "{exe}");
@@ -441,7 +441,7 @@ mod tests {
         assert_eq!(*stubborn.killed.borrow(), [10, 11]);
     }
 
-    /// A look at the real PC: `cargo test -p decka-core --lib heavy -- --ignored --nocapture`.
+    /// A look at the real PC: `cargo test -p aisana-core --lib heavy -- --ignored --nocapture`.
     #[cfg(windows)]
     #[test]
     #[ignore]

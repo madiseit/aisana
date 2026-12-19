@@ -1,4 +1,4 @@
-import type { InstalledApp } from "@decka/shared";
+import type { InstalledApp } from "@aisana/shared";
 import type { Kind } from "./layoutOps";
 
 /** What can be dragged onto the canvas (DESIGN.md 4.4, 4.6). Pointer events only: HTML5 drag and drop does not work in the Tauri window (D-38). */

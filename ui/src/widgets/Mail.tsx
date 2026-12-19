@@ -1,4 +1,4 @@
-import { t, type MailItem } from "@decka/shared";
+import { t, type MailItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import Icon from "../Icon";
 import WidgetEmpty from "./WidgetEmpty";

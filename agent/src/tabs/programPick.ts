@@ -1,4 +1,4 @@
-import type { InstalledApp } from "@decka/shared";
+import type { InstalledApp } from "@aisana/shared";
 import type { Draft } from "./actionForm";
 
 /**

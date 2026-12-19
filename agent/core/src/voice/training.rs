@@ -1,4 +1,4 @@
-//! M47 (T47.2): "Teach Decka your voice". The user reads 25 phrases; from the recordings the PC sets the noise of the room,
+//! M47 (T47.2): "Teach Aisana your voice". The user reads 25 phrases; from the recordings the PC sets the noise of the room,
 //! the pause that ends a phrase, the threshold of the wake word and the personal corrections (what the recognition hears
 //! steadily wrong). The model itself never changes. Everything here is pure: the host records, transcribes and stores.
 
@@ -406,12 +406,12 @@ pub fn trained_ms(at: &str) -> Option<u64> {
 
 // ---- Recordings ------------------------------------------------------------------------------------------------
 
-/// `%LOCALAPPDATA%\Decka\voice-training`; a test copy (`DECKA_CONFIG_DIR`) keeps it inside its own folder.
+/// `%LOCALAPPDATA%\Aisana\voice-training`; a test copy (`AISANA_CONFIG_DIR`) keeps it inside its own folder.
 pub fn recordings_dir(config_dir: &Path) -> PathBuf {
-    if std::env::var_os("DECKA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
+    if std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("voice-training");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("voice-training")
+    crate::migrate::data_dir("voice-training")
 }
 
 /// The file of one phrase: `<dir>/<session>/<kind>-<id>.wav` (16 kHz mono).

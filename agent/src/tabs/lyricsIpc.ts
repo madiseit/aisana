@@ -1,4 +1,4 @@
-﻿import type { LyricsPcOverlay } from "@decka/shared";
+﻿import type { LyricsPcOverlay } from "@aisana/shared";
 import { call } from "../ipc";
 
 /** The Lyrics card as the PC stores it: the lookup switch and the mode of the lyrics window on the PC. */

@@ -1,4 +1,4 @@
-//! Wiring of the voice package (M21): builds the `VoiceService` and the `Host` (pipeline, microphone, hotkey) from decka-core,
+//! Wiring of the voice package (M21): builds the `VoiceService` and the `Host` (pipeline, microphone, hotkey) from aisana-core,
 //! forwards every change of the status to the settings window as the event `voice-status`, and owns the window of the pill
 //! (created when a request of the PC starts, destroyed when it is idle again; DATA_MODEL.md 12.6). The IPC commands live in
 //! `commands.rs`.
@@ -6,10 +6,10 @@
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use decka_core::ai::download::{parse_manifest, Downloader, ManifestEntry};
-use decka_core::ai::service::{default_root, DetectProbe, VoiceDeps, VoiceService};
-use decka_core::voice::host::{Host, PillCmd};
-use decka_core::Agent;
+use aisana_core::ai::download::{parse_manifest, Downloader, ManifestEntry};
+use aisana_core::ai::service::{default_root, DetectProbe, VoiceDeps, VoiceService};
+use aisana_core::voice::host::{Host, PillCmd};
+use aisana_core::Agent;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// `shared/ai/manifest.json`: the bundled resource, or the repository copy when running from a checkout.
@@ -42,15 +42,15 @@ pub fn setup(app: &AppHandle, agent: &Agent) {
     let screen_help = agent.clone();
     let language = agent.clone();
     // T32.H.4: helpers an earlier run left behind (a killed or hung agent) are ended before new ones start.
-    decka_core::children::sweep(&default_root());
+    aisana_core::children::sweep(&default_root());
     let deps = VoiceDeps {
         screen_help: Arc::new(move || screen_help.voice_context_enabled()),
-        language: Arc::new(move || decka_core::tray_text::agent_language(language.layout().display.language.as_deref()).to_string()),
+        language: Arc::new(move || aisana_core::tray_text::agent_language(language.layout().display.language.as_deref()).to_string()),
         root: default_root(),
         settings_path: agent.config_dir().join("voice.json"),
         manifest: load_manifest(app),
         hardware: Arc::new(DetectProbe),
-        mics: Arc::new(decka_core::voice::mic::list_mics),
+        mics: Arc::new(aisana_core::voice::mic::list_mics),
         downloader: Downloader::default(),
         layers: Arc::new(agent.clone()),
         emit: Arc::new(move |status| {

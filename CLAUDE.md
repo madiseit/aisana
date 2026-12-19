@@ -1,4 +1,4 @@
-# Decka
+# Aisana
 
 Старый Android-телефон как настольная панель для Windows-ПК: настраиваемая сетка кнопок (по умолчанию 7×4) и живые виджеты. Агент — Tauri 2 (Rust) + axum; клиент — React + Vite + Capacitor. Лицензия MIT.
 
@@ -37,5 +37,5 @@
 ## Проверка
 
 ```
-npm run typecheck; npm test; cargo test -p decka-core
+npm run typecheck; npm test; cargo test -p aisana-core
 ```

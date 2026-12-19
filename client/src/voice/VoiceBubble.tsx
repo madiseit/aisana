@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, tVoice } from "@decka/shared";
+import { t, tVoice } from "@aisana/shared";
 import type { VoiceInfo } from "./api";
 
 interface Props {

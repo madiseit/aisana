@@ -14,7 +14,7 @@ fn sender() -> mpsc::Sender<Job> {
         .get_or_init(|| {
             let (tx, rx) = mpsc::channel::<Job>();
             std::thread::Builder::new()
-                .name("decka-shell-sta".to_string())
+                .name("aisana-shell-sta".to_string())
                 .spawn(move || {
                     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
                     // SAFETY: first call on this thread, balanced by the thread's life.

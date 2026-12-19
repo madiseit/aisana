@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { sizeNumber, t, type LanguageSetting, type LayoutFile, type VoiceStatus } from "@decka/shared";
-import { RingFace } from "@decka/ui";
+import { sizeNumber, t, type LanguageSetting, type LayoutFile, type VoiceStatus } from "@aisana/shared";
+import { RingFace } from "@aisana/ui";
 import { call, onVoiceStatus } from "../ipc";
 import { saveLanguage } from "../language";
 import { languageSelectOptions } from "./LanguageOptions";

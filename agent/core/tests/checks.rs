@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::Router;
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::model::HttpCheck;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::model::HttpCheck;
+use aisana_core::{Agent, AgentOptions};
 use serde_json::Value;
 
 /// Local test server: /ok -> 200, /fail -> 500, /slow -> 200 after 3 s, /moved -> 302.

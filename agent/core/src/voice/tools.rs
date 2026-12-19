@@ -245,7 +245,7 @@ pub enum ToolCall {
     Screenshot(crate::model::ShotArea),
     /// T29.11: the light or dark theme of Windows.
     SystemTheme(crate::wintheme::Wanted),
-    /// T29.11: "the theme of Decka" is a setting of the application: the settings open on it.
+    /// T29.11: "the theme of Aisana" is a setting of the application: the settings open on it.
     AppearanceSettings,
     Dictate,
     Timer { minutes: u32, label: Option<String> },
@@ -460,7 +460,7 @@ pub fn is_domain(s: &str) -> bool {
 
 // ---- Validation -------------------------------------------------------------------------------------------------
 
-/// The single entrance of a voice request into Decka's executors.
+/// The single entrance of a voice request into Aisana's executors.
 pub fn validate(raw: &RawCall, ctx: &Context) -> Resolved {
     if !TOOLS.contains(&raw.tool.as_str()) && !TABLE_TOOLS.contains(&raw.tool.as_str()) {
         return Resolved::Reject(format!("unknown tool: {}", raw.tool));
@@ -603,7 +603,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 [] => reject(NOT_INSTALLED),
                 [i] => {
                     let app = &ctx.apps[*i];
-                    // Only Spotify has a search that Decka knows how to open.
+                    // Only Spotify has a search that Aisana knows how to open.
                     if query.is_some() && !app.name.to_lowercase().contains("spotify") {
                         return Err(reject("songs can only be looked for in Spotify"));
                     }
@@ -1067,7 +1067,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
             only(args, &["mode", "target"])?;
             match args.get("target").and_then(Value::as_str) {
                 None | Some("windows") => {}
-                Some("decka") => return Ok(ready(ToolCall::AppearanceSettings, false, "The theme of Aisana")),
+                Some("aisana") => return Ok(ready(ToolCall::AppearanceSettings, false, "The theme of Aisana")),
                 Some(_) => return Err(reject("unknown theme target")),
             }
             let mode = match args.get("mode").and_then(Value::as_str) {
@@ -1902,15 +1902,15 @@ mod tests {
         assert_eq!(r.call, ToolCall::AddButton { catalog_id: "win.lock".into(), page_id: "media".into() });
     }
 
-    /// T29.11: the theme of Windows needs no "yes"; "the theme of Decka" opens the settings instead.
+    /// T29.11: the theme of Windows needs no "yes"; "the theme of Aisana" opens the settings instead.
     #[test]
-    fn the_windows_theme_and_the_theme_of_decka_are_different_things() {
+    fn the_windows_theme_and_the_theme_of_aisana_are_different_things() {
         use crate::wintheme::Wanted;
         for (mode, want) in [("light", Wanted::Light), ("dark", Wanted::Dark), ("toggle", Wanted::Toggle)] {
             let r = ready_of(call("system_theme", json!({ "mode": mode })));
             assert_eq!((r.confirm, r.call), (false, ToolCall::SystemTheme(want)));
         }
-        assert_eq!(ready_of(call("system_theme", json!({ "mode": "dark", "target": "decka" }))).call, ToolCall::AppearanceSettings);
+        assert_eq!(ready_of(call("system_theme", json!({ "mode": "dark", "target": "aisana" }))).call, ToolCall::AppearanceSettings);
         for bad in [json!({}), json!({ "mode": "blue" }), json!({ "mode": "dark", "target": "office" }), json!({ "mode": "dark", "path": "x" })] {
             assert!(is_reject(call("system_theme", bad.clone())), "{bad}");
         }

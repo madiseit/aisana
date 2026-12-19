@@ -112,7 +112,7 @@ impl Api {
     }
 
     async fn send(method: reqwest::Method, url: &str, headers: &[(&str, &str)], body: Option<(String, &str)>) -> Result<(u16, String), String> {
-        let client = reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("decka-agent/{}", crate::VERSION)).build().map_err(|e| e.to_string())?;
+        let client = reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("aisana-agent/{}", crate::VERSION)).build().map_err(|e| e.to_string())?;
         let mut req = client.request(method, url);
         for (k, v) in headers {
             req = req.header(*k, *v);

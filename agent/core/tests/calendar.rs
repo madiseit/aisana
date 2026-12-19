@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::agent::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::agent::{Agent, AgentOptions};
 
 /// The host does not exist: the reading fails, nothing leaves this computer.
 const LINK: &str = "https://calendar.invalid/ical/SECRET-ICS-TOKEN-71/basic.ics";
@@ -36,13 +36,13 @@ async fn the_link_of_the_calendar_is_kept_only_under_dpapi() {
     }
     assert_eq!(view["masked"], "https://calendar.invalid/••••••••");
     assert_eq!(agent.config_for_window().calendar.map(|c| c.url), Some(String::new()), "the window knows only that there is one");
-    let backup = decka_core::backup::export(&agent).unwrap();
+    let backup = aisana_core::backup::export(&agent).unwrap();
     assert!(!String::from_utf8_lossy(&backup).contains("SECRET-ICS-TOKEN-71"));
 
     // Saving the settings form does not lose the link and cannot change it.
     let mut form = agent.config_for_window();
     form.calendar = None;
-    assert_eq!(agent.save_config(form), decka_core::SaveResult::Saved);
+    assert_eq!(agent.save_config(form), aisana_core::SaveResult::Saved);
     assert!(agent.calendar_view()["connected"].as_bool().unwrap());
 
     agent.calendar_set("").unwrap();

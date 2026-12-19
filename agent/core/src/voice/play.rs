@@ -341,19 +341,19 @@ mod tests {
         assert!(session_of("Spotify.exe", &store), "the name is a hint too");
     }
 
-    /// By hand, on a real screen: the search is open already (`DECKA_LIVE_VIDEO=<query>`, `DECKA_LIVE_SPOTIFY=<path or id>`),
+    /// By hand, on a real screen: the search is open already (`AISANA_LIVE_VIDEO=<query>`, `AISANA_LIVE_SPOTIFY=<path or id>`),
     /// the step starts its first result.
     #[cfg(windows)]
     #[test]
     #[ignore = "presses on the real screen"]
     fn live_first_result() {
-        if let Ok(query) = std::env::var("DECKA_LIVE_VIDEO") {
+        if let Ok(query) = std::env::var("AISANA_LIVE_VIDEO") {
             assert!(run_step(&Step::FirstVideo { query }), "the first video");
         }
-        if let Ok(program) = std::env::var("DECKA_LIVE_SPOTIFY_LOOK") {
+        if let Ok(program) = std::env::var("AISANA_LIVE_SPOTIFY_LOOK") {
             println!("button: {:?}", super::win::spotify_button_name(&program).expect("a button in the first row"));
         }
-        if let Ok(program) = std::env::var("DECKA_LIVE_SPOTIFY") {
+        if let Ok(program) = std::env::var("AISANA_LIVE_SPOTIFY") {
             assert!(run_step(&Step::FirstSpotify { program: program.clone() }), "the first result of Spotify");
             std::thread::sleep(std::time::Duration::from_secs(2));
             assert!(run_step(&Step::PlayIn { program, name: "Spotify".into() }), "its music session");

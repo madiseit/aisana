@@ -3,11 +3,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::agent::{Agent, AgentOptions};
-use decka_core::backup;
-use decka_core::model::{Action, ConfigFile};
-use decka_core::SaveResult;
+use aisana_core::actions::DryRunner;
+use aisana_core::agent::{Agent, AgentOptions};
+use aisana_core::backup;
+use aisana_core::model::{Action, ConfigFile};
+use aisana_core::SaveResult;
 use serde_json::{json, Value};
 
 const MAIL_PASSWORD: &str = "SECRET-MAIL-PASSWORD-44";
@@ -15,7 +15,7 @@ const OBS_PASSWORD: &str = "SECRET-OBS-PASSWORD-44";
 const HEADER: &str = "SECRET-HEADER-VALUE-44";
 
 async fn start(dir: &Path, config: &ConfigFile) -> Agent {
-    decka_core::config::save_json_atomic(&dir.join("config.json"), config).unwrap();
+    aisana_core::config::save_json_atomic(&dir.join("config.json"), config).unwrap();
     Agent::start(AgentOptions {
         bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.to_path_buf()),
@@ -29,9 +29,9 @@ async fn start(dir: &Path, config: &ConfigFile) -> Agent {
 }
 
 fn quiet() -> ConfigFile {
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
     config
 }
 
@@ -49,11 +49,11 @@ async fn rich(dir: &Path) -> Agent {
     actions.actions.insert("my-editor".into(), serde_json::from_value(json!({ "name": "My editor", "type": "launch", "program": "C:\\Tools\\editor.exe" })).unwrap());
     assert_eq!(agent.save_actions(actions), SaveResult::Saved);
     let mut layout = agent.layout();
-    let icon = decka_core::icons::icon_from_svg(dir, "<svg viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8z\"/></svg>").unwrap();
+    let icon = aisana_core::icons::icon_from_svg(dir, "<svg viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8z\"/></svg>").unwrap();
     layout.pages[0].name = "Restored page".into();
     let mut with_icon = false;
     for item in &mut layout.pages[0].items {
-        if let decka_core::model::LayoutItem::Button(button) = item {
+        if let aisana_core::model::LayoutItem::Button(button) = item {
             button.icon = Some(icon.clone());
             with_icon = true;
             break;
@@ -62,10 +62,10 @@ async fn rich(dir: &Path) -> Agent {
     assert!(with_icon);
     assert_eq!(agent.save_layout(layout), SaveResult::Saved);
     std::fs::write(dir.join("modes.json"), r#"[{"name":"Work","apps":[{"exe":"C:\\Tools\\mail.exe"}]}]"#).unwrap();
-    decka_core::voice::guides::Guides::new(dir)
+    aisana_core::voice::guides::Guides::new(dir)
         .save("print a page", "winword.exe", vec![serde_json::from_value(json!({ "role": "button", "name": "Print" })).unwrap()], "2026-11-27")
         .unwrap();
-    std::fs::write(dir.join("dictation.json"), r#"{"trigger":{"kind":"off"},"mode":"raw","dictionary":["Decka"]}"#).unwrap();
+    std::fs::write(dir.join("dictation.json"), r#"{"trigger":{"kind":"off"},"mode":"raw","dictionary":["Aisana"]}"#).unwrap();
     std::fs::write(dir.join("voice.json"), r#"{"speak":true,"mic":"Source microphone","unloadAfterMin":30}"#).unwrap();
     agent
 }
@@ -75,10 +75,10 @@ async fn a_backup_restores_everything_but_the_secrets() {
     let (a_dir, b_dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let a = rich(a_dir.path()).await;
     let file = backup::export_to(&a, &out.path().join("mine")).unwrap();
-    assert_eq!(file.extension().unwrap(), "decka");
+    assert_eq!(file.extension().unwrap(), "aisana");
 
     let secrets = a.config();
-    let entries = decka_core::zipfile::read(&std::fs::read(&file).unwrap(), backup::MAX_BYTES).unwrap();
+    let entries = aisana_core::zipfile::read(&std::fs::read(&file).unwrap(), backup::MAX_BYTES).unwrap();
     let text: String = entries.iter().map(|(_, d)| String::from_utf8_lossy(d).to_string()).collect();
     for secret in [secrets.api_token.as_str(), MAIL_PASSWORD, OBS_PASSWORD, HEADER, "dpapi:"] {
         assert!(!text.contains(secret), "the backup holds {secret}");
@@ -113,8 +113,8 @@ async fn a_backup_restores_everything_but_the_secrets() {
     assert_eq!(b.layout().pages[0].name, "Restored page");
     let Action::Http { headers, .. } = &b.actions().actions["my-hook"] else { panic!("not a webhook") };
     assert_eq!(*headers, None);
-    assert_eq!(decka_core::voice::modes::load(b_dir.path()).len(), 1);
-    assert_eq!(decka_core::voice::guides::Guides::new(b_dir.path()).list().len(), 1);
+    assert_eq!(aisana_core::voice::modes::load(b_dir.path()).len(), 1);
+    assert_eq!(aisana_core::voice::guides::Guides::new(b_dir.path()).list().len(), 1);
     let voice: Value = serde_json::from_slice(&std::fs::read(b_dir.path().join("voice.json")).unwrap()).unwrap();
     // The microphone belongs to the PC.
     assert_eq!((voice["speak"].clone(), voice["unloadAfterMin"].clone(), voice["mic"].clone()), (json!(true), json!(30), Value::Null));
@@ -140,15 +140,15 @@ async fn a_broken_or_foreign_file_changes_nothing() {
     let agent = rich(dir.path()).await;
     let good = backup::export(&agent).unwrap();
     let before = (agent.config(), agent.actions(), agent.layout());
-    let at = decka_core::assistant::Local::now();
-    let entries = decka_core::zipfile::read(&good, backup::MAX_BYTES).unwrap();
+    let at = aisana_core::assistant::Local::now();
+    let entries = aisana_core::zipfile::read(&good, backup::MAX_BYTES).unwrap();
     let with = |name: &str, content: &str| {
         let mut changed = entries.clone();
         match changed.iter_mut().find(|(n, _)| n == name) {
             Some(entry) => entry.1 = content.as_bytes().to_vec(),
             None => changed.push((name.to_string(), content.as_bytes().to_vec())),
         }
-        decka_core::zipfile::write(&changed, &at).unwrap()
+        aisana_core::zipfile::write(&changed, &at).unwrap()
     };
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("not an archive", b"hello".to_vec()),

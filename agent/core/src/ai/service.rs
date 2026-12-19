@@ -75,7 +75,7 @@ pub struct VoiceStatus {
     pub speak: bool,
     /// T43.2: seconds after an answer in which a command needs no name of the assistant; 0 = off.
     pub follow_up_sec: u32,
-    /// T43.3: a short soft signal when Decka starts to listen.
+    /// T43.3: a short soft signal when Aisana starts to listen.
     pub start_sound: bool,
     /// T33.2: the speed of speech, percent of the normal one.
     pub speech_percent: u32,
@@ -252,7 +252,7 @@ fn read_settings(file: Option<&str>) -> VoiceSettings {
     settings
 }
 
-/// DATA_MODEL "Профиль голоса": what "Teach Decka your voice" found.
+/// DATA_MODEL "Профиль голоса": what "Teach Aisana your voice" found.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceProfile {
@@ -314,7 +314,7 @@ impl VoiceSettings {
 /// M56: the most languages of speech at once.
 pub const MAX_SPEECH_LANGS: usize = 3;
 
-/// M51: the languages Decka understands by voice.
+/// M51: the languages Aisana understands by voice.
 pub const SPEECH_LANGS: [&str; 11] = ["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "kk"];
 
 pub const DEFAULT_UNLOAD_MIN: u32 = 10;
@@ -513,7 +513,7 @@ pub fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 pub fn default_root() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("ai")
+    crate::migrate::data_dir("ai")
 }
 
 // ---- Layers on the video card ------------------------------------------------------------------------------------

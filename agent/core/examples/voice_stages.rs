@@ -5,12 +5,12 @@
 //! Nothing of the PC is touched: a command is not executed (its action time is not measured here); only a question for
 //! the model is answered for real. The reply is read by the installed Piper voice, silently, up to its first sound.
 //!
-//!   cargo run --release -p decka-core --example voice_stages -- <list.json> <copy of voice.json> [passes]
+//!   cargo run --release -p aisana-core --example voice_stages -- <list.json> <copy of voice.json> [passes]
 //!
 //! list.json: [{ "lang": "ru", "kind": "simple" | "window" | "question", "wav": "...", "say": "..." }]
 //!
-//! With DECKA_STAGES_COLD=1 the model is out of the memory before every phrase and starts loading at the first sound of
-//! speech, as in the agent (T67.3a). With DECKA_STAGES_IDLE=<seconds> the servers are left alone for that long after the
+//! With AISANA_STAGES_COLD=1 the model is out of the memory before every phrase and starts loading at the first sound of
+//! speech, as in the agent (T67.3a). With AISANA_STAGES_IDLE=<seconds> the servers are left alone for that long after the
 //! last phrase, so their memory can be read from outside.
 
 use std::path::{Path, PathBuf};
@@ -18,16 +18,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use decka_core::ai::download::{parse_manifest, Downloader};
-use decka_core::ai::service::{default_root, DetectProbe, NoLayerMemory, VoiceDeps, VoiceService};
-use decka_core::voice::host::{build_context, is_command, pick_language, table_text};
-use decka_core::voice::matcher::{joined_prompt, Table};
-use decka_core::voice::mic::{Capture, Listen};
-use decka_core::voice::piper_host::{Dirs, Piper, ReplySettings};
-use decka_core::voice::pipeline::{BoxFut, Driver, Event, Ports, Source, VoiceInfo};
-use decka_core::voice::tools::{Context, RawCall, ToolCall};
-use decka_core::voice::transcript::collapse_command;
-use decka_core::voice::{ask, assist, calc, endpoint::Verdict, llm, safety};
+use aisana_core::ai::download::{parse_manifest, Downloader};
+use aisana_core::ai::service::{default_root, DetectProbe, NoLayerMemory, VoiceDeps, VoiceService};
+use aisana_core::voice::host::{build_context, is_command, pick_language, table_text};
+use aisana_core::voice::matcher::{joined_prompt, Table};
+use aisana_core::voice::mic::{Capture, Listen};
+use aisana_core::voice::piper_host::{Dirs, Piper, ReplySettings};
+use aisana_core::voice::pipeline::{BoxFut, Driver, Event, Ports, Source, VoiceInfo};
+use aisana_core::voice::tools::{Context, RawCall, ToolCall};
+use aisana_core::voice::transcript::collapse_command;
+use aisana_core::voice::{ask, assist, calc, endpoint::Verdict, llm, safety};
 use serde_json::{json, Value};
 
 /// A 16-bit WAV of any rate as 16 kHz mono samples.
@@ -233,7 +233,7 @@ impl Ports for Bench {
 
 /// From the request for a reading to its first sound, milliseconds.
 fn first_sound(piper: &Piper, voice: &str, lang: &str, text: &str) -> Option<f64> {
-    let said = decka_core::voice::spoken::for_speech(text, lang);
+    let said = aisana_core::voice::spoken::for_speech(text, lang);
     let began = Instant::now();
     let first = Mutex::new(None);
     let alive = || first.lock().unwrap().is_none();
@@ -246,16 +246,16 @@ fn first_sound(piper: &Piper, voice: &str, lang: &str, text: &str) -> Option<f64
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(worker) = decka_core::voice::stt_engine::WorkerArgs::parse(&args) {
-        std::process::exit(decka_core::voice::stt_engine::run_worker(&worker));
+    if let Some(worker) = aisana_core::voice::stt_engine::WorkerArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::stt_engine::run_worker(&worker));
     }
-    if let Some(worker) = decka_core::voice::vosk_engine::WorkerArgs::parse(&args) {
-        std::process::exit(decka_core::voice::vosk_engine::run_worker(&worker));
+    if let Some(worker) = aisana_core::voice::vosk_engine::WorkerArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::vosk_engine::run_worker(&worker));
     }
-    if let Some(worker) = decka_core::voice::piper_engine::VoiceFiles::parse(&args) {
-        std::process::exit(decka_core::voice::piper_engine::run_worker(&worker));
+    if let Some(worker) = aisana_core::voice::piper_engine::VoiceFiles::parse(&args) {
+        std::process::exit(aisana_core::voice::piper_engine::run_worker(&worker));
     }
-    std::env::set_var("DECKA_TTS_SILENT", "1");
+    std::env::set_var("AISANA_TTS_SILENT", "1");
     let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&args[0]).expect("list.json")).expect("list parses");
     let passes: usize = args.get(2).and_then(|p| p.parse().ok()).unwrap_or(3);
     let settings_path = PathBuf::from(&args[1]);
@@ -288,7 +288,7 @@ fn main() {
     let read = |name: &str| std::fs::read_to_string(config.join(name)).unwrap_or_default();
     let actions = serde_json::from_str(&read("actions.json")).expect("actions.json");
     let layout = serde_json::from_str(&read("layout.json")).expect("layout.json");
-    let apps = decka_core::installed::list_installed_apps();
+    let apps = aisana_core::installed::list_installed_apps();
     let tables: Vec<(String, Arc<Table>)> = langs.iter().map(|l| (l.clone(), Arc::new(Table::parse(table_text(l)).expect("table")))).collect();
     let contexts: Vec<(String, Context)> = langs.iter().map(|l| (l.clone(), build_context(l, &actions, &layout, &apps))).collect();
 
@@ -323,7 +323,7 @@ fn main() {
             *bench.wav.lock().unwrap() = PathBuf::from(item["wav"].as_str().unwrap());
             *bench.marks.lock().unwrap() = Marks::default();
             *bench.spoken.lock().unwrap() = lang.to_string();
-            if std::env::var_os("DECKA_STAGES_COLD").is_some() {
+            if std::env::var_os("AISANA_STAGES_COLD").is_some() {
                 runtime.block_on(async {
                     sup.stop().await;
                     sup.ensure_stt().await.expect("the recognition starts again");
@@ -370,7 +370,7 @@ fn main() {
         }
     }
     piper.unload();
-    if let Some(seconds) = std::env::var("DECKA_STAGES_IDLE").ok().and_then(|s| s.parse().ok()) {
+    if let Some(seconds) = std::env::var("AISANA_STAGES_IDLE").ok().and_then(|s| s.parse().ok()) {
         eprintln!("idle for {seconds} s");
         tokio_sleep(&runtime, seconds);
     }
@@ -378,7 +378,7 @@ fn main() {
 }
 
 fn dirs_config() -> PathBuf {
-    PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA")).join("Decka")
+    PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA")).join("Aisana")
 }
 
 fn tokio_sleep(runtime: &tokio::runtime::Runtime, seconds: u64) {

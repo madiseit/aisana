@@ -1,8 +1,8 @@
 //! The grid size is configurable (DATA_MODEL.md 3.1, 3.2): every bound check follows `grid.cols`/`grid.rows`.
 
-use decka_core::config::{default_actions, default_layout};
-use decka_core::model::LayoutFile;
-use decka_core::validate::validate_layout;
+use aisana_core::config::{default_actions, default_layout};
+use aisana_core::model::LayoutFile;
+use aisana_core::validate::validate_layout;
 use serde_json::{json, Value};
 
 fn layout(cols: u64, rows: u64, items: Value) -> Result<LayoutFile, serde_json::Error> {
@@ -74,7 +74,7 @@ fn window_theme_survives_a_round_trip_and_is_validated() {
     let mut l = layout(4, 7, json!([])).unwrap();
     assert_eq!(l.display.window_theme, None, "absent = system");
     l.display.window_theme = Some("dark".into());
-    let back: decka_core::model::LayoutFile = serde_json::from_value(serde_json::to_value(&l).unwrap()).unwrap();
+    let back: aisana_core::model::LayoutFile = serde_json::from_value(serde_json::to_value(&l).unwrap()).unwrap();
     assert_eq!(back.display.window_theme.as_deref(), Some("dark"));
     assert_eq!(serde_json::to_value(&l).unwrap()["display"]["windowTheme"], "dark");
     assert!(!validate_layout(&back, &default_actions()).iter().any(|i| i.path == "/display/windowTheme"));

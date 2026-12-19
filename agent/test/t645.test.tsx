@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import SpeechLanguages from "../src/tabs/SpeechLanguages";
 
 afterEach(() => setLanguage("en"));

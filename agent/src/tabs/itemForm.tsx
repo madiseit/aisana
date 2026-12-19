@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { sizeAllowed, t, type ActionsFile, type ButtonItem, type ButtonLook, type LayoutItem, type Page } from "@decka/shared";
+import { sizeAllowed, t, type ActionsFile, type ButtonItem, type ButtonLook, type LayoutItem, type Page } from "@aisana/shared";
 import { call, navigate } from "../ipc";
 import IconField from "./IconField";
 import Banner from "../ui/Banner";
@@ -9,7 +9,7 @@ import Disclosure from "../ui/Disclosure";
 import Field from "../ui/Field";
 import Select from "../ui/Select";
 import Switch from "../ui/Switch";
-import type { DisplaySettings } from "@decka/shared";
+import type { DisplaySettings } from "@aisana/shared";
 import KeyPreview from "./KeyPreview";
 import { describeAction } from "../editor/describeAction";
 import { normalPages, popupPages, sizeRange, tapModeLabels, tapModeOf, tapModePatch, type Grid, type TapMode } from "./layoutOps";

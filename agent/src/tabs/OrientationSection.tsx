@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { rotateLayout, t, tn, type LayoutFile, type Orientation } from "@decka/shared";
-import { EMPTY_DATA, GlassLayer, Grid, resolveTheme } from "@decka/ui";
+import { rotateLayout, t, tn, type LayoutFile, type Orientation } from "@aisana/shared";
+import { EMPTY_DATA, GlassLayer, Grid, resolveTheme } from "@aisana/ui";
 import { call } from "../ipc";
 import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";

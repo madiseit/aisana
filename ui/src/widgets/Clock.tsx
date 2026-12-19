@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ClockItem } from "@decka/shared";
+import type { ClockItem } from "@aisana/shared";
 import { formatClock, formatDate } from "./format";
 
 export default function Clock({ item }: { item: ClockItem }) {

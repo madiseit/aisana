@@ -1,4 +1,4 @@
-//! T29.3: while the microphone records (and while Decka speaks), every other sound of Windows is turned down to a fifth and
+//! T29.3: while the microphone records (and while Aisana speaks), every other sound of Windows is turned down to a fifth and
 //! comes back afterwards. The levels from before are kept until they are back, also across a crash (`duck.json`). Windows
 //! remembers the volume of a program: one that closes while it is turned down would stay so for ever, so its level is owed
 //! until the program shows up again. A session the user changed meanwhile is left as the user set it. The steps are pure over
@@ -257,7 +257,7 @@ impl Ducker {
     pub fn start(config_dir: &Path) -> Ducker {
         let file = config_dir.join("duck.json");
         let (orders, rx) = mpsc::channel();
-        let spawned = std::thread::Builder::new().name("decka-duck".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("aisana-duck".into()).spawn(move || {
             #[cfg(windows)]
             work(rx, Box::new(win::SystemMixer::new()), file, std::process::id());
             #[cfg(not(windows))]
@@ -456,13 +456,13 @@ mod tests {
         (a - b).abs() < 0.001
     }
 
-    /// By hand: the volume of every session of other programs, ten times a second for 20 s (`DECKA_WATCH_PID` narrows it).
-    /// `cargo test -p decka-core --lib watch_the_sessions -- --ignored --nocapture`
+    /// By hand: the volume of every session of other programs, ten times a second for 20 s (`AISANA_WATCH_PID` narrows it).
+    /// `cargo test -p aisana-core --lib watch_the_sessions -- --ignored --nocapture`
     #[cfg(windows)]
     #[test]
     #[ignore]
     fn watch_the_sessions() {
-        let only: Option<u32> = std::env::var("DECKA_WATCH_PID").ok().and_then(|v| v.parse().ok());
+        let only: Option<u32> = std::env::var("AISANA_WATCH_PID").ok().and_then(|v| v.parse().ok());
         let mut mixer = super::win::SystemMixer::new();
         let mut last = String::new();
         let started = std::time::Instant::now();
@@ -478,12 +478,12 @@ mod tests {
 
     #[test]
     fn others_go_down_to_a_fifth_and_come_back_and_our_own_stays() {
-        let mut m = Fake::with(&[("music", 10, 0.8), ("game", 11, 0.5), ("decka", 99, 1.0), ("silent", 12, 0.0)]);
+        let mut m = Fake::with(&[("music", 10, 0.8), ("game", 11, 0.5), ("aisana", 99, 1.0), ("silent", 12, 0.0)]);
         let mut held = Vec::new();
         take(&mut held, &mut m, 99);
         assert!(fade(&mut held, &mut Vec::new(), &mut m, |o| o * DUCK_TO, steps(DOWN), &mut at_once));
         assert!(close(m.at("music"), 0.16) && close(m.at("game"), 0.1));
-        assert_eq!((m.at("decka"), m.at("silent")), (1.0, 0.0));
+        assert_eq!((m.at("aisana"), m.at("silent")), (1.0, 0.0));
         // A second order while ducked keeps the first originals.
         take(&mut held, &mut m, 99);
         assert!(close(held.iter().find(|h| h.id == "music").unwrap().original, 0.8));
@@ -542,8 +542,8 @@ mod tests {
 
     #[test]
     fn the_voice_worker_of_this_program_is_never_turned_down() {
-        let app = "{0.0.0.00000000}.{5097}|\\Device\\HarddiskVolume5\\Users\\x\\AppData\\Local\\Aisana\\decka-agent.exe%b{00000000-0000-0000-0000-000000000000}";
-        assert!(is_own(app, "Decka-Agent.exe"));
+        let app = "{0.0.0.00000000}.{5097}|\\Device\\HarddiskVolume5\\Users\\x\\AppData\\Local\\Aisana\\aisana-agent.exe%b{00000000-0000-0000-0000-000000000000}";
+        assert!(is_own(app, "Aisana-Agent.exe"));
         assert!(!is_own(app, "agent.exe") && !is_own(app, "spotify.exe") && !is_own(app, ""));
     }
 

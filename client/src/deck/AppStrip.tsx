@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { t } from "@decka/shared";
-import { gridMetrics, Icon, PopupGrid } from "@decka/ui";
+import { t } from "@aisana/shared";
+import { gridMetrics, Icon, PopupGrid } from "@aisana/ui";
 import PhIcon from "../ui/PhIcon";
 import { setStripMode, stripModeFor, stripPage, useStripModes, type StripMode } from "./stripMode";
 import { useDeckProps } from "./useDeckProps";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { gbNumber, LANGUAGE_NAMES, sizeNumber, t, type Language, type VoiceStatus } from "@decka/shared";
+import { gbNumber, LANGUAGE_NAMES, sizeNumber, t, type Language, type VoiceStatus } from "@aisana/shared";
 
 export interface Sample {
   done: number;

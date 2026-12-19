@@ -1,8 +1,8 @@
 # Sums the private memory of a process tree (read only): the root process and every descendant by ParentProcessId.
-# Usage: powershell -File tools/mem-tree.ps1 [-RootPid <pid>] [-Name decka-agent]
+# Usage: powershell -File tools/mem-tree.ps1 [-RootPid <pid>] [-Name aisana-agent]
 param(
   [int]$RootPid = 0,
-  [string]$Name = "decka-agent"
+  [string]$Name = "aisana-agent"
 )
 
 $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name

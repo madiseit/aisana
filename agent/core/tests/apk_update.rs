@@ -6,11 +6,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::agent::ApkGetError;
-use decka_core::apk_update::{self, ApkError, DownloadGate, CHUNK, UPDATE_PUBKEY};
-use decka_core::proto::ServerMsg;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::agent::ApkGetError;
+use aisana_core::apk_update::{self, ApkError, DownloadGate, CHUNK, UPDATE_PUBKEY};
+use aisana_core::proto::ServerMsg;
+use aisana_core::{Agent, AgentOptions};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

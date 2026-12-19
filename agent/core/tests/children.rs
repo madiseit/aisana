@@ -9,9 +9,9 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use decka_core::ai::supervisor::Job;
+use aisana_core::ai::supervisor::Job;
 
-const ROLE: &str = "DECKA_TEST_PARENT";
+const ROLE: &str = "AISANA_TEST_PARENT";
 
 fn alive(pid: u32) -> bool {
     let mut system = sysinfo::System::new().expect("process list");

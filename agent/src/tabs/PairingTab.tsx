@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { locale, PHONE_MIN, phoneTooOld, t, type DeviceInfo, type PairingInfo } from "@decka/shared";
+import { locale, PHONE_MIN, phoneTooOld, t, type DeviceInfo, type PairingInfo } from "@aisana/shared";
 import { call, onStatus } from "../ipc";
 import { RELEASES_URL } from "../updates";
 import Banner from "../ui/Banner";

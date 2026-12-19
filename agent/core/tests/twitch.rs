@@ -4,10 +4,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::model::{Action, ActionsFile, SwitchConfig, TwitchConfig, TwitchOp};
-use decka_core::{Agent, AgentOptions, SaveResult};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::model::{Action, ActionsFile, SwitchConfig, TwitchConfig, TwitchOp};
+use aisana_core::{Agent, AgentOptions, SaveResult};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -187,6 +187,6 @@ async fn twitch_actions_are_checked_and_the_variables_are_reserved() {
         assert!(matches!(agent.save_actions(bad(op, message)), SaveResult::Rejected(_)), "{op:?} {message:?}");
     }
     assert_eq!(agent.save_actions(bad(TwitchOp::Announce, Some("Hi"))), SaveResult::Saved);
-    assert!(decka_core::validate::is_reserved_var("twitch.viewers"));
+    assert!(aisana_core::validate::is_reserved_var("twitch.viewers"));
     agent.shutdown().await;
 }

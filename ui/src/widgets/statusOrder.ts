@@ -1,4 +1,4 @@
-import type { NotifLevel, StatusItem, StatusState } from "@decka/shared";
+import type { NotifLevel, StatusItem, StatusState } from "@aisana/shared";
 
 /** State and level colors (DATA_MODEL.md 6). */
 export const STATE_COLOR: Record<StatusState, string> = {

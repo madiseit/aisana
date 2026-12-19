@@ -223,7 +223,7 @@ pub fn add_speaking_part(voice: Option<&mut Value>, part: Option<String>) {
     }
 }
 
-/// T34.2: while Decka reads aloud the island says how to end it: by voice and Esc, or by Esc only without the files of
+/// T34.2: while Aisana reads aloud the island says how to end it: by voice and Esc, or by Esc only without the files of
 /// the wake word.
 pub fn add_stop_hint(voice: Option<&mut Value>, by_voice: bool) {
     if let Some(o) = voice.and_then(Value::as_object_mut) {

@@ -22,7 +22,7 @@ describe("the Twitch pieces", () => {
     expect(validateActions(only({ type: "twitch", op: "announce", message: "x".repeat(501) }))).not.toEqual([]);
   });
 
-  test("twitch. variables belong to Decka", () => {
+  test("twitch. variables belong to Aisana", () => {
     expect(isReservedVar("twitch.viewers")).toBe(true);
     expect(isReservedVar("twitchy")).toBe(false);
   });

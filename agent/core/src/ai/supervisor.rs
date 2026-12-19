@@ -1314,7 +1314,7 @@ async fn warm_llama(port: u16, key: &str, limit: Duration) {
 /// One second of silence through `/inference`; failures are ignored (a real request reports its own).
 async fn warm_whisper(port: u16) {
     let wav = crate::voice::audio::encode_wav_pcm16(&vec![0i16; 16_000], 16_000);
-    let boundary = format!("decka{}", new_key());
+    let boundary = format!("aisana{}", new_key());
     let body = whisper_multipart(&boundary, &wav, "en", audio_ctx(1.0));
     let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(170)).build() else { return };
     let _ = client
@@ -1477,7 +1477,7 @@ impl Supervisor {
         if sherpa {
             return self.post(port, None, wav, limit).await;
         }
-        let boundary = format!("decka{}", new_key());
+        let boundary = format!("aisana{}", new_key());
         let body = multipart(&boundary, &wav, language, audio_ctx(samples.len() as f64 / 16_000.0), prompt, verbose || language == "auto");
         self.post(port, Some(&boundary), body, limit).await
     }
@@ -1535,7 +1535,7 @@ pub(crate) mod stand_in {
                 let (program, arguments): (&str, &[&str]) = match behaviour {
                     Behaviour::Dies => ("cmd.exe", &["/C", "exit", "1"]),
                     // Waits for a signal nobody sends, without a word.
-                    Behaviour::Silent(_) => ("waitfor.exe", &["/t", "120", "DeckaStandInNeverSignalled"]),
+                    Behaviour::Silent(_) => ("waitfor.exe", &["/t", "120", "AisanaStandInNeverSignalled"]),
                     _ => ("ping.exe", &["-n", "120", "127.0.0.1"]),
                 };
                 if let Behaviour::Ready(after) | Behaviour::Silent(after) = behaviour {
@@ -1628,8 +1628,8 @@ mod tests {
 
     #[test]
     fn the_dictionary_goes_to_whisper_as_a_prompt_only_when_there_is_one() {
-        let with = String::from_utf8_lossy(&whisper_multipart_prompted("B", b"W", "ru", 400, Some("Decka, Qwen"))).to_string();
-        assert!(with.contains("name=\"prompt\"\r\n\r\nDecka, Qwen\r\n"));
+        let with = String::from_utf8_lossy(&whisper_multipart_prompted("B", b"W", "ru", 400, Some("Aisana, Qwen"))).to_string();
+        assert!(with.contains("name=\"prompt\"\r\n\r\nAisana, Qwen\r\n"));
         let without = String::from_utf8_lossy(&whisper_multipart_prompted("B", b"W", "ru", 400, Some("  "))).to_string();
         assert!(!without.contains("prompt"));
         assert_eq!(whisper_multipart("B", b"W", "ru", 400), whisper_multipart_prompted("B", b"W", "ru", 400, None));
@@ -1915,7 +1915,7 @@ mod tests {
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
         sup.configure(Some(missing()));
         assert!(!sup.vosk_for(true, &["kk"]), "no files, no Vosk");
-        let vosk = VoskStt { exe: PathBuf::from("Z:\\nope\\decka-agent.exe"), library: "l".into(), model: "m".into(), grammar: "g".into() };
+        let vosk = VoskStt { exe: PathBuf::from("Z:\\nope\\aisana-agent.exe"), library: "l".into(), model: "m".into(), grammar: "g".into() };
         sup.configure(Some(SupervisorConfig { vosk: Some(vosk), ..missing() }));
         assert!(sup.vosk_for(true, &["kk"]) && sup.vosk_for(true, &["ru", "kk"]));
         assert!(!sup.vosk_for(true, &["ru", "en"]), "Kazakh is not spoken");

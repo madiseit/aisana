@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ClientLayout, Orientation, Page } from "@decka/shared";
+import type { ClientLayout, Orientation, Page } from "@aisana/shared";
 import { DeckEnvContext, type DeckCallbacks, type DeckData } from "./deckEnv";
 import { deckGeometry, GRID_PAD, GRID_PAD_BOTTOM, transposeItemsForGrid } from "./gridMetrics";
 import { DeckMetricsContext } from "./metricsContext";

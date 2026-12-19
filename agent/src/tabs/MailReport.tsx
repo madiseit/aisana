@@ -1,5 +1,5 @@
 // T31.2: why a mailbox does not work and what to do about it.
-import { t, type MailReason, type MailStepId, type MailTestResult, type TranslationKey } from "@decka/shared";
+import { t, type MailReason, type MailStepId, type MailTestResult, type TranslationKey } from "@aisana/shared";
 import Banner from "../ui/Banner";
 
 export const MAIL_REASONS: Record<MailReason, { title: TranslationKey; todo: TranslationKey }> = {

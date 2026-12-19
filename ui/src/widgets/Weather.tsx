@@ -1,4 +1,4 @@
-import { t, type WeatherInfo, type WeatherItem } from "@decka/shared";
+import { t, type WeatherInfo, type WeatherItem } from "@aisana/shared";
 import { formatWeekday } from "./format";
 import { useDeckEnv } from "../deckEnv";
 

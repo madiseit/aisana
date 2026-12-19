@@ -1,6 +1,6 @@
 // The M29 settings are kept by the PC: what the window saves is what a new window reads, and a refusal is not swallowed.
 import { describe, expect, it } from "vitest";
-import type { IslandSettings } from "@decka/shared";
+import type { IslandSettings } from "@aisana/shared";
 import { DEFAULT_EXTRAS, loadVoiceExtras, saveDuckMusic, saveIsland, type Call } from "../src/tabs/voiceExtras";
 
 /** The agent behind the IPC: it outlives any window. */

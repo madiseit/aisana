@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
-import type { AiInfo, FullState, NotifLevel, Notification, PatchMsg, PermRequest, SectionName, SysStats, WelcomeMsg } from "@decka/shared";
-import { t } from "@decka/shared";
-import { recordAi, recordSys, resetAiHistory, resetSysHistory } from "@decka/ui";
+import type { AiInfo, FullState, NotifLevel, Notification, PatchMsg, PermRequest, SectionName, SysStats, WelcomeMsg } from "@aisana/shared";
+import { t } from "@aisana/shared";
+import { recordAi, recordSys, resetAiHistory, resetSysHistory } from "@aisana/ui";
 import { popBack, pushBack } from "../deck/backStack";
 import { decideContextPage } from "../deck/context";
 

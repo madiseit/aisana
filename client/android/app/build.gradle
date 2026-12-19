@@ -7,8 +7,8 @@ android {
         applicationId "app.decka.client"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 9300
-        versionName "0.93.0"
+        versionCode 9301
+        versionName "0.93.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -19,8 +19,8 @@ android {
     signingConfigs {
         release {
             // Path and password come from the environment (set by tools/build-release-apk.ps1); never stored in the repo.
-            def ks = System.getenv("DECKA_KEYSTORE")
-            def pass = System.getenv("DECKA_KEYSTORE_PASS")
+            def ks = System.getenv("AISANA_KEYSTORE") ?: System.getenv("DECKA_KEYSTORE")
+            def pass = System.getenv("AISANA_KEYSTORE_PASS") ?: System.getenv("DECKA_KEYSTORE_PASS")
             if (ks && pass) {
                 storeFile file(ks)
                 storePassword pass
@@ -31,10 +31,10 @@ android {
     }
     buildTypes {
         release {
-            if (!System.getenv("DECKA_KEYSTORE") || !System.getenv("DECKA_KEYSTORE_PASS")) {
+            if (!(System.getenv("AISANA_KEYSTORE") ?: System.getenv("DECKA_KEYSTORE")) || !(System.getenv("AISANA_KEYSTORE_PASS") ?: System.getenv("DECKA_KEYSTORE_PASS"))) {
                 gradle.taskGraph.whenReady { graph ->
                     if (graph.allTasks.any { it.name == "assembleRelease" || it.name == "bundleRelease" }) {
-                        throw new GradleException("DECKA_KEYSTORE and DECKA_KEYSTORE_PASS are not set; use npm run release:apk (signing key in %USERPROFILE%\\.decka-signing)")
+                        throw new GradleException("AISANA_KEYSTORE and AISANA_KEYSTORE_PASS are not set; use npm run release:apk (signing key in %USERPROFILE%\\.decka-signing)")
                     }
                 }
             }

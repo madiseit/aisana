@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { locale, t } from "@decka/shared";
+import { locale, t } from "@aisana/shared";
 import { call } from "../ipc";
 import { releasePageOf, type useUpdates } from "../updates";
 import ActionsTab from "./ActionsTab";
@@ -17,7 +17,7 @@ import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { Group, PageHeader, Row, SectionHeader } from "../ui/SettingsGroup";
 import Switch from "../ui/Switch";
-import { RingFace } from "@decka/ui";
+import { RingFace } from "@aisana/ui";
 
 type Updates = ReturnType<typeof useUpdates>;
 
@@ -129,9 +129,6 @@ function About({ updates }: { updates: Updates }) {
                 {`v${version}`}
               </div>
             )}
-            <div className="muted" style={{ fontSize: 13 }}>
-              {t("about.formerly")}
-            </div>
             <p style={{ margin: "4px 0 0", fontSize: 13 }}>{t("about.text")}</p>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>{t("about.licence")}</p>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>{t("about.models")}</p>
@@ -149,7 +146,7 @@ function About({ updates }: { updates: Updates }) {
           </div>
         </div>
         <Row title={t("sidebar.item.settings")}>
-          <Button onClick={() => window.dispatchEvent(new CustomEvent("decka:run-setup", { detail: { step: 0 } }))}>
+          <Button onClick={() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: 0 } }))}>
             {t("about.run_setup")}
           </Button>
         </Row>

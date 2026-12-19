@@ -105,7 +105,7 @@ impl PeakMeter {
         let (level, active, stop) = (Arc::new(std::sync::atomic::AtomicU32::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let (l, a, s) = (level.clone(), active.clone(), stop.clone());
         let thread = std::thread::Builder::new()
-            .name("decka-peak-meter".to_string())
+            .name("aisana-peak-meter".to_string())
             .spawn(move || {
                 #[cfg(windows)]
                 win::peak_loop(&l, &a, &s);
@@ -157,7 +157,7 @@ impl AudioCollector {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("decka-audio-collector".to_string())
+            .name("aisana-audio-collector".to_string())
             .spawn(move || {
                 while !flag.load(Ordering::Relaxed) {
                     let state = read_state();

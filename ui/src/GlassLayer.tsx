@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { WallpaperId } from "@decka/shared";
+import type { WallpaperId } from "@aisana/shared";
 import { bitmapSize, canvasToObjectUrl, normalizeGlassWallpaper, renderFrozenWallpaper, renderWallpaper, wallpaperUrl } from "./wallpaper";
 
 /** Custom property on the root that holds the frosted picture for the keys in `reduced` (glass.css). */

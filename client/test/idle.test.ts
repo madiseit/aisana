@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DisplaySettings } from "@decka/shared";
+import type { DisplaySettings } from "@aisana/shared";
 import { computeMode, inNight } from "../src/display/idle";
 
 const display = (over: Partial<DisplaySettings> = {}): DisplaySettings => ({

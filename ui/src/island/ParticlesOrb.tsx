@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import { parseHex } from "../theme/colors";
 import type { OrbState } from "./islandTypes";
 

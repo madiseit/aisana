@@ -499,7 +499,7 @@ impl Agent {
     pub async fn start(opts: AgentOptions) -> Result<Agent, StartError> {
         let config_dir = crate::paths::config_dir(opts.config_dir.clone());
         let Loaded { mut config, actions, layout, devices, issues } = config::load_or_init(&config_dir);
-        if let Some(b) = opts.bind_override.clone().or_else(|| test_copy_bind(std::env::var_os("DECKA_CONFIG_DIR"), std::env::var_os("DECKA_BIND"))) {
+        if let Some(b) = opts.bind_override.clone().or_else(|| test_copy_bind(std::env::var_os("AISANA_CONFIG_DIR"), std::env::var_os("AISANA_BIND"))) {
             config.bind = b;
         }
         if config.bind.parse::<IpAddr>().is_err() {
@@ -614,7 +614,7 @@ impl Agent {
                     title: format!("{file} invalid"),
                     body: Some(issue.message.chars().take(MAX_BODY_CHARS).collect()),
                     level: Some(NotifLevel::Error),
-                    source: Some("decka".to_string()),
+                    source: Some("aisana".to_string()),
                 });
             }
         }
@@ -1761,7 +1761,7 @@ impl Agent {
         });
         let me = self.clone();
         let on_wrong: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-            me.push_notification(NotifyReq { title: "OBS: wrong password".to_string(), body: None, level: Some(NotifLevel::Warning), source: Some("decka".to_string()) });
+            me.push_notification(NotifyReq { title: "OBS: wrong password".to_string(), body: None, level: Some(NotifLevel::Warning), source: Some("aisana".to_string()) });
         });
         let client = crate::obs::ObsClient::start(&self.inner.runtime, u16::try_from(cfg.port).unwrap_or(4455), password, self.inner.store.clone(), on_wrong);
         *self.inner.obs_client.lock().unwrap() = Some(Arc::new(client));
@@ -2739,7 +2739,7 @@ impl Agent {
             // The rules of "Always allow" change only through the phone and the rules list, never through a saved form.
             ai.rules = before.ai.as_ref().map(|a| a.rules.clone()).unwrap_or_default();
         }
-        // The YouTube secret and sign-in are written by Decka only; a new client id is another application, so they go.
+        // The YouTube secret and sign-in are written by Aisana only; a new client id is another application, so they go.
         if let Some(yt) = config.youtube.as_mut() {
             let kept = before.youtube.as_ref().filter(|b| b.client_id == yt.client_id);
             (yt.secret, yt.tokens, yt.channel, yt.secret_set, yt.tokens_set) = (kept.and_then(|b| b.secret.clone()), kept.and_then(|b| b.tokens.clone()), kept.and_then(|b| b.channel.clone()), None, None);
@@ -3223,7 +3223,7 @@ impl Agent {
             title: format!("{file} invalid"),
             body: Some(body.chars().take(MAX_BODY_CHARS).collect()),
             level: Some(NotifLevel::Error),
-            source: Some("decka".to_string()),
+            source: Some("aisana".to_string()),
         });
     }
 
@@ -3373,7 +3373,7 @@ impl Agent {
         SaveResult::Saved
     }
 
-    /// First run (DESIGN.md 4.4): no phone is paired yet and the layout is still the one Decka created.
+    /// First run (DESIGN.md 4.4): no phone is paired yet and the layout is still the one Aisana created.
     pub fn is_first_run(&self) -> bool {
         self.list_devices().is_empty() && self.layout() == crate::config::default_layout()
     }
@@ -3609,14 +3609,14 @@ pub enum ApkGetError {
     BadOffset,
 }
 
-/// T43.F: `DECKA_BIND=127.0.0.1` keeps a test copy off the network. Read only together with `DECKA_CONFIG_DIR`, so an
-/// installed Decka never obeys it; any other value is ignored.
+/// T43.F: `AISANA_BIND=127.0.0.1` keeps a test copy off the network. Read only together with `AISANA_CONFIG_DIR`, so an
+/// installed Aisana never obeys it; any other value is ignored.
 fn test_copy_bind(config_dir: Option<std::ffi::OsString>, bind: Option<std::ffi::OsString>) -> Option<String> {
     config_dir.filter(|d| !d.is_empty())?;
     bind.filter(|b| b == "127.0.0.1").map(|_| "127.0.0.1".to_string())
 }
 
-/// `%LOCALAPPDATA%\Decka\lyrics`; a test copy keeps it inside its own folder.
+/// `%LOCALAPPDATA%\Aisana\lyrics`; a test copy keeps it inside its own folder.
 /// One check of a saved mailbox. Without a password (none yet, or one this Windows user cannot read) it ends at the sign-in.
 async fn probe_mailbox(account: &crate::model::MailAccount) -> crate::mail::Probe {
     let password = account.password.as_deref().and_then(|blob| crate::dpapi::unprotect(blob).ok());
@@ -3626,18 +3626,18 @@ async fn probe_mailbox(account: &crate::model::MailAccount) -> crate::mail::Prob
 }
 
 fn lyrics_dir(config_dir: &std::path::Path, explicit: bool) -> PathBuf {
-    if explicit || std::env::var_os("DECKA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
+    if explicit || std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("lyrics");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("lyrics")
+    crate::migrate::data_dir("lyrics")
 }
 
-/// `%LOCALAPPDATA%\Decka\updates`; a test copy (explicit or env configuration folder) keeps it inside its own folder.
+/// `%LOCALAPPDATA%\Aisana\updates`; a test copy (explicit or env configuration folder) keeps it inside its own folder.
 fn updates_dir(config_dir: &std::path::Path, explicit: bool) -> PathBuf {
-    if explicit || std::env::var_os("DECKA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
+    if explicit || std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("updates");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("updates")
+    crate::migrate::data_dir("updates")
 }
 
 fn blank_status(config_dir: &std::path::Path) -> AgentStatus {
@@ -3727,10 +3727,10 @@ mod tests {
 
     /// T43.F: the loopback of a test copy.
     #[test]
-    fn decka_bind_is_obeyed_only_by_a_test_copy() {
+    fn aisana_bind_is_obeyed_only_by_a_test_copy() {
         let v = |s: &str| Some(std::ffi::OsString::from(s));
         assert_eq!(test_copy_bind(v("C:/copy"), v("127.0.0.1")).as_deref(), Some("127.0.0.1"));
-        // The installed Decka has no configuration folder of its own.
+        // The installed Aisana has no configuration folder of its own.
         assert_eq!(test_copy_bind(None, v("127.0.0.1")), None);
         assert_eq!(test_copy_bind(v(""), v("127.0.0.1")), None);
         // Nothing but the loopback.

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { Page, StripInfo } from "@decka/shared";
+import type { Page, StripInfo } from "@aisana/shared";
 
 /** How the app strip behaves for one program (DATA_MODEL.md 10.5); kept on this phone only. */
 export type StripMode = "auto" | "tab" | "never";

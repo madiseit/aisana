@@ -1,4 +1,4 @@
-import { t, type Action, type HaService, type HttpMethod, type MediaOp, type ShotArea, type SystemOp } from "@decka/shared";
+import { t, type Action, type HaService, type HttpMethod, type MediaOp, type ShotArea, type SystemOp } from "@aisana/shared";
 import { useState } from "react";
 import Disclosure from "../ui/Disclosure";
 import Field from "../ui/Field";

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import VoiceCheckPanel from "../src/tabs/VoiceCheckPanel";
 import VoiceSection from "../src/tabs/VoiceSection";
 import { voiceErrorCopy, type VoiceErrorReason } from "../src/tabs/voiceM28Types";

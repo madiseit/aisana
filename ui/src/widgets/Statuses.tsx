@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { t, type StatusesItem } from "@decka/shared";
+import { t, type StatusesItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { hasWidgetHeader } from "./density";
 import { sortStatuses, STATE_COLOR } from "./statusOrder";

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Action, ActionsFile, Answer, ButtonItem, CatalogItem, CatalogSet, InsertOutcome, LayoutFile, LayoutItem, Page, SequenceStep, ValidationIssue } from "@decka/shared";
-import { SETS, catalogItem, getLanguage, pickText, insertItem, insertSet, previewSet, makeActionId, sizeAllowed, t, tn, validateLayout } from "@decka/shared";
+import type { Action, ActionsFile, Answer, ButtonItem, CatalogItem, CatalogSet, InsertOutcome, LayoutFile, LayoutItem, Page, SequenceStep, ValidationIssue } from "@aisana/shared";
+import { SETS, catalogItem, getLanguage, pickText, insertItem, insertSet, previewSet, makeActionId, sizeAllowed, t, tn, validateLayout } from "@aisana/shared";
 import { call, navigate } from "../ipc";
 import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";
@@ -905,7 +905,7 @@ export default function LayoutTab() {
             <div className="empty-page">
               <strong>{t("layout.empty_title")}</strong>
               <div className="row">
-                <Button onClick={() => window.dispatchEvent(new CustomEvent("decka:run-setup", { detail: { step: 2 } }))}>{t("layout.add_apps")}</Button>
+                <Button onClick={() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: 2 } }))}>{t("layout.add_apps")}</Button>
                 <Button
                   variant="primary"
                   onClick={() => {

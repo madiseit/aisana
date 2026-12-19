@@ -156,7 +156,7 @@ pub fn fresh(info: Option<WeatherInfo>, now_ms: u64) -> Option<WeatherInfo> {
 
 /// One request; any error -> its text.
 pub async fn fetch(url: &str) -> Result<String, String> {
-    let client = reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("decka-agent/{}", crate::VERSION)).build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().timeout(TIMEOUT).user_agent(format!("aisana-agent/{}", crate::VERSION)).build().map_err(|e| e.to_string())?;
     let response = client.get(url).send().await.map_err(|e| e.without_url().to_string())?;
     if !response.status().is_success() {
         return Err(format!("HTTP {}", response.status().as_u16()));

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { locale, t, type AiConfig, type AiRule, type CcStatus, type ConfigFile } from "@decka/shared";
-import { relTime } from "@decka/ui";
+import { locale, t, type AiConfig, type AiRule, type CcStatus, type ConfigFile } from "@aisana/shared";
+import { relTime } from "@aisana/ui";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import {
   clamp,
   createRingRuntime,

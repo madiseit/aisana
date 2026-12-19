@@ -1,4 +1,4 @@
-import { getLanguage, pickText, type CatalogItem, type Orientation } from "@decka/shared";
+import { getLanguage, pickText, type CatalogItem, type Orientation } from "@aisana/shared";
 import { domainOf, formatChord } from "./addButton";
 
 /** The file name of a program path: `C:\Apps\Spotify.exe` -> `Spotify.exe`. */

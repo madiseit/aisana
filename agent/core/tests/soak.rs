@@ -5,8 +5,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use decka_core::actions::DryRunner;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::{Agent, AgentOptions};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
@@ -20,10 +20,10 @@ const CODE: &str = "TESTCDE2";
 
 async fn start() -> (Agent, u16, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
-    decka_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = Agent::start(AgentOptions {
         bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),

@@ -47,16 +47,16 @@ Claude Code runs commands on events. `UserPromptSubmit` fires when you send a pr
 {
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -File C:\\tools\\decka-claude.ps1 running" } ] }
+      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -File C:\\tools\\aisana-claude.ps1 running" } ] }
     ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -File C:\\tools\\decka-claude.ps1 ok" } ] }
+      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -File C:\\tools\\aisana-claude.ps1 ok" } ] }
     ]
   }
 }
 ```
 
-`C:\tools\decka-claude.ps1`:
+`C:\tools\aisana-claude.ps1`:
 
 ```powershell
 param([string]$State)
@@ -72,7 +72,7 @@ if ($State -eq "ok") { Post "/api/notify" @{ title = "Claude finished"; level = 
 ## e) GitHub Actions
 
 ```yaml
-- name: Tell Decka
+- name: Tell Aisana
   if: always()
   run: |
     curl -s -X POST "http://<PC>:9247/api/notify" \
@@ -92,11 +92,11 @@ $json = @{ value = $true } | ConvertTo-Json
 Invoke-RestMethod -Method Put -Uri http://<PC>:9247/api/vars/build.failed -Headers $h -ContentType "application/json" -Body $json
 ```
 
-The value is a boolean, a number or a string of up to 200 characters; the button picks the state whose key equals `String(value)`. Remove a variable with `DELETE /api/vars/build.failed`. The names starting with `audio.`, `mic.`, `media.` and `obs.` are set by Decka itself (volume, microphone, player, OBS): you can bind a button to them, but writing them gives `400 reserved variable`.
+The value is a boolean, a number or a string of up to 200 characters; the button picks the state whose key equals `String(value)`. Remove a variable with `DELETE /api/vars/build.failed`. The names starting with `audio.`, `mic.`, `media.` and `obs.` are set by Aisana itself (volume, microphone, player, OBS): you can bind a button to them, but writing them gives `400 reserved variable`.
 
-## g) Reaching Decka under your own name (VPN, domain)
+## g) Reaching Aisana under your own name (VPN, domain)
 
-Since 0.51.1 the agent answers only requests whose address is an IP address, `localhost`, the name of this PC or `<name>.local`; anything else gets `403` (protection from DNS rebinding). To use another name, for example a Tailscale MagicDNS name, add it to `config.json` and restart Decka:
+Since 0.51.1 the agent answers only requests whose address is an IP address, `localhost`, the name of this PC or `<name>.local`; anything else gets `403` (protection from DNS rebinding). To use another name, for example a Tailscale MagicDNS name, add it to `config.json` and restart Aisana:
 
 ```json
 "server": { "allowedHosts": ["my-pc.tail1234.ts.net"] }
@@ -109,16 +109,18 @@ Names only, without `http://` and without a port; up to 20.
 A copy with a settings folder of its own, listening on this PC only, so Windows asks nothing of the firewall:
 
 ```powershell
-$env:DECKA_CONFIG_DIR = "$env:TEMP\decka-copy"; $env:DECKA_BIND = "127.0.0.1"
+$env:AISANA_CONFIG_DIR = "$env:TEMP\aisana-copy"; $env:AISANA_BIND = "127.0.0.1"
 ```
 
-`DECKA_BIND` accepts `127.0.0.1` only and does nothing without `DECKA_CONFIG_DIR`, so the installed Decka never reads it. Stop a copy by its process id, never by name.
+`AISANA_BIND` accepts `127.0.0.1` only and does nothing without `AISANA_CONFIG_DIR`, so the installed Aisana never reads it. Stop a copy by its process id, never by name.
 
 ## i) Опись названия (T48.2, для разработчиков; решений здесь нет)
 
 Полный список строк: `node tools/rebrand/inventory.mjs > tools/rebrand/INVENTORY.md` (только чтение, продукт не меняет; 2026-12-04: 1154 файла в git, из них с именем 534). Ищет `Decka` с любыми хвостами (`DeckaTurn`, `decka_core`), русские формы (`Декка`, `Декку`, `Декканы`…) и написания слова вызова (`dekka`, `дека`, `дэка`). Числа — строки на 2026-12-04, без `docs/archive`.
 
 ### Не меняется никогда
+
+> Устарело 2026-12-19: владелец решил убрать Decka и из кода, и с диска. Актуальный список — TASKS.md, T70.0. Ниже — история описи T48.2.
 
 Смена любого пункта ломает обновления, настройки или сопряжение у тех, у кого Decka уже стоит.
 

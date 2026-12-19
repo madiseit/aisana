@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LANGUAGES, LANGUAGE_NAMES, t, type DictationSettings, type DictationTrigger, type TranslateHotkey } from "@decka/shared";
+import { LANGUAGES, LANGUAGE_NAMES, t, type DictationSettings, type DictationTrigger, type TranslateHotkey } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import ChordField from "../editor/ChordField";

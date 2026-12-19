@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { emptyDraft } from "../src/tabs/actionForm";
-import type { InstalledApp } from "@decka/shared";
+import type { InstalledApp } from "@aisana/shared";
 import { applyInstalledApp, applyPickedProgram, filterApps } from "../src/tabs/programPick";
 
 const app = (name: string, over: Partial<InstalledApp> = {}): InstalledApp => ({ name, program: `C:\\Apps\\${name}.exe`, args: [], ...over });

@@ -1,4 +1,4 @@
-import type { DisplaySettings, FocusInfo, Page } from "@decka/shared";
+import type { DisplaySettings, FocusInfo, Page } from "@aisana/shared";
 
 /** A touch this recent keeps the page where it is (the user is working with the phone). */
 export const TOUCH_QUIET_MS = 5000;

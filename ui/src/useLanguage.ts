@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { getLanguage, isRtl, resolveLanguage, setLanguage, subscribeLanguage, type Language, type LanguageSetting } from "@decka/shared";
+import { getLanguage, isRtl, resolveLanguage, setLanguage, subscribeLanguage, type Language, type LanguageSetting } from "@aisana/shared";
 
 /** The current interface language; the component re-renders when it changes (the root of an app uses this). */
 export function useLanguage(): Language {

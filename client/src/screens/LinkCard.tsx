@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import { connectAgain, retryConnection, switchPc } from "../app/controller";
 import { cardButtons, linkView, type LinkView } from "../net/linkState";
 import { usePcs } from "../net/pcs";

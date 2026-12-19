@@ -1,5 +1,5 @@
 import { ScreenOrientation } from "@capacitor/screen-orientation";
-import type { Orientation } from "@decka/shared";
+import type { Orientation } from "@aisana/shared";
 import { isNative } from "./native";
 import { registerPlugin } from "@capacitor/core";
 import { loadTurn, saveTurn, turnRoute, type Turn } from "./turn";

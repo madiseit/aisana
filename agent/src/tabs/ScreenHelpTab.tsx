@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { sizeNumber, t, type VisionPack } from "@decka/shared";
+import { sizeNumber, t, type VisionPack } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";

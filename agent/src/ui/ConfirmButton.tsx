@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import Button from "./Button";
 
 /** A destructive button that asks first: the first click shows `question` with Yes / Cancel in its place (DATA_MODEL.md 13.7). */

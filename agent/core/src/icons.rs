@@ -809,12 +809,12 @@ mod tests {
         assert!(validate_svg(r##"<svg viewBox="0 0 1 1"><path d="M0" opacity="0.2" stroke-linejoin="round"/></svg>"##).is_ok());
     }
 
-    /// Not a test: `DECKA_MAKE_ICONS=<config dir> DECKA_PHOSPHOR=<assets dir> cargo test make_design_icons -- --ignored --nocapture`
+    /// Not a test: `AISANA_MAKE_ICONS=<config dir> AISANA_PHOSPHOR=<assets dir> cargo test make_design_icons -- --ignored --nocapture`
     /// stores a few Phosphor icons through the real path and prints `name img:<hash>` (for design snapshots).
     #[test]
     #[ignore]
     fn make_design_icons() {
-        let (Ok(dir), Ok(assets)) = (std::env::var("DECKA_MAKE_ICONS"), std::env::var("DECKA_PHOSPHOR")) else { return };
+        let (Ok(dir), Ok(assets)) = (std::env::var("AISANA_MAKE_ICONS"), std::env::var("AISANA_PHOSPHOR")) else { return };
         for (name, weight) in [("house", "bold"), ("music-notes", "fill"), ("rocket-launch", "duotone"), ("gear", "regular"), ("lightning", "fill"), ("microphone", "light"), ("camera", "bold"), ("heart", "duotone")] {
             let file = if weight == "regular" { format!("{name}.svg") } else { format!("{name}-{weight}.svg") };
             let svg = std::fs::read_to_string(std::path::Path::new(&assets).join(weight).join(file)).expect("phosphor svg");
@@ -822,13 +822,13 @@ mod tests {
         }
     }
 
-    /// stores the icons of the programs in `DECKA_PROGRAMS` (`;`-separated paths) through the real path and prints `path img:<hash>`
+    /// stores the icons of the programs in `AISANA_PROGRAMS` (`;`-separated paths) through the real path and prints `path img:<hash>`
     /// (for design snapshots of the `full` face).
     #[cfg(windows)]
     #[test]
     #[ignore]
     fn make_program_icons() {
-        let (Ok(dir), Ok(list)) = (std::env::var("DECKA_MAKE_ICONS"), std::env::var("DECKA_PROGRAMS")) else { return };
+        let (Ok(dir), Ok(list)) = (std::env::var("AISANA_MAKE_ICONS"), std::env::var("AISANA_PROGRAMS")) else { return };
         for program in list.split(';').filter(|p| !p.is_empty()) {
             match icon_from_program(std::path::Path::new(&dir), program) {
                 Ok(icon) => println!("{program} {icon}"),

@@ -1,4 +1,4 @@
-// Rasterizes docs/assets/decka-logo.svg and decka-glyph.svg into every PNG the project needs (DESIGN.md 7).
+// Rasterizes docs/assets/aisana-logo.svg and aisana-glyph.svg into every PNG the project needs (DESIGN.md 7).
 // Uses the installed Chrome in headless mode (no npm dependencies). Idempotent: the same input gives the same files.
 //   node tools/render-logo.mjs          render into tools/logo-out/ and copy into the project
 //   node tools/render-logo.mjs --no-copy   render only
@@ -10,8 +10,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "tools", "logo-out");
-const logo = pathToFileURL(join(root, "docs", "assets", "decka-logo.svg")).href;
-const glyph = pathToFileURL(join(root, "docs", "assets", "decka-glyph.svg")).href;
+const logo = pathToFileURL(join(root, "docs", "assets", "aisana-logo.svg")).href;
+const glyph = pathToFileURL(join(root, "docs", "assets", "aisana-glyph.svg")).href;
 
 const CHROME = [
   process.env.CHROME_PATH,
@@ -23,7 +23,7 @@ const CHROME = [
 if (!CHROME) throw new Error("Chrome or Edge not found: set CHROME_PATH");
 
 mkdirSync(out, { recursive: true });
-const work = mkdtempSync(join(tmpdir(), "decka-logo-"));
+const work = mkdtempSync(join(tmpdir(), "aisana-logo-"));
 
 /**
  * One PNG of `size` x `size` px with a transparent (or `bg`) background. `layers` are SVGs centered in it, `scale` is their share of the size.

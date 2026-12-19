@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToString } from "react-dom/server";
-import { setLanguage, t } from "@decka/shared";
+import { setLanguage, t } from "@aisana/shared";
 import {
   DictationOrb,
   Island,
@@ -101,7 +101,7 @@ describe("T48.5 RingFace component and island/tray integration", () => {
     });
   });
 
-  it("renders Decka captions in phone, 44 px mini, and TrayMiniPanel without Palira", () => {
+  it("renders Aisana captions in phone, 44 px mini, and TrayMiniPanel without Palira", () => {
     setLanguage("ru");
     const phoneHtml = renderToString(<RingFace state="work" variant="phone" progress={0.42} caption="Скачиваю голос…" />);
     expect(phoneHtml).toContain('data-ring-state="work"');

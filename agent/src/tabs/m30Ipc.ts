@@ -1,6 +1,6 @@
 // The calls of the Notes page and of the Home Assistant section (T30.1, T30.8). The caller is given in, so that the tests
 // see what is sent. Nothing here swallows an error: the page shows it.
-import type { HaStatus, NoteEntry } from "@decka/shared";
+import type { HaStatus, NoteEntry } from "@aisana/shared";
 import type { call } from "../ipc";
 
 type Call = typeof call;

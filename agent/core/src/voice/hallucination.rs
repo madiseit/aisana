@@ -90,12 +90,12 @@ mod tests {
         }
     }
 
-    /// How many requests of a journal the filter drops: `DECKA_JOURNAL=<phrases.jsonl> cargo test -p decka-core --lib
+    /// How many requests of a journal the filter drops: `AISANA_JOURNAL=<phrases.jsonl> cargo test -p aisana-core --lib
     /// the_filter_on_a_journal -- --ignored --nocapture`. It prints only what is dropped.
     #[test]
     #[ignore]
     fn the_filter_on_a_journal() {
-        let text = std::fs::read_to_string(std::env::var("DECKA_JOURNAL").expect("DECKA_JOURNAL")).unwrap();
+        let text = std::fs::read_to_string(std::env::var("AISANA_JOURNAL").expect("AISANA_JOURNAL")).unwrap();
         let heard: Vec<String> = text.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter_map(|v| v["heard"].as_str().map(str::to_string)).collect();
         let dropped: Vec<&String> = heard.iter().filter(|h| is_invented(h)).collect();
         println!("dropped {} of {} requests", dropped.len(), heard.len());

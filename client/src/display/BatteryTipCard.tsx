@@ -1,4 +1,4 @@
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import ServiceCard from "../ui/ServiceCard";
 
 const BATTERY_TIP_KEY = "decka.battery_tip_seen.v1";

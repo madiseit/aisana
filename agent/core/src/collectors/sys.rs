@@ -64,7 +64,7 @@ impl SysCollector {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("decka-sys-collector".to_string())
+            .name("aisana-sys-collector".to_string())
             .spawn(move || run(store, Duration::from_secs(interval_sec.max(1)), flag))
             .expect("spawn sys collector thread");
         SysCollector { stop, thread: Some(thread) }

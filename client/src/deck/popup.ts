@@ -1,4 +1,4 @@
-import type { Page } from "@decka/shared";
+import type { Page } from "@aisana/shared";
 
 export interface Rect {
   x: number;

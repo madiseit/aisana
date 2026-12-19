@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { validateActions, validateLayout } from "@decka/shared";
-import type { ActionsFile, InstalledApp, LayoutFile } from "@decka/shared";
+import { validateActions, validateLayout } from "@aisana/shared";
+import type { ActionsFile, InstalledApp, LayoutFile } from "@aisana/shared";
 import { DEFAULT_PRESETS, planWizard } from "../src/editor/wizardPlan";
 
 const layout = (cols = 4, rows = 2): LayoutFile => ({

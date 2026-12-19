@@ -1,5 +1,5 @@
 //! The low-level keyboard hook for the double Ctrl of dictation and the release of a held chord (T54.6, DATA_MODEL.md 13.1). The hook only looks: every key goes on
-//! to the program that has the focus. Keys that Decka sends itself (`Ctrl+C` of a selection, typed text) are marked as
+//! to the program that has the focus. Keys that Aisana sends itself (`Ctrl+C` of a selection, typed text) are marked as
 //! injected and are not counted. Which presses make a double Ctrl is `dictation::DoubleCtrl`.
 
 #[cfg(windows)]
@@ -123,7 +123,7 @@ mod win {
         pub fn start(double: bool, double_shift: bool, holds: Vec<(Held, HoldWatch)>, on: Arc<dyn Fn(Ctrl) + Send + Sync>) -> Result<CtrlHook, String> {
             let (id_tx, id_rx) = mpsc::channel();
             let join = std::thread::Builder::new()
-                .name("decka-ctrl-hook".into())
+                .name("aisana-ctrl-hook".into())
                 .spawn(move || {
                     let mut msg = MSG::default();
                     // SAFETY: touching the queue creates it, so that the quit message is not lost.

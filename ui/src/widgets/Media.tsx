@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { t, type MediaInfo, type MediaItem } from "@decka/shared";
+import { t, type MediaInfo, type MediaItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import Icon from "../Icon";
 import Key from "../Key";
 import { useDeckMetrics } from "../metricsContext";
 import { coverGradient, sampleImageColor } from "./coverColor";
 import { effectiveMediaPositionMs, formatOffsetSeconds, selectActiveLyricIndex } from "./lyricsLogic";
-import type { LyricsInfo } from "@decka/shared";
+import type { LyricsInfo } from "@aisana/shared";
 import { mediaKeySet } from "./mediaKeys";
 import { currentPosition, formatTime } from "./mediaPos";
 import WidgetEmpty from "./WidgetEmpty";

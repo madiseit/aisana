@@ -1,4 +1,4 @@
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import type { GuideStepEvent } from "./m27Types";
 import "./m27.css";
 

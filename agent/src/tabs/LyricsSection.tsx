@@ -1,5 +1,5 @@
-import type { LyricsPcOverlay } from "@decka/shared";
-import { t } from "@decka/shared";
+import type { LyricsPcOverlay } from "@aisana/shared";
+import { t } from "@aisana/shared";
 import { Group, PageHeader, Row } from "../ui/SettingsGroup";
 import Segmented from "../ui/Segmented";
 import Switch from "../ui/Switch";

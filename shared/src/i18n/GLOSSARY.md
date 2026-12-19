@@ -5,7 +5,7 @@ in every string that uses it. English (`en.ts`) is the source. `{name}` placehol
 
 Tone: `ru` — «вы»; `kk` — «сіз»; `es` — «tú» (imperative); `fr` — «vous»; `pt` — «você» (Brazil); `de` — infinitive or noun forms, no direct
 address where it can be avoided; `ja` — です・ます; `zh` — simplified, no pronouns; `hi` — «आप»; `ar` — Modern Standard Arabic.
-Names of products and technologies stay as they are: Decka, Windows, USB, Wi-Fi, QR, OBS, Twitch, YouTube, Claude, Codex, Spotify, Discord.
+Names of products and technologies stay as they are: Aisana, Windows, USB, Wi-Fi, QR, OBS, Twitch, YouTube, Claude, Codex, Spotify, Discord.
 
 | en | zh | hi | es | ar | fr | pt | ru | de | ja | kk |
 |---|---|---|---|---|---|---|---|---|---|---|

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use decka_core::actions::DryRunner;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::{Agent, AgentOptions};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
@@ -24,10 +24,10 @@ struct Env {
 async fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     // The OS collectors would publish `focus` / `media` at times of their own and move `rev` under the tests.
-    let mut config = decka_core::config::default_config();
-    config.collectors.focus = Some(decka_core::model::SwitchConfig { enabled: false });
-    config.collectors.media = Some(decka_core::model::SwitchConfig { enabled: false });
-    decka_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    let mut config = aisana_core::config::default_config();
+    config.collectors.focus = Some(aisana_core::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(aisana_core::model::SwitchConfig { enabled: false });
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = Agent::start(AgentOptions { bind_override: Some("127.0.0.1".to_string()),
         config_dir: Some(dir.path().to_path_buf()),
         client_dist: None,
@@ -371,7 +371,7 @@ async fn garbage_after_auth_gives_bad_message_and_socket_survives() {
 async fn notif_dismiss_removes_the_notification() {
     let e = env().await;
     let (mut ws, _) = pair(&e).await;
-    let id = e.agent.push_notification(decka_core::proto::NotifyReq { title: "hi".into(), body: None, level: None, source: None });
+    let id = e.agent.push_notification(aisana_core::proto::NotifyReq { title: "hi".into(), body: None, level: None, source: None });
     assert_eq!(recv(&mut ws).await["section"], "notifications");
     send(&mut ws, json!({ "t": "notif_dismiss", "notifId": id })).await;
     let patch = recv(&mut ws).await;

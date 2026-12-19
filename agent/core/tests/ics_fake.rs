@@ -1,7 +1,7 @@
 //! T53.2: the calendar widget against a fake ICS server on 127.0.0.1 (no network, no real account): the file is read,
 //! its events come out for the phone, and the errors never carry the secret link.
 
-use decka_core::calendar::{fetch, parse, Fixed, MAX_BYTES};
+use aisana_core::calendar::{fetch, parse, Fixed, MAX_BYTES};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 

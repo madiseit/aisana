@@ -1,4 +1,4 @@
-import { t, type Action } from "@decka/shared";
+import { t, type Action } from "@aisana/shared";
 import { domainOf, formatChord } from "./addButton";
 
 const MEDIA_KEYS = {

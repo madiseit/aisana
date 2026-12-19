@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { FullState } from "@decka/shared";
+import type { FullState } from "@aisana/shared";
 import Screensaver from "../src/display/Screensaver";
 import { isNightActive } from "../src/display/idle";
 import DeckScreen from "../src/screens/DeckScreen";

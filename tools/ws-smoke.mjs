@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Smoke-test client for the Decka WebSocket API (protocol v2, PROTOCOL.md 10). Node >= 22 (global WebSocket);
+// Smoke-test client for the Aisana WebSocket API (protocol v2, PROTOCOL.md 10). Node >= 22 (global WebSocket);
 // the crypto comes from @noble/ciphers and @noble/hashes, the same libraries as the phone client.
 //   node tools/ws-smoke.mjs pair  <host:port> <code>
 //   node tools/ws-smoke.mjs state <host:port> <token>

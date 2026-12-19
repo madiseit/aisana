@@ -109,12 +109,12 @@ pub fn outcome_of(failed: bool, key: Option<&str>) -> Outcome {
     }
 }
 
-/// `%LOCALAPPDATA%\Decka\voice`; a test copy (`DECKA_CONFIG_DIR`) keeps it inside its own folder.
+/// `%LOCALAPPDATA%\Aisana\voice`; a test copy (`AISANA_CONFIG_DIR`) keeps it inside its own folder.
 pub fn dir(config_dir: &Path) -> PathBuf {
-    if std::env::var_os("DECKA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
+    if std::env::var_os("AISANA_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return config_dir.join("voice");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Decka").join("voice")
+    crate::migrate::data_dir("voice")
 }
 
 /// The name of a sound file: the time of the phrase without the characters Windows does not allow.

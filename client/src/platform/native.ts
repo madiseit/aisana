@@ -1,6 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { KeepAwake } from "@capacitor-community/keep-awake";
-import type { ClientInfo } from "@decka/shared";
+import type { ClientInfo } from "@aisana/shared";
 
 /** True inside the Capacitor app. */
 export function isNative(): boolean {

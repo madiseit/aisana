@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use decka_core::actions::DryRunner;
-use decka_core::config::{default_actions, default_config, save_json_atomic};
-use decka_core::model::{Action, ObsConfig, ObsOp, SwitchConfig};
-use decka_core::obs::auth_string;
-use decka_core::proto::ErrorCode;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::config::{default_actions, default_config, save_json_atomic};
+use aisana_core::model::{Action, ObsConfig, ObsOp, SwitchConfig};
+use aisana_core::obs::auth_string;
+use aisana_core::proto::ErrorCode;
+use aisana_core::{Agent, AgentOptions};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;

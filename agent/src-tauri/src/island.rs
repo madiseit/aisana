@@ -1,5 +1,5 @@
 //! The window of the island (T26.4): one transparent, always-on-top window at the top centre of the main monitor, in place of
-//! the pill of the voice and the strip of the lyrics. What it shows is decided by `decka_core::island` (tested there); this file
+//! the pill of the voice and the strip of the lyrics. What it shows is decided by `aisana_core::island` (tested there); this file
 //! samples the sources (the voice host, the sections of the agent), polls the cursor, lets clicks through everywhere except on
 //! the visible panel, and sends the event `island_state` to the page.
 //!
@@ -9,13 +9,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use decka_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Machine, Mode, Reopen, Settings, VoiceInput};
-use decka_core::lyrics_overlay::{foreground_is_fullscreen, island_lyrics, ms_until_first_line, previous_line, song_stays, synced_lines, two_lines, visible, Inputs as LyricsInputs, Words};
-use decka_core::model::MediaInfo;
-use decka_core::overlay;
-use decka_core::voice::host::Host;
-use decka_core::voice::orb;
-use decka_core::Agent;
+use aisana_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Machine, Mode, Reopen, Settings, VoiceInput};
+use aisana_core::lyrics_overlay::{foreground_is_fullscreen, island_lyrics, ms_until_first_line, previous_line, song_stays, synced_lines, two_lines, visible, Inputs as LyricsInputs, Words};
+use aisana_core::model::MediaInfo;
+use aisana_core::overlay;
+use aisana_core::voice::host::Host;
+use aisana_core::voice::orb;
+use aisana_core::Agent;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
@@ -175,7 +175,7 @@ impl Shared {
 /// The sections of the agent the lyrics part reads, sampled four times a second.
 struct Sample {
     visible: bool,
-    mode: decka_core::lyrics_overlay::PcOverlay,
+    mode: aisana_core::lyrics_overlay::PcOverlay,
     fullscreen: bool,
     lyrics: Option<Value>,
     /// A song plays (or did a moment ago) and the island may say so.
@@ -193,7 +193,7 @@ struct Sample {
 
 impl Default for Sample {
     fn default() -> Sample {
-        Sample { visible: false, mode: decka_core::lyrics_overlay::PcOverlay::Auto, fullscreen: false, lyrics: None, music: false, settings: Settings::default(), playing: false, muted: false, track_info: None, next_line: None }
+        Sample { visible: false, mode: aisana_core::lyrics_overlay::PcOverlay::Auto, fullscreen: false, lyrics: None, music: false, settings: Settings::default(), playing: false, muted: false, track_info: None, next_line: None }
     }
 }
 
@@ -227,7 +227,7 @@ fn sample(agent: &Agent, paused_since: &mut Option<Instant>) -> Sample {
         *paused_since = Some(Instant::now());
     }
     let lines = media.as_ref().and_then(|m| lines_now(m, &lyrics, now_ms()));
-    let wanted = mode != decka_core::lyrics_overlay::PcOverlay::Off && agent.lyrics_enabled() && lines.is_some();
+    let wanted = mode != aisana_core::lyrics_overlay::PcOverlay::Off && agent.lyrics_enabled() && lines.is_some();
     let paused_ms = paused_since.map_or(0, |t| t.elapsed().as_millis() as u64);
     // T35.8: `off` hides the words, the player stays.
     let music = media.as_ref().is_some_and(|m| !m.title.is_empty() && song_stays(mode, m.playing, paused_ms, PAUSE_LINGER_MS));
@@ -242,19 +242,19 @@ fn sample(agent: &Agent, paused_since: &mut Option<Instant>) -> Sample {
     };
     let shown = wanted && visible(&inputs);
     // A song without lines still reports its lyrics state: three dots while the search runs, then just the track (T26.F.13).
-    let status = decka_core::island::lyrics_status(lines.is_some(), agent.lyrics_enabled() && agent.lyrics_loading());
+    let status = aisana_core::island::lyrics_status(lines.is_some(), agent.lyrics_enabled() && agent.lyrics_loading());
     let words = lines.as_ref().map(|l| Words { prev: l.prev.clone(), current: l.current.clone(), next: l.next.clone(), first_in_ms: l.first_in_ms });
     let current = (media.is_some() || words.is_some()).then(|| island_lyrics(mode, playing, status, words.as_ref()));
     let muted = store.get("vars").get("audio.muted").and_then(Value::as_bool).unwrap_or(false);
-    let song = media.as_ref().filter(|m| !m.title.is_empty()).map(|m| track_info(m, decka_core::collectors::media::can_seek()));
+    let song = media.as_ref().filter(|m| !m.title.is_empty()).map(|m| track_info(m, aisana_core::collectors::media::can_seek()));
     let next_line = lines.and_then(|l| l.next_change_ms).map(|ms| Instant::now() + Duration::from_millis(ms));
     Sample { visible: shown, mode, fullscreen, lyrics: current, music, settings: agent.island_settings(), playing, muted, track_info: song, next_line }
 }
 
 fn create(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     let mut url = String::from("index.html?island=1");
-    // For snapshots only: `DECKA_ISLAND_THEME=light|dark` overrides the colour scheme of the system.
-    if let Ok(theme) = std::env::var("DECKA_ISLAND_THEME") {
+    // For snapshots only: `AISANA_ISLAND_THEME=light|dark` overrides the colour scheme of the system.
+    if let Ok(theme) = std::env::var("AISANA_ISLAND_THEME") {
         if theme == "light" || theme == "dark" {
             url.push_str(&format!("&theme={theme}"));
         }
@@ -332,7 +332,7 @@ fn watch_browser(app: &AppHandle, window: &tauri::WebviewWindow) {
     let _ = (app, window);
 }
 
-/// T29.1: an overlay window is shown, hidden and made click-through by `decka_core::overlay` on its own thread; the calls of
+/// T29.1: an overlay window is shown, hidden and made click-through by `aisana_core::overlay` on its own thread; the calls of
 /// the window library for these (`show`, `set_ignore_cursor_events`) would activate it and take the focus from the user.
 pub fn on_hwnd(window: &tauri::WebviewWindow, f: impl FnOnce(isize) + Send + 'static) {
     let target = window.clone();
@@ -459,14 +459,14 @@ fn cursor_on_panel(app: &AppHandle, window: &tauri::WebviewWindow, rect: Option<
     };
     cursor.x >= left && cursor.x < left + width && cursor.y >= top && cursor.y < top + height
 }
-/// For measurements of a test copy only (`DECKA_CONFIG_DIR` and `DECKA_FAKE_MUSIC=tab|compact|expanded`): a song that
+/// For measurements of a test copy only (`AISANA_CONFIG_DIR` and `AISANA_FAKE_MUSIC=tab|compact|expanded`): a song that
 /// "plays" with a line every three seconds, so that the load of every state of the island can be measured without sound.
 struct Fake(Mode);
 
 impl Fake {
     fn from_env() -> Option<Fake> {
-        std::env::var_os("DECKA_CONFIG_DIR")?;
-        match std::env::var("DECKA_FAKE_MUSIC").ok()?.as_str() {
+        std::env::var_os("AISANA_CONFIG_DIR")?;
+        match std::env::var("AISANA_FAKE_MUSIC").ok()?.as_str() {
             "tab" => Some(Fake(Mode::Tab)),
             "compact" => Some(Fake(Mode::Compact)),
             "expanded" => Some(Fake(Mode::Expanded)),
@@ -527,7 +527,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
     tauri::async_runtime::spawn(async move {
         let mut machine = Machine::default();
         let mut reopen = Reopen::default();
-        let meter = decka_core::audio::PeakMeter::start();
+        let meter = aisana_core::audio::PeakMeter::start();
         let (mut shown, mut ignoring, mut paused_since) = (false, true, None);
         let (mut last_event, mut fresh_until): (Option<Value>, Option<Instant>) = (None, None);
         let (mut tick, mut sampled) = (0u64, Sample::default());
@@ -564,7 +564,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                     let music = match (&fake, live_music) {
                         (_, false) => 0.0,
                         (Some(_), true) => f64::from(Fake::level(started.elapsed())),
-                        (None, true) => f64::from(decka_core::audio::music_level(meter.level())),
+                        (None, true) => f64::from(aisana_core::audio::music_level(meter.level())),
                     };
                     let voice = loop_shared.voice.lock().unwrap().as_ref().and_then(|p| p.get("level").and_then(Value::as_f64)).unwrap_or(0.0);
                     let now = (stepped(music, live_mode), stepped(voice, Mode::Compact));
@@ -601,14 +601,14 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             let asked = loop_shared.answer_asked.swap(false, std::sync::atomic::Ordering::Relaxed);
             let (voice, shown_voice, opened) = reopen.step(voice, voice_json, asked);
             voice_json = shown_voice;
-            let speaking = decka_core::voice::speak::is_speaking();
+            let speaking = aisana_core::voice::speak::is_speaking();
             // It is held from the click, and from the end of the reading.
             if asked || (opened && speaking) {
                 machine.restart_answer();
             }
             if speaking {
                 if !opened {
-                    add_speaking_part(voice_json.as_mut(), decka_core::voice::caption::current());
+                    add_speaking_part(voice_json.as_mut(), aisana_core::voice::caption::current());
                 }
                 add_stop_hint(voice_json.as_mut(), host.as_ref().is_some_and(|h| h.wake().hears_stop()));
             }

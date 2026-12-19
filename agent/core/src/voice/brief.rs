@@ -127,7 +127,7 @@ advise or add anything else. Skip the parts that are not in the JSON. No lists, 
 
 pub fn request_body(facts: &Value, lang: &str) -> Value {
     json!({
-        "model": "decka",
+        "model": "aisana",
         "messages": [
             { "role": "system", "content": system_prompt(lang) },
             { "role": "user", "content": facts.to_string() },

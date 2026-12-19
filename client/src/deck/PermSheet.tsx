@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { t, type PermRequest } from "@decka/shared";
+import { t, type PermRequest } from "@aisana/shared";
 import { answerPerm } from "../app/controller";
 import { hapticEvent } from "../platform/haptics";
 import { openPerms, useAppState } from "../store/store";

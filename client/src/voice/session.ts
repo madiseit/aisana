@@ -3,7 +3,7 @@
  * The phone sends sound and answers only; what to do with them is decided on the PC (ARCHITECTURE.md S24).
  * Everything the session touches (the channel, the microphone, the clock, the ids) is injected, so it runs in tests.
  */
-import type { VoiceCancelMsg, VoiceChunkMsg, VoiceConfirmMsg, VoiceEndMsg, VoiceStartMsg } from "@decka/shared";
+import type { VoiceCancelMsg, VoiceChunkMsg, VoiceConfirmMsg, VoiceEndMsg, VoiceStartMsg } from "@aisana/shared";
 import { LEVEL_MS } from "./capture";
 import { CHUNK_MS, chunkRms, Endpointer, LevelSmoother } from "./endpoint";
 

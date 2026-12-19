@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { sizeNumber, t } from "@decka/shared";
+import { sizeNumber, t } from "@aisana/shared";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Modal from "../ui/Modal";

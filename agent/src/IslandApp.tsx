@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState } from "@decka/shared";
-import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@decka/ui";
+import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState } from "@aisana/shared";
+import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@aisana/ui";
 import { applyAccent } from "./accent";
 import { call, listen, onFace, onShowState } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import { setLanguage, type VoiceStatus } from "@decka/shared";
+import { setLanguage, type VoiceStatus } from "@aisana/shared";
 import FirstRun from "../src/tabs/FirstRun";
 
 const mockVoice: VoiceStatus = {

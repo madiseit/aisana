@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { UpdateStatus } from "@decka/shared";
+import type { UpdateStatus } from "@aisana/shared";
 import { listen } from "@tauri-apps/api/event";
 import { call } from "./ipc";
 
@@ -11,7 +11,7 @@ export const releasePageOf = (version: string): string => `${RELEASES_URL}tag/v$
 
 /**
  * The answer of the last update check, kept up to date (the agent checks once a day and on `Check now`). `check` asks
- * GitHub at once; the result also arrives through the `decka://update-changed` event.
+ * GitHub at once; the result also arrives through the `aisana://update-changed` event.
  */
 export function useUpdates(): { status: UpdateStatus | null; check: () => Promise<void>; checking: boolean } {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
@@ -21,7 +21,7 @@ export function useUpdates(): { status: UpdateStatus | null; check: () => Promis
     let off: (() => void) | null = null;
     let disposed = false;
     call("get_update_status").then((s) => !disposed && setStatus(s), () => {});
-    listen<UpdateStatus>("decka://update-changed", (event) => setStatus(event.payload)).then((unlisten) => {
+    listen<UpdateStatus>("aisana://update-changed", (event) => setStatus(event.payload)).then((unlisten) => {
       if (disposed) unlisten();
       else off = unlisten;
     });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { t, type VolumeItem } from "@decka/shared";
+import { t, type VolumeItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import Icon from "../Icon";
 import { useAnimatedNumber } from "./useAnimatedNumber";

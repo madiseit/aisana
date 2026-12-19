@@ -316,7 +316,7 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// `%LOCALAPPDATA%\Decka\lyrics`, one file per track.
+/// `%LOCALAPPDATA%\Aisana\lyrics`, one file per track.
 pub struct Cache {
     dir: PathBuf,
 }

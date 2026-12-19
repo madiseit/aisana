@@ -1,5 +1,5 @@
 // The single place where Connection, the store and local storage meet (ARCHITECTURE.md 4.4).
-import { parsePairUrl, t } from "@decka/shared";
+import { parsePairUrl, t } from "@aisana/shared";
 import { buildCandidates } from "../net/candidates";
 import { Connection, type ConnFailure, type FatalCode, type WebSocketCtor } from "../net/connection";
 import { hapticEvent } from "../platform/haptics";

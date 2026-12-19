@@ -9,8 +9,8 @@ if (-not (Test-Path $jks) -or -not (Test-Path $passFile)) {
 }
 $secure = Get-Content $passFile | ConvertTo-SecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-try { $env:DECKA_KEYSTORE_PASS = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-$env:DECKA_KEYSTORE = $jks
+try { $env:AISANA_KEYSTORE_PASS = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+$env:AISANA_KEYSTORE = $jks
 Push-Location (Join-Path $PSScriptRoot "..\client\android")
 try {
   # --no-daemon: a daemon left running keeps the output pipe of the caller open, and the script (with the permission check below) never ends.
@@ -28,5 +28,5 @@ try {
   Write-Host "APK permissions OK (RECORD_AUDIO, CAMERA, INTERNET)"
 } finally {
   Pop-Location
-  Remove-Item Env:DECKA_KEYSTORE_PASS -ErrorAction SilentlyContinue
+  Remove-Item Env:AISANA_KEYSTORE_PASS -ErrorAction SilentlyContinue
 }

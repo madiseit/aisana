@@ -22,7 +22,7 @@ const APPS = ["Visual Studio Code", "Google Chrome", "Spotify", "Microsoft Word"
 function mockScript(language, windowTheme) {
   const layout = { ...layoutBase, display: { ...layoutBase.display, language, ...(windowTheme ? { windowTheme } : {}) } };
   const config = { version: 1, agentName: "DESKTOP", port: 9247, bind: "0.0.0.0", apiToken: "dk_x", autostart: false, usb: { enabled: false, adbPath: "adb" }, collectors: { sys: { enabled: true, intervalSec: 2 }, checks: [] } };
-  const status = { version: "0.10.0", listening: { bind: "0.0.0.0", port: 9247 }, lanIps: ["192.168.1.5"], clients: [], usb: { enabled: false, adbFound: false, devices: [] }, focusApp: "code.exe", configDir: "C:\\Users\\me\\AppData\\Roaming\\Decka" };
+  const status = { version: "0.10.0", listening: { bind: "0.0.0.0", port: 9247 }, lanIps: ["192.168.1.5"], clients: [], usb: { enabled: false, adbFound: false, devices: [] }, focusApp: "code.exe", configDir: "C:\\Users\\me\\AppData\\Roaming\\Aisana" };
   return `(() => {
     const answers = ${JSON.stringify({ get_layout: layout, get_actions: actions, get_config: config, get_status: status, is_first_run: false, list_installed_apps: APPS, list_devices: [], network_status: { kind: "private", allowPublic: true }, get_update_status: { available: null, checkedAt: null, failed: false } })};
     window.__TAURI_INTERNALS__ = {
@@ -97,7 +97,7 @@ const SCENARIOS = {
 };
 
 async function shoot(name, scenario, base, outDir) {
-  const profile = mkdtempSync(join(tmpdir(), "decka-shots-"));
+  const profile = mkdtempSync(join(tmpdir(), "aisana-shots-"));
   const port = 9340 + Math.floor(Math.random() * 400);
   const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${scenario.width},${scenario.height}`, "--hide-scrollbars=false", "--force-device-scale-factor=1", "about:blank"], { stdio: "ignore" });
   try {

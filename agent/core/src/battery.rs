@@ -165,7 +165,7 @@ impl BatteryCollector {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("decka-battery-collector".to_string())
+            .name("aisana-battery-collector".to_string())
             .spawn(move || {
                 let mut next = Instant::now();
                 while !flag.load(Ordering::Relaxed) {

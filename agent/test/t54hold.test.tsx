@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage, TABLES, type VoiceStatus } from "@decka/shared";
+import { setLanguage, TABLES, type VoiceStatus } from "@aisana/shared";
 import DictationBlock from "../src/tabs/DictationBlock";
 import VoiceSection from "../src/tabs/VoiceSection";
 

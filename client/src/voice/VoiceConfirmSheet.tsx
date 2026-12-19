@@ -1,4 +1,4 @@
-import { t, tVoice } from "@decka/shared";
+import { t, tVoice } from "@aisana/shared";
 import { confirmVoice, useVoiceState } from "./api";
 
 export default function VoiceConfirmSheet() {

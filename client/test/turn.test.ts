@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { StripInfo } from "@decka/shared";
+import type { StripInfo } from "@aisana/shared";
 import { loadTurn, orientationLock, saveTurn, TURN_KEY, turnRoute, turnSide } from "../src/platform/turn";
 import { hiddenStripApps, loadStripModes, stripModeFor, stripPage, STRIP_KEY } from "../src/deck/stripMode";
 

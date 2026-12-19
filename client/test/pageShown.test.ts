@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { WelcomeMsg } from "@decka/shared";
-import welcomeFixture from "@decka/shared/fixtures/s2c-welcome.json";
+import type { WelcomeMsg } from "@aisana/shared";
+import welcomeFixture from "@aisana/shared/fixtures/s2c-welcome.json";
 import { installPageShown } from "../src/app/pageShown";
 import { applyWelcome, navigateManually, resetState, setState } from "../src/store/store";
 

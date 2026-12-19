@@ -248,7 +248,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
 }
 
-/// When a log line was written, seconds since 1970: `decka.log` starts with `2026-11-30T00:04:39…Z`, `voice.log` with the
+/// When a log line was written, seconds since 1970: `aisana.log` starts with `2026-11-30T00:04:39…Z`, `voice.log` with the
 /// seconds. `None` for a line that continues another.
 fn line_time(line: &str) -> Option<u64> {
     let first = line.split([' ', '\t']).next()?;
@@ -366,7 +366,7 @@ pub fn build(agent: &Agent, request: &Request, at: &Local) -> Vec<(String, Vec<u
     let mail: Vec<Value> = agent.mail_status().iter().enumerate().map(|(i, s)| json!({ "mailbox": i + 1, "reason": s.reason, "step": s.step, "noPassword": s.no_password })).collect();
     let system = json!({
         "made": format!("{:04}-{:02}-{:02} {:02}:{:02}", at.year, at.month, at.day, at.hour, at.minute),
-        "decka": status.version,
+        "aisana": status.version,
         "webview": request.webview,
         "pc": hardware(agent),
         "voice": voice,
@@ -382,7 +382,7 @@ pub fn build(agent: &Agent, request: &Request, at: &Local) -> Vec<(String, Vec<u
         ("system.json".to_string(), pretty(&system)),
         ("config.json".to_string(), pretty(&clean_config(&config))),
         ("voice-check.json".to_string(), pretty(&clean_check(&request.voice_check, &secrets, &names))),
-        ("decka.log".to_string(), log_tail(&[logs.join("decka.log.1"), logs.join("decka.log")], &secrets, &names, since).into_bytes()),
+        ("aisana.log".to_string(), log_tail(&[logs.join("aisana.log.1"), logs.join("aisana.log")], &secrets, &names, since).into_bytes()),
     ];
     if let Some(path) = &request.voice_log {
         files.push(("voice.log".to_string(), log_tail(std::slice::from_ref(path), &secrets, &names, since).into_bytes()));
@@ -390,7 +390,7 @@ pub fn build(agent: &Agent, request: &Request, at: &Local) -> Vec<(String, Vec<u
     files
 }
 
-/// Writes `decka-report-<date>-<time>.zip` into `request.out_dir`; an earlier report of the same minute is kept.
+/// Writes `aisana-report-<date>-<time>.zip` into `request.out_dir`; an earlier report of the same minute is kept.
 pub fn save(agent: &Agent, request: &Request) -> Result<PathBuf, String> {
     let at = Local::now();
     pack(&build(agent, request, &at), &request.out_dir, &at)
@@ -399,7 +399,7 @@ pub fn save(agent: &Agent, request: &Request) -> Result<PathBuf, String> {
 /// The archive of files that were already built (and shown).
 pub fn pack(files: &[(String, Vec<u8>)], out_dir: &Path, at: &Local) -> Result<PathBuf, String> {
     let bytes = crate::zipfile::write(files, at).map_err(|e| e.to_string())?;
-    let stem = format!("decka-report-{:04}{:02}{:02}-{:02}{:02}", at.year, at.month, at.day, at.hour, at.minute);
+    let stem = format!("aisana-report-{:04}{:02}{:02}-{:02}{:02}", at.year, at.month, at.day, at.hour, at.minute);
     write_new(out_dir, &stem, "zip", &bytes)
 }
 
@@ -446,7 +446,7 @@ mod tests {
     fn texts_of_the_user_leave_a_line() {
         assert_eq!(clean(r#"INFO x: dropped toggleVar "audio.muted" from key"#), r#"INFO x: dropped toggleVar "…" from key"#);
         assert_eq!(clean("INFO x: press open-my-bank device=ab12 remote=192.168.1.31:5000 id=3"), "INFO x: press <action> device=ab12 remote=192.168.x.x:5000 id=3");
-        assert_eq!(clean("INFO decka_core::agent: system lock by Anna's phone"), "INFO decka_core::agent: system lock by <device>");
+        assert_eq!(clean("INFO aisana_core::agent: system lock by Anna's phone"), "INFO aisana_core::agent: system lock by <device>");
         assert_eq!(clean("1 device name=Anna's AirPods rate=48000"), "1 device name=… rate=48000");
         assert_eq!(clean("WARN open C:\\Users\\Anna Smith\\notes.txt: denied"), "WARN open %USERPROFILE%\\notes.txt: denied");
         assert_eq!(clean("WARN d:/Users/anna/a.log and C:\\\\Users\\\\anna\\\\b"), "WARN %USERPROFILE%/a.log and %USERPROFILE%\\\\b");
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(clean("INFO home of seitz"), "INFO home of <name>");
         assert!(!clean("INFO x: can't open 'my secret plan.docx' today").contains("plan"));
         // What explains a problem stays.
-        assert_eq!(clean("INFO decka_core::agent: listening on 0.0.0.0:9247"), "INFO decka_core::agent: listening on 0.0.0.0:9247");
+        assert_eq!(clean("INFO aisana_core::agent: listening on 0.0.0.0:9247"), "INFO aisana_core::agent: listening on 0.0.0.0:9247");
     }
 
     #[test]

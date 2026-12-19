@@ -1,4 +1,4 @@
-import { findSameAction, makeActionId, t, type Action, type ActionsFile, type InstalledApp, type LayoutFile, type LayoutItem } from "@decka/shared";
+import { findSameAction, makeActionId, t, type Action, type ActionsFile, type InstalledApp, type LayoutFile, type LayoutItem } from "@aisana/shared";
 import { fits, launchActionOf, makeItem, withMediaDefaults, type Kind } from "../tabs/layoutOps";
 
 /** A ready-made action of the quick picker (DESIGN.md 4.5, table `Media & system`). */
@@ -90,7 +90,7 @@ export function actionFromKeys(keys: string[]): Action | null {
   return { name: formatChord(keys), type: "hotkey", keys };
 }
 
-// The helpers live in `@decka/shared` (insertSet uses them too); the editor keeps importing them from here.
+// The helpers live in `@aisana/shared` (insertSet uses them too); the editor keeps importing them from here.
 export { findSameAction, makeActionId };
 
 /** The icon a button for `action` gets when nothing better is known (DESIGN.md 4.5). */

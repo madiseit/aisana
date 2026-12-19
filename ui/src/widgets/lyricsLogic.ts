@@ -1,5 +1,5 @@
-import type { MediaInfo } from "@decka/shared";
-import type { LyricsInfo } from "@decka/shared";
+import type { MediaInfo } from "@aisana/shared";
+import type { LyricsInfo } from "@aisana/shared";
 
 type LyricsLine = LyricsInfo["lines"][number];
 

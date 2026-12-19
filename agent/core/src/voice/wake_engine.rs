@@ -1,4 +1,4 @@
-//! T32.1: the worker process of the wake word (`decka-agent --wake-worker ...`). It loads the sherpa-onnx C API of the
+//! T32.1: the worker process of the wake word (`aisana-agent --wake-worker ...`). It loads the sherpa-onnx C API of the
 //! downloaded runtime (version pinned by the hash of the manifest, so the layout of its structs is fixed), listens to the
 //! microphone and prints `ready`, `wake` or `error <text>`. A fault inside the native library ends this process only.
 //! It ends when its standard input closes, that is, when the agent is gone. Nothing it hears is stored: the last 1.5 s stay in memory and go to the agent with `wake`.

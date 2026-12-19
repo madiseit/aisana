@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::DryRunner;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::DryRunner;
+use aisana_core::{Agent, AgentOptions};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -60,8 +60,8 @@ async fn moved_github(code: u16, body: &'static str) -> String {
 async fn the_check_follows_a_redirect_of_the_moved_repository() {
     for code in [301, 302] {
         let base = moved_github(code, release()).await;
-        let body = decka_core::updates::fetch_latest(&format!("{base}/old/releases/latest")).await.unwrap_or_else(|_| panic!("{code}: not followed"));
-        assert!(decka_core::updates::newer_release(&body, "0.1.0").unwrap().is_some(), "{code}");
+        let body = aisana_core::updates::fetch_latest(&format!("{base}/old/releases/latest")).await.unwrap_or_else(|_| panic!("{code}: not followed"));
+        assert!(aisana_core::updates::newer_release(&body, "0.1.0").unwrap().is_some(), "{code}");
     }
 }
 
@@ -86,7 +86,7 @@ async fn a_newer_release_is_offered_with_a_user_agent_and_reaches_subscribers() 
     assert_eq!(updates.borrow_and_update().available.as_ref().map(|a| a.version.as_str()), Some("9.9.0"));
 
     let request = seen.lock().unwrap().to_lowercase();
-    assert!(request.contains("user-agent: decka-agent/"), "{request}");
+    assert!(request.contains("user-agent: aisana-agent/"), "{request}");
 }
 
 #[tokio::test]

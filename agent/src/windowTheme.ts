@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { WindowTheme } from "@decka/shared";
+import type { WindowTheme } from "@aisana/shared";
 
 export const WINDOW_THEME_STORAGE_KEY = "decka.windowTheme";
-export const WINDOW_THEME_EVENT = "decka:window-theme";
+export const WINDOW_THEME_EVENT = "aisana:window-theme";
 
 export function getSavedWindowTheme(): WindowTheme {
   try {

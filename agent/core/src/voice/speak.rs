@@ -46,7 +46,7 @@ fn sapi_rate(percent: u32) -> i32 {
 /// sounded (T34.2).
 const ECHO_TAIL: Duration = Duration::from_millis(1500);
 
-/// T35.2: what the voice of Decka is saying, to tell its own words from those of the user.
+/// T35.2: what the voice of Aisana is saying, to tell its own words from those of the user.
 #[derive(Default)]
 struct Echo {
     /// The sentence being read (the whole text until the voice reports its first sentence).
@@ -223,7 +223,7 @@ fn named(text: &str, lang: &str, hers: bool) -> String {
     }
 }
 
-/// A reading with a neural voice; the sentences it says count as Decka's own words (T35.2).
+/// A reading with a neural voice; the sentences it says count as Aisana's own words (T35.2).
 fn read_neural(piper: &super::piper_host::Piper, id: &str, pieces: &[String], style: Style, turn: u64, plan: Option<&Plan>) -> Result<(), super::piper_host::Failed> {
     echo(|e| e.start(pieces.join(" ").trim(), Instant::now()));
     let speed = style.speed.clamp(MIN_SPEED, MAX_SPEED) as f32 / 100.0;
@@ -489,7 +489,7 @@ mod tests {
         assert!(e.says(enough, t + ECHO_TAIL + Duration::from_millis(500)) && !e.says(enough, t + ECHO_TAIL * 2));
     }
 
-    /// With the voices of Windows (volume 0): `cargo test -p decka-core --lib the_windows_voice_reports -- --ignored --nocapture`.
+    /// With the voices of Windows (volume 0): `cargo test -p aisana-core --lib the_windows_voice_reports -- --ignored --nocapture`.
     #[cfg(windows)]
     #[test]
     #[ignore = "needs a Windows voice and an audio output"]

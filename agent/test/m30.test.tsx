@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CATALOG, setLanguage, type HaStatus, type NoteEntry } from "@decka/shared";
+import { CATALOG, setLanguage, type HaStatus, type NoteEntry } from "@aisana/shared";
 import NotesTab, { splitNoteSections } from "../src/tabs/NotesTab";
 import HaSection from "../src/tabs/HaSection";
 import { loadNotes, removeNote, saveHa } from "../src/tabs/m30Ipc";

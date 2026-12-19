@@ -1,5 +1,5 @@
 //! USB mode: keeps `adb reverse tcp:<port> tcp:<port>` in place for phones connected by cable
-//! (ARCHITECTURE.md 5.5). adb is not shipped with Decka; its path comes from `usb.adbPath`.
+//! (ARCHITECTURE.md 5.5). adb is not shipped with Aisana; its path comes from `usb.adbPath`.
 
 use std::collections::HashSet;
 use std::io;

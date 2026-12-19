@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { TimerItem } from "@decka/shared";
+import type { TimerItem } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { DEFAULT_PRESETS, formatRemaining, timerInit, timerReducer } from "./timerState";
 

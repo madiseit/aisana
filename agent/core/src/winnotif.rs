@@ -165,7 +165,7 @@ impl WinNotifCollector {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("decka-winnotif".to_string())
+            .name("aisana-winnotif".to_string())
             .spawn(move || run(handlers, flag))
             .expect("spawn winnotif thread");
         WinNotifCollector { stop, thread: Some(thread) }

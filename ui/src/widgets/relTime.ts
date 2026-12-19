@@ -1,4 +1,4 @@
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 
 /** "now" under a minute, then "<n>m", "<n>h", "<n>d" (in the interface language). */
 export function relTime(ts: number, now: number): string {

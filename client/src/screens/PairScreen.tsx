@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { normalizeCode, parseHostInput, parsePairUrl, t } from "@decka/shared";
+import { normalizeCode, parseHostInput, parsePairUrl, t } from "@aisana/shared";
 import { cancelConnectAgain, pairErrorText, pairWith } from "../app/controller";
 import { isNative } from "../platform/native";
 import { scanQr } from "../platform/scan";

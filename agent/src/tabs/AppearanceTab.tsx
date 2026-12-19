@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { resolveFaceGlow, t, tn, type DisplaySettings, type FaceGlow, type LayoutFile, type ValidationIssue, type WindowTheme } from "@decka/shared";
-import { RingFace } from "@decka/ui";
+import { resolveFaceGlow, t, tn, type DisplaySettings, type FaceGlow, type LayoutFile, type ValidationIssue, type WindowTheme } from "@aisana/shared";
+import { RingFace } from "@aisana/ui";
 import { call } from "../ipc";
 import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";

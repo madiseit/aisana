@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { t, tn } from "@decka/shared";
-import { gridLimits, type Orientation } from "@decka/shared";
+import { t, tn } from "@aisana/shared";
+import { gridLimits, type Orientation } from "@aisana/shared";
 
 interface Props {
   cols: number;

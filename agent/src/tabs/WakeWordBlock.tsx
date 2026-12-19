@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type WakeSensitivity, type WakeStatus } from "@decka/shared";
+import { t, type WakeSensitivity, type WakeStatus } from "@aisana/shared";
 import { call, listen } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
@@ -10,7 +10,7 @@ import Switch from "../ui/Switch";
 export interface WakeWordBlockProps {
   /** Tests and screenshots give the answer of `wake_get`. */
   initialStatus?: WakeStatus;
-  /** `heard` when "Say Decka" was pressed (tests). */
+  /** `heard` when "Say Aisana" was pressed (tests). */
   initialTestFrom?: number;
 }
 
@@ -34,7 +34,7 @@ export function wakeStateText(status: WakeStatus): string | null {
   }
 }
 
-/** Settings → Voice: the wake word "Decka" - the switch, the sensitivity and "Say Decka" (T32.1). */
+/** Settings → Voice: the wake word "Aisana" - the switch, the sensitivity and "Say Aisana" (T32.1). */
 export default function WakeWordBlock({ initialStatus, initialTestFrom }: WakeWordBlockProps = {}) {
   const [status, setStatus] = useState<WakeStatus | null>(initialStatus ?? null);
   /** The count of detections when the test began; null = no test was made. */

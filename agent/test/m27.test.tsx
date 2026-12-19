@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import GuidesBlock from "../src/tabs/GuidesBlock";
 import ModesBlock from "../src/tabs/ModesBlock";
 import VoiceSection, { supports9bModel } from "../src/tabs/VoiceSection";

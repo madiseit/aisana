@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { t } from "@decka/shared";
-import type { SavedGuide } from "@decka/ui";
+import { t } from "@aisana/shared";
+import type { SavedGuide } from "@aisana/ui";
 import { invoke } from "@tauri-apps/api/core";
 import Button from "../ui/Button";
 import PhIcon from "../ui/PhIcon";

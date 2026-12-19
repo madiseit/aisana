@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getLanguage, pickText, t, type Answer, type CatalogItem, type HaStatus, type Page } from "@decka/shared";
+import { getLanguage, pickText, t, type Answer, type CatalogItem, type HaStatus, type Page } from "@aisana/shared";
 import { call } from "../ipc";
 import Button from "../ui/Button";
 import Modal from "../ui/Modal";

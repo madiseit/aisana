@@ -1,4 +1,4 @@
-"""T45.1: how would other wake words do in the recognizer of "Decka"? Measures only; the product is not changed.
+"""T45.1: how would other wake words do in the recognizer of "Aisana"? Measures only; the product is not changed.
 
 Needs Python 3.12 with numpy, sentencepiece, soundfile and miniaudio, and the release builds of the examples
 `wake_eval` and `piper_say`. Everything it downloads or writes lives in <work> (not in git). See README.md.
@@ -30,9 +30,9 @@ REPO = Path(__file__).resolve().parents[2]
 PART_SECONDS = 20 * 60
 
 # The word, as it is written for the voices (Latin, Cyrillic) and the ways it may sound to a Russian model: the
-# stressed vowel as it is, reduced or hard - the same rule that gave "Decka" its three main spellings.
+# stressed vowel as it is, reduced or hard - the same rule that gave "Aisana" its three main spellings.
 WORDS = {
-    "decka": ("Decka", "Декка", ["декка", "дэка", "дэкка"]),
+    "aisana": ("Aisana", "Айсана", ["айсана", "дэка", "дэкка"]),
     "kevixa": ("Kevixa", "Кевикса", ["кевикса", "кивикса", "кэвикса"]),
     "zevona": ("Zevona", "Зевона", ["зевона", "зивона", "зэвона"]),
     "karixa": ("Karixa", "Карикса", ["карикса", "корикса", "кэрикса"]),
@@ -58,14 +58,14 @@ WORDS.update(
         "tenza": ("Tenza", "Тенза", ["тенза", "тинза", "тэнза"]),
         "heytenza": ("Hey Tenza", "Эй, Тенза", ["эй тенза", "хей тенза", "эй тинза"]),
         # The samples of T45.2 again, said by the same voices and speeds as the new words (the old files stay).
-        "decka3": ("Decka", "Декка", ["декка", "дэка", "дэкка"]),
+        "aisana3": ("Aisana", "Айсана", ["айсана", "дэка", "дэкка"]),
         "palira3": ("Palira", "Палира", ["палира", "полира", "пэлира"]),
     }
 )
 # T45.3: these have the new voices (Windows ones too) and the speeds 0.9 / 1.0 / 1.2; the last two are samples whose
-# negatives are those of `decka` and `palira` (the same keywords).
-T3 = ["sanila", "sanela", "tenza", "heytenza", "decka3", "palira3"]
-SAMPLES3 = {"decka3": "decka", "palira3": "palira"}
+# negatives are those of `aisana` and `palira` (the same keywords).
+T3 = ["sanila", "sanela", "tenza", "heytenza", "aisana3", "palira3"]
+SAMPLES3 = {"aisana3": "aisana", "palira3": "palira"}
 SPEEDS3 = [0.9, 1.0, 1.2]
 # The Windows voices of this PC, said through System.Speech: (id, rate of SAPI for 0.9 / 1.0 / 1.2).
 SAPI = {"ru_SAPI-irina": ("Microsoft Irina Desktop", [-1, 0, 3]), "en_SAPI-zira": ("Microsoft Zira Desktop", [-1, 0, 3])}
@@ -80,7 +80,7 @@ TRAPS3 = {
     "tense": ["I am tense", "Tenzing Norgay", "ten za", "a tense moment", "Tenzing climbs", "ten za ten", "tense muscles", "Tenzing and Hillary", "ten za ten za", "the tense scene"],
 }
 # T45.1 measured these at every level; later words only at `medium`.
-ALL_LEVELS = {"decka", "kevixa", "zevona", "karixa", "tekiva"}
+ALL_LEVELS = {"aisana", "kevixa", "zevona", "karixa", "tekiva"}
 # T45.2: Russian phrases that sound like a part of a candidate (10 per group), said by the Russian voices.
 TRAPS = {
     "pali": ["не пали контору", "он спалил ужин", "это полное палево", "палит солнце", "не пали меня", "палитра красок", "спалили на экзамене", "палить из пушки", "опали листья", "пали в цель"],
@@ -178,10 +178,10 @@ def keywords(work):
     stops = "".join(f"{pieces} :2.00 #0.15 @{name}\n" for pieces, name in STOPS)
 
     def save(name, lines):
-        text = "".join(f"{pieces} :{score:.2f} #{threshold:.2f} @decka{i}\n" for i, (pieces, score, threshold) in enumerate(lines))
+        text = "".join(f"{pieces} :{score:.2f} #{threshold:.2f} @aisana{i}\n" for i, (pieces, score, threshold) in enumerate(lines))
         (folder / f"{name}.txt").write_text(text + stops, encoding="utf-8", newline="\n")
 
-    save("decka-product", PRODUCT)
+    save("aisana-product", PRODUCT)
     for word, (_, _, spellings) in WORDS.items():
         pieces = [" ".join(model.encode(s, out_type=str)) for s in spellings]
         print(word, pieces)
@@ -190,7 +190,7 @@ def keywords(work):
                 save(f"{word}-{level}", [(p, score, threshold) for p in pieces])
         # The ladder of a live recording (a folder of its own: `run` does not see it).
         for threshold in LADDER:
-            text = "".join(f"{p} :2.00 #{threshold:.2f} @decka{i}\n" for i, p in enumerate(pieces))
+            text = "".join(f"{p} :2.00 #{threshold:.2f} @aisana{i}\n" for i, p in enumerate(pieces))
             ladder = work / "ladder" / f"{word}-{threshold:.2f}.txt"
             ladder.parent.mkdir(exist_ok=True)
             ladder.write_text(text + stops, encoding="utf-8", newline="\n")
@@ -305,7 +305,7 @@ def traps(work, piper, groups=None, folder="traps"):
 
 def live(work, owner):
     """T45.2: the owner's recordings, `<owner>/<word>-<n>.wav`: caught at the equal setting (and the product's for
-    "Decka"), and the highest threshold of `LADDER` that still catches each one."""
+    "Aisana"), and the highest threshold of `LADDER` that still catches each one."""
     exe = REPO / "target" / "release" / "examples" / "wake_eval.exe"
     wake = work / "wake"
     library = next(wake.glob("runtime-*/**/sherpa-onnx-c-api.dll"))
@@ -314,7 +314,7 @@ def live(work, owner):
     owner = Path(owner)
 
     def missed(keywords, folder):
-        env = {**os.environ, "DECKA_WAKE_KEYWORDS": str(keywords)}
+        env = {**os.environ, "AISANA_WAKE_KEYWORDS": str(keywords)}
         done = subprocess.run([str(exe), str(library), str(model), "medium", str(folder), str(empty)], capture_output=True, env=env)
         if done.returncode != 0:
             raise RuntimeError(done.stderr.decode(errors="replace")[-400:])
@@ -331,7 +331,7 @@ def live(work, owner):
         for f in files:
             (folder / f.name).write_bytes(f.read_bytes())
         names = [f.name for f in files]
-        for config, keywords in ([("decka-product", work / "keywords" / "decka-product.txt")] if word == "decka" else []) + [(word, work / "ladder" / f"{word}-0.12.txt")]:
+        for config, keywords in ([("aisana-product", work / "keywords" / "aisana-product.txt")] if word == "aisana" else []) + [(word, work / "ladder" / f"{word}-0.12.txt")]:
             gone = missed(keywords, folder)
             best = {n: 0.0 for n in names}
             if config == word:
@@ -377,7 +377,7 @@ def run(work, workers, seconds):
         out = results / f"{name}.txt"
         if out.exists() or time.monotonic() > until:
             return
-        env ={**os.environ, "DECKA_WAKE_KEYWORDS": str(file)}
+        env ={**os.environ, "AISANA_WAKE_KEYWORDS": str(file)}
         done = subprocess.run([str(exe), str(library), str(model), "medium", str(positives), str(negatives)], capture_output=True, env=env)
         if done.returncode != 0:
             raise RuntimeError(f"{name}: {done.stderr.decode(errors='replace')[-400:]}")
@@ -426,13 +426,13 @@ def read_missed(work, config, noise):
 def table3(work):
     """T45.3: the table of the round, in the format of T45.2 plus the accents (the owner has no live voice this time)."""
     results = work / "results"
-    names = [("Декка (образец)", "decka3"), ("Palira (образец)", "palira3"), ("Sanila", "sanila"), ("Sanela", "sanela"), ("Tenza", "tenza"), ("Эй, Тенза / Hey Tenza", "heytenza")]
+    names = [("Айсана (образец)", "aisana3"), ("Palira (образец)", "palira3"), ("Sanila", "sanila"), ("Sanela", "sanela"), ("Tenza", "tenza"), ("Эй, Тенза / Hey Tenza", "heytenza")]
 
     def negatives(base):
         total = {"speech": [0.0, 0], "music": [0.0, 0]}
         for out in results.glob(f"{base}-medium__neg__*.txt"):
             part = out.stem.split("__")[2]
-            minutes, hits = re.search(r"negatives: ([\d.]+) min, false alarms: decka (\d+)", out.read_text(encoding="utf-8", errors="replace")).groups()
+            minutes, hits = re.search(r"negatives: ([\d.]+) min, false alarms: aisana (\d+)", out.read_text(encoding="utf-8", errors="replace")).groups()
             key = "music" if part.startswith("music") else "speech"
             total[key][0] += float(minutes)
             total[key][1] += int(hits)
@@ -445,7 +445,7 @@ def table3(work):
             return None
         found = {}
         for line in out.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = re.match(r"false alarm decka x(\d+) stop x\d+: (.+)$", line)
+            m = re.match(r"false alarm aisana x(\d+) stop x\d+: (.+)$", line)
             if m and int(m.group(1)) > 0:
                 found[Path(m.group(2).strip()).name.split("-")[0]] = found.get(Path(m.group(2).strip()).name.split("-")[0], 0) + 1
         return found
@@ -488,19 +488,19 @@ def table(work):
             kind_key = kind
             # A trap file counts once, whatever times the word was heard in it.
             for line in text.splitlines():
-                found = re.match(r"false alarm decka x(\d+) stop x\d+: (.+)$", line)
+                found = re.match(r"false alarm aisana x(\d+) stop x\d+: (.+)$", line)
                 if found and int(found.group(1)) > 0:
                     group = Path(found.group(2).strip()).name.split("-")[0]
                     row[kind_key][group] = row[kind_key].get(group, 0) + 1
             continue
         if kind == "neg":
-            minutes, hits = re.search(r"negatives: ([\d.]+) min, false alarms: decka (\d+)", text).groups()
+            minutes, hits = re.search(r"negatives: ([\d.]+) min, false alarms: aisana (\d+)", text).groups()
             kept = row["neg"].setdefault(rest.rsplit("-", 1)[0], [0.0, 0])
             kept[0] += float(minutes)
             kept[1] += int(hits)
         else:
             # The first line of this kind is the positives; the empty folder prints its own lines after it.
-            files, missed = re.search(r"Decka: (\d+) files, missed (\d+)", text).groups()
+            files, missed = re.search(r"Aisana: (\d+) files, missed (\d+)", text).groups()
             row["pos"][rest] = (int(files) - int(missed), int(files))
     sets = ["ru", "en", "kk", "music"]
     print("| word and level | " + " | ".join(f"false/h {s}" for s in sets) + " | false/h speech | " + " | ".join(NOISE) + " |")

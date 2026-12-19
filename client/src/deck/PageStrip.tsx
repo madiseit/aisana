@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Page } from "@decka/shared";
+import type { Page } from "@aisana/shared";
 import DeckBridge from "./DeckBridge";
 import { navigableIndices } from "./popup";
 import { dragOffset, SWIPE_START_PX, swipeDecision, targetPage, velocity } from "./swipe";

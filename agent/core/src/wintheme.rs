@@ -1,4 +1,4 @@
-//! T29.11: the light or dark theme of Windows (not of Decka): the two values of `...\Themes\Personalize` and the message
+//! T29.11: the light or dark theme of Windows (not of Aisana): the two values of `...\Themes\Personalize` and the message
 //! that tells the running programs to look again. The decisions are pure over `ThemeStore`; `SystemTheme` is the registry.
 
 /// `AppsUseLightTheme` (the windows of programs) and `SystemUsesLightTheme` (the taskbar and Start).
@@ -63,7 +63,7 @@ mod win {
 
         /// One window is asked after another, which can take half a minute with many slow ones: nothing waits for it.
         fn announce(&self) {
-            let sent = std::thread::Builder::new().name("decka-theme".into()).spawn(|| {
+            let sent = std::thread::Builder::new().name("aisana-theme".into()).spawn(|| {
                 let what: Vec<u16> = "ImmersiveColorSet\0".encode_utf16().collect();
                 // SAFETY: a broadcast with a string that lives for the call; a window that hangs is skipped.
                 let _ = unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None) };
@@ -144,7 +144,7 @@ mod tests {
         assert!(store.log.borrow().is_empty());
     }
 
-    /// By hand, reads only: `cargo test -p decka-core --lib what_theme_is_it -- --ignored --nocapture`.
+    /// By hand, reads only: `cargo test -p aisana-core --lib what_theme_is_it -- --ignored --nocapture`.
     #[cfg(windows)]
     #[test]
     #[ignore]

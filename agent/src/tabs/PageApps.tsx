@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type Page } from "@decka/shared";
+import { t, type Page } from "@aisana/shared";
 import { call } from "../ipc";
 import Button from "../ui/Button";
 import Switch from "../ui/Switch";

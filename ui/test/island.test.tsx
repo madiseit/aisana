@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToString } from "react-dom/server";
-import { setLanguage } from "@decka/shared";
+import { setLanguage } from "@aisana/shared";
 import Island, { chipIconKind, errorButtonKind, COMPACT_ORB_FPS, expandedStatusText, hasCodeBlock, hasVoiceContent, visibleChips } from "../src/island/Island";
 import DictationOrb from "../src/island/DictationOrb";
 import { compactWidth, currentWraps } from "../src/island/compactWidth";

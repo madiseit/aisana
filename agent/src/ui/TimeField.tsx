@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { t } from "@decka/shared";
+import { t } from "@aisana/shared";
 import Button from "./Button";
 import PhIcon from "./PhIcon";
 

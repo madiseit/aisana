@@ -1,5 +1,5 @@
 //! T29.7: a screenshot of the monitor, of the active window or of an area chosen with the mouse. It goes to the clipboard
-//! and to `%TEMP%\Decka\shots\<date-time>.png`; files older than 7 days are removed. Decka's own overlays (island, orb,
+//! and to `%TEMP%\Aisana\shots\<date-time>.png`; files older than 7 days are removed. Aisana's own overlays (island, orb,
 //! highlight) are left out of the picture. The decisions are pure; `win` is the thin Windows layer.
 
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ pub struct Picture {
 pub type Area = (i32, i32, i32, i32);
 
 pub fn shots_dir() -> PathBuf {
-    std::env::temp_dir().join("Decka").join("shots")
+    std::env::temp_dir().join("Aisana").join("shots")
 }
 
 /// `2026-11-27_01-40-05.png`, with `-2`, `-3` when that second has a picture already.
@@ -153,7 +153,7 @@ mod win {
     /// The chooser gives up after this long.
     const CHOOSE_FOR: Duration = Duration::from_secs(60);
 
-    /// Decka's overlays are not in the picture; they come back when this is dropped.
+    /// Aisana's overlays are not in the picture; they come back when this is dropped.
     struct Hidden;
 
     impl Hidden {
@@ -419,7 +419,7 @@ mod win {
             CHOOSER.set(Some(Chooser { bright: made[0].0, dim: made[1].0, back: made[2].0, width: w, height: h, from: None, to: (0, 0), chosen: None, since: Instant::now() }));
 
             let instance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
-            let class = w!("DeckaShotArea");
+            let class = w!("AisanaShotArea");
             let definition = WNDCLASSW {
                 lpfnWndProc: Some(chooser_proc),
                 hInstance: instance.into(),
@@ -459,7 +459,7 @@ mod win {
         if CHOOSING.swap(true, Ordering::SeqCst) {
             return Ok(()); // one chooser is on the screen already
         }
-        let spawned = std::thread::Builder::new().name("decka-shot-area".into()).spawn(|| {
+        let spawned = std::thread::Builder::new().name("aisana-shot-area".into()).spawn(|| {
             let run = || -> Result<(), String> {
                 // SAFETY: plain queries.
                 let (left, top, w, h) = unsafe {
@@ -549,7 +549,7 @@ mod tests {
         assert_eq!((d[40], d[44], d[48], d[52]), (2, 3, 0, 1));
     }
 
-    /// By hand: `cargo test -p decka-core --lib take_a_screenshot -- --ignored` (writes into %TEMP%\Decka\shots).
+    /// By hand: `cargo test -p aisana-core --lib take_a_screenshot -- --ignored` (writes into %TEMP%\Aisana\shots).
     #[cfg(windows)]
     #[test]
     #[ignore]

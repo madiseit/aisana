@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type ConfigFile, type MailAccount, type MailAccountStatus, type MailTestResult } from "@decka/shared";
+import { t, type ConfigFile, type MailAccount, type MailAccountStatus, type MailTestResult } from "@aisana/shared";
 import { call } from "../ipc";
 import { makeActionId } from "../editor/addButton";
 import Banner from "../ui/Banner";

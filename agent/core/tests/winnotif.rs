@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use decka_core::actions::testing::RecordingRunner;
-use decka_core::config::{default_config, save_json_atomic};
-use decka_core::model::{NotifPrivacy, Notification, PrivacyMode, SwitchConfig, WindowsNotificationsConfig};
-use decka_core::winnotif::WinToast;
-use decka_core::{Agent, AgentOptions};
+use aisana_core::actions::testing::RecordingRunner;
+use aisana_core::config::{default_config, save_json_atomic};
+use aisana_core::model::{NotifPrivacy, Notification, PrivacyMode, SwitchConfig, WindowsNotificationsConfig};
+use aisana_core::winnotif::WinToast;
+use aisana_core::{Agent, AgentOptions};
 
 async fn start(dir: &std::path::Path, runner: Arc<RecordingRunner>, exclude: &[&str], privacy: Option<NotifPrivacy>) -> Agent {
     let mut config = default_config();

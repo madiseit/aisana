@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { t, type DisplaySettings, type Page, type ThemeId } from "@decka/shared";
-import { EMPTY_DATA, GlassLayer, Grid, resolveTheme } from "@decka/ui";
+import { t, type DisplaySettings, type Page, type ThemeId } from "@aisana/shared";
+import { EMPTY_DATA, GlassLayer, Grid, resolveTheme } from "@aisana/ui";
 import PhoneFrame from "./PhoneFrame";
 import PhIcon from "../ui/PhIcon";
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type NetworkStatus } from "@decka/shared";
+import { t, type NetworkStatus } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import { Group, Row } from "../ui/SettingsGroup";

@@ -34,10 +34,10 @@ function setLocal(l: number, r: boolean): void {
   listeners.forEach((fn) => fn());
 }
 
-export const VOICE_NO_SPEECH_EVENT = "decka:voice:nospeech";
-export const VOICE_MIC_DENIED_EVENT = "decka:voice:micdenied";
+export const VOICE_NO_SPEECH_EVENT = "aisana:voice:nospeech";
+export const VOICE_MIC_DENIED_EVENT = "aisana:voice:micdenied";
 /** T32.H.3: `detail` is the key of the string that says why nothing will come of the request. */
-export const VOICE_FAILED_EVENT = "decka:voice:failed";
+export const VOICE_FAILED_EVENT = "aisana:voice:failed";
 
 const session = new VoiceSession({
   send: sendVoice,

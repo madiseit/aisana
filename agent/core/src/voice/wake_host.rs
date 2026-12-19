@@ -98,7 +98,7 @@ pub struct Surroundings {
     pub fullscreen: bool,
     pub checking: bool,
     pub mic: Option<String>,
-    /// Decka reads something aloud now (T34.2).
+    /// Aisana reads something aloud now (T34.2).
     pub speaking: bool,
     /// M47 (T47.2): the threshold of the voice profile.
     pub threshold: Option<f32>,
@@ -501,7 +501,7 @@ impl Inner {
         let out = child.stdout.take().ok_or("The wake word did not start: no output")?;
         let weak = Arc::downgrade(self);
         std::thread::Builder::new()
-            .name("decka-wake".into())
+            .name("aisana-wake".into())
             .spawn(move || {
                 for line in std::io::BufReader::new(out).lines() {
                     let Ok(line) = line else { break };
@@ -523,9 +523,9 @@ impl Inner {
         }
     }
 
-    /// Takes a line of the worker; `speaking` = Decka reads aloud now. True when the reading is to end: both "stop" and
+    /// Takes a line of the worker; `speaking` = Aisana reads aloud now. True when the reading is to end: both "stop" and
     /// "Aisana" end it. "Aisana" also starts a request, if the wake word itself is on; "stop" never does. T35.2: a word that
-    /// `own_voice` finds in what Decka is saying is its own voice from the speakers and does nothing.
+    /// `own_voice` finds in what Aisana is saying is its own voice from the speakers and does nothing.
     fn line_at(&self, id: u64, line: Line, speaking: bool, own_voice: &dyn Fn(Keyword) -> bool) -> bool {
         let word = match line {
             Line::Wake(_) => Some(Keyword::Name),
@@ -798,7 +798,7 @@ mod tests {
         assert!(wake.inner.line_at(1, Line::Stop, true, &|_| false));
         assert!(wake.inner.line_at(1, Line::Wake(Vec::new()), true, &|_| false));
         assert!(!wake.inner.line_at(1, Line::Stop, false, &|_| false), "nothing is read: nothing to end");
-        // T35.2: a word that Decka is saying itself neither ends the reading nor starts a request; the others work.
+        // T35.2: a word that Aisana is saying itself neither ends the reading nor starts a request; the others work.
         let own = |word: Keyword| word != Keyword::Enough;
         assert!(!wake.inner.line_at(1, Line::Stop, true, &own));
         assert!(!wake.inner.line_at(1, Line::Wake(Vec::new()), true, &own));

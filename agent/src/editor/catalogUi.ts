@@ -1,4 +1,4 @@
-import { CATALOG, catalogItem, getLanguage, type CatalogItem, type CatalogSet, type InsertContext, type LayoutFile } from "@decka/shared";
+import { CATALOG, catalogItem, getLanguage, type CatalogItem, type CatalogSet, type InsertContext, type LayoutFile } from "@aisana/shared";
 import { call } from "../ipc";
 import { svgUrl } from "../tabs/phosphor";
 

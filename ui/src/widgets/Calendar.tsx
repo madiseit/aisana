@@ -1,4 +1,4 @@
-import { t, type CalendarEvent } from "@decka/shared";
+import { t, type CalendarEvent } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import WidgetEmpty from "./WidgetEmpty";
 

@@ -513,7 +513,7 @@
       "tool": "system_theme",
       "args": {
         "mode": "toggle",
-        "target": "decka"
+        "target": "aisana"
       },
       "patterns": [
         "тема aisana",

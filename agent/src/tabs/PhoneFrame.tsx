@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { t, type DisplaySettings } from "@decka/shared";
-import { applyTheme } from "@decka/ui";
+import { t, type DisplaySettings } from "@aisana/shared";
+import { applyTheme } from "@aisana/ui";
 
 /** The viewport of the preview: the phone in landscape (CSS pixels). */
 export const PHONE_W = 915;

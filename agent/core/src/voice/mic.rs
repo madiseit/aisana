@@ -23,7 +23,7 @@ pub struct Fed {
     pub decision: Decision,
 }
 
-/// One line of %LOCALAPPDATA%\Decka\logs\voice.log: numbers about the decisions only, never sound or text. The file is cut to
+/// One line of %LOCALAPPDATA%\Aisana\logs\voice.log: numbers about the decisions only, never sound or text. The file is cut to
 /// its last half when it grows past 256 KB. Failures to write are ignored.
 pub fn log_line(line: &str) {
     use std::io::Write;
@@ -45,13 +45,13 @@ pub fn log_line(line: &str) {
     }
 }
 
-/// `%LOCALAPPDATA%\Decka\logs\voice.log`; a test copy (`DECKA_CONFIG_DIR`) writes inside its own folder.
+/// `%LOCALAPPDATA%\Aisana\logs\voice.log`; a test copy (`AISANA_CONFIG_DIR`) writes inside its own folder.
 pub fn log_path() -> Option<std::path::PathBuf> {
-    if let Some(own) = std::env::var_os("DECKA_CONFIG_DIR").filter(|d| !d.is_empty()) {
+    if let Some(own) = std::env::var_os("AISANA_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(std::path::PathBuf::from(own).join("logs").join("voice.log"));
     }
     let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).or_else(dirs::data_local_dir)?;
-    Some(base.join("Decka").join("logs").join("voice.log"))
+    Some(crate::migrate::data_dir_in(&base, "logs").join("voice.log"))
 }
 
 /// Versions before 0.51.0 wrote the texts of results into `voice.log`: those lines are cut to their first words.
@@ -584,7 +584,7 @@ mod device {
         let sink: Sink = Arc::new(Mutex::new((Box::new(on_chunk), Box::new(on_level))));
         let on_error: Arc<dyn Fn(String) + Send + Sync> = Arc::new(on_error);
         let join = std::thread::Builder::new()
-            .name("decka-mic".into())
+            .name("aisana-mic".into())
             .spawn(move || {
                 let flags = Flags::default();
                 let chosen = CHOSEN_BUFFER_MS.load(Ordering::SeqCst);

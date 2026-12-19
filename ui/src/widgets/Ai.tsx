@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { burnEta, locale, t, type AiItem, type AiProvider, type AiWindow } from "@decka/shared";
+import { burnEta, locale, t, type AiItem, type AiProvider, type AiWindow } from "@aisana/shared";
 import { useDeckEnv } from "../deckEnv";
 import { useDeckMetrics } from "../metricsContext";
 import { ProviderMark } from "./aiMarks";

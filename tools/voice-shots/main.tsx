@@ -2,8 +2,8 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import pkg from "../../package.json";
-import { setLanguage, type Language } from "@decka/shared";
-import { recordSys, resetSysHistory } from "@decka/ui";
+import { setLanguage, type Language } from "@aisana/shared";
+import { recordSys, resetSysHistory } from "@aisana/ui";
 import VoiceFab from "../../client/src/voice/VoiceFab";
 import VoiceConfirmSheet from "../../client/src/voice/VoiceConfirmSheet";
 import { setState } from "../../client/src/store/store";
@@ -12,7 +12,7 @@ import { setState } from "../../client/src/store/store";
 const TODAY = new Date().toLocaleDateString("sv-SE");
 const DEMO_EVENTS = [
   ["c1", "Ежедневный стендап", "10:00", "10:30", "Zoom"],
-  ["c2", "Дизайн-ревью Decka", "12:30", "13:15", "Google Meet"],
+  ["c2", "Дизайн-ревью Aisana", "12:30", "13:15", "Google Meet"],
   ["c3", "1-on-1 с командой", "15:00", "15:30", null],
 ].map(([id, title, startTime, endTime, provider]) => ({ id, title, startTime, endTime, day: TODAY, start: 0, end: 0, allDay: false, ...(provider ? { meetingProvider: provider, joinActionId: `cal-join-${id}` } : {}) }));
 const SAMPLE_ART = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e11d48"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/><circle cx="64" cy="64" r="34" fill="#fff" fill-opacity="0.25"/></svg>')}`;
@@ -194,7 +194,7 @@ if (scene === "deck" || scene === "settings") {
     fx.ai = {
       claude: { windows: [{ label: "5h", pct: 48, resetsAt: nowMs + 7200_000 }, { label: "7d", pct: 84, resetsAt: nowMs + 86400_000 * 2 }], updatedAt: nowMs },
       codex: { windows: [{ label: "30d", pct: 93, resetsAt: nowMs + 86400_000 * 5 }], plan: "Plus", updatedAt: nowMs },
-      sessions: [{ id: "s1", project: "decka", model: "Sonnet", ctxPct: 34, lastSeen: nowMs }],
+      sessions: [{ id: "s1", project: "aisana", model: "Sonnet", ctxPct: 34, lastSeen: nowMs }],
       pending: [],
       history: [],
     };
@@ -211,8 +211,8 @@ if (scene === "deck" || scene === "settings") {
   } else if (pack === "sml3") {
     (fx.layout as Record<string, unknown>).grid = { cols: 8, rows: 5 };
     const nowMs = Date.now();
-    fx.twitch = { connected: true, login: "decka", live: true, viewers: 128, followers: 4200, title: "Coding Decka UI", game: "Software", startedAt: nowMs - 3600_000 };
-    fx.youtube = { connected: true, channel: "Decka", live: false, viewers: 0, subscribers: 8900 };
+    fx.twitch = { connected: true, login: "aisana", live: true, viewers: 128, followers: 4200, title: "Coding Aisana UI", game: "Software", startedAt: nowMs - 3600_000 };
+    fx.youtube = { connected: true, channel: "Aisana", live: false, viewers: 0, subscribers: 8900 };
     fx.battery = { devices: [{ kind: "pc", name: "PC", pct: 86 }, { kind: "bt", name: "Headset", pct: 18 }, { kind: "bt", name: "Mouse", pct: 7 }], updatedAt: nowMs };
     fx.mail = { accounts: [{ id: "m1", name: "Work", unread: 4 }, { id: "m2", name: "Personal", unread: 0 }], updatedAt: nowMs };
     fx.reminders = { items: M22_REMINDERS };
@@ -509,7 +509,7 @@ if (scene === "deck" || scene === "settings") {
         ? [
             { id: "mic", state: "ok", durationMs: 1200, quiet: true, detail: "Microphone is too quiet — raise its level in Windows" },
             { id: "stt", state: "ok", durationMs: 820, detail: "который час" },
-            { id: "model", state: "ok", durationMs: 4, errorKey: "voice.reply.commands_only", detail: "On this PC Decka understands commands only" },
+            { id: "model", state: "ok", durationMs: 4, errorKey: "voice.reply.commands_only", detail: "On this PC Aisana understands commands only" },
             { id: "action", state: "ok", durationMs: 6, detail: "Open", understood: { text: "10:30", key: "voice.did.open", args: { name: "Калькулятор" } }, confirm: false },
           ]
         : [
@@ -616,10 +616,10 @@ if (scene === "deck" || scene === "settings") {
       };
       requestAnimationFrame(tick);
     }
-    if (q.get("go")) setTimeout(() => window.dispatchEvent(new CustomEvent("decka:go", { detail: { tab: q.get("go") } })), 500);
+    if (q.get("go")) setTimeout(() => window.dispatchEvent(new CustomEvent("aisana:go", { detail: { tab: q.get("go") } })), 500);
     if (q.get("scroll") === "reply") setInterval(() => document.getElementById("voice-reply-voice")?.scrollIntoView({ block: "center" }), 200);
     if (q.get("scroll") === "wake") setInterval(() => document.getElementById("voice-wake-word")?.scrollIntoView({ block: "center" }), 200);
-    if (q.get("wizard") !== null) setTimeout(() => window.dispatchEvent(new CustomEvent("decka:run-setup", { detail: { step: Number(q.get("wizard")) } })), 450);
+    if (q.get("wizard") !== null) setTimeout(() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: Number(q.get("wizard")) } })), 450);
   }
 } else if (scene === "orb-bench") {
   const { ParticlesOrb } = await import("../../ui/src");
@@ -655,7 +655,7 @@ if (scene === "deck" || scene === "settings") {
     document.body.style.background = "repeating-linear-gradient(90deg,#ff2d95 0 40px,#ffe600 40px 80px,#00e5ff 80px 120px,#39ff14 120px 160px)";
   }
   if (q.get("interactive")) {
-    const { t: tr } = await import("@decka/shared");
+    const { t: tr } = await import("@aisana/shared");
     function IslandDemoApp() {
       const [mode, setMode] = useState<"tab" | "compact" | "expanded">("compact");
       const [phase, setPhase] = useState<"idle" | "loading" | "listening" | "thinking" | "speaking" | "error">("listening");
@@ -1103,7 +1103,7 @@ if (scene === "deck" || scene === "settings") {
       claude: null, codex: null, sessions: [], history: [],
       pending: [{
         reqId: "0123456789abcdef", provider: "claude", tool: "Bash",
-        summary: "git status && npm test -w client", project: "Decka",
+        summary: "git status && npm test -w client", project: "Aisana",
         sessionId: "abc12345", expiresAt: Date.now() + 30_000,
         always: { kind: "command", value: "git status" },
       }],
@@ -1272,7 +1272,7 @@ if (scene === "deck" || scene === "settings") {
     );
   }
 } else if (scene === "ring-10") {
-  const { setLanguage: setL, t: tt } = await import("@decka/shared");
+  const { setLanguage: setL, t: tt } = await import("@aisana/shared");
   setL("ru");
   const theme = q.get("theme") === "light" ? "light" : "dark";
   const { RingFace, RING_STATE_KEYS } = await import("../../ui/src");

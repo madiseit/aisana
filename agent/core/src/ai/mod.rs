@@ -364,7 +364,7 @@ fn pct1(x: f64) -> f64 {
 
 // ===== statusline =====
 
-/// The few fields of a Claude Code statusline body that Decka uses; the rest is ignored.
+/// The few fields of a Claude Code statusline body that Aisana uses; the rest is ignored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Statusline {
     pub session: Option<String>,
@@ -393,7 +393,7 @@ pub fn parse_statusline(body: &[u8]) -> Option<Statusline> {
     })
 }
 
-/// The line Claude Code shows in the terminal: `Decka · 5h 23% · 7d 41%`.
+/// The line Claude Code shows in the terminal: `Aisana · 5h 23% · 7d 41%`.
 pub fn status_text(claude: Option<&AiProvider>) -> String {
     let mut text = "Aisana".to_string();
     for w in claude.map(|c| c.windows.as_slice()).unwrap_or(&[]) {
@@ -900,7 +900,7 @@ pub async fn fetch_account_limits(credentials_path: &Path, url: &str, now_ms: u6
         .get(url)
         .bearer_auth(&token)
         .header("anthropic-beta", "oauth-2025-04-20")
-        .header("User-Agent", format!("decka-agent/{}", crate::VERSION))
+        .header("User-Agent", format!("aisana-agent/{}", crate::VERSION))
         .send()
         .await
         .ok();
@@ -1058,11 +1058,11 @@ pub fn apply_install_codex(settings: &mut Value, token: &str, port: u32, timeout
 
 fn backup_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(".decka-bak");
+    name.push(".aisana-bak");
     path.with_file_name(name)
 }
 
-/// Writes our Codex hook into `hooks.json` (a copy `hooks.json.decka-bak` once, other hooks stay).
+/// Writes our Codex hook into `hooks.json` (a copy `hooks.json.aisana-bak` once, other hooks stay).
 pub fn install_codex_into(home: &Path, token: &str, port: u32, timeout_sec: u32) -> Result<(), String> {
     let path = codex_hooks_path(home);
     let existing = read_settings(&path)?;
@@ -1159,7 +1159,7 @@ fn write_settings(path: &Path, settings: &Value) -> Result<(), String> {
     crate::config::save_text_atomic(path, &text).map_err(|e| format!("cannot write settings.json: {e}"))
 }
 
-/// `cc_install` on a home folder: a copy `settings.json.decka-bak` once, then our entries. Returns `statusLineConflict`.
+/// `cc_install` on a home folder: a copy `settings.json.aisana-bak` once, then our entries. Returns `statusLineConflict`.
 pub fn install_into(home: &Path, token: &str, port: u32, timeout_sec: u32) -> Result<bool, String> {
     let path = settings_path(home);
     let existing = read_settings(&path)?;
@@ -1471,10 +1471,10 @@ mod tests {
 
     #[test]
     fn statusline_takes_only_the_known_fields() {
-        let body = br#"{"session_id":"abcdef123456","cwd":"C:\\work\\decka","model":{"display_name":"Opus"},"context_window":{"used_percentage":33.6},
+        let body = br#"{"session_id":"abcdef123456","cwd":"C:\\work\\aisana","model":{"display_name":"Opus"},"context_window":{"used_percentage":33.6},
             "rate_limits":{"five_hour":{"used_percentage":23.04,"resets_at":1800000000},"seven_day":{"used_percentage":41,"resets_at":1800500000}},"extra":1}"#;
         let s = parse_statusline(body).unwrap();
-        assert_eq!((s.session.as_deref(), s.project.as_str(), s.model.as_deref(), s.ctx_pct), (Some("abcdef12"), "decka", Some("Opus"), Some(34)));
+        assert_eq!((s.session.as_deref(), s.project.as_str(), s.model.as_deref(), s.ctx_pct), (Some("abcdef12"), "aisana", Some("Opus"), Some(34)));
         let w = s.windows.unwrap();
         assert_eq!((w[0].label.as_str(), w[0].pct, w[0].resets_at), ("5h", 23.0, 1_800_000_000_000));
         assert_eq!((w[1].label.as_str(), w[1].pct), ("7d", 41.0));
@@ -1636,7 +1636,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string(&original).unwrap()).unwrap();
 
         assert!(install_into(home.path(), token(), 9247, 120).unwrap(), "foreign statusLine is a conflict");
-        let backup = path.with_file_name("settings.json.decka-bak");
+        let backup = path.with_file_name("settings.json.aisana-bak");
         assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&backup).unwrap()).unwrap(), original);
         let after: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(after["statusLine"]["command"], "other.exe");
@@ -1665,7 +1665,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         assert!(!install_into(home.path(), token(), 9247, 120).unwrap());
         let path = settings_path(home.path());
-        assert!(!path.with_file_name("settings.json.decka-bak").exists(), "no file before, nothing to back up");
+        assert!(!path.with_file_name("settings.json.aisana-bak").exists(), "no file before, nothing to back up");
         let s: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(s["statusLine"]["command"].as_str().unwrap().contains("Bearer dk_test"));
         assert_eq!(state_of(home.path()), (true, false));

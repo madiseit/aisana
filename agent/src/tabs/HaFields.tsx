@@ -1,4 +1,4 @@
-import { t, type HaService, type HaStatus } from "@decka/shared";
+import { t, type HaService, type HaStatus } from "@aisana/shared";
 import { useEffect, useState } from "react";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";

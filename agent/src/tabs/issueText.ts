@@ -1,4 +1,4 @@
-import { t, type LayoutFile, type ValidationIssue } from "@decka/shared";
+import { t, type LayoutFile, type ValidationIssue } from "@aisana/shared";
 
 /** A readable form of a validation issue: which page and element, then what to fix. (The message itself comes from the PC in English.) */
 export function describeIssue(issue: ValidationIssue, layout: LayoutFile): string {

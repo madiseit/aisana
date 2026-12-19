@@ -1322,7 +1322,7 @@ impl Table {
     }
 
     /// T47.4: readings of a phrase a little further away than [`Table::near_commands`] allows (`slack` more sounds),
-    /// each with the words of the command as this table says it (of a program: its verb, "открой"): what Decka asks
+    /// each with the words of the command as this table says it (of a program: its verb, "открой"): what Aisana asks
     /// back instead of "didn't get".
     pub fn guesses(&self, phrase: &str, slack: usize) -> Vec<(usize, Intent, String)> {
         self.near_within(phrase, slack)
@@ -1541,7 +1541,7 @@ mod tests {
 
     /// The eval phrases (`shared/voice/eval`) through the phrase tables, without a model: what the fast path answers right, what
     /// it answers wrong (a template that swallowed a phrase of another tool) and what it leaves to the model. A wrong answer of
-    /// the fast path is a bug of the table (the model never gets a say). `cargo test -p decka-core eval_phrases -- --nocapture`.
+    /// the fast path is a bug of the table (the model never gets a say). `cargo test -p aisana-core eval_phrases -- --nocapture`.
     #[test]
     fn eval_phrases_through_the_tables() {
         use std::collections::BTreeMap;
@@ -2234,7 +2234,7 @@ mod tests {
         assert!(!matches!(en.matches("why does windows want a reboot"), Match::Hit(i) if i.tool == "system"));
     }
 
-    /// T29.11: the theme of Windows is switched without the model; "the theme of Decka" is another thing.
+    /// T29.11: the theme of Windows is switched without the model; "the theme of Aisana" is another thing.
     #[test]
     fn the_windows_theme_is_asked_for_without_the_model() {
         let ru = Table::parse(include_str!("../../../../shared/voice/ru.json")).unwrap();
@@ -2249,8 +2249,8 @@ mod tests {
         for (say, mode) in [("Dark mode", "dark"), ("switch to light theme", "light"), ("toggle theme", "toggle")] {
             assert_eq!(theme(&en, say), (mode.to_string(), None), "{say}");
         }
-        assert_eq!(theme(&ru, "смени тему айсаны").1.as_deref(), Some("decka"));
-        assert_eq!(theme(&en, "aisana theme").1.as_deref(), Some("decka"));
+        assert_eq!(theme(&ru, "смени тему айсаны").1.as_deref(), Some("aisana"));
+        assert_eq!(theme(&en, "aisana theme").1.as_deref(), Some("aisana"));
     }
 
     #[test]

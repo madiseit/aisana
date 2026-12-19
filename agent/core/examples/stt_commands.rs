@@ -6,9 +6,9 @@
 //! T54.2 compares; the eval list also holds questions for the model, which no recognition can bring to the table), the
 //! share of all phrases, the average time of recognition and the time the model took to load.
 //!
-//!   cargo run --release -p decka-core --example stt_commands -- --whisper <whisper-server.exe> --model <ggml .bin>
+//!   cargo run --release -p aisana-core --example stt_commands -- --whisper <whisper-server.exe> --model <ggml .bin>
 //!       --list <list.json> [--verbose]
-//!   cargo run -p decka-core --example stt_commands -- --list <list.json> --text   (the table on the written phrase)
+//!   cargo run -p aisana-core --example stt_commands -- --list <list.json> --text   (the table on the written phrase)
 //!
 //! T56.1: `--dump <heard.jsonl>` also writes what was heard; `--heard <heard.jsonl>` scores such a file (made by
 //! `stt_sherpa`) without any recognition; `--print-prompt <lang>` prints the words of the prompt; `--collapse
@@ -22,10 +22,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use decka_core::ai::supervisor::{SherpaStt, Supervisor, SupervisorConfig};
-use decka_core::voice::host::{is_command, table_text};
-use decka_core::voice::matcher::{Match, Table};
-use decka_core::voice::tools::{validate, RawCall, Resolved};
+use aisana_core::ai::supervisor::{SherpaStt, Supervisor, SupervisorConfig};
+use aisana_core::voice::host::{is_command, table_text};
+use aisana_core::voice::matcher::{Match, Table};
+use aisana_core::voice::tools::{validate, RawCall, Resolved};
 use serde_json::Value;
 
 /// The same comparison as `voice_eval`: every expected argument is there; text without case and by containment.
@@ -83,11 +83,11 @@ fn pcm16k(path: &std::path::Path) -> Vec<u8> {
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(worker) = decka_core::voice::stt_engine::WorkerArgs::parse(&args) {
-        std::process::exit(decka_core::voice::stt_engine::run_worker(&worker));
+    if let Some(worker) = aisana_core::voice::stt_engine::WorkerArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::stt_engine::run_worker(&worker));
     }
-    if let Some(worker) = decka_core::voice::vosk_engine::WorkerArgs::parse(&args) {
-        std::process::exit(decka_core::voice::vosk_engine::run_worker(&worker));
+    if let Some(worker) = aisana_core::voice::vosk_engine::WorkerArgs::parse(&args) {
+        std::process::exit(aisana_core::voice::vosk_engine::run_worker(&worker));
     }
     let get = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let verbose = args.iter().any(|a| a == "--verbose");
@@ -102,7 +102,7 @@ async fn main() {
     if let Some(file) = get("--collapse") {
         for line in std::fs::read_to_string(file).expect("--collapse <heard.jsonl>").lines() {
             let mut v: Value = serde_json::from_str(line).expect("a line of the heard file");
-            v["heard"] = Value::String(decka_core::voice::transcript::collapse_repeats(v["heard"].as_str().unwrap_or_default()));
+            v["heard"] = Value::String(aisana_core::voice::transcript::collapse_repeats(v["heard"].as_str().unwrap_or_default()));
             println!("{v}");
         }
         return;
@@ -114,11 +114,11 @@ async fn main() {
         let (mut heard_lines, mut taken) = (0u32, 0u32);
         for line in lines.lines() {
             let v: Value = serde_json::from_str(line).expect("a line of the heard file");
-            let text = decka_core::voice::transcript::collapse_command(v["heard"].as_str().unwrap_or_default());
+            let text = aisana_core::voice::transcript::collapse_command(v["heard"].as_str().unwrap_or_default());
             heard_lines += 1;
             for l in langs.split(',') {
                 let table = Table::parse(table_text(l)).expect("the phrase table parses");
-                let ctx = decka_core::voice::tools::Context { lang: l.into(), ..eval_context() };
+                let ctx = aisana_core::voice::tools::Context { lang: l.into(), ..eval_context() };
                 if is_command(&table, &ctx, &text) {
                     taken += 1;
                     println!("taken for a command of {l}: {text:?} ({})", v["wav"].as_str().unwrap_or_default());
@@ -167,10 +167,10 @@ async fn main() {
         sherpa,
         // T64.5: `--vosk <libvosk.dll> --vosk-model <folder>` adds the Kazakh commands of Vosk (the grammar is made here).
         vosk: get("--vosk").map(|library| {
-            let grammar = std::env::temp_dir().join("decka-vosk-grammar.json");
-            let phrases = decka_core::voice::kk_grammar::phrases(decka_core::voice::host::table_text("kk"));
-            std::fs::write(&grammar, decka_core::voice::vosk_engine::grammar_json(&phrases)).expect("grammar written");
-            decka_core::ai::supervisor::VoskStt { exe: std::env::current_exe().expect("exe"), library: PathBuf::from(library), model: PathBuf::from(get("--vosk-model").expect("--vosk-model <folder>")), grammar }
+            let grammar = std::env::temp_dir().join("aisana-vosk-grammar.json");
+            let phrases = aisana_core::voice::kk_grammar::phrases(aisana_core::voice::host::table_text("kk"));
+            std::fs::write(&grammar, aisana_core::voice::vosk_engine::grammar_json(&phrases)).expect("grammar written");
+            aisana_core::ai::supervisor::VoskStt { exe: std::env::current_exe().expect("exe"), library: PathBuf::from(library), model: PathBuf::from(get("--vosk-model").expect("--vosk-model <folder>")), grammar }
         }),
     }));
     let t = Instant::now();
@@ -202,20 +202,20 @@ type Rows = BTreeMap<String, Row>;
 
 /// The command of a phrase without the model, as the agent reads it (pipeline.rs `understand`): a template, else the
 /// names and the desktop phrases.
-fn read(table: &Table, ctx: &decka_core::voice::tools::Context, text: &str) -> Option<RawCall> {
+fn read(table: &Table, ctx: &aisana_core::voice::tools::Context, text: &str) -> Option<RawCall> {
     match table.matches(text) {
         Match::Hit(i) => Some(RawCall { tool: i.tool, args: Value::Object(i.args) }),
-        Match::None => decka_core::voice::guard::named(text, ctx, table),
+        Match::None => aisana_core::voice::guard::named(text, ctx, table),
         Match::Ambiguous(_) => None,
     }
 }
 
 /// What the table makes of `text`, checked and normalised as the agent does; whether it is the expected command.
-fn understood(table: &Table, ctx: &decka_core::voice::tools::Context, text: &str, item: &Value) -> (bool, Option<String>) {
+fn understood(table: &Table, ctx: &aisana_core::voice::tools::Context, text: &str, item: &Value) -> (bool, Option<String>) {
     let got = read(table, ctx, text).filter(|raw| !matches!(validate(raw, ctx), Resolved::Reject(_)));
     let got = got.map(|mut c| {
         if let Value::Object(m) = &c.args {
-            c.args = Value::Object(decka_core::voice::tools::normalize(&c.tool, m, &decka_core::assistant::Local::now()));
+            c.args = Value::Object(aisana_core::voice::tools::normalize(&c.tool, m, &aisana_core::assistant::Local::now()));
         }
         c
     });
@@ -240,7 +240,7 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
             let prompt = table.stt_prompt();
             (table, prompt)
         });
-        let mut ctx = decka_core::voice::tools::Context { lang: lang.clone(), ..eval_context() };
+        let mut ctx = aisana_core::voice::tools::Context { lang: lang.clone(), ..eval_context() };
         if lang == "ru" {
             ctx.ha = vec![("light.bedroom".into(), "Свет в спальне".into()), ("light.kitchen".into(), "Свет на кухне".into())];
         }
@@ -268,11 +268,11 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
                         if told_to.iter().any(|l| !sup.sherpa_for(l)) {
                             told_to.retain(|l| !sup.sherpa_for(l));
                         }
-                        let words = told_to[1..].iter().fold(words(told_to[0]), |w, l| decka_core::voice::matcher::joined_prompt(&w, &words(l)));
+                        let words = told_to[1..].iter().fold(words(told_to[0]), |w, l| aisana_core::voice::matcher::joined_prompt(&w, &words(l)));
                         let command = |text: &str, l: &str| {
                             let table = Table::parse(table_text(l)).expect("the phrase table parses");
-                            let ctx = decka_core::voice::tools::Context { lang: l.into(), ..eval_context() };
-                            is_command(&table, &ctx, &decka_core::voice::transcript::collapse_command(text))
+                            let ctx = aisana_core::voice::tools::Context { lang: l.into(), ..eval_context() };
+                            is_command(&table, &ctx, &aisana_core::voice::transcript::collapse_command(text))
                         };
                         let said = sup.transcribe_command_among(&pcm, main, others, Some(&words), &command).await.expect("recognised");
                         // Whisper does not say which of two of its languages it heard when it was not asked to choose.
@@ -285,13 +285,13 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
                     let line = serde_json::json!({ "lang": lang, "told": told, "wav": item["wav"], "heard": raw.trim(), "ms": t.elapsed().as_secs_f64() * 1000.0 });
                     dumped.push_str(&format!("{line}\n"));
                 }
-                decka_core::voice::transcript::collapse_command(&raw)
+                aisana_core::voice::transcript::collapse_command(&raw)
             }
             None => match written {
                 Some(map) => {
                     let (raw, ms) = map.get(item["wav"].as_str().unwrap_or_default()).expect("every file of the list was heard");
                     given = Some(Duration::from_secs_f64(ms / 1000.0));
-                    decka_core::voice::transcript::collapse_command(raw)
+                    aisana_core::voice::transcript::collapse_command(raw)
                 }
                 None => said.to_string(),
             },
@@ -344,8 +344,8 @@ fn print_rows(rows: Rows) {
 }
 
 /// The context of the eval PC of `voice_eval` (programs, pages, devices the eval phrases name).
-fn eval_context() -> decka_core::voice::tools::Context {
-    use decka_core::voice::tools::{ActionRef, AppRef, ButtonRef, Context, PageRef};
+fn eval_context() -> aisana_core::voice::tools::Context {
+    use aisana_core::voice::tools::{ActionRef, AppRef, ButtonRef, Context, PageRef};
     let app = |n: &str| AppRef { name: n.into(), program: format!("C:\\Apps\\{}.exe", n.to_lowercase().replace(' ', "")) };
     Context {
         lang: String::new(),

@@ -1,8 +1,8 @@
 //! `voice-prompt-dump --lang <code>`: prints `{ system, tools, params }` of the voice request as JSON, built by the same
 //! functions the agent uses (`voice::llm`). Input of `tools/voice-eval.mjs --prompt <file>`.
 
-use decka_core::voice::llm::prompt_dump;
-use decka_core::voice::tools::{ActionRef, AppRef, ButtonRef, Context, PageRef};
+use aisana_core::voice::llm::prompt_dump;
+use aisana_core::voice::tools::{ActionRef, AppRef, ButtonRef, Context, PageRef};
 
 fn main() {
     let mut args = std::env::args().skip(1);

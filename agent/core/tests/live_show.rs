@@ -1,5 +1,5 @@
 //! T62.F live run of "show me once" on this PC (Windows only, ignored by default; needs a screen):
-//!   cargo test --release -p decka-core --test live_show -- --ignored --nocapture
+//!   cargo test --release -p aisana-core --test live_show -- --ignored --nocapture
 //! It opens Notepad, Calculator (both apps of Microsoft Store on Windows 11) and one plain program the way a user would,
 //! spreads their windows over the screen, makes the card and the saved sequence from what the recorder saw, closes all
 //! three, runs the sequence and checks that the three came back where they were.
@@ -8,11 +8,11 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use decka_core::actions::{ActionRunner, WindowsRunner};
-use decka_core::config::{default_actions, default_layout};
-use decka_core::model::{Action, SequenceStep};
-use decka_core::show::{build, plan, programs_of, Recorder};
-use decka_core::voice::winops::{desktop_windows, place_window, work_areas, DesktopWindow, Rect};
+use aisana_core::actions::{ActionRunner, WindowsRunner};
+use aisana_core::config::{default_actions, default_layout};
+use aisana_core::model::{Action, SequenceStep};
+use aisana_core::show::{build, plan, programs_of, Recorder};
+use aisana_core::voice::winops::{desktop_windows, place_window, work_areas, DesktopWindow, Rect};
 
 /// The plain program: a classic exe, not an app of Store.
 const PLAIN: &str = "charmap.exe";
