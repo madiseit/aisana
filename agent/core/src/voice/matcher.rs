@@ -45,6 +45,9 @@ struct RawTable {
     /// T70.12: command -> how the first recognition writes it when it is said in this language.
     #[serde(default)]
     translit: std::collections::BTreeMap<String, Vec<String>>,
+    /// T70.12b: how a word of the commands sounds, in Cyrillic letters.
+    #[serde(default)]
+    sounds: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     yes: Vec<String>,
     #[serde(default)]
@@ -167,6 +170,9 @@ pub struct Table {
     wake_forms: Vec<String>,
     /// Normalised words of another alphabet and the command they are.
     translit: Vec<(String, String)>,
+    sounds: std::collections::BTreeMap<String, String>,
+    /// T70.12b: (sound key, command) of every command without a slot whose words can be said.
+    by_sound: Vec<(String, String)>,
     yes: Vec<Vec<String>>,
     no: Vec<Vec<String>>,
     intents: Vec<(String, Map<String, Value>)>,
@@ -701,6 +707,14 @@ impl Table {
         self.translit.iter().find(|t| t.0 == heard).map(|t| t.1.as_str())
     }
 
+    /// T70.12b: the command of this table that `heard` sounds like, when only one is that close.
+    pub fn sounds_like(&self, heard: &str) -> Option<&str> {
+        let found = super::soundlike::closest(&tokens(heard), &self.sounds, &self.by_sound);
+        let first = *found.first()?;
+        let meant = self.matches(first);
+        (matches!(meant, Match::Hit(_)) && found.iter().all(|c| self.matches(c) == meant)).then_some(first)
+    }
+
     /// The language of this table (`ru`, `en`, ...).
     pub fn lang(&self) -> &str {
         &self.lang
@@ -771,7 +785,22 @@ impl Table {
                 }
             }
         }
+        let mut by_sound: Vec<(String, String)> = Vec::new();
+        let plain = patterns.iter().filter_map(|c| match c.pieces.as_slice() {
+            [Piece::Lit(words)] => Some(words.clone()),
+            _ => None,
+        });
+        for words in plain.chain(raw.translit.keys().map(|said| tokens(said))) {
+            if let Some(said) = super::soundlike::spoken(&words, &raw.sounds) {
+                let entry = (super::soundlike::key(&said), words.join(" "));
+                if !raw.sounds.is_empty() && !by_sound.contains(&entry) {
+                    by_sound.push(entry);
+                }
+            }
+        }
         Ok(Table {
+            sounds: raw.sounds,
+            by_sound,
             verbs,
             fixes,
             known,

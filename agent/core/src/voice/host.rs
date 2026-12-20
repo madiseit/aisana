@@ -1132,6 +1132,8 @@ struct Inner {
     named: Mutex<Option<(String, usize, bool)>>,
     /// T70.10: the detection whose sound the recording that opens next takes over.
     woken: Mutex<Option<Woken>>,
+    /// T70.12: the request of a weak form of the name that runs: nothing shows or sounds until it is a command.
+    hush: Arc<Mutex<Option<String>>>,
     /// T70.10: stops the recording that reads the stream of the wake word.
     wake_rec: Mutex<Option<Arc<AtomicBool>>>,
     /// The chord of dictation that is registered now.
@@ -1258,6 +1260,7 @@ impl Host {
             translate_chord: Mutex::new(None),
             named: Mutex::new(None),
             woken: Mutex::new(None),
+            hush: Arc::default(),
             wake_rec: Mutex::new(None),
             dictation_chord: Mutex::new(None),
             #[cfg(windows)]
@@ -2056,17 +2059,32 @@ impl Host {
         let weak = Arc::downgrade(&self.inner);
         self.inner.wake.on_wake(Arc::new(move |woken| {
             let Some(inner) = weak.upgrade() else { return };
+            // T70.12: the name itself takes the place of a silent request.
+            if !woken.weak {
+                inner.drop_hushed();
+            }
             // T43.2: while a continuation is waited for the name is part of what is being recorded: starting again
             // would cut off the beginning of the command. T68.3: otherwise the name while the PC listens restarts that
             // same request; there is never a second one.
             let state = inner.driver().state();
             let again = state.phase == Phase::Listening && state.follow.is_none() && state.source == Some(Source::Pc) && !inner.dictating();
-            if again || matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
-                mic::log_line("wake word");
+            let free = matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_));
+            // A weak form neither restarts a request nor interrupts anything.
+            let weak_refused = woken.weak && (!free || super::speak::is_speaking() || inner.checking.load(Ordering::SeqCst) || inner.training.lock().unwrap().is_some());
+            if !weak_refused && (again || free) {
+                mic::log_line(if woken.weak { "wake word (weak)" } else { "wake word" });
+                let weak = woken.weak;
                 // T70.10: the recording that opens now goes on from the stream of the wake word.
                 let sound = woken.before.clone();
                 *inner.woken.lock().unwrap() = Some(woken);
-                if again {
+                if weak {
+                    let id = format!("{:016x}", rand::random::<u64>());
+                    *inner.hush.lock().unwrap() = Some(id.clone());
+                    *PC_STARTED.lock().unwrap() = Some(Instant::now());
+                    inner.dictation_request.store(false, Ordering::SeqCst);
+                    inner.dictation_translate.store(false, Ordering::SeqCst);
+                    inner.driver().handle_event(Event::Start { id, source: Source::Pc });
+                } else if again {
                     *inner.named.lock().unwrap() = None;
                     inner.driver().handle_event(Event::NameAgain);
                 } else {
@@ -2410,6 +2428,8 @@ impl Inner {
         if p == Pressed::Esc {
             super::speak::stop();
         }
+        // T70.12: a key is a request of its own: a silent one is given up first.
+        self.drop_hushed();
         let state = self.driver().state();
         mic::log_line(&format!("hotkey {p:?} phase={:?}", std::mem::discriminant(&state.phase)));
         let event = match p {
@@ -2428,6 +2448,13 @@ impl Inner {
                 self.refresh_chips();
             }
             self.driver().handle_event(e);
+        }
+    }
+
+    fn drop_hushed(&self) {
+        if self.hush.lock().unwrap().is_some() {
+            self.driver().handle_event(Event::Cancel);
+            *self.hush.lock().unwrap() = None;
         }
     }
 
@@ -2766,10 +2793,61 @@ pub fn pick_language(heard: &str, found: &str, others: &[String], table: impl Fn
     let knows = |l: &str| table(l).is_some_and(|t| matches!(t.matches(heard), super::matcher::Match::Hit(_)));
     std::iter::once(found).chain(others.iter().map(String::as_str).filter(|o| *o != found)).find(|l| knows(l)).unwrap_or(found).to_string()
 }
+/// T70.12: whether this request is the silent one.
+fn hushed_request(hush: &Mutex<Option<String>>, state: &State) -> bool {
+    hush.lock().unwrap().as_ref().is_some_and(|id| state.id.as_ref() == Some(id))
+}
+
+/// T70.12: whether this change of a silent request is kept from the user. It ends being silent when it turns out to be
+/// a command; its end without one is silent too, unless something older is still on show.
+fn stays_silent(hush: &Mutex<Option<String>>, state: &State, idle_shown: bool) -> bool {
+    let mut hush = hush.lock().unwrap();
+    let Some(id) = hush.as_ref() else { return false };
+    let silent = match state.phase {
+        Phase::Idle => {
+            *hush = None;
+            return idle_shown;
+        }
+        Phase::Executing | Phase::Confirming { .. } | Phase::Done(_) => false,
+        _ => state.id.as_ref() == Some(id),
+    };
+    if !silent {
+        *hush = None;
+    }
+    silent
+}
+
 /// T70.12: English words the first recognition wrote in Russian letters are the command of the table they belong to:
 /// `(command, language)`. Only a language of speech is asked.
-pub fn translit(heard: &str, tables: &[(String, Arc<Table>)]) -> Option<(String, String)> {
-    tables.iter().find_map(|(lang, table)| table.translit(heard).map(|said| (said.to_string(), lang.clone())))
+/// T70.12b: after the name (`named`) words that are a command of no table are also compared by their sound.
+pub fn translit(heard: &str, tables: &[(String, Arc<Table>)], named: bool) -> Option<(String, String)> {
+    let written = tables.iter().find_map(|(lang, table)| table.translit(heard).map(|said| (said.to_string(), lang.clone())));
+    if written.is_some() || !named || tables.iter().any(|t| !matches!(t.1.matches(heard), super::matcher::Match::None)) {
+        return written;
+    }
+    tables.iter().find_map(|(lang, table)| table.sounds_like(heard).map(|said| (said.to_string(), lang.clone())))
+}
+
+/// T70.12 p. 4a: what a request of a weak form of the name ("асана") may do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum WeakName {
+    /// The name itself is in the text after all: a request like any other.
+    Strong,
+    /// A command of the tables said in the same phrase.
+    Command,
+    /// Nothing happens.
+    Nothing,
+}
+
+/// `said` is the whole text with the name, `command` what is left of it.
+pub fn weak_verdict(said: &str, command: &str, forms: &[String], table: &Table, ctx: &Context) -> WeakName {
+    if super::namecheck::strong(said, forms) {
+        WeakName::Strong
+    } else if is_command(table, ctx, command) {
+        WeakName::Command
+    } else {
+        WeakName::Nothing
+    }
 }
 
 impl Ports for Inner {
@@ -2823,7 +2901,7 @@ impl Ports for Inner {
                     None => {}
                 }
             }
-            let (mut heard, mut language) = translit(&heard, &tables).unwrap_or((heard, language));
+            let (mut heard, mut language) = translit(&heard, &tables, named.is_some()).unwrap_or((heard, language));
             let ends = |heard: &str, language: &str| tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(heard, table, &build_context(lang, &actions, &layout, &installed)));
             let mut whole = ends(&heard, &language);
             // T70.12: after the name the other languages are heard at once, when their recognition is in the memory.
@@ -2873,7 +2951,7 @@ impl Ports for Inner {
                 if command.is_empty() {
                     return None;
                 }
-                let (command, language) = translit(&command, &tables).unwrap_or_else(|| (command, language.to_string()));
+                let (command, language) = translit(&command, &tables, true).unwrap_or_else(|| (command, language.to_string()));
                 let whole = tables.iter().find(|t| t.0 == language).is_some_and(|(lang, table)| super::safety::ends_early(&command, table, &build_context(lang, &actions, &layout, &installed)));
                 if let (true, Some(id)) = (whole, id.clone()) {
                     *fired.lock().unwrap() = Some((id, language, command));
@@ -2922,8 +3000,11 @@ impl Ports for Inner {
         let journal = keep.then(|| super::phrases::dir(self.agent.config_dir()));
         // M47 (T47.2): what this voice is steadily heard as is put right (a command only, never a dictation).
         let corrections = self.service.settings().profile.map(|p| p.corrections).unwrap_or_default();
+        // T70.12: a request of a weak form of the name does a command of the tables or nothing.
+        let weak = hushed_request(&self.hush, &driver.state());
+        let hush = self.hush.clone();
         // M56: what the cascade needs to tell a command of each language.
-        let contexts: Vec<(String, Context)> = if others.is_empty() {
+        let contexts: Vec<(String, Context)> = if others.is_empty() && !weak {
             Vec::new()
         } else {
             let (actions, layout, installed, ha) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone(), self.agent.ha_voice_entities());
@@ -2931,6 +3012,10 @@ impl Ports for Inner {
         };
         Box::pin(async move {
             let lang = lang.as_str();
+            // T70.12b: a test copy with the flag keeps the sound of the phrases in which the name was heard.
+            if named.is_some() {
+                super::wake::keep_phrase(&pcm);
+            }
             // Less than a tenth of a second is a key click, not speech.
             if pcm.len() < super::MAX_CHUNK_BYTES / 2 {
                 return Ok(String::new());
@@ -2951,7 +3036,7 @@ impl Ports for Inner {
                         None => Some(heard),
                     };
                     let found = heard.is_some_and(|heard| {
-                        let (heard, language) = translit(&heard, &tables).unwrap_or_else(|| (heard, language.to_string()));
+                        let (heard, language) = translit(&heard, &tables, named.is_some()).unwrap_or_else(|| (heard, language.to_string()));
                         let language = language.as_str();
                         let fixed = super::training::apply(&corrections, language, &heard);
                         tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| is_command(&t.1, &c.1, &fixed))
@@ -2967,6 +3052,7 @@ impl Ports for Inner {
                 let heard = super::transcript::collapse_command(&said.text);
                 // T56.3: a recognition that is told no words cannot say them back.
                 let echo = said.prompted && super::transcript::echoes_prompt(&heard, &words);
+                let with_name = heard.clone();
                 let heard = match named {
                     Some(_) => match super::namecheck::strip(&heard, &forms).filter(|_| !echo) {
                         Some(command) => command,
@@ -2977,7 +3063,7 @@ impl Ports for Inner {
                     None if echo => return Ok(String::new()),
                     None => heard,
                 };
-                let (heard, found) = translit(&heard, &tables).unwrap_or((heard, found));
+                let (heard, found) = translit(&heard, &tables, named.is_some()).unwrap_or((heard, found));
                 // M51: the fast path tries the table of the language found first, then the other one.
                 let of = |l: &str| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone());
                 let languages: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
@@ -2993,6 +3079,15 @@ impl Ports for Inner {
                 }
                 *chosen.lock().unwrap() = Some(spoken.clone());
                 let fixed = super::training::apply(&corrections, &spoken, &heard);
+                if weak {
+                    let ctx = contexts.iter().find(|c| c.0 == spoken).map(|c| &c.1);
+                    let verdict = of(&spoken).zip(ctx).map_or(WeakName::Nothing, |(table, ctx)| weak_verdict(&with_name, &fixed, &forms, &table, ctx));
+                    match verdict {
+                        WeakName::Strong => *hush.lock().unwrap() = None,
+                        WeakName::Command => {}
+                        WeakName::Nothing => return Err(rejected(&phrases, &main, with_name, journal.as_deref())),
+                    }
+                }
                 phrases.heard(super::phrases::Pending {
                     at: super::training::trained_at(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)),
                     lang: spoken,
@@ -3543,6 +3638,9 @@ impl Ports for Inner {
     }
 
     fn speech_began(&self) {
+        if hushed_request(&self.hush, &self.driver().state()) {
+            return;
+        }
         self.service.supervisor().preload_llm();
     }
 
@@ -3559,7 +3657,10 @@ impl Ports for Inner {
     fn capture(&self, on: bool) {
         // T29.3: other sounds are quiet for as long as the PC listens. T43.F: a continuation first waits for speech.
         let waiting = on && self.driver().state().follow.is_some_and(|f| !f.speaking);
-        self.ducker.microphone(on, waiting, self.agent.voice_duck_enabled());
+        let hushed = hushed_request(&self.hush, &self.driver().state());
+        if !(on && hushed) {
+            self.ducker.microphone(on, waiting, self.agent.voice_duck_enabled());
+        }
         #[cfg(windows)]
         {
             let mut slot = self.mic.lock().unwrap();
@@ -3610,7 +3711,7 @@ impl Ports for Inner {
                 let follow = state.follow.clone();
                 // T43.3: the start signal sounds with a request that was asked for (not with a continuation, not with
                 // the answer to a question).
-                let after_signal = signals(&state, self.service.settings().start_sound);
+                let after_signal = !hushed && signals(&state, self.service.settings().start_sound);
                 let tuning = self.service.settings().profile.map(|p| p.tuning());
                 let (mic_level, level_ready) = (self.mic_level.clone(), self.level_ready.clone());
                 let listen = mic::Listen { wait_ms: follow.as_ref().map(|f| f.window_ms), after_signal, tuning };
@@ -3699,6 +3800,10 @@ impl Ports for Inner {
 
     fn publish(&self, info: VoiceInfo) {
         let state = self.driver().state();
+        let idle_shown = self.last.lock().unwrap().as_ref().is_none_or(|i| i.state == "idle");
+        if stays_silent(&self.hush, &state, idle_shown) {
+            return;
+        }
         let was_listening = self.last.lock().unwrap().as_ref().is_some_and(|i| i.state == "listening");
         *self.last.lock().unwrap() = Some(info.clone());
         clear_shown_list(&self.heavy, &info);
@@ -4165,7 +4270,7 @@ mod tests {
         }
         drop(to);
         let (mut verdicts, mut bytes, mut error) = (Vec::new(), 0, None);
-        read_wake_stream(Woken { before: chunk(20), after }, mic::Listen::default(), &AtomicBool::new(false), |fed| {
+        read_wake_stream(Woken { before: chunk(20), after, weak: false }, mic::Listen::default(), &AtomicBool::new(false), |fed| {
             bytes += fed.pcm.len();
             verdicts.push(fed.verdict);
         }, |_| {}, |e| error = Some(e));
@@ -4173,7 +4278,7 @@ mod tests {
         assert_eq!(verdicts.iter().position(|v| *v == Verdict::End), Some(6 + 20 - 1));
         assert_eq!(error.as_deref(), Some(mic::STALLED_ERROR), "the channel closed while nobody had stopped");
         let (_to, after) = std::sync::mpsc::channel();
-        read_wake_stream(Woken { before: Vec::new(), after }, mic::Listen::default(), &AtomicBool::new(true), |_| panic!("stopped"), |_| {}, |_| panic!("stopped"));
+        read_wake_stream(Woken { before: Vec::new(), after, weak: false }, mic::Listen::default(), &AtomicBool::new(true), |_| panic!("stopped"), |_| {}, |_| panic!("stopped"));
     }
 
     /// T70.9: the fast path of "open …" and of the other frequent answers: what the pill shows is what the voice reads,
@@ -4432,5 +4537,25 @@ mod tests {
             let t = Table::parse(table_text(lang)).unwrap_or_else(|e| panic!("{lang}: {e}"));
             assert_eq!(&t.lang, lang);
         }
+    }
+}
+
+/// T70.12 p. 4a: a silent request shows nothing until it is a command.
+#[cfg(test)]
+mod silent_tests {
+    use super::*;
+
+    #[test]
+    fn a_silent_request_shows_only_its_command() {
+        let at = |phase: Phase| State { phase, id: Some("a".into()), ..State::idle() };
+        let hush = Mutex::new(Some("a".to_string()));
+        for phase in [Phase::Listening, Phase::Transcribing, Phase::Loading, Phase::Failed("x".into())] {
+            assert!(stays_silent(&hush, &at(phase), true));
+        }
+        assert!(stays_silent(&hush, &State::idle(), true) && hush.lock().unwrap().is_none());
+        *hush.lock().unwrap() = Some("a".into());
+        assert!(!stays_silent(&hush, &at(Phase::Executing), true) && hush.lock().unwrap().is_none());
+        *hush.lock().unwrap() = Some("a".into());
+        assert!(!stays_silent(&hush, &State::idle(), false), "an older answer is still on show");
     }
 }

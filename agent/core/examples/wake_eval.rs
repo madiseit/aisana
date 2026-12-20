@@ -115,7 +115,7 @@ fn main() -> Result<(), String> {
                         if found.contains(&Keyword::Stop) || found.contains(&Keyword::Enough) {
                             stopped += 1;
                         }
-                        if found.contains(&Keyword::Name) && cooldown.accept(start + std::time::Duration::from_millis(i as u64 * 100)) {
+                        if found.iter().any(|k| k.is_name()) && cooldown.accept(start + std::time::Duration::from_millis(i as u64 * 100)) {
                             here += 1;
                             if let Ok(folder) = std::env::var("AISANA_WAKE_CLIPS") {
                                 let from = (i + 1).saturating_sub(PreRoll::CHUNKS) * 1600;

@@ -124,6 +124,8 @@ type OnWake = Arc<dyn Fn(Woken) + Send + Sync>;
 pub struct Woken {
     pub before: Vec<u8>,
     pub after: mpsc::Receiver<Vec<u8>>,
+    /// T70.12: a weak form of the name: the request is silent until it is a command.
+    pub weak: bool,
 }
 
 struct Worker {
@@ -552,6 +554,7 @@ impl Inner {
         }
         let word = match line {
             Line::Wake(_) => Some(Keyword::Name),
+            Line::Weak(_) => Some(Keyword::WeakName),
             Line::Stop => Some(Keyword::Stop),
             Line::Enough => Some(Keyword::Enough),
             _ => None,
@@ -564,6 +567,7 @@ impl Inner {
         let mut ends_reading = false;
         let mut sound = Vec::new();
         let mut after = None;
+        let weak = matches!(line, Line::Weak(_));
         let wake_now = {
             let mut live = self.live.lock().unwrap();
             if live.worker.as_ref().is_none_or(|w| w.id != id) {
@@ -596,14 +600,15 @@ impl Inner {
                     live.reason = Some(e);
                     false
                 }
-                Line::Wake(before) => {
+                Line::Wake(before) | Line::Weak(before) => {
                     sound = before;
                     let now = Instant::now();
                     let new = live.cooldown.accept(now);
                     if new {
                         live.heard += 1;
                     }
-                    ends_reading = speaking;
+                    // A weak form stops no reading.
+                    ends_reading = speaking && !weak;
                     let start = new && enabled && !live.test_until.is_some_and(|t| now < t);
                     if start {
                         let (to, from) = mpsc::channel();
@@ -619,7 +624,7 @@ impl Inner {
         if wake_now {
             let on_wake = self.on_wake.lock().unwrap().clone();
             if let (Some(f), Some(after)) = (on_wake, after) {
-                f(Woken { before: sound, after });
+                f(Woken { before: sound, after, weak });
             }
         }
         ends_reading

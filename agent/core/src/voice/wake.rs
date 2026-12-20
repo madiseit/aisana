@@ -40,6 +40,7 @@ impl Sensitivity {
     pub fn spellings(self) -> &'static [(&'static str, f32, f32)] {
         match self {
             Sensitivity::Low => &[("▁а й са на", 2.0, 0.20), ("▁а й со на", 2.0, 0.20), ("▁э й са на", 2.0, 0.20)],
+            // The one without "й" is the weak form ("weak" below).
             Sensitivity::Medium => &[("▁а й са на", 2.0, 0.12), ("▁а й со на", 2.0, 0.12), ("▁э й са на", 2.0, 0.12), ("▁а са на", 1.0, 0.12)],
             Sensitivity::High => &[("▁а й са на", 3.0, 0.08), ("▁а й со на", 3.0, 0.08), ("▁э й са на", 3.0, 0.08), ("▁а са на", 1.5, 0.08)],
         }
@@ -96,6 +97,9 @@ impl WakeSettings {
 const STOP_SPELLINGS: [(&str, f32, f32); 4] = [("▁сто п", 2.0, 0.15), ("▁с то п", 2.0, 0.15), ("▁с т о п", 2.0, 0.15), ("▁с та п", 2.0, 0.15)];
 const ENOUGH_SPELLINGS: [(&str, f32, f32); 2] = [("▁х ва ти т", 2.0, 0.15), ("▁х ва т и т", 2.0, 0.15)];
 
+/// T70.12: what is left of the name when its "й" is lost; ordinary speech reaches it too, so it acts silently.
+const WEAK_PIECES: &str = "▁а са на";
+
 /// The keywords in the form of the spotter: the pieces of the model (its SentencePiece vocabulary), then the score, the
 /// threshold and the name. The word is "Aisana" alone: nothing in the interface asks for a greeting before it (T34.5).
 pub fn keywords(s: Sensitivity) -> String {
@@ -105,7 +109,9 @@ pub fn keywords(s: Sensitivity) -> String {
 /// M47 (T47.2): `keywords` with the threshold the training of the voice found for the first spelling of "Aisana"; the
 /// other spellings keep their distance to it (a riskier spelling stays stricter).
 pub fn keywords_tuned(s: Sensitivity, threshold: Option<f32>) -> String {
-    let lines = |words: &[(&str, f32, f32)], name: &str| -> String { words.iter().enumerate().map(|(i, (pieces, score, threshold))| format!("{pieces} :{score:.2} #{threshold:.2} @{name}{i}\n")).collect() };
+    let lines = |words: &[(&str, f32, f32)], name: &str| -> String {
+        words.iter().enumerate().map(|(i, (pieces, score, threshold))| format!("{pieces} :{score:.2} #{threshold:.2} @{}{i}\n", if *pieces == WEAK_PIECES { "weak" } else { name })).collect()
+    };
     let spellings: Vec<(&str, f32, f32)> = match threshold {
         Some(t) => {
             let first = s.spellings()[0].2;
@@ -121,6 +127,8 @@ pub fn keywords_tuned(s: Sensitivity, threshold: Option<f32>) -> String {
 pub enum Keyword {
     /// "Aisana".
     Name,
+    /// T70.12: a weak form of it ("asana").
+    WeakName,
     /// "Stop".
     Stop,
     /// "Enough".
@@ -130,7 +138,9 @@ pub enum Keyword {
 impl Keyword {
     /// By the name of the keyword line (`@name0`, `@stop3`, `@enough1`).
     pub fn of(name: &str) -> Keyword {
-        if name.starts_with("stop") {
+        if name.starts_with("weak") {
+            Keyword::WeakName
+        } else if name.starts_with("stop") {
             Keyword::Stop
         } else if name.starts_with("enough") {
             Keyword::Enough
@@ -143,15 +153,21 @@ impl Keyword {
     pub fn line(self) -> &'static str {
         match self {
             Keyword::Name => "wake",
+            Keyword::WeakName => "weak",
             Keyword::Stop => "stop",
             Keyword::Enough => "enough",
         }
     }
 
+    /// Whether this is the name, in a strong or a weak form.
+    pub fn is_name(self) -> bool {
+        matches!(self, Keyword::Name | Keyword::WeakName)
+    }
+
     /// T35.2: how a text contains what the spotter takes for this word, in lower case.
     pub fn written(self) -> &'static [&'static str] {
         match self {
-            Keyword::Name => &["aisana", "isana", "asana", "асана", "айсана", "айсаны", "айсане", "айсану", "айсаной", "ай сана", "アイサナ", "艾萨娜", "آيسانا", "आइसाना"],
+            Keyword::Name | Keyword::WeakName => &["aisana", "isana", "asana", "асана", "айсана", "айсаны", "айсане", "айсану", "айсаной", "ай сана", "アイサナ", "艾萨娜", "آيسانا", "आइसाना"],
             Keyword::Stop => &["стоп", "stop"],
             Keyword::Enough => &["хватит"],
         }
@@ -301,6 +317,8 @@ pub enum Line {
     Ready,
     /// T48.3b: with the sound just before the detection (PCM16 16 kHz mono); empty if the line carried none.
     Wake(Vec<u8>),
+    /// T70.12: the same for a weak form of the name.
+    Weak(Vec<u8>),
     /// T70.10: the sound that goes on after a detection, chunk by chunk.
     Audio(Vec<u8>),
     Stop,
@@ -319,9 +337,10 @@ pub fn parse_line(line: &str) -> Option<Line> {
             let sound = base64::engine::general_purpose::STANDARD.decode(&other[6..]).ok()?;
             (sound.len() <= 6400 && sound.len() % 2 == 0).then_some(Line::Audio(sound))
         }
-        other if other.starts_with("wake ") => {
+        other if other.starts_with("wake ") || other.starts_with("weak ") => {
             let sound = base64::engine::general_purpose::STANDARD.decode(&other[5..]).ok()?;
-            (sound.len() <= PreRoll::CHUNKS * 3200 && sound.len() % 2 == 0).then_some(Line::Wake(sound))
+            let line = if other.starts_with("weak") { Line::Weak } else { Line::Wake };
+            (sound.len() <= PreRoll::CHUNKS * 3200 && sound.len() % 2 == 0).then(|| line(sound))
         }
         other => match other.strip_prefix("level ") {
             Some(numbers) => Meter::parse(numbers).map(Line::Level),
@@ -355,10 +374,10 @@ impl PreRoll {
         }
     }
 
-    /// The line `wake` with the sound.
-    pub fn line(&self) -> String {
+    /// The line `wake` (or `weak`) with the sound.
+    pub fn line(&self, word: Keyword) -> String {
         let bytes: Vec<u8> = self.0.iter().flatten().flat_map(|s| s.to_le_bytes()).collect();
-        format!("wake {}", base64::engine::general_purpose::STANDARD.encode(bytes))
+        format!("{} {}", word.line(), base64::engine::general_purpose::STANDARD.encode(bytes))
     }
 }
 
@@ -417,6 +436,30 @@ impl Misses {
         let path = self.folder.join(format!("miss-{at}.wav"));
         std::fs::write(&path, super::audio::encode_wav_pcm16(&samples, 16_000)).ok()?;
         Some(path)
+    }
+}
+
+/// T70.12b: how many phrases with the name a test copy keeps.
+const KEPT_PHRASES: usize = 20;
+
+/// T70.12b: a test copy with `AISANA_WAKE_MISSES=1` also keeps the sound of the last phrases in which the name was heard.
+pub fn keep_phrase(pcm: &[u8]) {
+    if let Some(misses) = Misses::from_env() {
+        keep_phrase_in(&misses.folder.with_file_name("wake-phrases"), pcm);
+    }
+}
+
+fn keep_phrase_in(folder: &Path, pcm: &[u8]) {
+    if std::fs::create_dir_all(folder).is_err() {
+        return;
+    }
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+    let _ = std::fs::write(folder.join(format!("phrase-{at}.wav")), super::audio::encode_wav_pcm16(&samples, 16_000));
+    let mut kept: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "wav")).collect();
+    kept.sort();
+    for old in kept.iter().take(kept.len().saturating_sub(KEPT_PHRASES)) {
+        let _ = std::fs::remove_file(old);
     }
 }
 
@@ -512,6 +555,20 @@ pub fn dot_icon(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    /// T70.12: the weak form has its own line, and a test copy keeps the last 20 phrases.
+    #[test]
+    fn a_weak_line_and_the_kept_phrases() {
+        let mut roll = PreRoll::default();
+        roll.push(&[1; 1600]);
+        assert!(matches!(parse_line(&roll.line(Keyword::WeakName)), Some(Line::Weak(sound)) if sound.len() == 3200));
+        let dir = tempfile::tempdir().unwrap();
+        for _ in 0..KEPT_PHRASES + 3 {
+            keep_phrase_in(dir.path(), &[0; 3200]);
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), KEPT_PHRASES);
+    }
+
     /// T70.12: only a test copy with the flag keeps a miss, and only a stretch without the name.
     #[test]
     fn a_test_copy_keeps_the_stretches_without_the_name() {
@@ -560,7 +617,8 @@ mod tests {
         assert!(low.active_paths() < high.active_paths());
         let lines: Vec<String> = keywords(Sensitivity::Medium).lines().map(str::to_string).collect();
         assert_eq!(lines.len(), 10);
-        assert_eq!(lines[3], "▁а са на :1.00 #0.12 @name3");
+        assert_eq!(lines[3], "▁а са на :1.00 #0.12 @weak3");
+        assert_eq!((Keyword::of("weak3"), Keyword::of("name0")), (Keyword::WeakName, Keyword::Name));
         assert_eq!((lines[8].as_str(), Keyword::of("enough0")), ("▁х ва ти т :2.00 #0.15 @enough0", Keyword::Enough));
         assert_eq!(lines[0], "▁а й са на :2.00 #0.12 @name0");
         assert_eq!(lines[4], "▁сто п :2.00 #0.15 @stop0");
@@ -619,7 +677,7 @@ mod tests {
         for i in 0..20 {
             roll.push(&[i; 1600]);
         }
-        let Some(Line::Wake(sound)) = parse_line(&roll.line()) else { panic!("no wake line") };
+        let Some(Line::Wake(sound)) = parse_line(&roll.line(Keyword::Name)) else { panic!("no wake line") };
         assert_eq!((sound.len(), i16::from_le_bytes([sound[0], sound[1]])), (48_000, 5), "the last 1.5 s");
         assert_eq!(parse_line("wake ???"), None);
         assert_eq!(parse_line(&audio_line(&[1, -2])), Some(Line::Audio(vec![1, 0, 254, 255])));

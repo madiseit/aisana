@@ -142,12 +142,12 @@ impl Ports for Bench {
             let words = tables.iter().skip(1).fold(tables[0].1.stt_prompt(), |w, t| joined_prompt(&w, &t.1.stt_prompt()));
             let command = |text: &str, language: &str| {
                 let heard = without_name(wake, collapse_command(text), &tables);
-                let (heard, language) = translit(&heard, &tables).unwrap_or_else(|| (heard, language.to_string()));
+                let (heard, language) = translit(&heard, &tables, true).unwrap_or_else(|| (heard, language.to_string()));
                 tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| is_command(&t.1, &c.1, &heard))
             };
             let said = sup.transcribe_command_among(&pcm, &langs[0], &langs[1..], Some(&words), &command).await?;
             let heard = without_name(wake, collapse_command(&said.text), &tables);
-            let (heard, found) = translit(&heard, &tables).unwrap_or((heard, said.language));
+            let (heard, found) = translit(&heard, &tables, true).unwrap_or((heard, said.language));
             let spoken = pick_language(&heard, &found, &langs, |l| tables.iter().find(|t| t.0 == l).map(|t| t.1.clone()));
             *chosen.lock().unwrap() = spoken;
             let mut m = marks.lock().unwrap();
@@ -168,7 +168,7 @@ impl Ports for Bench {
             let langs: Vec<String> = tables.iter().map(|t| t.0.clone()).collect();
             let Some((text, language)) = sup.hear_first(&pcm, &langs[0], &langs[1..]).await else { return false };
             let heard = without_name(wake, collapse_command(&text), &tables);
-            let (heard, language) = translit(&heard, &tables).unwrap_or((heard, language));
+            let (heard, language) = translit(&heard, &tables, true).unwrap_or((heard, language));
             eprintln!("probe: '{heard}' ({language})");
             let ends = |heard: &str, language: &str| tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(heard, &t.1, &c.1));
             let mut whole = ends(&heard, &language);
@@ -203,7 +203,7 @@ impl Ports for Bench {
                 if command.is_empty() {
                     return None;
                 }
-                let (command, language) = translit(&command, &tables).unwrap_or_else(|| (command, language.to_string()));
+                let (command, language) = translit(&command, &tables, true).unwrap_or_else(|| (command, language.to_string()));
                 Some(tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| safety::ends_early(&command, &t.1, &c.1)))
             };
             let found = read(&heard, &language);
@@ -336,7 +336,7 @@ fn wake_capture(library: &Path, model: &Path, path: &Path, driver: Driver, marks
         match gate.feed(chunk, rms) {
             Gated::Skip => {}
             Gated::Close => spotter.reset(),
-            Gated::Feed(part) => hit = part.iter().filter_map(|c| spotter.feed(c)).any(|k| k == Keyword::Name),
+            Gated::Feed(part) => hit = part.iter().filter_map(|c| spotter.feed(c)).any(Keyword::is_name),
         }
         if hit {
             break;
@@ -352,7 +352,7 @@ fn wake_capture(library: &Path, model: &Path, path: &Path, driver: Driver, marks
     }
     marks.lock().unwrap().woke = true;
     detected();
-    let Some(wake::Line::Wake(before)) = wake::parse_line(&roll.line()) else { return };
+    let Some(wake::Line::Wake(before)) = wake::parse_line(&roll.line(Keyword::Name)) else { return };
     driver.prepend(&before);
     let (to, after) = std::sync::mpsc::channel();
     let feeder = alive.clone();
@@ -366,7 +366,7 @@ fn wake_capture(library: &Path, model: &Path, path: &Path, driver: Driver, marks
     });
     let stop = AtomicBool::new(false);
     let mut over = false;
-    read_wake_stream(Woken { before, after }, Listen::default(), &stop, |fed| {
+    read_wake_stream(Woken { before, after, weak: false }, Listen::default(), &stop, |fed| {
         if over || !alive.load(Ordering::SeqCst) {
             stop.store(true, Ordering::SeqCst);
             return;

@@ -391,11 +391,13 @@ mod engine {
                             let hits: Vec<Keyword> = chunks.iter().filter_map(|c| spotter.feed(c)).collect();
                             meter.hits += hits.len() as u32;
                             note(misses.as_mut().and_then(|m| m.fed(chunks.len(), !hits.is_empty())));
-                            if hits.contains(&Keyword::Name) {
+                            if hits.iter().any(|k| k.is_name()) {
                                 streaming = wake::STREAM_CHUNKS;
                             }
-                            for word in [Keyword::Stop, Keyword::Enough, Keyword::Name] {
-                                let line = || if word == Keyword::Name { roll.line() } else { word.line().to_string() };
+                            // The name itself wins over a weak form of it heard in the same sound.
+                            let name = if hits.contains(&Keyword::Name) { Keyword::Name } else { Keyword::WeakName };
+                            for word in [Keyword::Stop, Keyword::Enough, name] {
+                                let line = || if word.is_name() { roll.line(word) } else { word.line().to_string() };
                                 if hits.contains(&word) && !say(&line()) {
                                     return 0;
                                 }
@@ -441,7 +443,7 @@ mod engine {
             let mut caught = 0;
             for sound in &sounds {
                 spotter.reset();
-                let heard = sound.chunks(1_600).chain(tail.chunks(1_600)).filter_map(|c| spotter.feed(c)).any(|k| k == Keyword::Name);
+                let heard = sound.chunks(1_600).chain(tail.chunks(1_600)).filter_map(|c| spotter.feed(c)).any(Keyword::is_name);
                 caught += usize::from(heard);
             }
             if !say(&format!("caught {threshold:.2} {caught}")) {

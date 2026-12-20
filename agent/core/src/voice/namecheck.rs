@@ -75,6 +75,34 @@ pub fn strip(text: &str, forms: &[String]) -> Option<String> {
     Some(rest.trim_start_matches(|c: char| !(c.is_alphanumeric() || is_mark(c))).trim_end().to_string())
 }
 
+/// T70.12: whether the name itself is among the first words, not only a weak form of it: "asana", "I saw the", or a
+/// word that is two sounds away ("Оксана").
+pub fn strong(text: &str, forms: &[String]) -> bool {
+    const WEAK: [&str; 5] = ["asana", "асана", "eizana", "alzani", "isawthe"];
+    let said = words(text);
+    let forms: Vec<Vec<char>> = forms
+        .iter()
+        .map(|f| words(f).into_iter().map(|w| w.0).collect::<String>())
+        .filter(|f| !WEAK.contains(&f.as_str()))
+        .map(|f| f.chars().collect())
+        .collect();
+    (0..said.len().min(STARTS)).any(|start| {
+        let mut joined = String::new();
+        said[start..].iter().take(6).enumerate().any(|(count, (word, _))| {
+            if count >= 3 && !word.chars().all(is_cjk) {
+                return false;
+            }
+            joined.push_str(word);
+            // Without the "й" these are yoga and "а сама".
+            if ["asan", "асан", "асам"].iter().any(|w| joined.starts_with(w)) {
+                return false;
+            }
+            let heard: Vec<char> = joined.chars().collect();
+            forms.iter().any(|form| distance(&heard, form) == 0 || heard.len() >= FUZZY_FROM && form.len() >= FUZZY_FROM && distance(&heard, form) <= 1)
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

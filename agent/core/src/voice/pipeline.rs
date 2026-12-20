@@ -1942,12 +1942,12 @@ mod tests {
         for (said, ways) in raw["translit"].as_object().unwrap() {
             for way in ways.as_array().unwrap() {
                 let way = way.as_str().unwrap();
-                assert_eq!(host::translit(way, &tables), Some((said.clone(), "en".to_string())), "{way}");
+                assert_eq!(host::translit(way, &tables, false), Some((said.clone(), "en".to_string())), "{way}");
             }
             assert!(!asks_model(&tables[1].1, &context, said), "{said} needs the model");
         }
-        assert_eq!(host::translit("включи музыку", &tables), None);
-        assert_eq!(host::translit("тайм из ит", &tables[..1]), None, "English is no language of speech here");
+        assert_eq!(host::translit("включи музыку", &tables, false), None);
+        assert_eq!(host::translit("тайм из ит", &tables[..1], false), None, "English is no language of speech here");
     }
 
     /// T70.12: "what time is it" ends the phrase as soon as "который час" does; more words after it are waited for.
@@ -1969,6 +1969,25 @@ mod tests {
             let heard = super::super::namecheck::strip(say, &forms).expect("the name is stripped");
             assert!(without_model(&table, &pc("en"), &heard).is_none(), "{heard}");
             assert!(without_model(&table, &pc("en"), say).is_none(), "{say}");
+        }
+    }
+
+    /// T70.12 p. 4a: a weak form of the name does a command of the tables said with it, and nothing else.
+    #[test]
+    fn a_weak_form_of_the_name_needs_a_command() {
+        use crate::voice::host::{weak_verdict, WeakName};
+        let table = Table::parse(super::super::host::table_text("ru")).unwrap();
+        let forms = table.wake_forms().to_vec();
+        let verdict = |said: &str| {
+            let command = super::super::namecheck::strip(said, &forms).unwrap_or_else(|| said.to_string());
+            weak_verdict(said, &command, &forms, &table, &pc("ru"))
+        };
+        for said in ["Оксана пришла", "а сама не знаю", "асана помогает от боли в спине"] {
+            assert_eq!(verdict(said), WeakName::Nothing, "{said}");
+        }
+        assert_eq!((verdict("асана пауза"), verdict("Асана, громче.")), (WeakName::Command, WeakName::Command));
+        for said in ["Айсана, расскажи анекдот", "Ай сана пауза", "Айсанна, пауза", "Aisana, volume up"] {
+            assert_eq!(verdict(said), WeakName::Strong, "{said}");
         }
     }
 
