@@ -723,6 +723,18 @@ pub(crate) fn fast_call(text: &str, table: &Table, ctx: &Context) -> Option<Tool
     }
 }
 
+/// T70.14: whether the word is a control command of the tables (`safety::control`).
+fn steers(text: &str, env: &Env) -> bool {
+    let cued = || {
+        let intent = env.table.cue(text)?;
+        match validate(&RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) }, env.ctx) {
+            Resolved::Ready(v) => Some(v.call),
+            _ => None,
+        }
+    };
+    fast_call(text, env.table, env.ctx).or_else(cued).is_some_and(|call| super::safety::control(&call))
+}
+
 /// T32.H.2: the command behind a verb the recognition got wrong. Of the readings that can be done on this PC the nearest
 /// ones are taken, and they must mean one thing; otherwise nothing is guessed and the model gets the phrase.
 fn repaired(text: &str, env: &Env) -> Option<(RawCall, Resolved)> {
@@ -1171,7 +1183,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 return finish_key(s, Phase::Failed(msg::DIDNT_CATCH.into()), ReplyKey::plain(key::DIDNT_CATCH));
             }
             // T67.3b: what the recognition invents on silence is nobody's phrase: no answer, no model.
-            if !env.dictate && super::hallucination::is_invented(&text) {
+            if !env.dictate && (super::hallucination::is_invented(&text) || s.follow.is_some() && super::hallucination::is_invented_in_follow_up(&text)) {
                 return (State::idle(), Vec::new());
             }
             let mut s = s;
@@ -1211,6 +1223,24 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             if env.ctx.lyrics_open && env.table.is_fold(&text) {
                 let fold = Validated { call: ToolCall::LyricsFold, confirm: false, summary: "Hide the lyrics".into(), key: None, args: Default::default() };
                 return executing(s, &fold);
+            }
+            // T70.14: without the name, one word in the follow-up window only steers; it never reaches the model.
+            if s.follow.is_some() && !env.dictate && super::safety::one_word(&text, env.table) {
+                // "Next" and "back" are controls of a guide; with none running they steer what plays.
+                let track = match env.table.guide_control(&text) {
+                    Some("next") => Some("next"),
+                    Some("back") => Some("prev"),
+                    _ => None,
+                };
+                if let Some(op) = track {
+                    return resolve(s, &RawCall { tool: "media".into(), args: serde_json::json!({ "op": op }) }, now_ms, env, false);
+                }
+                if !steers(&text, env) {
+                    if !cfg!(test) {
+                        super::mic::log_line("one word in the follow-up window is no control command: dropped");
+                    }
+                    return (State::idle(), Vec::new());
+                }
             }
             // T43.1: several commands in one phrase are done one after another.
             match super::chain::split(&text, env.table, env.ctx) {

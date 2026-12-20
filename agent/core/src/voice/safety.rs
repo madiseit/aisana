@@ -230,6 +230,32 @@ pub fn one_word(phrase: &str, table: &Table) -> bool {
     !matches!(table.lang(), "zh" | "ja") && phrase.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count() == 1
 }
 
+/// T70.14: what one word may do in the follow-up window: steer what is already going on. A word the recognition made
+/// of noise must not open a site or a program, or start a search.
+pub fn control(call: &ToolCall) -> bool {
+    use super::quick::{BrowserOp, EditKey};
+    matches!(
+        call,
+        ToolCall::Media(_)
+            | ToolCall::MediaPlay
+            | ToolCall::MediaSeek { .. }
+            | ToolCall::Volume(_)
+            | ToolCall::StopReading
+            | ToolCall::ReplyVoice(_)
+            | ToolCall::ReplyAction { .. }
+            | ToolCall::GuideControl { .. }
+            | ToolCall::LyricsFold
+            | ToolCall::LyricsWindow { .. }
+            | ToolCall::Quick(
+                Quick::MediaStop
+                    | Quick::Page(_)
+                    | Quick::Brightness(_)
+                    | Quick::Edit(EditKey::Copy | EditKey::Paste)
+                    | Quick::Browser(BrowserOp::Back | BrowserOp::Forward)
+            )
+    )
+}
+
 /// A choice of the model the phrase has no word for: "даун айт" is no order to turn the sound down.
 pub fn unworded(call: &ToolCall, phrase: &str) -> bool {
     let tool = match call {
