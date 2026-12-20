@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { gbNumber, sizeNumber, t, type IslandSettings, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@aisana/shared";
+import { gbNumber, LANGUAGE_NAMES, sizeNumber, t, type IslandSettings, type Language, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@aisana/shared";
 import type { SavedGuide, VoiceModelTier, WorkMode } from "@aisana/ui";
 import { call, onVoiceStatus } from "../ipc";
 import Button from "../ui/Button";
@@ -290,6 +290,17 @@ export default function VoiceSection({
     <div className="page-container">
       <PageHeader icon="microphone" title={t("more.voice")} />
       {error && <Banner kind="error">{error}</Banner>}
+      {status.speechNotice && (() => {
+        const [c1, c2] = speechLangsOf(status);
+        const lang1 = c1 ? (LANGUAGE_NAMES[c1 as Language] ?? c1) : "";
+        const lang2 = c2 ? (LANGUAGE_NAMES[c2 as Language] ?? c2) : "";
+        return (
+          <Banner kind="info">
+            <span>{t("voice.speech_langs_notice", { lang1, lang2 })}</span>
+            <Button onClick={() => void setConfig({ speechNoticeSeen: true })}>{t("tips.got_it")}</Button>
+          </Banner>
+        );
+      })()}
 
       {/* T70.6b (item 10): when voice is off, show ONLY Recommended card + Other options. */}
       {status.state === "off" && (
