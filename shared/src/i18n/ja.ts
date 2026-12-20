@@ -1982,6 +1982,7 @@ export const ja: Dictionary = {
   "voice.help_cat_convert": "単位変換",
   "voice.speech_langs_title": "どの言語を話しますか？",
   "voice.speech_langs_desc": "3つまで。最初が主な言語です。",
+  "voice.speech_langs_notice": "Aisana が聞き取る言語は最大 2 つになりました。言語の取り違えが減ります。残した言語：{lang1}、{lang2}。変更は「音声」で行えます。",
   "voice.speech_main": "主",
   "voice.speech_weak": "認識精度が低い",
   "voice.speech_kk_commands": "より正確に · +{size} MB",

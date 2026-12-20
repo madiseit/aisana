@@ -2025,6 +2025,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.help_cat_convert": "Перевод единиц",
   "voice.speech_langs_title": "На каких языках ты говоришь?",
   "voice.speech_langs_desc": "До трёх. Первый — основной.",
+  "voice.speech_langs_notice": "Aisana теперь слушает не больше двух языков — так она реже путается. Оставлены: {lang1}, {lang2}. Изменить — в «Голосе».",
   "voice.speech_main": "основной",
   "voice.speech_weak": "распознаёт слабо",
   "voice.speech_kk_commands": "Точнее · +{size} МБ",

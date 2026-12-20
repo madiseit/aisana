@@ -121,6 +121,8 @@ pub struct VoiceStatus {
     pub hotkey_hold: bool,
     /// M51 (DATA_MODEL.md 12.4b): the main language of speech and at most one more; empty: the language of the interface.
     pub speech_langs: Vec<String>,
+    /// D-60: languages were dropped on loading and the message about it is still to be shown.
+    pub speech_notice: bool,
     /// T58.1: the chosen languages whose recognition is on the disk, with the bytes "Delete" frees (0: another chosen
     /// language needs the same files).
     pub speech_files: BTreeMap<String, u64>,
@@ -159,6 +161,8 @@ pub struct VoiceSetArgs {
     pub hotkey_hold: Option<bool>,
     /// M51: one or two codes of the 11 languages, the main one first; an empty list: the language of the interface.
     pub speech_langs: Option<Vec<String>>,
+    /// D-60: "Got it" under that message.
+    pub speech_notice_seen: Option<bool>,
     pub keep_phrases: Option<bool>,
     pub name_check: Option<bool>,
 }
@@ -232,8 +236,10 @@ pub struct VoiceSettings {
     /// T54.6 (DATA_MODEL.md 13.1 "Удержание клавиши"): `hotkeyHold`: holding `hotkey` talks, releasing it ends
     /// the recording; a release before `hold::HOLD_TAP_MS` is the usual press. Off by default.
     pub hotkey_hold: bool,
-    /// M51, M56 (DATA_MODEL.md 12.4b): `speechLangs`: the main language of speech, then at most two more.
+    /// M51, D-60 (DATA_MODEL.md 12.4b): `speechLangs`: the main language of speech, then at most one more.
     pub speech_langs: Vec<String>,
+    /// D-60: languages beyond the two were dropped on loading, and the user has not been told yet.
+    pub speech_notice: bool,
     /// M51: `keepPhrases`: the phrase journal of this PC, off by default.
     pub keep_phrases: bool,
     /// T48.3b: `nameCheck`, off by default (docs/BLOCKERS.md).
@@ -311,8 +317,8 @@ impl VoiceSettings {
     }
 }
 
-/// M56: the most languages of speech at once.
-pub const MAX_SPEECH_LANGS: usize = 3;
+/// D-60: the most languages of speech at once: the main one and one more.
+pub const MAX_SPEECH_LANGS: usize = 2;
 
 /// M51: the languages Aisana understands by voice.
 pub const SPEECH_LANGS: [&str; 11] = ["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "kk"];
@@ -367,6 +373,7 @@ impl Default for VoiceSettings {
             stt_keep_loaded: None,
             hotkey_hold: false,
             speech_langs: Vec::new(),
+            speech_notice: false,
             keep_phrases: false,
             // The measurement of T48.3b lost 4.2 points of catches, over the 3 the task allows: off until it is better.
             name_check: false,
@@ -630,7 +637,13 @@ impl VoiceService {
         let mut settings = read_settings(std::fs::read_to_string(&deps.settings_path).ok().as_deref());
         let config_dir = deps.settings_path.parent().map(Path::to_path_buf).unwrap_or_default();
         let threshold = crate::voice::wake::WakeSettings::load(&config_dir).sensitivity.spellings()[0].2;
-        let moved = settings.profile.as_mut().is_some_and(|p| p.move_to_new_name(threshold));
+        let mut moved = settings.profile.as_mut().is_some_and(|p| p.move_to_new_name(threshold));
+        // D-60: an earlier version allowed three: the main one and the first more stay, and the user is told once.
+        if settings.speech_langs.len() > MAX_SPEECH_LANGS {
+            settings.speech_langs.truncate(MAX_SPEECH_LANGS);
+            settings.speech_notice = true;
+            moved = true;
+        }
         let supervisor = Supervisor::new(handle.clone())?;
         let svc = VoiceService {
             inner: Arc::new(Inner {
@@ -1224,6 +1237,7 @@ impl VoiceService {
             stt_keep_loaded: st.settings.stt_keep_loaded.unwrap_or(!commands_only),
             hotkey_hold: st.settings.hotkey_hold,
             speech_langs: st.settings.speech_langs.clone(),
+            speech_notice: st.settings.speech_notice,
             speech_files,
             kk_commands_bytes: self.vosk_download_bytes(),
             keep_phrases: st.settings.keep_phrases,
@@ -1655,9 +1669,15 @@ impl VoiceService {
                 }
             }
             if clean.len() > MAX_SPEECH_LANGS {
-                return Err("At most three languages of speech".into());
+                return Err("invalid_args: at most two languages of speech".into());
             }
-            self.inner.state.lock().unwrap().settings.speech_langs = clean;
+            let mut st = self.inner.state.lock().unwrap();
+            st.settings.speech_langs = clean;
+            // A choice made by hand: nothing is left to tell.
+            st.settings.speech_notice = false;
+        }
+        if args.speech_notice_seen == Some(true) {
+            self.inner.state.lock().unwrap().settings.speech_notice = false;
         }
         if let Some(keep) = args.stt_keep_loaded {
             self.inner.state.lock().unwrap().settings.stt_keep_loaded = Some(keep);
@@ -1829,6 +1849,20 @@ mod tests {
         }
     }
 
+    /// D-60: three saved languages become two on loading, and that is told until "Got it".
+    #[tokio::test]
+    async fn a_third_language_of_an_earlier_version_is_dropped_and_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("voice.json"), r#"{"speechLangs":["kk","ru","en"]}"#).unwrap();
+        let start = || service(dir.path(), hw(Some(8.0), 16.0)).0;
+        let svc = start();
+        assert_eq!((svc.status().speech_langs, svc.status().speech_notice), (vec!["kk".to_string(), "ru".to_string()], true));
+        // Saved at once: the next start still has two and still owes the message.
+        let svc = start();
+        assert_eq!((svc.settings().speech_langs.len(), svc.status().speech_notice), (2, true));
+        svc.set(VoiceSetArgs { speech_notice_seen: Some(true), ..Default::default() }).unwrap();
+        assert!(!start().status().speech_notice);
+    }
     #[tokio::test]
     async fn the_processor_is_remembered_for_one_model_on_one_card() {
         let dir = tempfile::tempdir().unwrap();
@@ -2051,7 +2085,8 @@ mod tests {
         let s = svc.set(VoiceSetArgs { speech_langs: Some(vec!["RU".into(), "en".into(), "ru".into()]), keep_phrases: Some(true), ..Default::default() }).unwrap();
         assert_eq!((s.speech_langs, s.keep_phrases), (vec!["ru".to_string(), "en".to_string()], true));
         assert!(svc.set(VoiceSetArgs { speech_langs: Some(vec!["xx".into()]), ..Default::default() }).is_err());
-        assert!(svc.set(VoiceSetArgs { speech_langs: Some(["ru", "en", "de", "fr"].map(String::from).to_vec()), ..Default::default() }).is_err());
+        let three = VoiceSetArgs { speech_langs: Some(["ru", "en", "de"].map(String::from).to_vec()), ..Default::default() };
+        assert!(svc.set(three).is_err_and(|e| e.starts_with("invalid_args")), "not cut without a word");
         assert_eq!(svc.settings().speech_langs, ["ru", "en"]);
         let json = serde_json::to_value(svc.status()).unwrap();
         assert_eq!((json["speechLangs"].clone(), json["keepPhrases"].clone()), (serde_json::json!(["ru", "en"]), serde_json::json!(true)));

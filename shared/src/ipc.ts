@@ -141,7 +141,8 @@ export interface VoiceStatus {
   mode?: VoiceMode;                // T54.1: the mode in force on this PC (commandsOnly = mode "commands")
   sttKeepLoaded?: boolean;         // T54.2: off in "commands" by default: the recognition leaves after 60 s without speech
   hotkeyHold?: boolean;            // T54.6: hold the voice chord to talk, release to end the recording
-  speechLangs?: string[];          // M51, M56: the main language of speech, then at most two more; empty: the interface language
+  speechLangs?: string[];          // M51, D-60: the main language of speech, then at most one more; empty: the interface language
+  speechNotice?: boolean;          // D-60: show "voice.speech_langs_notice" until voice_set({ speechNoticeSeen: true })
   speechUpdateBytes?: number;      // M56: still to download for these languages while voice control works with earlier files
   speechFiles?: Record<string, number>; // T58.1: chosen languages whose recognition is on the disk → bytes "Delete" frees (0: shared with another chosen one)
   kkCommandsBytes?: number;        // T64.5: the download of "Commands: more accurate" for Kazakh (Vosk), from the manifest
@@ -249,7 +250,8 @@ export interface VoiceSetArgs {
   mode?: VoiceMode;                // T54.1: "Voice → Mode"
   sttKeepLoaded?: boolean;         // T54.2: keep the recognition loaded between commands
   hotkeyHold?: boolean;            // T54.6: "Hold to talk"
-  speechLangs?: string[];          // M51, M56: up to three of the 11 codes, the main one first
+  speechLangs?: string[];          // M51, D-60: one or two of the 11 codes, the main one first; more is invalid_args
+  speechNoticeSeen?: boolean;      // D-60: "Got it" under the message about the two languages
   keepPhrases?: boolean;           // M51: "Keep phrases to improve recognition"
   nameCheck?: boolean;             // T48.3b
 }

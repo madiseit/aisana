@@ -1989,6 +1989,7 @@ export const kk: Dictionary = {
   "voice.help_cat_convert": "Өлшем аудару",
   "voice.speech_langs_title": "Қай тілдерде сөйлейсіз?",
   "voice.speech_langs_desc": "Үшке дейін. Біріншісі — негізгі.",
+  "voice.speech_langs_notice": "Aisana енді екі тілден артық тыңдамайды — осылай ол сирек шатасады. Қалдырылды: {lang1}, {lang2}. Өзгерту — «Дауыс» бөлімінде.",
   "voice.speech_main": "негізгі",
   "voice.speech_weak": "нашар таниды",
   "voice.speech_kk_commands": "Дәлірек · +{size} МБ",

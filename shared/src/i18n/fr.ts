@@ -1982,6 +1982,7 @@ export const fr: Dictionary = {
   "voice.help_cat_convert": "Conversions",
   "voice.speech_langs_title": "Quelles langues parlez-vous ?",
   "voice.speech_langs_desc": "Jusqu'à trois. La première est la principale.",
+  "voice.speech_langs_notice": "Aisana écoute désormais deux langues au maximum : elle se trompe ainsi moins souvent. Conservées : {lang1}, {lang2}. Modifiable dans « Voix ».",
   "voice.speech_main": "principale",
   "voice.speech_weak": "mal reconnue",
   "voice.speech_kk_commands": "Plus précis · +{size} Mo",

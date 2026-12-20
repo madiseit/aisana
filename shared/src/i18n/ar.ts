@@ -2042,6 +2042,7 @@ export const ar: Dictionary = {
   "voice.help_cat_convert": "تحويل الوحدات",
   "voice.speech_langs_title": "ما اللغات التي تتحدثها؟",
   "voice.speech_langs_desc": "حتى ثلاث لغات. الأولى هي الأساسية.",
+  "voice.speech_langs_notice": "تستمع Aisana الآن إلى لغتين على الأكثر، وبذلك تقلّ أخطاؤها. تم الإبقاء على: {lang1}، {lang2}. يمكنك التغيير في «الصوت».",
   "voice.speech_main": "الأساسية",
   "voice.speech_weak": "التعرّف عليها ضعيف",
   "voice.speech_kk_commands": "أدق · +{size} ميغابايت",

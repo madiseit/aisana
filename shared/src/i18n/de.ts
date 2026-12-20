@@ -1982,6 +1982,7 @@ export const de: Dictionary = {
   "voice.help_cat_convert": "Einheiten",
   "voice.speech_langs_title": "Welche Sprachen sprichst du?",
   "voice.speech_langs_desc": "Bis zu drei. Die erste ist die Hauptsprache.",
+  "voice.speech_langs_notice": "Aisana hört jetzt auf höchstens zwei Sprachen – so verwechselt sie sie seltener. Behalten: {lang1}, {lang2}. Ändern unter „Stimme“.",
   "voice.speech_main": "Haupt",
   "voice.speech_weak": "wird schlecht erkannt",
   "voice.speech_kk_commands": "Genauer · +{size} MB",

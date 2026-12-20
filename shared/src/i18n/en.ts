@@ -1993,6 +1993,7 @@ export const en = {
   "voice.help_cat_convert": "Unit conversion",
   "voice.speech_langs_title": "Which languages do you speak?",
   "voice.speech_langs_desc": "Up to three. The first one is the main language.",
+  "voice.speech_langs_notice": "Aisana now listens to no more than two languages, so it mixes them up less often. Kept: {lang1}, {lang2}. Change this in Voice.",
   "voice.speech_main": "main",
   "voice.speech_weak": "recognised poorly",
   "voice.speech_kk_commands": "More accurate · +{size} MB",

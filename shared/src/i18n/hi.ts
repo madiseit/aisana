@@ -1982,6 +1982,7 @@ export const hi: Dictionary = {
   "voice.help_cat_convert": "इकाई रूपांतरण",
   "voice.speech_langs_title": "आप कौन-सी भाषाएँ बोलते हैं?",
   "voice.speech_langs_desc": "अधिकतम तीन। पहली मुख्य भाषा है।",
+  "voice.speech_langs_notice": "Aisana अब ज़्यादा से ज़्यादा दो भाषाएँ सुनती है — इससे वह कम उलझती है। रखी गईं: {lang1}, {lang2}। बदलने के लिए «आवाज़» खोलें।",
   "voice.speech_main": "मुख्य",
   "voice.speech_weak": "ठीक से नहीं पहचानी जाती",
   "voice.speech_kk_commands": "अधिक सटीक · +{size} MB",

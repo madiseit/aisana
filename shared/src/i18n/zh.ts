@@ -1982,6 +1982,7 @@ export const zh: Dictionary = {
   "voice.help_cat_convert": "单位换算",
   "voice.speech_langs_title": "你说哪些语言？",
   "voice.speech_langs_desc": "最多三种。第一种是主要语言。",
+  "voice.speech_langs_notice": "Aisana 现在最多听两种语言，这样更不容易混淆。已保留：{lang1}、{lang2}。可在“语音”中更改。",
   "voice.speech_main": "主要",
   "voice.speech_weak": "识别效果较差",
   "voice.speech_kk_commands": "更准确 · +{size} MB",
