@@ -4,6 +4,9 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+### Fixed
+- Kazakh: the answer about switching dictation translation off addresses you informally, like the rest of the program.
+
 ## 0.94.1 — 2026-12-20
 
 ### Added

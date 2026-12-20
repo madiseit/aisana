@@ -1840,7 +1840,7 @@ export const kk: Dictionary = {
   "voice.reply.discord_mute": "Discord-тағы микрофонды ауыстырдым",
   "voice.reply.discord_deafen": "Discord-тағы дыбысты ауыстырдым",
   "voice.reply.translate_on": "Диктовканы аударамын: {lang}",
-  "voice.reply.translate_off": "Енді аудармаймын, айтқаныңызша жазамын",
+  "voice.reply.translate_off": "Енді аудармаймын, айтқаныңша жазамын",
   "voice.reply.not_translated": "Аударып үлгермедім",
   "voice.reply.show_start": "Қарап тұрмын. Біткенде атауын айтып, «деп есте сақта» де",
   "voice.reply.show_card": "Есте сақталған қадамдар: {n}. Терезеде тексеріп, сақта",
