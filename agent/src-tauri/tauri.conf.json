@@ -1,7 +1,7 @@
 {
   "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Aisana",
-  "version": "0.94.0",
+  "version": "0.94.1",
   "identifier": "app.decka.agent",
   "build": {
     "devUrl": "http://localhost:5174",

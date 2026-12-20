@@ -4,6 +4,19 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.94.1 — 2026-12-20
+
+### Added
+- Say the name and the command in one breath: "Aisana, play music" no longer needs a pause after the name.
+
+### Changed
+- English commands are understood right after the name even when your main language is different.
+- Common commands run without the AI model and answer faster.
+- At most two languages of speech: the main one and one more. If you had three or more, the first two are kept and you are told once.
+
+### Fixed
+- After an answer, a single stray word no longer opens a site or a program or starts a search.
+
 ## 0.94.0 — 2026-12-19
 
 ### Added

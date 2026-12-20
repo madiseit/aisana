@@ -1,6 +1,6 @@
 {
   "name": "aisana",
-  "version": "0.94.0",
+  "version": "0.94.1",
   "private": true,
   "workspaces": ["shared", "ui", "client", "agent", "installer/ui"],
   "engines": { "node": ">=22.12" },
