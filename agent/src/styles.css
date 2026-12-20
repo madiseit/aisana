@@ -2239,6 +2239,9 @@ textarea:focus {
 .speech-lang.selected { border-color: var(--accent); box-shadow: var(--glow); }
 .speech-lang:disabled { cursor: default; }
 .speech-lang:disabled:not(.selected) { opacity: 0.5; }
+.speech-lang.dimmed { opacity: 0.5; }
+.speech-lang.dimmed:hover { opacity: 0.75; }
+.speech-langs-limit { margin: 8px 0 0; font-size: var(--font-sm); color: var(--accent); }
 .speech-lang-name { font-weight: 600; }
 .speech-lang-note { font-size: var(--font-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .speech-grade-weak { color: #f59e0b; font-weight: 600; }
@@ -2265,6 +2268,9 @@ textarea:focus {
 .speech-lang.selected { border-color: var(--accent); box-shadow: var(--glow); }
 .speech-lang:disabled { cursor: default; }
 .speech-lang:disabled:not(.selected) { opacity: 0.5; }
+.speech-lang.dimmed { opacity: 0.5; }
+.speech-lang.dimmed:hover { opacity: 0.75; }
+.speech-langs-limit { margin: 8px 0 0; font-size: var(--font-sm); color: var(--accent); }
 .speech-lang-name { font-weight: 600; }
 .speech-lang-note { font-size: var(--font-sm); }
 

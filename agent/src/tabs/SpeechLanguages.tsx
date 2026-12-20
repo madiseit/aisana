@@ -1,9 +1,10 @@
+import { useEffect, useState } from "react";
 import { gbNumber, getLanguage, LANGUAGE_NAMES, languageOrder, sizeNumber, t, type Language, type VoiceStatus } from "@aisana/shared";
 import Button from "../ui/Button";
 import PhIcon from "../ui/PhIcon";
 
-/** M56: the most languages of speech at once. */
-export const MAX_SPEECH_LANGS = 3;
+/** M56 / D-60: at most two languages of speech at once (main + one additional). */
+export const MAX_SPEECH_LANGS = 2;
 
 /** The languages the small Russian-Kazakh model hears (DATA_MODEL.md 12.2). */
 const KKRU: readonly string[] = ["ru", "kk"];
@@ -57,6 +58,13 @@ export default function SpeechLanguages({ status, commands, disabled, onChange, 
   onDelete?: (code: string) => void;
 }) {
   const chosen = speechLangsOf(status);
+  const atLimit = chosen.length >= MAX_SPEECH_LANGS;
+  const [limitHint, setLimitHint] = useState(false);
+
+  useEffect(() => {
+    if (!atLimit) setLimitHint(false);
+  }, [atLimit]);
+
   return (
     <div className="speech-langs" id="section-voice-speech-langs">
       <div className="settings-row-title">{t("voice.speech_langs_title")}</div>
@@ -65,8 +73,9 @@ export default function SpeechLanguages({ status, commands, disabled, onChange, 
         {languageOrder(getLanguage()).map((code) => {
           const selected = chosen.includes(code);
           const grade = SPEECH_GRADES[code]?.[commands ? "commands" : "ai"];
-          // The last language stays chosen, a fourth one is not taken.
-          const locked = disabled || (selected ? chosen.length === 1 : chosen.length >= MAX_SPEECH_LANGS);
+          // The last language stays chosen; unselected cards dim at the 2-language limit and show a hint on click.
+          const locked = disabled || (selected && chosen.length === 1);
+          const dimmed = !selected && atLimit;
           const deletable = selected && onDelete && status.speechFiles?.[code] !== undefined;
           const blocked = deletable ? speechDeleteBlock(code, status) : null;
           return (
@@ -75,10 +84,18 @@ export default function SpeechLanguages({ status, commands, disabled, onChange, 
               type="button"
               role="checkbox"
               aria-checked={selected}
+              aria-disabled={locked || dimmed || undefined}
               disabled={locked}
               title={grade === "C" ? t("voice.speech_weak") : undefined}
-              className={`speech-lang${selected ? " selected" : ""}`}
-              onClick={() => onChange(selected ? chosen.filter((c) => c !== code) : [...chosen, code])}
+              className={`speech-lang${selected ? " selected" : ""}${dimmed ? " dimmed" : ""}`}
+              onClick={() => {
+                if (dimmed) {
+                  setLimitHint(true);
+                  return;
+                }
+                setLimitHint(false);
+                onChange(selected ? chosen.filter((c) => c !== code) : [...chosen, code]);
+              }}
             >
               <span className="speech-lang-name">
                 {LANGUAGE_NAMES[code]}
@@ -112,6 +129,11 @@ export default function SpeechLanguages({ status, commands, disabled, onChange, 
           );
         })}
       </div>
+      {limitHint && (
+        <p className="speech-langs-limit" role="status">
+          {t("voice.speech_two_limit")}
+        </p>
+      )}
     </div>
   );
 }
