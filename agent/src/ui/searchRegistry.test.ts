@@ -112,14 +112,17 @@ describe("searchRegistry (T23.1b)", () => {
   });
 
   it("correctly maps each page target to tab and optional section", () => {
-    expect(targetForPage("deck")).toEqual({ tab: "deck" });
-    expect(targetForPage("look")).toEqual({ tab: "look" });
-    expect(targetForPage("phone")).toEqual({ tab: "phone" });
-    expect(targetForPage("voice")).toEqual({ tab: "more", section: "voice" });
-    expect(targetForPage("reminders")).toEqual({ tab: "more", section: "reminders" });
-    expect(targetForPage("integrations")).toEqual({ tab: "more", section: "integrations" });
-    expect(targetForPage("actions")).toEqual({ tab: "more", section: "actions" });
-    expect(targetForPage("settings")).toEqual({ tab: "more", section: "settings" });
-    expect(targetForPage("about")).toEqual({ tab: "more", section: "about" });
+    expect(targetForPage("deck")).toEqual({ tab: "deck", sub: "buttons", buttonsView: "layout" });
+    expect(targetForPage("look")).toEqual({ tab: "deck", sub: "look" });
+    expect(targetForPage("phone")).toEqual({ tab: "deck", sub: "phone" });
+    expect(targetForPage("voice")).toEqual({ tab: "settings", sub: "voice" });
+    expect(targetForPage("notes")).toEqual({ tab: "tasks", filter: "notes" });
+    expect(targetForPage("reminders")).toEqual({ tab: "tasks", filter: "reminders" });
+    expect(targetForPage("integrations")).toEqual({ tab: "settings", sub: "links" });
+    expect(targetForPage("actions")).toEqual({ tab: "deck", sub: "buttons", buttonsView: "actions" });
+    expect(targetForPage("settings")).toEqual({ tab: "settings", sub: "general" });
+    expect(targetForPage("about")).toEqual({ tab: "settings", sub: "about" });
+    expect(targetForPage("commands")).toEqual({ tab: "talk", modal: "commands" });
+    expect(targetForPage("screen_help")).toEqual({ tab: "talk", modal: "screen_help" });
   });
 });
