@@ -1507,3 +1507,9 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 - Русские: в основном 0,6 с. Первая фраза после запуска («включи музыку») — 6,5 с от начала распознавания по журналу фраз (первая модель ещё грузилась). «открой блокнот» услышано «блокнок», без раннего конца (2 с).
 
 Записи пропусков, `voice.log` и `phrases.jsonl`: `D:\aisana-test\t70-12-live\`. Из трёх записей пропуск один (`miss-…495669`); `…443708` — продолжение уже услышанной фразы (запись пропусков режет отрезок по 5 с), `…554501` — без слов.
+
+## T70.13 готово для вида (2026-12-20, исполнитель)
+
+Для T70.13b (ветка `redesign`, сначала взять `main`):
+- `VoiceStatus.speechNotice: true` — показать плашку со строкой `voice.speech_langs_notice` (`{lang1}`, `{lang2}` — названия `speechLangs[0]` и `[1]`); кнопка «Понятно» — `voice_set({ speechNoticeSeen: true })`. Выбор языков вручную тоже убирает плашку.
+- `voice_set` с тремя языками — ошибка `invalid_args: …`. В `agent/src/tabs/SpeechLanguages.tsx` ещё `MAX_SPEECH_LANGS = 3`, а `voice.speech_langs_desc` говорит «До трёх» — оба меняются в T70.13b.
