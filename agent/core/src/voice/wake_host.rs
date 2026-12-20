@@ -609,7 +609,9 @@ impl Inner {
                     }
                     // A weak form stops no reading.
                     ends_reading = speaking && !weak;
-                    let start = new && enabled && !live.test_until.is_some_and(|t| now < t);
+                    // T70.12: a weak form never takes the sound away from a recording that goes on (its stream is dropped
+                    // with the next chunk once the recording is over).
+                    let start = new && enabled && !live.test_until.is_some_and(|t| now < t) && !(weak && live.stream.is_some());
                     if start {
                         let (to, from) = mpsc::channel();
                         live.stream = Some((to, wake::STREAM_CHUNKS));
@@ -753,11 +755,16 @@ mod tests {
         wake.inner.line(7, Line::Audio(vec![2, 0]));
         let after = heard.lock().unwrap().pop().expect("a stream");
         assert_eq!(after.try_iter().collect::<Vec<_>>(), [vec![1, 0], vec![2, 0]]);
+        // T70.12: a weak form heard during that recording leaves its stream alone.
+        wake.inner.live.lock().unwrap().cooldown = Cooldown::default();
+        wake.inner.line(7, Line::Weak(Vec::new()));
+        wake.inner.line(7, Line::Audio(vec![3, 0]));
+        assert_eq!((after.try_recv(), heard.lock().unwrap().len()), (Ok(vec![3, 0]), 0));
         wake.inner.ended(7);
         assert_eq!(after.try_recv(), Err(mpsc::TryRecvError::Disconnected));
         // A line of an older worker is ignored.
         wake.inner.line(6, Line::Wake(Vec::new()));
-        assert_eq!(wake.status().heard, 3);
+        assert_eq!(wake.status().heard, 4);
         wake.stop();
     }
 
