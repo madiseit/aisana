@@ -11,6 +11,7 @@ export interface SidebarGroupDef {
   items: {
     id: SearchTargetPage;
     titleKey: TranslationKey;
+    shortTitleKey: TranslationKey;
     icon: string;
     dot?: boolean;
   }[];
@@ -32,37 +33,37 @@ export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
       id: "assistant",
       titleKey: "sidebar.group.assistant",
       items: [
-        { id: "home", titleKey: "sidebar.item.home", icon: "house" },
-        { id: "voice", titleKey: "sidebar.item.voice", icon: "microphone" },
-        { id: "commands", titleKey: "sidebar.item.commands", icon: "chat-circle-text" },
-        { id: "screen_help", titleKey: "sidebar.item.screen_help", icon: "monitor" },
-        { id: "notes", titleKey: "sidebar.item.notes", icon: "notepad" },
-        { id: "reminders", titleKey: "sidebar.item.reminders", icon: "alarm" },
+        { id: "home", titleKey: "sidebar.item.home", shortTitleKey: "nav.short.home", icon: "house" },
+        { id: "voice", titleKey: "sidebar.item.voice", shortTitleKey: "nav.short.voice", icon: "microphone" },
+        { id: "commands", titleKey: "sidebar.item.commands", shortTitleKey: "nav.short.commands", icon: "chat-circle-text" },
+        { id: "screen_help", titleKey: "sidebar.item.screen_help", shortTitleKey: "nav.short.screen_help", icon: "monitor" },
+        { id: "notes", titleKey: "sidebar.item.notes", shortTitleKey: "nav.short.notes", icon: "notepad" },
+        { id: "reminders", titleKey: "sidebar.item.reminders", shortTitleKey: "nav.short.reminders", icon: "alarm" },
       ],
     },
     {
       id: "deck",
       titleKey: "sidebar.group.deck",
       items: [
-        { id: "deck", titleKey: "sidebar.item.keys", icon: "squares-four" },
-        { id: "look", titleKey: "sidebar.item.look", icon: "palette" },
-        { id: "phone", titleKey: "sidebar.item.phone", icon: "device-mobile" },
+        { id: "deck", titleKey: "sidebar.item.keys", shortTitleKey: "nav.short.deck", icon: "squares-four" },
+        { id: "look", titleKey: "sidebar.item.look", shortTitleKey: "nav.short.look", icon: "palette" },
+        { id: "phone", titleKey: "sidebar.item.phone", shortTitleKey: "nav.short.phone", icon: "device-mobile" },
       ],
     },
     {
       id: "connections",
       titleKey: "sidebar.group.connections",
       items: [
-        { id: "integrations", titleKey: "sidebar.item.integrations", icon: "plugs-connected" },
-        { id: "actions", titleKey: "sidebar.item.actions", icon: "lightning" },
+        { id: "integrations", titleKey: "sidebar.item.integrations", shortTitleKey: "nav.short.integrations", icon: "plugs-connected" },
+        { id: "actions", titleKey: "sidebar.item.actions", shortTitleKey: "nav.short.actions", icon: "lightning" },
       ],
     },
     {
       id: "app",
       titleKey: "sidebar.group.app",
       items: [
-        { id: "settings", titleKey: "sidebar.item.settings", icon: "gear-six" },
-        { id: "about", titleKey: "sidebar.item.about", icon: "info", dot: updateAvailable },
+        { id: "settings", titleKey: "sidebar.item.settings", shortTitleKey: "nav.short.settings", icon: "gear-six" },
+        { id: "about", titleKey: "sidebar.item.about", shortTitleKey: "nav.short.about", icon: "info", dot: updateAvailable },
       ],
     },
   ];
@@ -317,7 +318,7 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
                     onClick={() => onNavigate(targetForPage(item.id))}
                   >
                     <PhIcon name={item.icon} size={18} />
-                    <span className="sidebar-item-label">{label}</span>
+                    <span className="sidebar-item-label">{collapsed ? t(item.shortTitleKey) : label}</span>
                     {item.dot && <span className="sidebar-item-dot" aria-hidden="true" />}
                   </button>
                 );
