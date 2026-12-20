@@ -1513,3 +1513,13 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 Для T70.13b (ветка `redesign`, сначала взять `main`):
 - `VoiceStatus.speechNotice: true` — показать плашку со строкой `voice.speech_langs_notice` (`{lang1}`, `{lang2}` — названия `speechLangs[0]` и `[1]`); кнопка «Понятно» — `voice_set({ speechNoticeSeen: true })`. Выбор языков вручную тоже убирает плашку.
 - `voice_set` с тремя языками — ошибка `invalid_args: …`. В `agent/src/tabs/SpeechLanguages.tsx` ещё `MAX_SPEECH_LANGS = 3`, а `voice.speech_langs_desc` говорит «До трёх» — оба меняются в T70.13b.
+
+## T70.12b и T70.13: живая проверка (2026-12-20, владелец, RØDE NT-USB+)
+
+Сборка из `6afc7a63`, поставлена вместо установленной 0.94.0.
+- Имя: пропущено 1 из 10 («следующий трек», повтор прошёл). Английские: «play music», «volume up», «what time is it» с первого раза, около 0,6 с (пауза 500 мс + распознавание 0,1 с). Критерий п. 4 выполнен.
+- «Оксана пришла» 10 раз — ничего.
+- Найдено по журналу и исправлено: повторное слабое срабатывание во время записи забирало поток звука, запись обрывалась («Microphone stopped»).
+- Найдено, не менялось: в окне продолжения после «what time is it» распознано «Google.» и открыт Google (модель, `OpenApp`) — возможно, это и был пропуск «следующий трек».
+
+Черновик 0.94.1 ждёт маркера «redesign: ready for merge 0.94.1».
