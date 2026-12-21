@@ -134,6 +134,28 @@ pub struct VoiceDraft {
 
 pub type DraftHook = Arc<dyn Fn(VoiceDraft) + Send + Sync>;
 
+/// Where `voice_confirm` of a card goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmRoute {
+    /// The question of the pipeline (a risky command, a step that asks).
+    Pipeline,
+    /// The paused task goes on (after the check of its target again).
+    ResumeTask,
+    /// The paused task is given up, as with "stop".
+    StopTask,
+}
+
+/// `voice_confirm(id, yes)`: a card on pause is answered here (`waits`: its task is still kept, for 2 minutes); any other
+/// id is a question of the pipeline.
+pub fn confirm_route(card_paused: bool, waits: bool, yes: bool) -> ConfirmRoute {
+    match (card_paused, yes) {
+        (false, _) => ConfirmRoute::Pipeline,
+        (true, false) => ConfirmRoute::StopTask,
+        (true, true) if waits => ConfirmRoute::ResumeTask,
+        (true, true) => ConfirmRoute::Pipeline,
+    }
+}
+
 /// What the application does with the pill window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PillCmd {
@@ -1597,7 +1619,20 @@ impl Host {
 
     /// `voice_confirm` of the pill (IPC).
     pub fn confirm(&self, id: &str, yes: bool) {
-        self.inner.driver().handle_event(Event::Confirm { id: id.to_string(), yes });
+        // A card on pause (PROTOCOL 9): "yes" goes on with the task, "no" is the same as "stop".
+        let waits = self.inner.screen.get().is_some_and(|s| s.has_paused_task());
+        match confirm_route(self.inner.tasks.is_paused(id), waits, yes) {
+            ConfirmRoute::ResumeTask => {
+                let inner = self.inner.clone();
+                self.inner.handle.spawn(async move {
+                    let _ = inner.execute(ToolCall::GuideControl { kind: super::tools::GuideCtl::Next }).await;
+                });
+            }
+            ConfirmRoute::StopTask => {
+                let _ = self.task_stop(id);
+            }
+            ConfirmRoute::Pipeline => self.inner.driver().handle_event(Event::Confirm { id: id.to_string(), yes }),
+        }
     }
 
     /// The hint chips of the island that is open now (T26.7), as `{ label, command }`; the first one starts or stops a
@@ -4221,6 +4256,19 @@ impl Ports for Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `voice_confirm` of a card on pause: "yes" goes on with the task, "no" stops it like "stop"; any other card is a
+    /// question of the pipeline, and a pause that was forgotten (nothing kept) cannot be resumed.
+    #[test]
+    fn voice_confirm_on_a_paused_card_resumes_or_stops_the_task() {
+        assert_eq!(confirm_route(true, true, true), ConfirmRoute::ResumeTask);
+        assert_eq!(confirm_route(true, true, false), ConfirmRoute::StopTask);
+        assert_eq!(confirm_route(true, false, false), ConfirmRoute::StopTask);
+        assert_eq!(confirm_route(true, false, true), ConfirmRoute::Pipeline);
+        for yes in [true, false] {
+            assert_eq!(confirm_route(false, true, yes), ConfirmRoute::Pipeline);
+        }
+    }
 
     /// M56: what `stt-kkru` makes of an English phrase is no command of its languages.
     #[test]

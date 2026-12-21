@@ -204,6 +204,11 @@ impl Tasks {
         self.cards.lock().unwrap().list.iter().any(|i| i.held && i.card.as_ref().is_some_and(|c| c.id == id))
     }
 
+    /// The card `id` is on pause (`paused`): its task waits for a "yes" to go on.
+    pub fn is_paused(&self, id: &str) -> bool {
+        self.cards.lock().unwrap().list.iter().any(|i| i.card.as_ref().is_some_and(|c| c.id == id && c.state == "paused"))
+    }
+
     /// Called with every state of the pipeline.
     pub fn update(&self, info: &VoiceInfo, state: &State) {
         let changed = {
