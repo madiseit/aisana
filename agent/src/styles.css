@@ -4315,7 +4315,7 @@ button.commands-row:hover {
 }
 .theme-card-meta {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
@@ -4338,11 +4338,11 @@ button.commands-row:hover {
 }
 .look-choice-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
   width: 100%;
   min-height: 76px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   border: 0;
   border-radius: 10px;
   background: transparent;
