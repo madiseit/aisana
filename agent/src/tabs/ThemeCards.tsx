@@ -74,14 +74,18 @@ export default function ThemeCards({ value, display, onPick }: { value: ThemeId;
             className={isSelected ? "theme-card selected" : "theme-card"}
             onClick={() => onPick(id)}
           >
-            {isSelected && (
-              <span className="selection-badge">
-                <PhIcon name="check-circle" size={20} weight="fill" color="var(--accent)" />
-              </span>
-            )}
             <Preview theme={id} display={display} />
-            <strong>{themeName(id)}</strong>
-            <small className="muted">{themeHint(id)}</small>
+            <div className="theme-card-meta">
+              <div className="theme-card-text">
+                <strong>{themeName(id)}</strong>
+                <small className="muted">{themeHint(id)}</small>
+              </div>
+              {isSelected && (
+                <span className="look-row-check" aria-hidden="true">
+                  <PhIcon name="check-circle" size={18} weight="fill" color="var(--accent)" />
+                </span>
+              )}
+            </div>
           </button>
         );
       })}

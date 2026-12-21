@@ -98,19 +98,33 @@ export default function OrientationSection({ orientation, onChanged }: Props) {
 
   return (
     <>
-      <div className="orientation-cards" role="radiogroup" aria-label={t("orientation.title")}>
-        {(["landscape", "portrait"] as const).map((o) => (
-          <button key={o} type="button" role="radio" aria-checked={orientation === o} className={orientation === o ? "style-card selected" : "style-card"} onClick={() => void choose(o)}>
-            {orientation === o && (
-              <span className="selection-badge">
-                <PhIcon name="check-circle" size={20} weight="fill" color="var(--accent)" />
+      <div className="look-choice-list" role="radiogroup" aria-label={t("orientation.title")}>
+        {(["landscape", "portrait"] as const).map((o) => {
+          const isSelected = orientation === o;
+          return (
+            <button
+              key={o}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              className={isSelected ? "look-choice-row selected" : "look-choice-row"}
+              onClick={() => void choose(o)}
+            >
+              <span className="look-choice-preview" aria-hidden="true">
+                <Silhouette orientation={o} size={40} />
               </span>
-            )}
-            <Silhouette orientation={o} size={48} />
-            <strong>{t(`orientation.${o}`)}</strong>
-            <small className="muted">{t(`orientation.${o}_hint`)}</small>
-          </button>
-        ))}
+              <span className="look-choice-copy">
+                <span className="look-choice-title">{t(`orientation.${o}`)}</span>
+                <span className="look-choice-hint">{t(`orientation.${o}_hint`)}</span>
+              </span>
+              {isSelected && (
+                <span className="look-row-check" aria-hidden="true">
+                  <PhIcon name="check-circle" size={18} weight="fill" color="var(--accent)" />
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
       {error && <Banner kind="error">{error}</Banner>}
       {message && <Banner kind="success">{message}</Banner>}

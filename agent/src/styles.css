@@ -4313,6 +4313,122 @@ button.commands-row:hover {
 .assist-protected-row {
   color: var(--muted);
 }
+.theme-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.theme-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: start;
+}
+.look-group-rows {
+  padding: 8px 0;
+}
+.look-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.look-choice-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 120ms var(--ease);
+}
+.look-choice-row:hover {
+  background: var(--hover);
+}
+.look-choice-row.selected {
+  background: var(--hover);
+}
+.look-choice-preview {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  box-sizing: border-box;
+}
+.look-key-preview {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.look-key-preview.is-full {
+  background: var(--bg);
+  gap: 2px;
+}
+.look-key-label {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.look-choice-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.look-choice-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+.look-choice-hint {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.look-row-check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .assist-blocked-add {
   display: flex;
   align-items: center;
