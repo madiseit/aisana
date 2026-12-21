@@ -819,6 +819,12 @@ pub fn voice_text(app: AppHandle, text: String) -> Result<TextStarted, String> {
     voice_host(&app)?.voice_text(&text).map(|id| TextStarted { id })
 }
 
+#[tauri::command]
+pub fn voice_listen_stop(app: AppHandle, id: String) -> Result<(), String> {
+    voice_host(&app)?.voice_listen_stop(&id);
+    Ok(())
+}
+
 /// T71.3s: the cards of the Talk screen; a change of one is the event `task_changed`.
 #[tauri::command]
 pub fn tasks_recent(app: AppHandle) -> Result<Vec<aisana_core::voice::tasks::TaskCard>, String> {
@@ -1023,9 +1029,19 @@ pub fn voice_cancel(app: AppHandle) -> Result<aisana_core::ai::service::VoiceSta
 
 /// `Retry` on the island after "Heard nothing": starts a PC voice request, as if the hotkey were pressed.
 #[tauri::command]
-pub fn voice_listen(app: AppHandle) -> Result<(), String> {
-    wake(&app)?.trigger();
-    Ok(())
+/// T72.7: with `mode` the orb of the field of the Talk screen listens (`send`: done like a spoken request; `draft`: the
+/// words come back as the event `voice_draft`) and the id is returned; without it, the old retry.
+pub fn voice_listen(app: AppHandle, mode: Option<String>) -> Result<Option<TextStarted>, String> {
+    let Some(mode) = mode else {
+        wake(&app)?.trigger();
+        return Ok(None);
+    };
+    let mode = match mode.as_str() {
+        "send" => aisana_core::voice::pipeline::ListenMode::Send,
+        "draft" => aisana_core::voice::pipeline::ListenMode::Draft,
+        _ => return Err("invalid_args: mode is \"send\" or \"draft\"".into()),
+    };
+    voice_host(&app)?.voice_listen(mode).map(|id| Some(TextStarted { id }))
 }
 
 #[tauri::command]

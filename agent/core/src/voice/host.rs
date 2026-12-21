@@ -125,6 +125,15 @@ static LOGGED_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 
 // ---- Pure decisions ---------------------------------------------------------------------------------------------
 
+/// T72.7: the event `voice_draft { id, text }`: the words of a `draft` listening (empty when nothing was said).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct VoiceDraft {
+    pub id: String,
+    pub text: String,
+}
+
+pub type DraftHook = Arc<dyn Fn(VoiceDraft) + Send + Sync>;
+
 /// What the application does with the pill window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PillCmd {
@@ -1188,6 +1197,8 @@ struct Inner {
     phrases: Arc<super::phrases::Session>,
     /// T71.3s: the cards of the Talk screen.
     tasks: super::tasks::Tasks,
+    /// T72.7: where the words of a `draft` listening go (the event `voice_draft`).
+    draft_notify: Mutex<Option<DraftHook>>,
     /// T29.6: the page the voice went to last, for when no phone has said which page it shows.
     current_page: Arc<Mutex<Option<String>>>,
     /// T30.2: the last answer to "what uses the memory".
@@ -1294,6 +1305,7 @@ impl Host {
             fired: Arc::default(),
             phrases: Arc::default(),
             tasks: Default::default(),
+            draft_notify: Mutex::new(None),
             current_page: Arc::default(),
             heavy: Arc::default(),
             focus_timer: Arc::default(),
@@ -1883,6 +1895,29 @@ impl Host {
         self.inner.tasks.typed(&id, text);
         self.inner.driver().handle_event(Event::Typed { id: id.clone(), text: text.to_string() });
         Ok(id)
+    }
+
+    /// T72.7: the orb of the field of the Talk screen listens. `send` is done like a spoken request, `draft` only gives its
+    /// words back (`voice_draft`). Partial words come in `voice-pill` (`heard`) while it records. Error: `busy`.
+    pub fn voice_listen(&self, mode: super::pipeline::ListenMode) -> Result<String, String> {
+        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() {
+            return Err("busy".into());
+        }
+        self.inner.drop_hushed();
+        let id = self.inner.driver().listen(mode)?;
+        *PC_STARTED.lock().unwrap() = Some(Instant::now());
+        self.inner.refresh_chips();
+        Ok(id)
+    }
+
+    /// T72.7: ends a listening of the orb (see `Driver::listen_stop`).
+    pub fn voice_listen_stop(&self, id: &str) {
+        self.inner.driver().listen_stop(id);
+    }
+
+    /// T72.7: the event `voice_draft`.
+    pub fn on_voice_draft(&self, notify: DraftHook) {
+        *self.inner.draft_notify.lock().unwrap() = Some(notify);
     }
 
     /// T71.3s: "stop" of a card: a task of the screen helper stops, a request that is not over is given up.
@@ -3034,6 +3069,32 @@ impl Ports for Inner {
         self.dictation_request.load(Ordering::SeqCst) || dictation_waiting(*self.dictate_until.lock().unwrap(), Instant::now())
     }
 
+    /// T72.7: the words so far, recognised the way a dictation is (the languages of speech of the wake word). Not
+    /// asked while the recognition is not in the memory: the warm-up of the request loads it, and waiting here would only delay.
+    fn partial(&self, pcm: Vec<u8>) -> BoxFut<Option<String>> {
+        let sup = self.service.supervisor().clone();
+        if !sup.is_up(Server::Stt) || pcm.len() < super::MAX_CHUNK_BYTES {
+            return Box::pin(async { None });
+        }
+        let (main, others) = self.speech_langs();
+        Box::pin(async move {
+            let raw = if others.is_empty() {
+                sup.transcribe_prompted(&pcm, main.as_str(), None).await.ok()?
+            } else {
+                sup.transcribe_among(&pcm, &main, &others, None, &|_, _| false).await.ok()?.text
+            };
+            let raw = super::transcript::collapse_repeats(&raw);
+            (!super::hallucination::is_invented(&raw)).then_some(raw)
+        })
+    }
+
+    fn draft(&self, id: String, text: String) {
+        let hook = self.draft_notify.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook(VoiceDraft { id, text });
+        }
+    }
+
     fn quick_command(&self, pcm: Vec<u8>) -> BoxFut<bool> {
         let sup = self.service.supervisor().clone();
         if !sup.is_up(Server::Stt) {
@@ -3136,10 +3197,12 @@ impl Ports for Inner {
         let (main, others) = self.speech_langs();
         let lang = main.clone();
         // A dictation spells the words of the dictionary and, in `clean` mode, goes through the model (13.1).
-        let dictating = self.dictating();
+        // T72.7: the words of the orb of the field are only written down: no translation, no tidying by the model.
+        let draft = driver.state().listen == Some(super::pipeline::ListenMode::Draft);
+        let dictating = self.dictating() || draft;
         let settings = self.dictation.lock().unwrap().clone();
         // T62.5: where the dictation is translated to; never without the model.
-        let translate_to = self.translate_target().filter(|_| !sup.commands_only());
+        let translate_to = self.translate_target().filter(|_| !sup.commands_only() && !draft);
         let missed = self.translate_missed.clone();
         missed.store(false, Ordering::SeqCst);
         // T32.H.2: a command is recognised with the words of frequent commands to expect (of both languages, M51).
@@ -3286,7 +3349,7 @@ impl Ports for Inner {
                     Mode::Raw => raw,
                 });
             }
-            if settings.mode == Mode::Clean && !raw.is_empty() {
+            if settings.mode == Mode::Clean && !raw.is_empty() && !draft {
                 Ok(super::assist::clean_dictation(&sup, lang, &raw, &settings.dictionary).await)
             } else {
                 Ok(raw)
@@ -4010,7 +4073,10 @@ impl Ports for Inner {
         }
         let was_listening = self.last.lock().unwrap().as_ref().is_some_and(|i| i.state == "listening");
         *self.last.lock().unwrap() = Some(info.clone());
-        self.tasks.update(&info, &state);
+        // T72.7: a `draft` is no request: it has no card.
+        if state.listen != Some(super::pipeline::ListenMode::Draft) {
+            self.tasks.update(&info, &state);
+        }
         clear_shown_list(&self.heavy, &info);
         // M51: the request is over: what was heard goes to the unheard list and, when asked, to the journal.
         if matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) {

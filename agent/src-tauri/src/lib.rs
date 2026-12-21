@@ -191,6 +191,7 @@ pub fn run() {
             commands::voice_self_check,
             commands::voice_recent,
             commands::voice_text,
+            commands::voice_listen_stop,
             commands::tasks_recent,
             commands::task_stop,
             commands::assist_get,

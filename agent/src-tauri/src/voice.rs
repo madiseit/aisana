@@ -98,5 +98,10 @@ pub fn setup(app: &AppHandle, agent: &Agent) {
     host.on_task_changed(std::sync::Arc::new(move |card| {
         let _ = tauri::Emitter::emit(&window, "task_changed", card);
     }));
+    // T72.7: the words of a `draft` listening of the orb.
+    let window = app.clone();
+    host.on_voice_draft(std::sync::Arc::new(move |draft| {
+        let _ = tauri::Emitter::emit(&window, "voice_draft", draft);
+    }));
     app.manage(host);
 }
