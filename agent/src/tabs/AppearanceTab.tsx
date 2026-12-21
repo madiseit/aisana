@@ -179,7 +179,7 @@ export default function AppearanceTab() {
                   onClick={() => set({ keyFace: face })}
                 >
                   <span className={isFull ? "look-key-preview is-full" : "look-key-preview"} aria-hidden="true">
-                    <PhIcon name="music-note" size={isFull ? 28 : 20} weight="regular" />
+                    <PhIcon name="music-note" size={isFull ? 44 : 20} weight="regular" />
                     {display.keyLabels !== false && (
                       <span className="look-key-label">{t("look.sample_key")}</span>
                     )}

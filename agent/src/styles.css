@@ -2565,14 +2565,17 @@ textarea:focus {
 .version-warn { color: #d97706; font-size: 12px; }
 .face-glow-control { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .face-glow-preview {
+  width: 56px;
+  height: 56px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
-  border-radius: 50%;
+  border-radius: 12px;
   background: #05060a;
   border: 1px solid rgba(255, 255, 255, 0.14);
   flex: none;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 .program-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 
@@ -4390,8 +4393,22 @@ button.commands-row:hover {
   overflow: hidden;
 }
 .look-key-preview.is-full {
+  position: relative;
   background: var(--bg);
-  gap: 2px;
+  padding: 2px;
+  gap: 0;
+}
+.look-key-preview.is-full .look-key-label {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  right: 3px;
+  text-align: center;
+  color: var(--text);
+  font-weight: 500;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  border-radius: 4px;
+  padding: 1px 2px;
 }
 .look-key-label {
   font-size: 9px;
