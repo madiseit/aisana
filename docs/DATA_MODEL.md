@@ -301,6 +301,8 @@ export type ClientLayout = Omit<LayoutFile, "version">;
 
 ## 4. config.json и devices.json
 
+> **0.95.0 (T72.5):** `assist.blockedApps: string[]` — программы, в которые помощник по экрану не заходит (имена exe). По умолчанию: менеджеры паролей (`1Password.exe`, `Bitwarden.exe`, `KeePass.exe`, `KeePassXC.exe`, `LastPass.exe`), `regedit.exe`, `cmd.exe`, `powershell.exe`, `pwsh.exe`, `WindowsTerminal.exe`. Банковские окна — по заголовку, правилом в коде, не в списке. Нет поля — значение по умолчанию. IPC — `assist_get/assist_set` (PROTOCOL §9).
+
 ```ts
 // /shared/src/config.ts
 export interface ConfigFile {
