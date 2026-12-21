@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { t, type NoteEntry, type ReminderRow } from "@aisana/shared";
 import { formatRepeatLabel } from "@aisana/ui";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import { formatShortDate } from "../ui/formatDate";
+import HubHeader from "../ui/HubHeader";
 import Segmented from "../ui/Segmented";
 import { Group, Row, SettingsEmpty } from "../ui/SettingsGroup";
 import { formatReminderLabel, isOverdue } from "../ui/TimePickerPopover";
-import { useScrolled } from "../ui/useScrolled";
 import { loadNotes } from "./m30Ipc";
 import NotesTab from "./NotesTab";
 import { ListsView, RemindersView } from "./RemindersTab";
@@ -137,8 +137,6 @@ function AllTasksView({
 export default function TasksTab({ initialFilter = "all" }: TasksTabProps) {
   const [filter, setFilter] = useState<TasksFilter>(initialFilter);
   const [error, setError] = useState<string | null>(null);
-  const headRef = useRef<HTMLDivElement>(null);
-  const scrolled = useScrolled(headRef);
   const onError = useCallback((e: unknown) => setError(String(e)), []);
 
   useEffect(() => {
@@ -147,27 +145,22 @@ export default function TasksTab({ initialFilter = "all" }: TasksTabProps) {
 
   return (
     <div className="hub-container">
-      <div ref={headRef} className={scrolled ? "hub-head is-scrolled" : "hub-head"}>
-        <div className="hub-head-inner">
-          <h1 className="hub-title">{t("nav.tasks")}</h1>
-          <div className="hub-bar">
-            <Segmented
-              aria-label={t("nav.tasks")}
-              value={filter}
-              options={[
-                { value: "all", label: t("tasks.filter_all") },
-                { value: "reminders", label: t("tasks.filter_reminders") },
-                { value: "lists", label: t("rem.tab_lists") },
-                { value: "notes", label: t("tasks.filter_notes") },
-              ]}
-              onChange={(val) => {
-                setError(null);
-                setFilter(val as TasksFilter);
-              }}
-            />
-          </div>
-        </div>
-      </div>
+      <HubHeader title={t("nav.tasks")}>
+        <Segmented
+          aria-label={t("nav.tasks")}
+          value={filter}
+          options={[
+            { value: "all", label: t("tasks.filter_all") },
+            { value: "reminders", label: t("tasks.filter_reminders") },
+            { value: "lists", label: t("rem.tab_lists") },
+            { value: "notes", label: t("tasks.filter_notes") },
+          ]}
+          onChange={(val) => {
+            setError(null);
+            setFilter(val as TasksFilter);
+          }}
+        />
+      </HubHeader>
       <div className="hub-body">
         <div className="page-container tasks-body-inner">
           {error && <Banner kind="error">{error}</Banner>}

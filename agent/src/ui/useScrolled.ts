@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 
-/** Tracks whether the page or the enclosing `.content` scroller has moved past the top. */
-export function useScrolled(ref: RefObject<HTMLElement | null>): boolean {
+/** Tracks whether the page or the enclosing `.content` scroller has moved past `threshold` px. */
+export function useScrolled(ref: RefObject<HTMLElement | null>, threshold = 4): boolean {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -9,7 +9,7 @@ export function useScrolled(ref: RefObject<HTMLElement | null>): boolean {
     const scroller = el?.closest(".content");
     const onScroll = () => {
       const y = Math.max(window.scrollY, scroller ? scroller.scrollTop : 0);
-      setScrolled(y > 4);
+      setScrolled(y > threshold);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -18,7 +18,7 @@ export function useScrolled(ref: RefObject<HTMLElement | null>): boolean {
       window.removeEventListener("scroll", onScroll);
       scroller?.removeEventListener("scroll", onScroll);
     };
-  }, [ref]);
+  }, [ref, threshold]);
 
   return scrolled;
 }

@@ -4115,29 +4115,54 @@ button.commands-row:hover {
   flex-direction: column;
   min-height: 100vh;
 }
-.hub-head {
+.hub-title-wrap {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 40px 6px;
+  box-sizing: border-box;
+}
+.hub-tabs-bar {
   position: sticky;
   top: 0;
-  z-index: 15;
+  z-index: 30;
   width: 100%;
+  height: 48px;
   background: transparent;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
   border-bottom: 1px solid transparent;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
 }
-.hub-head.is-scrolled {
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
+.hub-tabs-bar.is-scrolled {
+  background: color-mix(in srgb, var(--bg) 96%, transparent);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-bottom-color: var(--line);
 }
-.hub-head-inner {
+.hub-tabs-inner {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
   max-width: 760px;
   width: 100%;
+  height: 100%;
   margin: 0 auto;
-  padding: 28px 40px 14px;
+  padding: 0 40px;
+  box-sizing: border-box;
+}
+.hub-mini-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 0;
+  opacity: 0;
+  margin-right: 0;
+  transition: opacity 150ms var(--ease), max-width 150ms var(--ease), margin-right 150ms var(--ease);
+}
+.hub-mini-title.is-visible {
+  max-width: 220px;
+  opacity: 1;
+  margin-right: 16px;
 }
 .modal-card .settings-page-header {
   display: none;

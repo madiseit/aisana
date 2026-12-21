@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "@aisana/shared";
+import HubHeader from "../ui/HubHeader";
 import Segmented from "../ui/Segmented";
-import { useScrolled } from "../ui/useScrolled";
 import ActionsTab from "./ActionsTab";
 import AppearanceTab from "./AppearanceTab";
 import LayoutTab from "./LayoutTab";
@@ -14,11 +14,9 @@ export interface DeckHubTabProps {
   initialSub?: DeckSubTab;
 }
 
-/** T71.3 / T71.3a / T71.4c (D-61, §14): "Deck" hub — uniform 760px grid, no header icon, borderless tabs. */
+/** T71.3 / T71.3a / T71.4c / DESIGN §14.16: "Deck" hub — title scrolls away, 48 px tab bar sticks. */
 export default function DeckHubTab({ initialSub = "buttons" }: DeckHubTabProps) {
   const [sub, setSub] = useState<DeckSubTab>(initialSub);
-  const headRef = useRef<HTMLDivElement>(null);
-  const scrolled = useScrolled(headRef);
 
   useEffect(() => {
     setSub(initialSub);
@@ -26,24 +24,19 @@ export default function DeckHubTab({ initialSub = "buttons" }: DeckHubTabProps) 
 
   return (
     <div className="hub-container">
-      <div ref={headRef} className={scrolled ? "hub-head is-scrolled" : "hub-head"}>
-        <div className="hub-head-inner">
-          <h1 className="hub-title">{t("nav.deck")}</h1>
-          <div className="hub-bar">
-            <Segmented
-              aria-label={t("nav.deck")}
-              value={sub}
-              options={[
-                { value: "buttons", label: t("deck.tab_buttons") },
-                { value: "actions", label: t("deck.tab_actions") },
-                { value: "look", label: t("deck.tab_look") },
-                { value: "phone", label: t("deck.tab_phone") },
-              ]}
-              onChange={(val) => setSub(val as DeckSubTab)}
-            />
-          </div>
-        </div>
-      </div>
+      <HubHeader title={t("nav.deck")}>
+        <Segmented
+          aria-label={t("nav.deck")}
+          value={sub}
+          options={[
+            { value: "buttons", label: t("deck.tab_buttons") },
+            { value: "actions", label: t("deck.tab_actions") },
+            { value: "look", label: t("deck.tab_look") },
+            { value: "phone", label: t("deck.tab_phone") },
+          ]}
+          onChange={(val) => setSub(val as DeckSubTab)}
+        />
+      </HubHeader>
       <div className="hub-body">
         {sub === "buttons" && (
           <div className="page-container">
