@@ -789,6 +789,21 @@ export interface FaceInfo {
 - `voice_unheard(): { at: string; lang: string; heard: string }[]` — новые сверху, не больше 10.
 - `voice_teach({ at: string; meant: string }): void` — `meant` только текст образца из `voice_commands()`. ПК принимает лишь фразу, которую таблица языка понимает (иначе ошибка `That is not a command`), и не заменяет фразу, уже известную таблицам (`That phrase is a command already`).
 - `voice_recent(): { heard: string; result: "done" | "failed" | "not_understood" | "cancelled"; at: number }[]` (0.80.0, DESIGN §10.4) — до 5 последних запросов этого запуска, новые первыми; только память агента, на диск не пишется, после выхода пусто. Изменение — событие `voice_recent_changed` без данных.
+- `voice_text({ text: string }): { id: string }` (0.95.0, T71.3, только окно ПК) — просьба, набранная в поле «Разговора»: тот же путь, что после распознавания речи (быстрый путь → модель), источник `pc`, без слова вызова. `text` 1–500 символов после обрезки пробелов, иначе ошибка `invalid_args`. Пока идёт другая просьба — ошибка `busy`. Ответ и подтверждение — как у голоса (`voice_state`, `voice_confirm` с тем же `id`).
+- `tasks_recent(): TaskCard[]` (0.95.0, T71.3/M72) — лента «Разговора», до 30 карточек этого запуска, новые первыми; только память агента. Изменение одной карточки — событие `task_changed` с `TaskCard`. `voice_recent` остаётся для старых мест.
+```ts
+interface TaskCard {
+  id: string;                         // тот же id, что у voice_state / voice_text
+  source: "voice" | "text" | "phone";
+  heard: string;                      // ≤ 300, что пользователь сказал или набрал
+  state: "working" | "confirm" | "done" | "failed" | "not_understood" | "cancelled" | "paused";
+  reply?: string; replyKey?: string; replyArgs?: Record<string, string>;   // как в voice_state
+  confirm?: { text?: string; key?: string; args?: Record<string, string>; physicalOnly: boolean }; // physicalOnly — оплата/пароль (T72.3): только нажатие
+  steps: { label?: string; key?: string; args?: Record<string, string>; state: "pending" | "running" | "done" | "failed" | "skipped" }[]; // ≤ 20; пусто — одношаговая просьба, панель шагов не выезжает
+  startedAt: number; endedAt?: number;
+}
+```
+Подтверждение из карточки — существующий `voice_confirm(id, yes)`; для `physicalOnly` голосовое «да» не принимается. `task_stop({ id })` — «Стоп» в карточке/панели шагов (как «стоп» голосом и Esc дважды).
 - `voice_commands({ query?: string }): { text: string; group: string; path: "fast" | "ai" }[]` — `group` — имя инструмента (`info`, `window`, `media`…), по разделам «Что я умею» раскладывает окно; `path` — `fast` без ИИ, `ai` через модель (0.80.0, значки DESIGN §10.5) — по одному образцу на команду из таблицы языка интерфейса, поиск по подстроке; те же данные, что у справочника «Что я умею» (T50.3). Слоты в `text` — шаблоны, не подставленные значения: `{N}` — число, `{app}` — программа (0.90.0, ca125012; окно показывает локализованно, ключ `commands.slot_app`).
 - `voice_phrases_info(): { on: boolean; files: number; bytes: number }`; `voice_phrases_open(): void` — папка журнала в проводнике; `voice_phrases_clear(): void` — удаляет `phrases.jsonl`, `audio\` и список «Не понял» в памяти. Переключатель — `voice_set { keepPhrases }`; при выключении окно предлагает очистку.
 
