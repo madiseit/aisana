@@ -18,7 +18,7 @@ export interface WakeWordBlockProps {
 /** What the line under the switch says besides the privacy notice; null when there is nothing to add. */
 export function wakeStateText(status: WakeStatus): string | null {
   if (!status.enabled) {
-    if (status.installed) return null;
+    if (status.installed || !status.size) return null;
     const mb = Math.round(status.size / 1_000_000);
     return mb > 0 ? t("m32.wake_download_note", { mb }) : null;
   }

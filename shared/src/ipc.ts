@@ -117,6 +117,12 @@ export interface AssistInfo {
   protectedApps: { exe: string; name: string }[];
 }
 
+/** T72.7: the event `voice_draft` — the words of a `draft` listening; `text` is empty when nothing was said (PROTOCOL.md 9). */
+export interface VoiceDraft {
+  id: string;
+  text: string;
+}
+
 /** T71.3s: one card of the Talk screen (PROTOCOL.md 9). */
 export interface TaskCard {
   id: string;
@@ -290,7 +296,7 @@ export interface WakeStatus {
   percent: number | null;   // only while downloading
   heard: number;            // detections since the agent started (the indicator of "Say Aisana")
   testing: boolean;
-  size: number;             // bytes downloaded the first time
+  size?: number;            // bytes downloaded the first time, from the manifest; absent when it is not known (T72.9)
   silent: boolean;          // listening, but the microphone sent only silence in the last 5 s
   micSilent?: boolean;      // M49: only zeros for 10 s or longer: "The microphone gives silence — check …"
 }
@@ -376,11 +382,12 @@ export interface IpcCommands {
   voice_text(args: { text: string }): { id: string };          // T71.3s: a request typed in the Talk screen; errors `invalid_args`, `busy`
   tasks_recent(): TaskCard[];                                  // the cards of the Talk screen, newest first, <= 30; then the event `task_changed` (one TaskCard)
   task_stop(args: { id: string }): void;                       // "Stop" of a card
-  assist_get(): AssistInfo;                                    // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
+  voice_listen(args?: { mode?: "send" | "draft" }): { id: string } | null; // island "Retry" after "Heard nothing" (no args: as if the hotkey were pressed); T72.7 with `mode`: the orb of the Talk field - partial words come in `voice-pill` (`heard`, >= 4 times a second while it records), `draft` ends with the event `voice_draft`, `busy` while another request runs
+  voice_listen_stop(args: { id: string }): void;               // T72.7: `draft` ends now and gives its words; `send` is given up
+  assist_get(): AssistInfo;                                   // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
   assist_set(args: { showOnly?: boolean; blockedApps?: string[] }): void; // blockedApps: <= 50 names of exe, each <= 64, no path; else `invalid_args`
   voice_enable(): VoiceStatus;                                 // Turn on voice control / Retry
   voice_cancel(): VoiceStatus;
-  voice_listen(): void;                                        // island "Retry" after "Heard nothing": as if the hotkey were pressed
   island_open_answer(): void;                                  // T53.7: a click on the answer in the tray panel: the island shows it whole
   voice_redownload(): VoiceStatus;                             // T28.2: removes the damaged model file and downloads it again
   voice_self_check(): VoiceCheckStep[];                        // T28.3: microphone, recognition, model, dry run; nothing is executed

@@ -3423,6 +3423,19 @@ impl Agent {
         self.list_devices().is_empty() && self.layout() == crate::config::default_layout()
     }
 
+    /// T72.9: the first start of the application gives the starting actions the names of the interface language. Only the
+    /// untouched starting file is renamed (no phone, the layout and the actions as Aisana created them); a user's actions
+    /// are never changed. Returns whether the names were changed.
+    pub fn localize_first_run_actions(&self, lang: &str) -> bool {
+        if !self.is_first_run() || self.actions() != crate::config::default_actions() {
+            return false;
+        }
+        match crate::first_run::localize(&self.actions(), lang) {
+            Some(actions) => self.save_actions(actions) == SaveResult::Saved,
+            None => false,
+        }
+    }
+
     pub fn get_templates(&self) -> Vec<crate::templates::PageTemplate> {
         crate::templates::all()
     }

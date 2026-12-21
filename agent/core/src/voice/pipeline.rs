@@ -297,6 +297,12 @@ pub enum Ear {
     Busy,
 }
 
+/// T72.7: the longest text of a `draft` (the field of the Talk screen takes 500 characters).
+const DRAFT_MAX: usize = 500;
+/// T72.7: the partial words of a listening of the orb are asked for this often, from the sound recorded so far.
+pub const PARTIAL_EVERY_MS: u64 = 250;
+/// T72.7: only this much of the end of the recording is recognised for the partial words (12 s of 16 kHz PCM16).
+const PARTIAL_TAIL_BYTES: usize = 12 * super::BYTES_PER_SECOND;
 /// The recognition of an answer that was said just before the deadline still gets this long.
 const ANSWER_GRACE_MS: u64 = 5_000;
 
@@ -353,6 +359,17 @@ pub struct State {
     pub doing: Option<ToolCall>,
     /// T47.4: the question that waits is a guess: "no" asks to say it another way.
     pub guessing: bool,
+    /// T72.7: the request was started by the orb of the field of the Talk screen (`voice_listen`).
+    pub listen: Option<ListenMode>,
+}
+
+/// T72.7: what the orb of the input field does with the phrase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListenMode {
+    /// Like a spoken request: it is done after the phrase.
+    Send,
+    /// Only the words come back (`voice_draft`); nothing is done.
+    Draft,
 }
 
 /// T43.2: the wait for a continuation: the answer that stays on show while it lasts.
@@ -368,7 +385,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false }
+        State { phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -537,6 +554,8 @@ fn phase_name(p: &Phase) -> &'static str {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Start { id: String, source: Source },
+    /// T72.7: the orb of the field of the Talk screen listens (the PC microphone), with the partial words shown.
+    StartListen { id: String, mode: ListenMode },
     /// T68.3: the name was said again while the PC listens: the same request records from the beginning, there is never a
     /// second one.
     NameAgain,
@@ -591,6 +610,8 @@ pub enum Effect {
     /// T44.2: a request was done; "save this as a button" now means it.
     Remember(super::savebutton::Saved),
     Transcribe,
+    /// T72.7: the words of a `draft` listening (empty when nothing was said): the window puts them in its field.
+    Draft { id: String, text: String },
     AskLlm(String),
     /// T35.10: the model chose what the phrase has no word for: asked once more without that tool (or that action).
     AskAgain { text: String, tool: String, action: Option<String> },
@@ -1122,6 +1143,14 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             let effects = if source == Source::Pc { vec![Effect::StartCapture] } else { Vec::new() };
             (State { phase: Phase::Listening, id: Some(id), source: Some(source), activity: env.dictate.then_some("dictate"), ..State::idle() }, effects)
         }
+        // T72.7: the orb of the field of the Talk screen.
+        (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::StartListen { id, mode }) => {
+            (State { phase: Phase::Listening, id: Some(id), source: Some(Source::Pc), listen: Some(mode), ..State::idle() }, vec![Effect::StartCapture])
+        }
+        // A `draft` that heard nothing still ends: the window waits for its words.
+        (Phase::Listening, Event::NoSpeech | Event::NoAudio | Event::TooShort) if state.listen == Some(ListenMode::Draft) => {
+            (State::idle(), vec![Effect::StopCapture, Effect::Draft { id: s.id.clone().unwrap_or_default(), text: String::new() }])
+        }
         // T43.2: the answer stays on show and the microphone opens again.
         (Phase::Done(reply) | Phase::Failed(reply), Event::FollowUp { id, window_ms }) if state.source == Some(Source::Pc) => {
             // 0.81.0: the list of "what uses the memory" is long and stale by now: the microphone opens on a clean island.
@@ -1220,6 +1249,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             Some(k) => finish_key(s, Phase::Failed(e), ReplyKey::plain(k)),
             None => finish(s, Phase::Failed(e)),
         },
+        // T72.7: a `draft` is only the words: nothing is understood, nothing is done.
+        (Phase::Transcribing | Phase::Loading, Event::Transcript(Ok(text))) if state.listen == Some(ListenMode::Draft) => {
+            let text: String = text.trim().chars().take(DRAFT_MAX).collect();
+            (State::idle(), vec![Effect::Draft { id: s.id.clone().unwrap_or_default(), text }])
+        }
         (Phase::Transcribing | Phase::Loading, Event::Transcript(Ok(text))) => {
             let text = text.trim().to_string();
             // T43.2: nothing but noise, or "thanks", "that is all", "stop" ends the conversation.
@@ -1546,6 +1580,13 @@ pub trait Ports: Send + Sync + 'static {
     fn speech_heard(&self) {}
     /// T44.2: the request that was done last; it is forgotten when another command starts to run (default: not kept).
     fn remember(&self, _saved: super::savebutton::Saved) {}
+    /// T72.7: the words said so far in the recording (16 kHz mono PCM16), for the orb of the field. `None` = nothing yet
+    /// (default: never). Nothing of the request may change by asking.
+    fn partial(&self, _pcm: Vec<u8>) -> BoxFut<Option<String>> {
+        Box::pin(async { None })
+    }
+    /// T72.7: the words of a `draft` listening, empty when nothing was said (default: dropped).
+    fn draft(&self, _id: String, _text: String) {}
     /// The new `voice` section.
     fn publish(&self, info: VoiceInfo);
 }
@@ -1636,7 +1677,8 @@ impl Driver {
             if !sh.state.is_hearing() {
                 return;
             }
-            let began = ms > 0 && sh.speech_ms.unwrap_or(0) == 0 && sh.state.phase == Phase::Listening;
+            // A `draft` (T72.7) is only written down: the model is not warmed up for it.
+            let began = ms > 0 && sh.speech_ms.unwrap_or(0) == 0 && sh.state.phase == Phase::Listening && sh.state.listen != Some(ListenMode::Draft);
             sh.speech_ms = Some(ms);
             began
         };
@@ -1668,7 +1710,8 @@ impl Driver {
         let pause = decision.speech_ms;
         let pcm = {
             let mut sh = self.shared.lock().unwrap();
-            if sh.state.phase != Phase::Listening || sh.state.source != Some(Source::Pc) {
+            // T72.7: words that are only written down are not "a whole command": the usual pause ends them.
+            if sh.state.phase != Phase::Listening || sh.state.source != Some(Source::Pc) || sh.state.listen == Some(ListenMode::Draft) {
                 return verdict;
             }
             if sh.early.whole == Some(pause) && decision.silence_ms >= EARLY_END_SILENCE_MS {
@@ -1745,6 +1788,70 @@ impl Driver {
         if verdict == Verdict::NoSpeech { Verdict::Continue } else { verdict }
     }
 
+    /// T72.7 (`voice_listen`): the PC listens for the orb of the field of the Talk screen. `busy` while another request runs.
+    pub fn listen(&self, mode: ListenMode) -> Result<String, String> {
+        if !matches!(self.state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
+            return Err("busy".into());
+        }
+        let id = format!("{:016x}", rand::random::<u64>());
+        self.handle_event(Event::StartListen { id: id.clone(), mode });
+        Ok(id)
+    }
+
+    /// T72.7 (`voice_listen_stop`): the phrase of a `draft` ends now and its words come back; a `send` that was stopped is
+    /// given up (the window keeps the words it showed). Another id, or a listening that is over, changes nothing.
+    pub fn listen_stop(&self, id: &str) {
+        let state = self.state();
+        if state.id.as_deref() != Some(id) {
+            return;
+        }
+        match (state.listen, &state.phase) {
+            (Some(ListenMode::Draft), Phase::Listening) => self.handle_event(Event::AudioEnd),
+            (Some(ListenMode::Send), Phase::Listening | Phase::Transcribing) => self.handle_event(Event::Cancel),
+            _ => {}
+        }
+    }
+
+    /// T72.7: while the request of the orb listens, the words said so far are recognised again and again from the sound
+    /// recorded, and every new text goes out in `voice_state.heard` (at most every `PARTIAL_EVERY_MS`, as fast as the
+    /// recognition is). One recognition at a time; one that ends after the phrase did is thrown away.
+    fn watch_partials(&self, id: String) {
+        let me = self.clone();
+        self.handle.spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(PARTIAL_EVERY_MS));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let pcm = {
+                    let sh = me.shared.lock().unwrap();
+                    if sh.state.id.as_deref() != Some(id.as_str()) || sh.state.phase != Phase::Listening {
+                        return;
+                    }
+                    // Nothing is asked before the endpoint heard speech: the recognition invents words from silence.
+                    if sh.speech_ms.unwrap_or(0) == 0 {
+                        continue;
+                    }
+                    let from = sh.audio.len().saturating_sub(PARTIAL_TAIL_BYTES) & !1;
+                    sh.audio[from..].to_vec()
+                };
+                let Some(text) = me.ports.partial(pcm).await else { continue };
+                let text = text.trim();
+                if text.is_empty() {
+                    continue;
+                }
+                let info = {
+                    let mut sh = me.shared.lock().unwrap();
+                    if sh.state.id.as_deref() != Some(id.as_str()) || sh.state.phase != Phase::Listening || sh.state.heard.as_deref() == Some(text) {
+                        continue;
+                    }
+                    sh.state.heard = Some(text.to_string());
+                    sh.state.info()
+                };
+                me.ports.publish(info);
+            }
+        });
+    }
+
     pub fn push_audio(&self, pcm: &[u8]) {
         let mut guard = self.shared.lock().unwrap();
         let sh = &mut *guard;
@@ -1800,13 +1907,14 @@ impl Driver {
             // The error of the servers, not the words of the user.
             super::mic::log_line(&format!("transcript error: {e}"));
         }
+        let partials: Option<String>;
         let (info, effects, pcm, begins) = {
             let mut sh = self.shared.lock().unwrap();
             let before = phase_name(&sh.state.phase);
             let event = match event {
                 // A "yes" is shorter than a phrase has to be: whatever speech there was in an answer is recognised.
                 Event::NoSpeech if matches!(sh.state.phase, Phase::Confirming { ear: Ear::Open, .. }) && sh.speech_ms.is_some_and(|ms| ms > 0) => Event::AudioEnd,
-                Event::AudioEnd if sh.state.phase == Phase::Listening && sh.state.source == Some(Source::Pc) && !env.dictate && !sh.prepended && too_short(sh.speech_ms) => Event::TooShort,
+                Event::AudioEnd if sh.state.phase == Phase::Listening && sh.state.source == Some(Source::Pc) && !env.dictate && !sh.prepended && sh.state.listen != Some(ListenMode::Draft) && too_short(sh.speech_ms) => Event::TooShort,
                 // T70.10: the command was said before the recording heard any speech of its own.
                 event @ Event::AudioEnd if sh.state.phase == Phase::Listening && matches!(sh.early.after, Some((_, _, Some(_)))) => event,
                 event if sh.state.phase == Phase::Listening => audio_end_or_no_audio(audio_end_or_no_speech(event, sh.speech_ms), sh.state.source, &sh.audio),
@@ -1831,10 +1939,14 @@ impl Driver {
             }
             let pcm = if effects.contains(&Effect::Transcribe) { std::mem::take(&mut sh.audio) } else { Vec::new() };
             sh.state = next;
+            partials = (begins && sh.state.listen.is_some()).then(|| sh.state.id.clone()).flatten();
             (changed.then(|| sh.state.info()), effects, pcm, begins)
         };
         if begins {
             self.ports.hearing_started();
+        }
+        if let Some(id) = partials {
+            self.watch_partials(id);
         }
         if let Some(info) = info {
             self.ports.publish(info);
@@ -1871,6 +1983,7 @@ impl Driver {
             Effect::StopCapture => self.ports.capture(false),
             Effect::SpeechHeard => self.ports.speech_heard(),
             Effect::Remember(saved) => self.ports.remember(saved),
+            Effect::Draft { id, text } => self.ports.draft(id, text),
             Effect::Transcribe => {
                 self.handle.spawn(async move {
                     let began = std::time::Instant::now();
@@ -3670,5 +3783,109 @@ mod tests {
         assert_eq!(step(&State::idle(), Event::Watchdog, 1, &env).0, State::idle());
         let (done, _) = step(&quiet, Event::Watchdog, 1, &env);
         assert_eq!(done, quiet, "a finished request is not touched");
+    }
+
+    // ---- T72.7: the orb of the field of the Talk screen ----
+
+    /// A recognition that gives one more word with every look, and keeps what it was asked and told.
+    #[derive(Default)]
+    struct Orb {
+        looks: std::sync::atomic::AtomicUsize,
+        executed: Mutex<Vec<ToolCall>>,
+        published: Mutex<Vec<VoiceInfo>>,
+        drafts: Mutex<Vec<(String, String)>>,
+    }
+
+    impl Ports for Orb {
+        fn env(&self) -> (Arc<Table>, Context) {
+            (Arc::new(table()), ctx())
+        }
+        fn transcribe(&self, _: Vec<u8>) -> BoxFut<Result<String, String>> {
+            // What sounds like a command: a `draft` must not do it.
+            Box::pin(async { Ok("sleep computer".to_string()) })
+        }
+        fn partial(&self, _: Vec<u8>) -> BoxFut<Option<String>> {
+            let n = self.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            Box::pin(async move { Some(vec!["word"; n].join(" ")) })
+        }
+        fn ask_llm(&self, _: String, _: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
+            Box::pin(async { None })
+        }
+        fn execute(&self, call: ToolCall) -> BoxFut<Result<String, String>> {
+            self.executed.lock().unwrap().push(call);
+            Box::pin(async { Ok("Done".to_string()) })
+        }
+        fn capture(&self, _: bool) {}
+        fn publish(&self, info: VoiceInfo) {
+            self.published.lock().unwrap().push(info);
+        }
+        fn draft(&self, id: String, text: String) {
+            self.drafts.lock().unwrap().push((id, text));
+        }
+    }
+
+    fn orb() -> (Driver, Arc<Orb>) {
+        let ports = Arc::new(Orb::default());
+        (Driver::new(tokio::runtime::Handle::current(), ports.clone()), ports)
+    }
+
+    #[tokio::test]
+    async fn the_partial_words_come_at_least_four_times_a_second_while_the_orb_records() {
+        let (d, ports) = orb();
+        let id = d.listen(ListenMode::Send).unwrap();
+        d.note_speech(300);
+        d.push_audio(&[1u8; 3200]);
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let heard: Vec<String> = ports.published.lock().unwrap().iter().filter(|i| i.state == "listening" && i.id.as_deref() == Some(id.as_str())).filter_map(|i| i.heard.clone()).collect();
+        assert!(heard.len() >= 4, "{heard:?}");
+        assert!(heard.windows(2).all(|w| w[0] != w[1]), "only a new text is published: {heard:?}");
+        // The words grow and go on only while it records: after the end of the phrase nothing is published more.
+        d.handle_event(Event::Cancel);
+        let after = ports.published.lock().unwrap().len();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(ports.published.lock().unwrap().len(), after);
+    }
+
+    #[tokio::test]
+    async fn a_draft_gives_its_words_and_does_nothing_even_when_they_are_a_command() {
+        let (d, ports) = orb();
+        let id = d.listen(ListenMode::Draft).unwrap();
+        assert_eq!(d.listen(ListenMode::Send), Err("busy".to_string()), "one request at a time");
+        d.note_speech(500);
+        d.push_audio(&[1u8; 3200]);
+        // The window ends it: the words come back as `voice_draft`, the state is idle, nothing ran.
+        d.listen_stop(&id);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(*ports.drafts.lock().unwrap(), [(id.clone(), "sleep computer".to_string())]);
+        assert!(ports.executed.lock().unwrap().is_empty());
+        assert_eq!(d.state().phase, Phase::Idle);
+        // A draft that heard nothing still ends, with empty words.
+        let silent = d.listen(ListenMode::Draft).unwrap();
+        d.handle_event(Event::NoSpeech);
+        assert_eq!(ports.drafts.lock().unwrap().last(), Some(&(silent, String::new())));
+        assert_eq!(d.state().phase, Phase::Idle);
+    }
+
+    #[tokio::test]
+    async fn a_send_is_a_spoken_request_and_stopping_it_gives_it_up() {
+        let (d, ports) = orb();
+        let id = d.listen(ListenMode::Send).unwrap();
+        d.note_speech(500);
+        d.push_audio(&[1u8; 3200]);
+        // Another id changes nothing.
+        d.listen_stop("ffffffffffffffff");
+        assert_eq!(d.state().phase, Phase::Listening);
+        d.listen_stop(&id);
+        assert_eq!(d.state().phase, Phase::Idle);
+        assert!(ports.drafts.lock().unwrap().is_empty() && ports.executed.lock().unwrap().is_empty());
+        // Left alone, it is done like a request said aloud: recognised, understood, a risky one asks.
+        let id = d.listen(ListenMode::Send).unwrap();
+        d.note_speech(500);
+        d.push_audio(&[1u8; 3200]);
+        d.handle_event(Event::AudioEnd);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(matches!(d.state().phase, Phase::Confirming { .. }), "{:?}", d.state().phase);
+        assert_eq!(d.state().id.as_deref(), Some(id.as_str()));
+        assert!(ports.drafts.lock().unwrap().is_empty());
     }
 }
