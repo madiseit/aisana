@@ -4,7 +4,6 @@ import { call } from "../ipc";
 import { releasePageOf, type useUpdates } from "../updates";
 import ActionsTab from "./ActionsTab";
 import CommandsTab from "./CommandsTab";
-import UpdateBanner from "./UpdateBanner";
 import IntegrationsTab from "./IntegrationsTab";
 import SettingsTab from "./SettingsTab";
 import VoiceSection from "./VoiceSection";
@@ -15,6 +14,8 @@ import RemindersTab from "./RemindersTab";
 import { isMoreSection, type MoreSection } from "./moreSections";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import Disclosure from "../ui/Disclosure";
+import { formatDateTime } from "../ui/formatDate";
 import { Group, PageHeader, Row, SectionHeader } from "../ui/SettingsGroup";
 import Switch from "../ui/Switch";
 import { RingFace } from "@aisana/ui";
@@ -112,16 +113,20 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
     }
   }
 
-  const checked = status?.checkedAt != null ? t("about.last_check", { time: new Date(status.checkedAt).toLocaleString(locale()) }) : t("about.never_checked");
+  const isUpToDate = Boolean(status && !status.failed && status.checkedAt != null && !status.available);
+  const checked =
+    status?.checkedAt != null
+      ? `${t("about.last_check", { time: formatDateTime(status.checkedAt) })}${isUpToDate ? ` · ${t("about.up_to_date_short")}` : ""}`
+      : t("about.never_checked");
   return (
     <div className="page-container">
       <PageHeader icon="info" title={t("more.about")} />
 
       <Group id="about-version">
         <div style={{ padding: "16px 0", display: "flex", gap: 18, alignItems: "center" }}>
-          <RingFace state="idle" variant="mini" size={96} />
+          <RingFace state="idle" variant="mini" size={96} staticFrame />
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <div style={{ fontSize: 28, fontWeight: 600, lineHeight: 1.15 }}>
+            <div style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.2 }}>
               {t("sidebar.group.assistant")}
             </div>
             {version && (
@@ -129,13 +134,9 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
                 {`v${version}`}
               </div>
             )}
-            <p style={{ margin: "4px 0 0", fontSize: 13 }}>{t("about.text")}</p>
+            <p style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 400 }}>{t("about.text")}</p>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>{t("about.licence")}</p>
-            <p className="muted" style={{ margin: 0, fontSize: 12 }}>{t("about.models")}</p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-              <Button variant="primary" disabled={checking} onClick={() => void check()}>
-                {checking ? t("about.checking") : t("about.check_now")}
-              </Button>
               <Button onClick={() => void call("open_release", { url: "https://aisana.madiseit.com" })}>
                 {t("about.website")}
               </Button>
@@ -145,8 +146,13 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
             </div>
           </div>
         </div>
-        <Row title={t("sidebar.item.settings")} description={t("about.run_setup_hint")}>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      </Group>
+
+      <SectionHeader id="section-about-data" title={t("about.data")} />
+      <Group>
+        <div className="about-data-row">
+          <span className="about-data-hint">{t("about.run_setup_hint")}</span>
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap", flex: "none" }}>
             <Button onClick={() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: 0 } }))}>
               {t("about.run_setup")}
             </Button>
@@ -156,7 +162,7 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
               </Button>
             )}
           </div>
-        </Row>
+        </div>
       </Group>
 
       <SectionHeader id="section-about-updates" title={t("about.updates")} />
@@ -172,10 +178,12 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
       </Group>
 
       {status?.failed && <p className="warn-text">{t("about.check_failed")}</p>}
-      {status && !status.failed && status.checkedAt != null && !status.available && <p className="ok-text">{t("about.up_to_date")}</p>}
-      <UpdateBanner status={status} />
 
       <ProblemReport />
+
+      <Disclosure title={t("about.licenses")} className="about-licenses">
+        <p className="muted">{t("about.models")}</p>
+      </Disclosure>
     </div>
   );
 }

@@ -61,32 +61,30 @@ export default function PhoneTab() {
     <div className="page-container">
       <PageHeader icon="device-mobile" title={t("tab.phone")} />
 
-      <Group id="phone-status">
-        <div className="phone-card" style={{ padding: "14px 0", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <span className={`status-dot ${summary.dot}`} aria-hidden="true" />
-          <strong>{summary.text}</strong>
-          {!status.listening && (
-            <>
-              <span className="muted">
-                {status.listenBusy
-                  ? status.listenBusy.app
-                    ? t("phone.port_busy", { port: status.listenBusy.port, app: status.listenBusy.app })
-                    : t("phone.port_busy_unknown", { port: status.listenBusy.port })
-                  : (status.listenError ?? "")}
-              </span>
-              <Button onClick={() => call("restart_server").then(setStatus, (e) => setError(String(e)))}>
-                {status.listenBusy ? t("link.try_again") : t("phone.restart")}
-              </Button>
-            </>
-          )}
-        </div>
-      </Group>
+      {!status.listening && (
+        <Group id="phone-status">
+          <div className="phone-card" style={{ padding: "14px 0", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            <span className={`status-dot ${summary.dot}`} aria-hidden="true" />
+            <strong>{summary.text}</strong>
+            <span className="muted">
+              {status.listenBusy
+                ? status.listenBusy.app
+                  ? t("phone.port_busy", { port: status.listenBusy.port, app: status.listenBusy.app })
+                  : t("phone.port_busy_unknown", { port: status.listenBusy.port })
+                : (status.listenError ?? "")}
+            </span>
+            <Button onClick={() => call("restart_server").then(setStatus, (e) => setError(String(e)))}>
+              {status.listenBusy ? t("link.try_again") : t("phone.restart")}
+            </Button>
+          </div>
+        </Group>
+      )}
+
+      <div id="section-phone-pairing">
+        <PairingTab embedded statusDot={summary.dot} statusText={summary.text} />
+      </div>
 
       <NetworkLine />
-
-      <div id="section-phone-pairing" style={{ marginTop: 24 }}>
-        <PairingTab embedded />
-      </div>
 
       <div id="phone-diag" style={{ marginTop: 24 }}>
         <DiagSection />

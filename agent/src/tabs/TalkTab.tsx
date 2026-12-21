@@ -11,10 +11,12 @@ import {
   type VoiceStatus,
 } from "@aisana/shared";
 import { RingFace, type RingState } from "@aisana/ui";
-import { call, onFace, onTaskChanged } from "../ipc";
-import Button from "../ui/Button";
+import { call, onAssistChanged, onFace, onTaskChanged } from "../ipc";
+import { formatDateTime } from "../ui/formatDate";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";
+import Switch from "../ui/Switch";
+import VoiceComposer from "../ui/VoiceComposer";
 import CommandsTab from "./CommandsTab";
 import ScreenHelpTab from "./ScreenHelpTab";
 import { greetingKeyForHour } from "./HomeTab";
@@ -31,52 +33,53 @@ export interface TalkTabProps {
   initialFace?: FaceInfo | null;
   initialCards?: TaskCard[];
   initialModal?: "commands" | "screen_help" | null;
+  initialShowOnly?: boolean;
+  /** Optional override for tests verifying closed vs open steps panel. */
+  initialStepsDismissedId?: string | null;
 }
 
 const MAX_FEED_CARDS = 30;
 
-function statusPillMeta(state: TalkCardState) {
+function isActiveCard(card: TaskCard): boolean {
+  return card.state === "working" || card.state === "confirm" || card.state === "paused";
+}
+
+function isWaitingOnUser(state: TalkCardState): boolean {
+  return state === "confirm" || state === "paused";
+}
+
+function statusWord(state: TalkCardState, lang: string): string {
   switch (state) {
     case "working":
-      return { key: "talk.status_working" as const, cls: "work", icon: "circle-notch" };
+      return t("talk.status_working").toLocaleLowerCase(lang);
     case "paused":
-      return { key: "talk.status_paused" as const, cls: "warn", icon: "pause-circle" };
+      return t("talk.status_paused").toLocaleLowerCase(lang);
     case "confirm":
-      return { key: "talk.status_confirm" as const, cls: "warn", icon: "warning-circle" };
+      return t("talk.waiting_reply");
     case "done":
-      return { key: "talk.status_done" as const, cls: "ok", icon: "check-circle" };
+      return t("talk.status_done").toLocaleLowerCase(lang);
     case "failed":
-      return { key: "talk.status_failed" as const, cls: "err", icon: "x-circle" };
+      return t("talk.status_failed").toLocaleLowerCase(lang);
     case "cancelled":
-      return { key: "talk.status_cancelled" as const, cls: "muted", icon: "minus-circle" };
+      return t("talk.status_cancelled").toLocaleLowerCase(lang);
     case "not_understood":
-      return { key: "talk.status_unknown" as const, cls: "muted", icon: "question" };
+      return t("talk.status_unknown").toLocaleLowerCase(lang);
   }
 }
 
 function stepIcon(state: TalkStepState): string {
   switch (state) {
     case "done":
-      return "check-circle";
+      return "check";
     case "running":
       return "circle-notch";
     case "failed":
-      return "x-circle";
+      return "x";
     case "skipped":
-      return "skip-forward";
+      return "minus";
     default:
       return "circle";
   }
-}
-
-function sourceIcon(source: TaskCard["source"]): string {
-  if (source === "text") return "keyboard";
-  if (source === "phone") return "device-mobile";
-  return "microphone";
-}
-
-function isActiveCard(card: TaskCard): boolean {
-  return card.state === "working" || card.state === "confirm" || card.state === "paused";
 }
 
 function upsertCard(list: TaskCard[], next: TaskCard): TaskCard[] {
@@ -99,8 +102,44 @@ function errorMessageForText(err: unknown): string {
 }
 
 /**
- * T71.3 / T71.3b (D-61, PROTOCOL §9): Main "Talk" screen wired to `tasks_recent`, `task_changed`,
- * `voice_text`, `voice_confirm` (including `physicalOnly`), and `task_stop`.
+ * Extracts a verb + object label from a confirmation prompt (DESIGN §14.5:
+ * primary button names the action, never "Yes").
+ */
+function confirmActionLabel(card: TaskCard, resolvedText?: string): string {
+  if (card.confirm?.key === "voice.confirm.screen_enter") {
+    return t("talk.btn_send");
+  }
+  const text = resolvedText ?? "";
+  if (card.confirm?.key === "voice.confirm.screen_press" && card.confirm.args?.what) {
+    return card.confirm.args.what;
+  }
+  const buttonMatch = text.match(/(?:кнопку|button|нажать|press|click)\s+[«“"]([^»”"]{2,40})[»”"]/i);
+  if (buttonMatch?.[1]) return buttonMatch[1].trim();
+  if (/:\s*[«“"]/.test(text)) return t("talk.btn_send");
+  const quoted = text.match(/«([^»]{2,40})»|“([^”]{2,40})”|"([^"]{2,40})"/);
+  const picked = (quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? "").trim();
+  if (picked) return picked;
+  return t("talk.btn_confirm_action");
+}
+
+function isDestructiveConfirm(label: string, text?: string): boolean {
+  return /\b(delete|remove|erase|clear|wipe)\b|удалить|удали|очистить|сбросить|жою/i.test(`${label} ${text ?? ""}`);
+}
+
+function stepsProgressPercent(steps: TaskCard["steps"]): number {
+  if (steps.length === 0) return 0;
+  const done = steps.filter((s) => s.state === "done" || s.state === "skipped").length;
+  const hasRunning = steps.some((s) => s.state === "running");
+  const pct = (done / steps.length) * 100;
+  return hasRunning ? Math.max(pct + 50 / steps.length, 10) : pct;
+}
+
+/**
+ * T71.3 / T71.3b / T71.4 / T71.4b (D-61, DESIGN §14.1–§14.14): Quiet "Talk" screen.
+ * One Aisana orb on screen (32 px voice button in the 52 px capsule composer);
+ * monochrome + single accent; hairline cards; 3 type sizes (22/15/13);
+ * status dot + word; 2 px running line on working cards; "Continue" + "Stop" on paused cards;
+ * confirmation returns to the card when the steps panel is closed; quiet "Show only" toggle.
  */
 export default function TalkTab({
   onNavigate,
@@ -110,18 +149,22 @@ export default function TalkTab({
   initialFace,
   initialCards,
   initialModal = null,
+  initialShowOnly,
+  initialStepsDismissedId = null,
 }: TalkTabProps) {
   const [status, setStatus] = useState<AgentStatus | null>(initialStatus ?? null);
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(initialVoice ?? null);
   const [face, setFace] = useState<FaceInfo | null>(initialFace ?? null);
   const [cards, setCards] = useState<TaskCard[]>(initialCards ?? []);
+  const [showOnly, setShowOnly] = useState<boolean>(initialShowOnly ?? false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [openModal, setOpenModal] = useState<"commands" | "screen_help" | null>(initialModal);
   const [activeStepsCardId, setActiveStepsCardId] = useState<string | null>(null);
-  const [dismissedStepsId, setDismissedStepsId] = useState<string | null>(null);
+  const [dismissedStepsId, setDismissedStepsId] = useState<string | null>(initialStepsDismissedId);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialStatus === undefined) {
@@ -143,6 +186,25 @@ export default function TalkTab({
       off?.();
     };
   }, [initialStatus, initialVoice, initialFace]);
+
+  useEffect(() => {
+    if (initialShowOnly !== undefined) return;
+    let live = true;
+    let off: (() => void) | undefined;
+    void call("assist_get").then((info) => {
+      if (live) setShowOnly(info.showOnly);
+    }, () => {});
+    void onAssistChanged((info) => {
+      if (live) setShowOnly(info.showOnly);
+    }).then((fn) => {
+      if (live) off = fn;
+      else fn();
+    }, () => {});
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [initialShowOnly]);
 
   useEffect(() => {
     if (initialCards !== undefined) return;
@@ -201,10 +263,13 @@ export default function TalkTab({
     });
   }, [activeLang]);
 
-  // Auto-open the slide-out steps panel while a multi-step task is working/confirming/paused.
+  // Auto-open the slide-out steps panel while a multi-step task is active (unless dismissed).
   const autoStepsCard = cards.find((c) => isActiveCard(c) && c.steps.length > 0 && c.id !== dismissedStepsId) ?? null;
   const manualStepsCard = activeStepsCardId ? cards.find((c) => c.id === activeStepsCardId && c.steps.length > 0) ?? null : null;
   const activeStepsCard = manualStepsCard ?? autoStepsCard;
+
+  const activeCards = cards.filter(isActiveCard);
+  const historyCards = cards.filter((c) => !isActiveCard(c));
 
   const typing = draft.trim().length > 0;
   const needsFirstPhone = devices !== null ? devices.length === 0 : status !== null && status.clients.length === 0;
@@ -224,6 +289,14 @@ export default function TalkTab({
     }
   };
 
+  const toggleShowOnly = () => {
+    const next = !showOnly;
+    setShowOnly(next);
+    void call("assist_set", { showOnly: next }).catch(() => {
+      setShowOnly(!next);
+    });
+  };
+
   const submitText = async () => {
     const text = draft.trim();
     if (!text || sending) return;
@@ -232,7 +305,6 @@ export default function TalkTab({
     try {
       await call("voice_text", { text });
       setDraft("");
-      // Refresh in case the initial task_changed event arrived before subscription settled.
       void call("tasks_recent").then((list) => setCards(list), () => {});
     } catch (err) {
       setNotice(errorMessageForText(err));
@@ -245,9 +317,7 @@ export default function TalkTab({
     e.preventDefault();
     if (typing) {
       void submitText();
-      return;
     }
-    void triggerSpeak();
   };
 
   const confirmTask = (id: string, yes: boolean) => {
@@ -258,57 +328,72 @@ export default function TalkTab({
     void call("task_stop", { id }).catch(() => {});
   };
 
-  const renderConfirmBlock = (card: TaskCard, compact = false) => {
+  const openSteps = (card: TaskCard) => {
+    if (card.steps.length === 0) return;
+    setDismissedStepsId(null);
+    setActiveStepsCardId(card.id);
+  };
+
+  const renderConfirmBlock = (card: TaskCard, inPanel = false) => {
     const confirmText = card.confirm ? tVoice(card.confirm.key, card.confirm.args, card.confirm.text) : undefined;
+    const actionLabel = confirmActionLabel(card, confirmText);
+    const destructive = isDestructiveConfirm(actionLabel, confirmText);
     const physicalOnly = Boolean(card.confirm?.physicalOnly);
     return (
-      <div className={compact ? "talk-steps-confirm" : "talk-confirm-box"}>
-        {confirmText && <div className="talk-confirm-text">{confirmText}</div>}
-        {physicalOnly && (
-          <div className="talk-physical-only">
-            <PhIcon name="hand-pointing" size={14} />
-            <span>{t("talk.confirm_physical_only")}</span>
-          </div>
-        )}
-        <div className={compact ? "talk-steps-actions" : "talk-card-actions"}>
-          <Button variant="primary" onClick={() => confirmTask(card.id, true)}>
-            {t("voice.yes")}
-          </Button>
-          <Button variant="secondary" onClick={() => confirmTask(card.id, false)}>
+      <div className="talk-confirm-block">
+        {!inPanel && confirmText && <div className="talk-meta-text">{confirmText}</div>}
+        {physicalOnly && <div className="talk-meta-text">{t("talk.confirm_physical_only")}</div>}
+        <div className="talk-confirm-actions">
+          <button
+            type="button"
+            className={`talk-btn-primary${destructive ? " is-destructive" : ""}`}
+            onClick={() => confirmTask(card.id, true)}
+          >
+            {actionLabel}
+          </button>
+          <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, false)}>
             {t("common.cancel")}
-          </Button>
-          <Button variant="secondary" onClick={() => stopTask(card.id)}>
-            <PhIcon name="stop" size={13} />
-            {t("island.stop")}
-          </Button>
+          </button>
         </div>
       </div>
     );
   };
+
+  const renderMetaLine = (card: TaskCard) => {
+    const time =
+      card.state === "working"
+        ? t("talk.status_now")
+        : formatDateTime(card.startedAt);
+    const waiting = isWaitingOnUser(card.state);
+    return (
+      <div className="talk-card-meta">
+        {waiting && <span className="talk-status-dot" aria-hidden="true" />}
+        <span>{time}</span>
+        <span aria-hidden="true">·</span>
+        <span>{statusWord(card.state, activeLang)}</span>
+      </div>
+    );
+  };
+
+  const showOnlyButton = (
+    <label className="talk-show-only-switch">
+      <span>{t("talk.dont_press")}</span>
+      <Switch checked={showOnly} label={t("talk.dont_press")} onChange={toggleShowOnly} />
+    </label>
+  );
 
   return (
     <div className={`talk-layout${activeStepsCard ? " has-steps" : ""}`}>
       <div className="talk-main">
         {quiet ? (
           <section className="talk-hero-quiet">
-            <div className="talk-orb-large">
-              <RingFace
-                state={ringState}
-                variant="mini"
-                theme={resolvedTheme}
-                size={164}
-                progress={face?.progress}
-                level={face?.level}
-              />
-            </div>
-            {dateLabel && <div className="home-eyebrow">{dateLabel}</div>}
-            <h1 className="home-greeting">{t(greetingKey)}</h1>
+            {dateLabel && <div className="talk-meta-text">{dateLabel}</div>}
+            <h1 className="talk-title">{t(greetingKey)}</h1>
             {needsFirstPhone && (
               <div className="talk-onboarding-cta">
-                <Button variant="primary" onClick={() => onNavigate?.("phone")}>
-                  <PhIcon name="device-mobile" size={16} />
+                <button type="button" className="talk-btn-primary" onClick={() => onNavigate?.("phone")}>
                   {t("home.cta.connect_phone")}
-                </Button>
+                </button>
               </div>
             )}
             <div className="talk-chips">
@@ -324,179 +409,160 @@ export default function TalkTab({
               ))}
             </div>
             <div className="talk-hero-links">
-              <button type="button" className="home-card-link" onClick={() => setOpenModal("commands")}>
+              <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")} →
-              </button>
-              <button type="button" className="home-card-link" onClick={() => setOpenModal("screen_help")}>
-                {t("talk.screen_help")}
               </button>
             </div>
           </section>
         ) : (
           <header className="talk-header">
-            <div className="talk-header-left">
-              <RingFace
-                state={ringState}
-                variant="mini"
-                theme={resolvedTheme}
-                size={48}
-                progress={face?.progress}
-                level={face?.level}
-              />
-              <div>
-                <h1 className="talk-title">{t("nav.talk")}</h1>
-                <div className="muted">{t("talk.subtitle")}</div>
-              </div>
-            </div>
+            <h1 className="talk-title">{t("nav.talk")}</h1>
             <div className="talk-header-actions">
               {needsFirstPhone && (
-                <Button variant="primary" onClick={() => onNavigate?.("phone")}>
-                  <PhIcon name="device-mobile" size={15} />
+                <button type="button" className="talk-btn-primary" onClick={() => onNavigate?.("phone")}>
                   {t("home.cta.connect_phone")}
-                </Button>
+                </button>
               )}
-              <Button variant="secondary" onClick={() => setOpenModal("commands")}>
-                <PhIcon name="chat-circle-text" size={15} />
+              <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")}
-              </Button>
-              <Button variant="secondary" onClick={() => setOpenModal("screen_help")}>
-                <PhIcon name="monitor" size={15} />
-                {t("talk.screen_help")}
-              </Button>
+              </button>
             </div>
           </header>
         )}
 
         {cards.length > 0 && (
           <div className="talk-feed" role="list">
-            {cards.map((card) => {
-              const pill = statusPillMeta(card.state);
+            {activeCards.map((card) => {
               const hasSteps = card.steps.length > 0;
+              const panelOpenForThis = activeStepsCard?.id === card.id;
               const replyText = tVoice(card.replyKey, card.replyArgs, card.reply);
-              const time = new Date(card.startedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
               return (
                 <article
                   key={card.id}
                   role="listitem"
-                  className={`talk-card ${card.state}${hasSteps ? " clickable" : ""}`}
-                  onClick={() => {
-                    if (!hasSteps) return;
-                    setDismissedStepsId(null);
-                    setActiveStepsCardId(card.id);
-                  }}
+                  className={`talk-card${card.state === "working" ? " is-working" : ""}${hasSteps ? " is-clickable" : ""}`}
+                  onClick={() => openSteps(card)}
                 >
                   <div className="talk-card-top">
-                    <span className={`talk-pill ${pill.cls}`}>
-                      <PhIcon name={pill.icon} size={13} />
-                      {t(pill.key)}
-                    </span>
-                    <span className="talk-card-meta muted">
-                      <PhIcon name={sourceIcon(card.source)} size={12} className="talk-source-icon" />
-                      {time}
-                    </span>
+                    {renderMetaLine(card)}
+                    {!panelOpenForThis && (card.state === "working" || card.state === "paused") && (
+                      <div className="talk-card-top-actions" onClick={(e) => e.stopPropagation()}>
+                        {card.state === "paused" && (
+                          <button
+                            type="button"
+                            className="talk-btn-stop"
+                            onClick={() => confirmTask(card.id, true)}
+                          >
+                            {t("talk.btn_resume")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="talk-btn-stop"
+                          onClick={() => stopTask(card.id)}
+                        >
+                          {t("talk.btn_stop")}
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="talk-card-req">{card.heard}</div>
-                  {replyText && card.state !== "confirm" && <div className="muted">{replyText}</div>}
-                  {card.state === "confirm" && (
-                    <div onClick={(e) => e.stopPropagation()}>{renderConfirmBlock(card)}</div>
-                  )}
-                  {(card.state === "working" || card.state === "paused") && (
-                    <div className="talk-card-actions" onClick={(e) => e.stopPropagation()}>
-                      <Button variant="secondary" onClick={() => stopTask(card.id)}>
-                        <PhIcon name="stop" size={13} />
-                        {t("island.stop")}
-                      </Button>
-                    </div>
+                  {replyText && card.state !== "confirm" && <div className="talk-meta-text">{replyText}</div>}
+                  {card.state === "confirm" && !panelOpenForThis && (
+                    <div onClick={(e) => e.stopPropagation()}>{renderConfirmBlock(card, false)}</div>
                   )}
                 </article>
               );
             })}
+
+            {historyCards.length > 0 && (
+              <div className="talk-history" role="list">
+                {historyCards.map((card) => {
+                  const time = formatDateTime(card.startedAt);
+                  const replyText = tVoice(card.replyKey, card.replyArgs, card.reply);
+                  const expanded = expandedHistoryId === card.id;
+                  const canExpand = Boolean(replyText) || card.steps.length > 0;
+                  return (
+                    <div key={card.id} role="listitem" className="talk-history-item">
+                      <button
+                        type="button"
+                        className="talk-history-row"
+                        aria-expanded={canExpand ? expanded : undefined}
+                        onClick={() => {
+                          if (card.steps.length > 0) {
+                            openSteps(card);
+                          }
+                          if (replyText) {
+                            setExpandedHistoryId((cur) => (cur === card.id ? null : card.id));
+                          }
+                        }}
+                      >
+                        <span className="talk-history-time">{time}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="talk-history-heard">{card.heard}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="talk-history-outcome">{statusWord(card.state, activeLang)}</span>
+                      </button>
+                      {expanded && replyText && <div className="talk-history-detail">{replyText}</div>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        <form className="talk-composer" onSubmit={onComposerSubmit}>
-          <RingFace
-            state={typing ? "muted" : ringState}
-            variant="mini"
-            theme={resolvedTheme}
-            size={34}
-            progress={face?.progress}
-            level={typing ? 0 : face?.level}
-          />
-          <input
-            type="text"
-            className="talk-composer-input"
-            value={draft}
-            disabled={sending}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              if (notice) setNotice(null);
-            }}
-            placeholder={t("talk.input_placeholder")}
-            aria-label={t("talk.input_placeholder")}
-          />
-          {typing && (
-            <span className="talk-mic-paused" title={t("talk.mic_paused_typing")} aria-label={t("talk.mic_paused_typing")}>
-              <PhIcon name="microphone-slash" size={16} />
-            </span>
-          )}
-          {typing && (
-            <Button variant="secondary" type="submit" disabled={sending}>
-              <PhIcon name="paper-plane-right" size={15} />
-              {t("talk.btn_send")}
-            </Button>
-          )}
-          <Button
-            variant="primary"
-            type="button"
-            onClick={() => void triggerSpeak()}
-            title={typing ? t("talk.mic_paused_typing") : t("talk.btn_say")}
-          >
-            <PhIcon name="microphone" size={15} />
-            {t("talk.btn_say")}
-          </Button>
-        </form>
-        {notice && (
-          <p className="talk-composer-notice" role="status">
-            {notice}
-          </p>
-        )}
+        <VoiceComposer theme={resolvedTheme} face={face} />
       </div>
 
       {activeStepsCard && activeStepsCard.steps.length > 0 && (
         <aside className="talk-steps-panel" aria-label={t("talk.steps_title")}>
-          <div className="talk-steps-head">
-            <h3>{t("talk.steps_title")}</h3>
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label={t("common.close")}
-              onClick={() => {
-                setActiveStepsCardId(null);
-                setDismissedStepsId(activeStepsCard.id);
-              }}
-            >
-              <PhIcon name="x" size={16} />
-            </button>
+          <div className="talk-steps-progress" aria-hidden="true">
+            <div
+              className="talk-steps-progress-fill"
+              style={{ width: `${stepsProgressPercent(activeStepsCard.steps)}%` }}
+            />
           </div>
-          <div className="talk-steps-req">{activeStepsCard.heard}</div>
+          <div className="talk-steps-head">
+            <h2 className="talk-steps-title">{t("talk.steps_title")}</h2>
+            <div className="talk-steps-head-actions">
+              {isActiveCard(activeStepsCard) && (
+                <button
+                  type="button"
+                  className="talk-btn-stop"
+                  onClick={() => stopTask(activeStepsCard.id)}
+                >
+                  {t("talk.btn_stop")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="talk-icon-btn"
+                aria-label={t("common.close")}
+                title={t("common.close")}
+                onClick={() => {
+                  setActiveStepsCardId(null);
+                  setDismissedStepsId(activeStepsCard.id);
+                }}
+              >
+                <PhIcon name="x" size={16} />
+              </button>
+            </div>
+          </div>
+          <div className="talk-meta-text">{activeStepsCard.heard}</div>
           <ul className="talk-steps-list">
             {activeStepsCard.steps.map((step, i) => (
-              <li key={i} className={`talk-step-item ${step.state}`}>
-                <PhIcon name={stepIcon(step.state)} size={15} />
+              <li key={i} className={`talk-step-item is-${step.state}`}>
+                <PhIcon
+                  name={stepIcon(step.state)}
+                  size={16}
+                  className={step.state === "running" ? "talk-spin" : undefined}
+                />
                 <span>{tVoice(step.key, step.args, step.label) ?? ""}</span>
               </li>
             ))}
           </ul>
           {activeStepsCard.state === "confirm" && renderConfirmBlock(activeStepsCard, true)}
-          {(activeStepsCard.state === "working" || activeStepsCard.state === "paused") && (
-            <div className="talk-steps-actions">
-              <Button variant="secondary" onClick={() => stopTask(activeStepsCard.id)}>
-                <PhIcon name="stop" size={13} />
-                {t("island.stop")}
-              </Button>
-            </div>
-          )}
         </aside>
       )}
 

@@ -7,7 +7,6 @@ import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Field from "../ui/Field";
 import Modal from "../ui/Modal";
-import KeyPreview from "./KeyPreview";
 import { applyScreenPreset, fracToPercent, minToSec, percentToFrac, presetLabel, screenPreset, secToMin, type ScreenPreset } from "../editor/screenPreset";
 import OrientationSection from "./OrientationSection";
 import ThemeCards from "./ThemeCards";
@@ -20,9 +19,6 @@ import RadioGroup from "../ui/RadioGroup";
 import TimeField from "../ui/TimeField";
 import { useAutosave } from "../ui/useAutosave";
 import { applyWindowTheme } from "../windowTheme";
-
-/** A sample key for the style cards (the label is in the language of the window). */
-const sampleKey = () => ({ id: "sample", kind: "button", x: 0, y: 0, w: 1, h: 1, label: t("look.sample_key"), icon: "lucide:music", actionId: "sample" }) as const;
 
 export const ACCENTS = ["#49C9F4", "#7c5cff", "#3b82f6", "#06b6d4", "#16a34a", "#eab308", "#f97316", "#ef4444", "#ec4899"];
 const WALLPAPERS = ["interior", "morning", "water", "linen", "album"] as const;
@@ -153,66 +149,73 @@ export default function AppearanceTab() {
         </Row>
       </Group>
 
-      <div className="settings-pair-grid">
-        <div>
-          <SectionHeader title={t("orientation.title")} />
-          <Group>
-            <div style={{ padding: "12px 0", flex: 1, display: "flex", flexDirection: "column" }}>
-              <OrientationSection
-                orientation={display.orientation ?? "landscape"}
-                onChanged={(layout) => {
-                  setDisplay(layout.display);
-                  setSaved(JSON.stringify(layout.display));
-                }}
-              />
-            </div>
-          </Group>
+      <SectionHeader title={t("orientation.title")} />
+      <Group>
+        <div className="look-group-rows">
+          <OrientationSection
+            orientation={display.orientation ?? "landscape"}
+            onChanged={(layout) => {
+              setDisplay(layout.display);
+              setSaved(JSON.stringify(layout.display));
+            }}
+          />
         </div>
-        <div>
-          <SectionHeader id="look-key-style" title={t("look.key_style")} />
-          <Group>
-            <div className="style-cards style-cards-compact" style={{ padding: "12px 0 0" }}>
-              {(["standard", "full"] as const).map((face) => {
-                const isSelected = (display.keyFace ?? "standard") === face;
-                return (
-                  <button
-                    key={face}
-                    type="button"
-                    className={isSelected ? "style-card selected" : "style-card"}
-                    onClick={() => set({ keyFace: face })}
-                  >
-                    {isSelected && (
-                      <span className="selection-badge">
-                        <PhIcon name="check-circle" size={20} weight="fill" color="var(--accent)" />
-                      </span>
-                    )}
-                    <KeyPreview item={sampleKey()} display={{ ...display, keyFace: face }} frameSize={96} />
-                    <strong>{face === "standard" ? t("look.standard") : t("menu_item.big_icon")}</strong>
-                    <small className="muted">{face === "standard" ? t("look.standard_hint") : t("look.big_hint")}</small>
-                  </button>
-                );
-              })}
-            </div>
-            <Row title={t("look.show_names")}>
-              <Switch checked={display.keyLabels !== false} onChange={(checked) => set({ keyLabels: checked })} />
-            </Row>
-            {lowres > 0 && (
-              <Row title={t("look.lowres")}>
-                <Button
-                  onClick={() =>
-                    void call("refresh_program_icons").then(async (r) => {
-                      setLowres(await call("count_lowres_icons"));
-                      setMessage(r.updated > 0 ? tn("look.sharpened", r.updated) : t("look.nothing_to_sharpen"));
-                    })
-                  }
+      </Group>
+
+      <SectionHeader id="look-key-style" title={t("look.key_style")} />
+      <Group>
+        <div className="look-group-rows">
+          <div className="look-choice-list" role="radiogroup" aria-label={t("look.key_style")}>
+            {(["standard", "full"] as const).map((face) => {
+              const isSelected = (display.keyFace ?? "standard") === face;
+              const isFull = face === "full";
+              return (
+                <button
+                  key={face}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  className={isSelected ? "look-choice-row selected" : "look-choice-row"}
+                  onClick={() => set({ keyFace: face })}
                 >
-                  {t("look.sharpen")}
-                </Button>
-              </Row>
-            )}
-          </Group>
+                  <span className={isFull ? "look-key-preview is-full" : "look-key-preview"} aria-hidden="true">
+                    <PhIcon name="music-note" size={isFull ? 44 : 20} weight="regular" />
+                    {display.keyLabels !== false && (
+                      <span className="look-key-label">{t("look.sample_key")}</span>
+                    )}
+                  </span>
+                  <span className="look-choice-copy">
+                    <span className="look-choice-title">{face === "standard" ? t("look.standard") : t("menu_item.big_icon")}</span>
+                    <span className="look-choice-hint">{face === "standard" ? t("look.standard_hint") : t("look.big_hint")}</span>
+                  </span>
+                  {isSelected && (
+                    <span className="look-row-check" aria-hidden="true">
+                      <PhIcon name="check-circle" size={18} weight="fill" color="var(--accent)" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+        <Row title={t("look.show_names")}>
+          <Switch checked={display.keyLabels !== false} onChange={(checked) => set({ keyLabels: checked })} />
+        </Row>
+        {lowres > 0 && (
+          <Row title={t("look.lowres")}>
+            <Button
+              onClick={() =>
+                void call("refresh_program_icons").then(async (r) => {
+                  setLowres(await call("count_lowres_icons"));
+                  setMessage(r.updated > 0 ? tn("look.sharpened", r.updated) : t("look.nothing_to_sharpen"));
+                })
+              }
+            >
+              {t("look.sharpen")}
+            </Button>
+          </Row>
+        )}
+      </Group>
 
       {display.theme === "glass" && (
         <>

@@ -16,17 +16,19 @@ import { isMoreSection } from "./tabs/moreSections";
 import Sidebar from "./ui/Sidebar";
 import type { SearchTargetPage } from "./ui/searchRegistry";
 
-// T31.5 / T71.3 (D-61): 4 top-level sections — Talk, Deck, Tasks, Settings.
+// T31.5 / T71.3 (D-61) / T71.5 (D-62): 5 top-level sections — Talk, Assistant, Deck, Tasks, Settings.
 const TalkTab = lazy(() => import("./tabs/TalkTab"));
+const AssistantPage = lazy(() => import("./tabs/AssistantPage"));
 const DeckHubTab = lazy(() => import("./tabs/DeckHubTab"));
 const TasksTab = lazy(() => import("./tabs/TasksTab"));
 const SettingsHubTab = lazy(() => import("./tabs/SettingsHubTab"));
 
-export type TabId = "talk" | "deck" | "tasks" | "settings";
+export type TabId = "talk" | "assistant" | "deck" | "tasks" | "settings";
 export type RouteTarget =
   | { tab: "talk"; modal?: "commands" | "screen_help" }
+  | { tab: "assistant" }
   | { tab: "deck"; sub?: "buttons" | "actions" | "look" | "phone" }
-  | { tab: "tasks"; filter?: "all" | "notes" | "reminders" }
+  | { tab: "tasks"; filter?: "all" | "reminders" | "lists" | "notes" }
   | { tab: "settings"; sub?: "voice" | "links" | "general" | "about" };
 
 /**
@@ -39,6 +41,8 @@ export function resolveTarget(target: string): RouteTarget | null {
     case "talk":
     case "home":
       return { tab: "talk" };
+    case "assistant":
+      return { tab: "assistant" };
     case "commands":
     case "voice-commands":
       return { tab: "talk", modal: "commands" };
@@ -81,6 +85,8 @@ function getActivePage(tab: TabId): SearchTargetPage {
   switch (tab) {
     case "talk":
       return "home";
+    case "assistant":
+      return "assistant";
     case "deck":
       return "deck";
     case "tasks":
@@ -104,6 +110,8 @@ function TabBody({
   switch (route.tab) {
     case "talk":
       return <TalkTab onNavigate={onNavigate} theme={windowTheme} initialModal={route.modal ?? null} />;
+    case "assistant":
+      return <AssistantPage theme={windowTheme} />;
     case "deck":
       return <DeckHubTab initialSub={route.sub ?? "buttons"} />;
     case "tasks":

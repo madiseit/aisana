@@ -2,6 +2,7 @@ import { t, type TranslationKey } from "@aisana/shared";
 
 export type SearchTargetPage =
   | "home"
+  | "assistant"
   | "deck"
   | "look"
   | "phone"
@@ -29,6 +30,7 @@ export interface SearchEntry {
 export const SEARCH_REGISTRY: SearchEntry[] = [
   // Primary pages: every page lists the settings that are on it.
   { id: "home", page: "home", titleKey: "sidebar.item.home", keywords: ["home", "aisana", "recent"] },
+  { id: "assistant", page: "assistant", titleKey: "nav.assistant", keywords: ["assistant", "screen", "mouse", "keyboard", "dont touch"] },
   { id: "commands", page: "commands", titleKey: "sidebar.item.commands", keywords: ["commands", "phrases", "help"] },
   { id: "keys", page: "deck", titleKey: "sidebar.item.keys", keywords: ["buttons", "layout", "editor", "canvas"] },
   {
@@ -126,14 +128,16 @@ export function searchRegistry(
 
 /** Map target search page to the 4 new top-level tabs and optional sub-tab (T71.3 / D-61). */
 export function targetForPage(page: SearchTargetPage): {
-  tab: "talk" | "deck" | "tasks" | "settings";
+  tab: "talk" | "assistant" | "deck" | "tasks" | "settings";
   sub?: "buttons" | "actions" | "look" | "phone" | "voice" | "links" | "general" | "about";
-  filter?: "all" | "notes" | "reminders";
+  filter?: "all" | "reminders" | "lists" | "notes";
   modal?: "commands" | "screen_help";
 } {
   switch (page) {
     case "home":
       return { tab: "talk" };
+    case "assistant":
+      return { tab: "assistant" };
     case "commands":
       return { tab: "talk", modal: "commands" };
     case "screen_help":

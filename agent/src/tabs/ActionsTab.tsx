@@ -19,6 +19,7 @@ export default function ActionsTab() {
   const [layout, setLayout] = useState<LayoutFile | null>(null);
   const [selected, setSelected] = useState<string>(NEW);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(emptyDraft()));
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [savedActionId, setSavedActionId] = useState<string | null>(null);
@@ -51,7 +52,9 @@ export default function ActionsTab() {
     setTestResult(null);
     setConfirmDelete(false);
     const action = file?.actions[id];
-    setDraft(action ? toDraft(id, action) : emptyDraft());
+    const nextDraft = action ? toDraft(id, action) : emptyDraft();
+    setDraft(nextDraft);
+    setSavedSnapshot(JSON.stringify(nextDraft));
   }
 
   /** Ids of layout buttons that run this action, by a tap or by one of their gestures. */
@@ -76,7 +79,9 @@ export default function ActionsTab() {
       setSavedActionId(id);
       await reload();
       setSelected(id);
-      setDraft(toDraft(id, built.action));
+      const nextDraft = toDraft(id, built.action);
+      setDraft(nextDraft);
+      setSavedSnapshot(JSON.stringify(nextDraft));
     } else {
       setIssues(result.issues);
     }
@@ -105,9 +110,10 @@ export default function ActionsTab() {
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!file) return <p>{t("common.loading")}</p>;
 
+  const isDirty = JSON.stringify(draft) !== savedSnapshot;
   const users = isNew ? [] : usedBy(selected);
   return (
-    <div className="page-container" style={{ maxWidth: 960 }}>
+    <div className="page-container">
       <PageHeader icon="lightning" title={t("more.actions")} />
       <ShowCard onSaved={() => void reload().catch((e) => setError(String(e)))} />
       <div className="split">
@@ -120,8 +126,8 @@ export default function ActionsTab() {
             ariaLabel={t("sidebar.search")}
             clearLabel={t("library.clear")}
           />
-          <Button id="actions-new" variant="primary" onClick={() => select(NEW)}>
-            {t("actions.new")}
+          <Button id="actions-new" onClick={() => select(NEW)}>
+            {`+ ${t("actions.new")}`}
           </Button>
           <ul className="plain-list">
             {filtered.map(([id, a]) => {
@@ -170,7 +176,7 @@ export default function ActionsTab() {
           )}
 
           <div className="row" style={{ marginTop: 12 }}>
-            <Button variant="primary" onClick={() => void save()}>
+            <Button variant={isDirty ? "primary" : "secondary"} onClick={() => void save()}>
               {t("common.save")}
             </Button>
             <Button disabled={isNew} onClick={() => void test()}>

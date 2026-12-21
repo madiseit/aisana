@@ -4,6 +4,7 @@ import { t, type NoteEntry } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import { formatShortDate } from "../ui/formatDate";
 import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
 import { Group, PageHeader, Row, SettingsEmpty } from "../ui/SettingsGroup";
@@ -14,6 +15,7 @@ export type { NoteEntry };
 
 export interface NotesTabProps {
   initialNotes?: NoteEntry[];
+  embedded?: boolean;
 }
 
 // The heading of the full text in a note file: the words of `notes::text::words` in the 11 languages, and a hand-written one.
@@ -74,7 +76,7 @@ function renderMarkdownBlocks(md: string): ReactNode {
 }
 
 /** T30.1b + T31.5b: Sidebar page for local Markdown meeting notes with summary card & collapsible transcript. */
-export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
+export default function NotesTab({ initialNotes, embedded = false }: NotesTabProps = {}) {
   const [notes, setNotes] = useState<NoteEntry[]>(initialNotes ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(initialNotes?.[0]?.id ?? null);
   const [query, setQuery] = useState("");
@@ -138,7 +140,8 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
 
   return (
     <div className="page-container notes-page">
-      <PageHeader icon="notepad" title={t("more.notes")} subtitle={t("m30.notes_subtitle")} />
+      {!embedded && <PageHeader icon="notepad" title={t("more.notes")} subtitle={t("m30.notes_subtitle")} />}
+      {embedded && <p className="tasks-notes-subtitle">{t("m30.notes_subtitle")}</p>}
       {error && <Banner kind="error">{error}</Banner>}
 
       <div className="notes-toolbar">
@@ -165,38 +168,26 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
         <SettingsEmpty icon="notepad">{t("m30.notes_empty")}</SettingsEmpty>
       ) : (
         <div className="notes-split">
-          <Group className="notes-list-card">
-            {filtered.map((n, idx) => {
+          <div className="notes-list-plain">
+            {filtered.map((n) => {
               const active = selected?.id === n.id;
               return (
                 <button
                   key={n.id}
                   type="button"
+                  className={active ? "notes-list-item is-active" : "notes-list-item"}
                   onClick={() => {
                     setSelectedId(n.id);
                     setConfirmDeleteId(null);
                     setShowFull(false);
                   }}
-                  style={{
-                    width: "100%",
-                    textAlign: "start",
-                    padding: "10px 14px",
-                    border: 0,
-                    borderTop: idx > 0 ? "1px solid var(--border)" : undefined,
-                    background: active ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent",
-                    color: "var(--text)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 3,
-                  }}
                 >
-                  <strong style={{ fontSize: 13 }}>{n.title}</strong>
-                  <span style={{ fontSize: 11, color: "var(--muted)" }}>{n.date}</span>
+                  <strong className="notes-list-title">{n.title}</strong>
+                  <span className="notes-list-date">{formatShortDate(n.date)}</span>
                 </button>
               );
             })}
-          </Group>
+          </div>
 
           {selected && sections ? (
             <Group className="notes-doc">
@@ -205,7 +196,7 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 17 }}>{selected.title}</div>
                     <div className="notes-header-meta">
-                      <span>{selected.date}</span>
+                      <span>{formatShortDate(selected.date)}</span>
                       {durationMin !== null && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -233,7 +224,7 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
 
                 {sections.summaryMd && (
                   <div className="notes-summary-card">
-                    <div className="notes-summary-badge" style={{ color: "var(--accent)" }}>
+                    <div className="notes-summary-badge">
                       <Feather size={14} strokeWidth={1.75} aria-hidden="true" />
                       <span>{t("m31.notes_summary")}</span>
                     </div>

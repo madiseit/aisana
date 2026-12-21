@@ -13,7 +13,15 @@ const fmtTime = (ms: number): string => new Date(ms).toLocaleString(locale());
 // Keep the active pairing code alive across tab switches (e.g. when opening help).
 let cachedPairing: PairingInfo | null = null;
 
-export default function PairingTab({ embedded = false }: { embedded?: boolean } = {}) {
+export default function PairingTab({
+  embedded = false,
+  statusDot,
+  statusText,
+}: {
+  embedded?: boolean;
+  statusDot?: "on" | "wait" | "off";
+  statusText?: string;
+} = {}) {
   const [info, setInfo] = useState<PairingInfo | null>(() =>
     cachedPairing && cachedPairing.expiresAt > Date.now() ? cachedPairing : null,
   );
@@ -116,15 +124,6 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
       {!embedded && <h2>{t("pairing.title")}</h2>}
       {error && <Banner kind="error">{error}</Banner>}
 
-      {/* T37.1: a newcomer has no app yet; the pairing screen is where they look for it. */}
-      {devices.length === 0 && (
-        <p className="muted pair-get-app">
-          {t("m37.get_app")}{" "}
-          <button type="button" className="link" onClick={() => void call("open_release", { url: RELEASES_URL })}>
-            {t("m37.open_download_page")}
-          </button>
-        </p>
-      )}
       {newcomer && !info && apk?.svg && (
         <div className="pair-apk">
           <div className="qr qr-apk" dangerouslySetInnerHTML={{ __html: apk.svg }} />
@@ -166,6 +165,12 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
           </div>
         ) : (
           <div className="stack">
+            {statusText && (
+              <div className="phone-card" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <span className={`status-dot ${statusDot ?? "wait"}`} aria-hidden="true" />
+                <strong>{statusText}</strong>
+              </div>
+            )}
             {pairedName && <Banner kind="success">{t("pairing.paired", { name: pairedName })}</Banner>}
             {expired && <p className="muted">{t("pairing.expired")}</p>}
             <p className="muted" style={{ margin: 0 }}>{t("pairing.network_check")}</p>
@@ -182,7 +187,12 @@ export default function PairingTab({ embedded = false }: { embedded?: boolean } 
       <Group>
         {devices.length === 0 ? (
           <div style={{ padding: "14px 0" }}>
-            <p className="muted" style={{ margin: 0 }}>{t("pairing.none")}</p>
+            <p className="muted" style={{ margin: 0 }}>
+              {t("pairing.none")}{" "}
+              <button type="button" className="link" onClick={() => void call("open_release", { url: RELEASES_URL })}>
+                {t("pairing.app_on_download")}
+              </button>
+            </p>
           </div>
         ) : (
           devices.map((d) => (

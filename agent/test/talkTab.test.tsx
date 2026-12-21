@@ -32,7 +32,7 @@ describe("T71.3b TalkTab TaskCard feed", () => {
     autoLightStt: false,
   };
 
-  it("renders working/confirm/paused cards with Yes/Cancel/Stop, physicalOnly hint, and steps panel", () => {
+  it("follows DESIGN §14: quiet cards, verb+object confirm only in steps panel, single-line history, no Yes/pills", () => {
     setLanguage("ru");
     const cards: TaskCard[] = [
       {
@@ -40,7 +40,7 @@ describe("T71.3b TalkTab TaskCard feed", () => {
         source: "text",
         heard: "Оплати заказ на сайте",
         state: "confirm",
-        confirm: { text: "Нажать «Оплатить 5 000 ₸»?", physicalOnly: true },
+        confirm: { text: "Нажать кнопку «Оплатить 12 400 ₸» в браузере?", physicalOnly: true },
         steps: [
           { label: "Открыл браузер", state: "done" },
           { label: "Жду подтверждения оплаты", state: "running" },
@@ -57,6 +57,15 @@ describe("T71.3b TalkTab TaskCard feed", () => {
         steps: [],
         startedAt: Date.now() - 120_000,
       },
+      {
+        id: "t3",
+        source: "phone",
+        heard: "Поставь громкость 40",
+        state: "done",
+        reply: "Готово.",
+        steps: [],
+        startedAt: Date.now() - 300_000,
+      },
     ];
 
     const html = renderToStaticMarkup(
@@ -71,12 +80,59 @@ describe("T71.3b TalkTab TaskCard feed", () => {
 
     expect(html).toContain("Оплати заказ на сайте");
     expect(html).toContain("Подтверди нажатием");
-    expect(html).toContain("Да");
-    expect(html).toContain("Отмена");
-    expect(html).toContain("Стоп");
-    expect(html).toContain("talk-steps-panel");
-    expect(html).toContain("Открыл браузер");
-    expect(html).toContain("На паузе");
-    expect(html).not.toContain("talk.text_ipc_pending");
+    // Verb + object confirmation button, never "Да".
+    expect(html).toContain(">Оплатить 12 400 ₸</button>");
+    expect(html).not.toContain(">Да</button>");
+    expect(html).toContain(">Отмена</button>");
+    // Confirmation is rendered ONCE (inside steps panel), not duplicated in the feed card, and no second "ждёт ответа →" line.
+    expect(html.split("talk-confirm-block")).toHaveLength(2);
+    expect(html).not.toContain("ждёт ответа →");
+    expect(html).not.toContain("Нажать кнопку «Оплатить 12 400 ₸» в браузере?");
+    // Single orb on Talk (the 32 px voice button in composer), no "Сказать" button, text "Остановить" button.
+    expect(html.split("ring-face-canvas")).toHaveLength(2);
+    expect(html).not.toContain(">Сказать</button>");
+    expect(html).toContain(">Остановить</button>");
+    expect(html).toContain("talk-steps-progress-fill");
+    expect(html).toContain("talk-history-row");
+    expect(html).not.toContain("talk-pill");
+    expect(html).toContain("talk-status-dot");
+    expect(html).toContain("Продолжить");
+    expect(html).toContain("Говорить — или скажи «Айсана»");
+    expect(html).toContain("Что я умею");
+    expect(html).not.toContain("Не нажимать самой");
+    expect(html).not.toContain("Объясни экран");
+  });
+
+  it("returns confirmation buttons to the card when the steps panel is closed (T71.4b.2)", () => {
+    setLanguage("ru");
+    const cards: TaskCard[] = [
+      {
+        id: "t1",
+        source: "text",
+        heard: "Оплати заказ на сайте",
+        state: "confirm",
+        confirm: { text: "Нажать кнопку «Оплатить 12 400 ₸» в браузере?", physicalOnly: true },
+        steps: [
+          { label: "Открыл браузер", state: "done" },
+          { label: "Жду подтверждения", state: "running" },
+        ],
+        startedAt: Date.now() - 60_000,
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <TalkTab
+        theme="dark"
+        initialStatus={baseStatus}
+        initialVoice={baseVoice}
+        initialFace={{ state: "idle", level: 0 }}
+        initialCards={cards}
+        initialShowOnly={true}
+        initialStepsDismissedId="t1"
+      />,
+    );
+    expect(html).not.toContain("talk-steps-panel");
+    expect(html).toContain(">Оплатить 12 400 ₸</button>");
+    expect(html).toContain("Подтверди нажатием");
+    expect(html).not.toContain("Не нажимать самой");
   });
 });

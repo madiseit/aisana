@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "@aisana/shared";
 import type { useUpdates } from "../updates";
-import PhIcon from "../ui/PhIcon";
+import HubHeader from "../ui/HubHeader";
 import Segmented from "../ui/Segmented";
 import IntegrationsTab from "./IntegrationsTab";
 import { About } from "./MoreTab";
@@ -16,7 +16,7 @@ export interface SettingsHubTabProps {
   onNavigate?: (target: string) => void;
 }
 
-/** T71.3 / T71.3a (D-61): "Settings" hub — title above tabs: Voice, Links, General, About. */
+/** T71.3 / T71.3a / T71.4c / DESIGN §14.16: "Settings" hub — title scrolls away, 48 px tab bar sticks. */
 export default function SettingsHubTab({ initialSub = "general", updates, onNavigate }: SettingsHubTabProps) {
   const [sub, setSub] = useState<SettingsSubTab>(initialSub);
 
@@ -26,25 +26,19 @@ export default function SettingsHubTab({ initialSub = "general", updates, onNavi
 
   return (
     <div className="hub-container">
-      <div className="hub-head">
-        <div className="hub-title-row">
-          <PhIcon name="gear-six" size={24} className="settings-page-header-icon" />
-          <h1 className="settings-page-title">{t("nav.settings")}</h1>
-        </div>
-        <div className="hub-bar">
-          <Segmented
-            aria-label={t("nav.settings")}
-            value={sub}
-            options={[
-              { value: "voice", label: t("settings.tab_voice") },
-              { value: "links", label: t("settings.tab_links") },
-              { value: "general", label: t("settings.tab_general") },
-              { value: "about", label: t("settings.tab_about") },
-            ]}
-            onChange={(val) => setSub(val as SettingsSubTab)}
-          />
-        </div>
-      </div>
+      <HubHeader title={t("nav.settings")}>
+        <Segmented
+          aria-label={t("nav.settings")}
+          value={sub}
+          options={[
+            { value: "voice", label: t("settings.tab_voice") },
+            { value: "links", label: t("settings.tab_links") },
+            { value: "general", label: t("settings.tab_general") },
+            { value: "about", label: t("settings.tab_about") },
+          ]}
+          onChange={(val) => setSub(val as SettingsSubTab)}
+        />
+      </HubHeader>
       <div className="hub-body">
         {sub === "voice" && <VoiceSection />}
         {sub === "links" && <IntegrationsTab />}

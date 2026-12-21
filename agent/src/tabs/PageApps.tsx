@@ -35,19 +35,13 @@ export default function PageApps({ page, isFirst, onChange, onCreateAppPage, con
   }
 
   if (isFirst) {
-    return (
-      <section className="card">
-        <h3>{t("pageapps.title")}</h3>
-        <p className="muted">{t("pageapps.home")}</p>
-        {onCreateAppPage && (
-          <div>
-            <Button variant="primary" onClick={onCreateAppPage}>
-              {t("pageapps.create_for_app")}
-            </Button>
-          </div>
-        )}
-      </section>
-    );
+    return onCreateAppPage ? (
+      <div className="pageapps-quiet-row">
+        <button type="button" className="pageapps-quiet-link" onClick={onCreateAppPage}>
+          {t("pageapps.open_for_app")}
+        </button>
+      </div>
+    ) : null;
   }
 
   const listId = `apps-${page.id}`;
