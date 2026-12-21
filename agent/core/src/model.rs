@@ -825,6 +825,18 @@ pub struct ConfigFile {
     /// M32 (T32.3): the mini panel of the tray; absent = the first keys of the first page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TrayConfig>,
+    /// T72.6 (DATA_MODEL.md 4): the screen helper; absent = the default list of programs it does not touch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assist: Option<AssistConfig>,
+}
+
+/// `config.assist` (T72.6), written by `assist_set` only.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistConfig {
+    /// Names of programs (exe, no path) the helper never works in; absent = `DEFAULT_BLOCKED_APPS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_apps: Option<Vec<String>>,
 }
 
 /// `config.tray` (T32.3), written by `tray_favorites_set` only.

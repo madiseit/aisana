@@ -1298,6 +1298,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     s.heard = Some(first.clone());
                     understand(s, first, now_ms, env)
                 }
+                super::chain::Split::Task => {
+                    let goal: String = text.chars().take(300).collect();
+                    s.heard = Some(text.clone());
+                    resolve(s, &RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, now_ms, env, false)
+                }
                 super::chain::Split::TooMany => finish_key(s, Phase::Failed(msg::TOO_MANY.into()), ReplyKey::plain(key::TOO_MANY)),
             }
         }

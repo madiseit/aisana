@@ -255,6 +255,59 @@ fn esc_twice_within_a_second() {
     assert!(e.seen(true, 500));
 }
 
+#[tokio::test]
+async fn t72_6_the_list_do_not_touch_is_the_owners_and_aisana_stays_closed() {
+    let (run, w, _d) = up(&["OK"], "notepad.exe");
+    // The default list closes a terminal; the owner's list replaces it.
+    assert!(run.blocked_apps().iter().any(|a| a == "cmd.exe"));
+    run.set_blocked_apps(vec!["Notepad.EXE".into()]);
+    assert!(matches!(go(&run, "do it", &model(&[&click(1)]), &[]).await, Outcome::Blocked(_)));
+    assert!(log(&w).is_empty());
+    // A program taken off the list is open again, Aisana itself never.
+    run.set_blocked_apps(vec![]);
+    assert_eq!(go(&run, "do it", &model(&[&click(1), DONE]), &[]).await, Outcome::Done("ready".into()));
+    *w.process.lock().unwrap() = "aisana-agent.exe".into();
+    assert!(matches!(go(&run, "do it", &model(&[&click(1)]), &[]).await, Outcome::Blocked(_)));
+}
+
+#[test]
+fn t72_6_a_change_of_assist_is_told_once_and_only_when_it_is_a_change() {
+    let (run, _w, _d) = up(&["OK"], "notepad.exe");
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let sink = told.clone();
+    run.on_assist_changed(Arc::new(move |info| sink.lock().unwrap().push(info)));
+    run.set_show_only(true);
+    run.set_show_only(true);
+    run.set_blocked_apps(vec!["a.exe".into()]);
+    run.set_blocked_apps(vec!["a.exe".into()]);
+    let told = told.lock().unwrap();
+    assert_eq!(told.len(), 2);
+    assert!(told[0].show_only && told[1].blocked_apps == ["a.exe"]);
+    assert_eq!(run.assist(), *told.last().unwrap());
+}
+
+/// T72.R: a phrase with a part that is no command of the fast path is one task, whole; names and real chains stay as they were.
+#[test]
+fn a_part_that_is_no_fast_command_makes_the_whole_phrase_a_task() {
+    use crate::voice::matcher::Table;
+    use crate::voice::{chain, tools::Context};
+    let ru = Table::parse(include_str!("../../../../shared/voice/ru.json")).unwrap();
+    let en = Table::parse(include_str!("../../../../shared/voice/en.json")).unwrap();
+    let ctx = Context::default();
+    for (table, phrase) in [
+        (&ru, "открой хром и найди билеты в алматы на пятницу"),
+        (&ru, "открой блокнот и включи музыку и найди билеты в алматы на пятницу"),
+        (&en, "open chrome and find tickets to almaty for friday"),
+    ] {
+        assert_eq!(chain::split(phrase, table, &ctx), chain::Split::Task, "{phrase}");
+    }
+    // Two commands of the fast path are still a chain; a name with "and" and a text that is typed are still one command.
+    assert!(matches!(chain::split("открой блокнот и включи музыку", &ru, &ctx), chain::Split::Steps(_)));
+    for phrase in ["открой Тома и Джерри", "включи Тома и Джерри на ютубе", "напечатай привет и открой дверь"] {
+        assert_eq!(chain::split(phrase, &ru, &ctx), chain::Split::One, "{phrase}");
+    }
+}
+
 #[test]
 fn a_whole_task_is_one_command_and_not_cut_at_its_and() {
     use crate::voice::matcher::{Match, Table};

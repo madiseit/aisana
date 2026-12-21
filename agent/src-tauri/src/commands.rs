@@ -824,6 +824,17 @@ pub fn task_stop(app: AppHandle, id: String) -> Result<(), String> {
     voice_host(&app)?.task_stop(&id)
 }
 
+/// T72.6: "Only show" and the list "Do not touch"; a change is the event `assist_changed`.
+#[tauri::command]
+pub fn assist_get(app: AppHandle) -> Result<aisana_core::voice::screentask::AssistInfo, String> {
+    Ok(voice_host(&app)?.assist_get())
+}
+
+#[tauri::command]
+pub fn assist_set(app: AppHandle, show_only: Option<bool>, blocked_apps: Option<Vec<String>>) -> Result<(), String> {
+    voice_host(&app)?.assist_set(show_only, blocked_apps)
+}
+
 #[tauri::command]
 pub fn voice_commands(app: AppHandle, query: Option<String>) -> Result<Vec<aisana_core::voice::host::CommandSample>, String> {
     Ok(voice_host(&app)?.commands(query.as_deref()))
