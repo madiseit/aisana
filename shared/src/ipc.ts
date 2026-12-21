@@ -296,7 +296,7 @@ export interface WakeStatus {
   percent: number | null;   // only while downloading
   heard: number;            // detections since the agent started (the indicator of "Say Aisana")
   testing: boolean;
-  size: number;             // bytes downloaded the first time
+  size?: number;            // bytes downloaded the first time, from the manifest; absent when it is not known (T72.9)
   silent: boolean;          // listening, but the microphone sent only silence in the last 5 s
   micSilent?: boolean;      // M49: only zeros for 10 s or longer: "The microphone gives silence — check …"
 }

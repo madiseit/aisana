@@ -289,6 +289,8 @@ pub fn run() {
             match tauri::async_runtime::block_on(Agent::start(opts)) {
                 Ok(agent) => {
                     sync_autostart(app.handle(), agent.config().autostart);
+                    // T72.9: the starting actions are named in the language of the interface on the very first start.
+                    agent.localize_first_run_actions(aisana_core::tray_text::agent_language(agent.layout().display.language.as_deref()));
 
                     // Forward every status change to the window as `aisana://status-changed`.
                     let handle = app.handle().clone();

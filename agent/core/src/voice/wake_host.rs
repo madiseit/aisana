@@ -76,8 +76,9 @@ pub struct WakeStatus {
     /// Detections since the start of the agent: the indicator of "Say Aisana".
     pub heard: u32,
     pub testing: bool,
-    /// Bytes the download takes.
-    pub size: u64,
+    /// Bytes the download takes, from the manifest of the models; not given when the manifest does not know it (T72.9).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
     /// It listens, but the microphone gave no sound at all in the last report (a noise gate, a muted headset).
     pub silent: bool,
     /// M49: nothing but zeros for `MIC_SILENT_MS` or longer: the window says `MIC_SILENT` (a microphone that is off or
@@ -431,7 +432,8 @@ impl Inner {
     fn status(&self) -> WakeStatus {
         let settings = *self.settings.lock().unwrap();
         let installed = self.files().is_some_and(|f| f.installed());
-        let size = wake::IDS.iter().filter_map(|id| self.deps.manifest.iter().find(|e| e.id == *id)).map(|e| e.size).sum();
+        let size: u64 = wake::IDS.iter().filter_map(|id| self.deps.manifest.iter().find(|e| e.id == *id)).map(|e| e.size).sum();
+        let size = (size > 0).then_some(size);
         let live = self.live.lock().unwrap();
         let state = if !settings.enabled {
             WakeState::Off
@@ -711,7 +713,7 @@ mod tests {
         let around = Surroundings { voice_on: true, ..Default::default() };
         wake.tick(around.clone());
         assert_eq!(wake.status().state, WakeState::Off);
-        assert!(wake.status().installed && wake.status().size > 30_000_000);
+        assert!(wake.status().installed && wake.status().size.is_some_and(|s| s > 30_000_000));
         wake.set(true, Sensitivity::Medium).unwrap();
         wake.tick(Surroundings { fullscreen: true, ..around.clone() });
         assert_eq!(wake.status().state, WakeState::Paused);

@@ -17,7 +17,7 @@ export interface WakeWordBlockProps {
 
 /** What the line under the switch says besides the privacy notice; null when there is nothing to add. */
 export function wakeStateText(status: WakeStatus): string | null {
-  if (!status.enabled) return status.installed ? null : t("m32.wake_download_note", { mb: Math.round(status.size / 1_000_000) });
+  if (!status.enabled) return status.installed || !status.size ? null : t("m32.wake_download_note", { mb: Math.round(status.size / 1_000_000) });
   switch (status.state) {
     case "downloading":
       return t("m32.wake_downloading", { pct: status.percent ?? 0 });
