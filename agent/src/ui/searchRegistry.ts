@@ -128,7 +128,7 @@ export function searchRegistry(
 export function targetForPage(page: SearchTargetPage): {
   tab: "talk" | "deck" | "tasks" | "settings";
   sub?: "buttons" | "actions" | "look" | "phone" | "voice" | "links" | "general" | "about";
-  filter?: "all" | "notes" | "reminders";
+  filter?: "all" | "reminders" | "lists" | "notes";
   modal?: "commands" | "screen_help";
 } {
   switch (page) {

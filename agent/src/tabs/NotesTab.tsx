@@ -14,6 +14,7 @@ export type { NoteEntry };
 
 export interface NotesTabProps {
   initialNotes?: NoteEntry[];
+  embedded?: boolean;
 }
 
 // The heading of the full text in a note file: the words of `notes::text::words` in the 11 languages, and a hand-written one.
@@ -74,7 +75,7 @@ function renderMarkdownBlocks(md: string): ReactNode {
 }
 
 /** T30.1b + T31.5b: Sidebar page for local Markdown meeting notes with summary card & collapsible transcript. */
-export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
+export default function NotesTab({ initialNotes, embedded = false }: NotesTabProps = {}) {
   const [notes, setNotes] = useState<NoteEntry[]>(initialNotes ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(initialNotes?.[0]?.id ?? null);
   const [query, setQuery] = useState("");
@@ -138,7 +139,8 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
 
   return (
     <div className="page-container notes-page">
-      <PageHeader icon="notepad" title={t("more.notes")} subtitle={t("m30.notes_subtitle")} />
+      {!embedded && <PageHeader icon="notepad" title={t("more.notes")} subtitle={t("m30.notes_subtitle")} />}
+      {embedded && <p className="tasks-notes-subtitle">{t("m30.notes_subtitle")}</p>}
       {error && <Banner kind="error">{error}</Banner>}
 
       <div className="notes-toolbar">
@@ -183,7 +185,7 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
                     padding: "10px 14px",
                     border: 0,
                     borderTop: idx > 0 ? "1px solid var(--border)" : undefined,
-                    background: active ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent",
+                    background: active ? "var(--hover)" : "transparent",
                     color: "var(--text)",
                     cursor: "pointer",
                     display: "flex",
@@ -233,7 +235,7 @@ export default function NotesTab({ initialNotes }: NotesTabProps = {}) {
 
                 {sections.summaryMd && (
                   <div className="notes-summary-card">
-                    <div className="notes-summary-badge" style={{ color: "var(--accent)" }}>
+                    <div className="notes-summary-badge">
                       <Feather size={14} strokeWidth={1.75} aria-hidden="true" />
                       <span>{t("m31.notes_summary")}</span>
                     </div>

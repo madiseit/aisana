@@ -26,7 +26,7 @@ export type TabId = "talk" | "deck" | "tasks" | "settings";
 export type RouteTarget =
   | { tab: "talk"; modal?: "commands" | "screen_help" }
   | { tab: "deck"; sub?: "buttons" | "actions" | "look" | "phone" }
-  | { tab: "tasks"; filter?: "all" | "notes" | "reminders" }
+  | { tab: "tasks"; filter?: "all" | "reminders" | "lists" | "notes" }
   | { tab: "settings"; sub?: "voice" | "links" | "general" | "about" };
 
 /**

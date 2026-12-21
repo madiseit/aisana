@@ -62,11 +62,17 @@ function ReminderRowItem({
             <div className="rem-pill-wrap">
               <button
                 type="button"
-                className={`rem-time-pill ${overdue ? "overdue" : ""}`}
+                className="rem-time-text"
                 onClick={() => setShowPicker(!showPicker)}
               >
-                <PhIcon name="clock" size={13} />
+                {overdue && <span className="talk-status-dot" aria-hidden="true" />}
                 <span>{formatReminderLabel(reminder.at)}</span>
+                {overdue && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{t("tasks.overdue")}</span>
+                  </>
+                )}
               </button>
               {showPicker && (
                 <TimePickerPopover
@@ -79,8 +85,8 @@ function ReminderRowItem({
               )}
             </div>
             {repeatLabel && (
-              <span className="rem-repeat-badge">
-                <PhIcon name="repeat" size={12} />
+              <span className="rem-repeat-text">
+                <span aria-hidden="true">·</span>
                 <span>{repeatLabel}</span>
               </span>
             )}
@@ -89,7 +95,7 @@ function ReminderRowItem({
       }
     >
       <Button
-        className="btn-icon"
+        className="btn-icon rem-trash-hover"
         aria-label={t("common.delete")}
         title={t("common.delete")}
         onClick={onDelete}
@@ -151,14 +157,18 @@ function ReminderAddRow({ onAdd }: { onAdd: (text: string, at: string, repeat?: 
           />
         )}
       </div>
-      <Button variant="primary" disabled={text.trim() === "" || !isLocalTime(at)} onClick={add}>
+      <Button
+        variant={text.trim() !== "" && isLocalTime(at) ? "primary" : "secondary"}
+        disabled={text.trim() === "" || !isLocalTime(at)}
+        onClick={add}
+      >
         {t("rem.add_button")}
       </Button>
     </div>
   );
 }
 
-function RemindersView({ onError }: { onError: (e: unknown) => void }) {
+export function RemindersView({ onError }: { onError: (e: unknown) => void }) {
   const [rows, setRows] = useState<ReminderRow[]>([]);
   const [showDone, setShowDone] = useState(false);
   const load = useCallback(() => call("reminders_get").then(setRows, onError), [onError]);
@@ -215,7 +225,7 @@ function RemindersView({ onError }: { onError: (e: unknown) => void }) {
   );
 }
 
-function ListsView({ onError }: { onError: (e: unknown) => void }) {
+export function ListsView({ onError }: { onError: (e: unknown) => void }) {
   const [lists, setLists] = useState<ListRow[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [newItem, setNewItem] = useState("");

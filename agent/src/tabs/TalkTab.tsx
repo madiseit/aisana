@@ -14,6 +14,7 @@ import { RingFace, type RingState } from "@aisana/ui";
 import { call, onAssistChanged, onFace, onTaskChanged } from "../ipc";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";
+import Switch from "../ui/Switch";
 import CommandsTab from "./CommandsTab";
 import ScreenHelpTab from "./ScreenHelpTab";
 import { greetingKeyForHour } from "./HomeTab";
@@ -373,15 +374,10 @@ export default function TalkTab({
   };
 
   const showOnlyButton = (
-    <button
-      type="button"
-      className={`talk-btn-text talk-show-only-btn${showOnly ? " is-on" : ""}`}
-      aria-pressed={showOnly}
-      onClick={toggleShowOnly}
-    >
-      {showOnly && <span className="talk-status-dot" aria-hidden="true" />}
-      <span>{t("talk.show_only")}</span>
-    </button>
+    <label className="talk-show-only-switch">
+      <span>{t("talk.dont_press")}</span>
+      <Switch checked={showOnly} label={t("talk.dont_press")} onChange={toggleShowOnly} />
+    </label>
   );
 
   return (

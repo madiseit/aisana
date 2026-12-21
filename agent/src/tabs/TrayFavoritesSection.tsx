@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { t, type ActionsFile, type LayoutFile } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
-import Checkbox from "../ui/Checkbox";
 import EntryIcon from "../ui/EntryIcon";
-import { Group, SectionHeader } from "../ui/SettingsGroup";
+import { Group, Row, SectionHeader } from "../ui/SettingsGroup";
+import Switch from "../ui/Switch";
 
 export const MAX_TRAY_FAVORITES = 6;
 
@@ -28,7 +28,7 @@ export interface TrayFavoritesSectionProps {
   initial?: { candidates: FavoriteCandidate[]; favorites: string[] };
 }
 
-/** Settings: up to six actions of the mini panel of the tray (T32.3), kept by the agent. */
+/** T71.4c: Compact list of up to six mini-panel actions (icon · name · switch) inside Deck -> Buttons. */
 export default function TrayFavoritesSection({ initial }: TrayFavoritesSectionProps = {}) {
   const [candidates, setCandidates] = useState<FavoriteCandidate[]>(initial?.candidates ?? []);
   const [selected, setSelected] = useState<string[]>(initial?.favorites ?? []);
@@ -57,35 +57,43 @@ export default function TrayFavoritesSection({ initial }: TrayFavoritesSectionPr
     setSelected(next);
     setError(null);
     call("tray_favorites_set", { favorites: next }).catch((e) => {
-      setSelected(selected); // not saved: show what the agent still has
+      setSelected(selected);
       setError(String(e));
     });
   }
 
   return (
-    <div id="section-tray-favorites" style={{ marginTop: 28 }}>
-      <SectionHeader title={t("m32.tray_favs_title")} subtitle={`${t("m32.tray_favs_hint")} · ${t("m32.tray_favs_count", { n: selected.length })}`} />
+    <div id="section-tray-favorites" className="tray-favs-compact">
+      <SectionHeader
+        title={t("m32.tray_favs_title")}
+        subtitle={`${t("m32.tray_favs_hint")} · ${t("m32.tray_favs_count", { n: selected.length })}`}
+      />
       {error && <Banner kind="error">{error}</Banner>}
       <Group>
-        <div className="tray-favs-grid">
-          {candidates.map((item) => {
-            const checked = selected.includes(item.id);
-            return (
-              <div key={item.id} className={`tray-fav-tile${checked ? " is-checked" : ""}`}>
-                <span className="tray-fav-tile-label" title={item.label}>
-                  {item.icon.startsWith("emoji:") ? (
-                    <span aria-hidden="true">{item.icon.slice("emoji:".length)}</span>
-                  ) : (
-                    // A picture of a program lives in the icons of the deck; the list shows the general sign instead.
-                    <EntryIcon icon={item.icon.startsWith("lucide:") ? item.icon : "lucide:zap"} size={18} />
-                  )}
-                  <span className="tray-fav-tile-name">{item.label}</span>
+        {candidates.map((item) => {
+          const checked = selected.includes(item.id);
+          const disabled = !checked && selected.length >= MAX_TRAY_FAVORITES;
+          return (
+            <Row
+              key={item.id}
+              title={
+                <span className="tray-fav-row-label">
+                  <span className="tray-fav-row-icon" aria-hidden="true">
+                    <EntryIcon icon={item.icon.startsWith("lucide:") ? item.icon : "lucide:zap"} size={16} />
+                  </span>
+                  <span>{item.label}</span>
                 </span>
-                <Checkbox checked={checked} disabled={!checked && selected.length >= MAX_TRAY_FAVORITES} aria-label={item.label} onChange={(on) => toggle(item.id, on)} />
-              </div>
-            );
-          })}
-        </div>
+              }
+            >
+              <Switch
+                checked={checked}
+                disabled={disabled}
+                label={item.label}
+                onChange={(on) => toggle(item.id, on)}
+              />
+            </Row>
+          );
+        })}
       </Group>
     </div>
   );

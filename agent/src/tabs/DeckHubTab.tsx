@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { t } from "@aisana/shared";
-import PhIcon from "../ui/PhIcon";
 import Segmented from "../ui/Segmented";
 import ActionsTab from "./ActionsTab";
 import AppearanceTab from "./AppearanceTab";
 import LayoutTab from "./LayoutTab";
 import PhoneTab from "./PhoneTab";
+import TrayFavoritesSection from "./TrayFavoritesSection";
 
 export type DeckSubTab = "buttons" | "actions" | "look" | "phone";
 
@@ -13,7 +13,7 @@ export interface DeckHubTabProps {
   initialSub?: DeckSubTab;
 }
 
-/** T71.3 / T71.3a (D-61): "Deck" hub — single row of tabs: Buttons, Actions, Look, Phone. */
+/** T71.3 / T71.3a / T71.4c (D-61, §14): "Deck" hub — uniform 760px grid, no header icon, borderless tabs. */
 export default function DeckHubTab({ initialSub = "buttons" }: DeckHubTabProps) {
   const [sub, setSub] = useState<DeckSubTab>(initialSub);
 
@@ -24,26 +24,30 @@ export default function DeckHubTab({ initialSub = "buttons" }: DeckHubTabProps) 
   return (
     <div className="hub-container">
       <div className="hub-head">
-        <div className="hub-title-row">
-          <PhIcon name="squares-four" size={24} className="settings-page-header-icon" />
-          <h1 className="settings-page-title">{t("nav.deck")}</h1>
-        </div>
-        <div className="hub-bar">
-          <Segmented
-            aria-label={t("nav.deck")}
-            value={sub}
-            options={[
-              { value: "buttons", label: t("deck.tab_buttons") },
-              { value: "actions", label: t("deck.tab_actions") },
-              { value: "look", label: t("deck.tab_look") },
-              { value: "phone", label: t("deck.tab_phone") },
-            ]}
-            onChange={(val) => setSub(val as DeckSubTab)}
-          />
+        <div className="hub-head-inner">
+          <h1 className="hub-title">{t("nav.deck")}</h1>
+          <div className="hub-bar">
+            <Segmented
+              aria-label={t("nav.deck")}
+              value={sub}
+              options={[
+                { value: "buttons", label: t("deck.tab_buttons") },
+                { value: "actions", label: t("deck.tab_actions") },
+                { value: "look", label: t("deck.tab_look") },
+                { value: "phone", label: t("deck.tab_phone") },
+              ]}
+              onChange={(val) => setSub(val as DeckSubTab)}
+            />
+          </div>
         </div>
       </div>
       <div className="hub-body">
-        {sub === "buttons" && <LayoutTab embedded />}
+        {sub === "buttons" && (
+          <div className="page-container">
+            <LayoutTab embedded />
+            <TrayFavoritesSection />
+          </div>
+        )}
         {sub === "actions" && <ActionsTab />}
         {sub === "look" && <AppearanceTab />}
         {sub === "phone" && <PhoneTab />}

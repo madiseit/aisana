@@ -17,7 +17,6 @@ import Select from "../ui/Select";
 import { useAutosave } from "../ui/useAutosave";
 import BackupSection from "./BackupSection";
 import BlockedAppsSection from "./BlockedAppsSection";
-import TrayFavoritesSection from "./TrayFavoritesSection";
 
 export default function SettingsTab({ embedded = false }: { embedded?: boolean } = {}) {
   const [config, setConfig] = useState<ConfigFile | null>(null);
@@ -245,8 +244,6 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
       </Disclosure>
 
       <BlockedAppsSection />
-
-      <TrayFavoritesSection />
 
       <BackupSection onRestored={load} />
 
