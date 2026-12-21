@@ -803,6 +803,7 @@ interface TaskCard {
   startedAt: number; endedAt?: number;
 }
 ```
+- `voice_listen({ mode: "send" | "draft" }): { id: string }` и `voice_listen_stop({ id }): void` (0.95.0, T72.7, только окно ПК) — орб в поле ввода «Разговора». Пока идёт запись, `voice_state` (`state: "listening"`, тот же `id`) несёт растущий `heard` (частичное распознавание, ≤ 300, не реже 4 раз в секунду). `send` — как голосовая просьба: после конца фразы выполняется (карточка в ленте). `draft` — ничего не выполняется: по концу фразы или `voice_listen_stop` приходит событие `voice_draft { id, text }`, окно вставляет текст в поле для правки, отправка — `voice_text`. Пока идёт другая просьба — `busy`.
 - `assist_get(): { showOnly: boolean; blockedApps: string[] }` и `assist_set({ showOnly?: boolean; blockedApps?: string[] }): void` (0.95.0, T72.4/T72.5) — переключатель «Только покажи» (только память агента, сбрасывается при выходе; голосовая фраза меняет то же значение) и список «Не трогать» (`config.json` → `assist.blockedApps`, DATA_MODEL). `blockedApps` — имена exe без пути, без учёта регистра, ≤ 50, каждое ≤ 64 символа, иначе `invalid_args`. Изменение — событие `assist_changed` с тем же объектом.
 
 Подтверждение из карточки — существующий `voice_confirm(id, yes)`; для `physicalOnly` голосовое «да» не принимается. `task_stop({ id })` — «Стоп» в карточке/панели шагов (как «стоп» голосом и Esc дважды).
