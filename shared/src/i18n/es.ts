@@ -2052,6 +2052,7 @@ export const es: Dictionary = {
   "about.backup_link": "Copia de seguridad",
   "about.data": "Datos",
   "about.licenses": "Licencias",
+  "about.up_to_date_short": "última versión",
   "update.action": "Actualizar",
   "pairing.network_check": "Asegúrate de que el teléfono y el PC estén en la misma red Wi-Fi (o conectados por USB).",
   "pairing.new_code": "Nuevo código",

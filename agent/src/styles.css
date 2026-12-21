@@ -2670,9 +2670,23 @@ textarea:focus {
 .rem-item-row:focus-within .rem-row-trash { opacity: 1; }
 .rem-new-list-link { align-self: flex-start; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 10px; min-height: 32px; cursor: pointer; }
 .rem-new-list-link:hover { color: var(--text); }
-.about-licenses { margin-top: 20px; font-size: 13px; color: var(--muted); }
-.about-licenses summary { cursor: pointer; padding: 6px 0; color: var(--muted); list-style-position: inside; }
-.about-licenses summary:hover { color: var(--text); }
+.about-data-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+}
+.about-data-hint {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.about-licenses { margin-top: 20px; }
 .about-licenses p { margin: 8px 0 0; font-size: 12px; line-height: 1.5; }
 .update-quiet-row { max-width: 760px; width: 100%; margin: 0 auto; padding: 14px 40px 0; box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); }
 .update-quiet-row.is-error { color: var(--danger); }
@@ -4111,9 +4125,9 @@ button.commands-row:hover {
   border-bottom: 1px solid transparent;
 }
 .hub-head.is-scrolled {
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border-bottom-color: var(--line);
 }
 .hub-head-inner {

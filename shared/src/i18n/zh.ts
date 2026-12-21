@@ -2052,6 +2052,7 @@ export const zh: Dictionary = {
   "about.backup_link": "备份与恢复",
   "about.data": "数据",
   "about.licenses": "许可证",
+  "about.up_to_date_short": "最新版本",
   "update.action": "更新",
   "pairing.network_check": "请确保手机和电脑处于同一 Wi-Fi 网络（或通过 USB 连接）。",
   "pairing.new_code": "新配对码",

@@ -14,6 +14,7 @@ import RemindersTab from "./RemindersTab";
 import { isMoreSection, type MoreSection } from "./moreSections";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import Disclosure from "../ui/Disclosure";
 import { formatDateTime } from "../ui/formatDate";
 import { Group, PageHeader, Row, SectionHeader } from "../ui/SettingsGroup";
 import Switch from "../ui/Switch";
@@ -112,7 +113,11 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
     }
   }
 
-  const checked = status?.checkedAt != null ? t("about.last_check", { time: formatDateTime(status.checkedAt) }) : t("about.never_checked");
+  const isUpToDate = Boolean(status && !status.failed && status.checkedAt != null && !status.available);
+  const checked =
+    status?.checkedAt != null
+      ? `${t("about.last_check", { time: formatDateTime(status.checkedAt) })}${isUpToDate ? ` · ${t("about.up_to_date_short")}` : ""}`
+      : t("about.never_checked");
   return (
     <div className="page-container">
       <PageHeader icon="info" title={t("more.about")} />
@@ -145,8 +150,9 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
 
       <SectionHeader id="section-about-data" title={t("about.data")} />
       <Group>
-        <Row title={t("about.run_setup_hint")}>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <div className="about-data-row">
+          <span className="about-data-hint">{t("about.run_setup_hint")}</span>
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap", flex: "none" }}>
             <Button onClick={() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: 0 } }))}>
               {t("about.run_setup")}
             </Button>
@@ -156,7 +162,7 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
               </Button>
             )}
           </div>
-        </Row>
+        </div>
       </Group>
 
       <SectionHeader id="section-about-updates" title={t("about.updates")} />
@@ -172,14 +178,12 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
       </Group>
 
       {status?.failed && <p className="warn-text">{t("about.check_failed")}</p>}
-      {status && !status.failed && status.checkedAt != null && !status.available && <p className="ok-text">{t("about.up_to_date")}</p>}
 
       <ProblemReport />
 
-      <details className="about-licenses">
-        <summary>{t("about.licenses")}</summary>
+      <Disclosure title={t("about.licenses")} className="about-licenses">
         <p className="muted">{t("about.models")}</p>
-      </details>
+      </Disclosure>
     </div>
   );
 }

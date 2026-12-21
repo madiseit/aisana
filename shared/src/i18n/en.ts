@@ -2063,6 +2063,7 @@ export const en = {
   "about.backup_link": "Backup & restore",
   "about.data": "Data",
   "about.licenses": "Licenses",
+  "about.up_to_date_short": "latest version",
   "update.action": "Update",
   "pairing.network_check": "Make sure your phone and PC are on the same Wi-Fi network (or connected via USB).",
   "pairing.new_code": "New code",

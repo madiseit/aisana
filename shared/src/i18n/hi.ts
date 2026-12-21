@@ -2052,6 +2052,7 @@ export const hi: Dictionary = {
   "about.backup_link": "बैकअप और रीस्टोर",
   "about.data": "डेटा",
   "about.licenses": "लाइसेंस",
+  "about.up_to_date_short": "नवीनतम संस्करण",
   "update.action": "अपडेट करें",
   "pairing.network_check": "सुनिश्चित करें कि आपका फ़ोन और पीसी एक ही Wi-Fi नेटवर्क पर हैं (या USB से जुड़े हैं)।",
   "pairing.new_code": "नया कोड",

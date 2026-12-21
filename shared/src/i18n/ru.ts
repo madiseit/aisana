@@ -2095,6 +2095,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "about.backup_link": "Резервная копия",
   "about.data": "Данные",
   "about.licenses": "Лицензии",
+  "about.up_to_date_short": "последняя версия",
   "update.action": "Обновить",
   "pairing.network_check": "Убедитесь, что телефон и ПК в одной сети Wi-Fi (или подключены по USB).",
   "pairing.new_code": "Новый код",

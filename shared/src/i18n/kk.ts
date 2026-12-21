@@ -2059,6 +2059,7 @@ export const kk: Dictionary = {
   "about.backup_link": "Резервтік көшірме",
   "about.data": "Деректер",
   "about.licenses": "Лицензиялар",
+  "about.up_to_date_short": "соңғы нұсқа",
   "update.action": "Жаңарту",
   "pairing.network_check": "Телефон мен компьютер бір Wi-Fi желісінде екеніне (немесе USB арқылы қосылғанына) көз жеткізіңіз.",
   "pairing.new_code": "Жаңа код",

@@ -2052,6 +2052,7 @@ export const ja: Dictionary = {
   "about.backup_link": "バックアップと復元",
   "about.data": "データ",
   "about.licenses": "ライセンス",
+  "about.up_to_date_short": "最新バージョン",
   "update.action": "更新",
   "pairing.network_check": "スマートフォンと PC が同じ Wi-Fi ネットワークにあること（または USB 接続）を確認してください。",
   "pairing.new_code": "新しいコード",

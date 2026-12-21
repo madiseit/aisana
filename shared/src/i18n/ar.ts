@@ -2112,6 +2112,7 @@ export const ar: Dictionary = {
   "about.backup_link": "النسخ الاحتياطي والاستعادة",
   "about.data": "البيانات",
   "about.licenses": "التراخيص",
+  "about.up_to_date_short": "أحدث إصدار",
   "update.action": "تحديث",
   "pairing.network_check": "تأكد من أن الهاتف والكمبيوتر على نفس شبكة Wi-Fi (أو متصلان عبر USB).",
   "pairing.new_code": "رمز جديد",
