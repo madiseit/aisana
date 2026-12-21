@@ -34,6 +34,16 @@ Design references only. No code or media incorporated into Aisana.
 | [Opensky](https://github.com/saadkamal/opensky#readme) | MIT, [shopping demo](https://saadkamal.github.io/opensky/demo/shopping.mp4) | Movable voice bar, numbered targets, action preview and approval |
 | [Freefall](https://github.com/walidboulanouar/freefall#readme) | MIT, [Directory demo](https://raw.githubusercontent.com/walidboulanouar/freefall/main/assets/freefall-hook-talk-small.gif) | Guide and dry-run modes, per-application notes, interruption and shared tool safeguards |
 
+### M72 screen assistant (2026-12-21)
+
+These projects informed the M72 design. No source code or assets were copied.
+
+| Project | License | Ideas adapted for Aisana |
+|---|---|---|
+| [Freefall](https://github.com/walidboulanouar/freefall) | [MIT](https://github.com/walidboulanouar/freefall/blob/main/LICENSE) | Preview the next target, rehearse steps without sending input, and stop the task with two presses of Escape. |
+| [Opensky](https://github.com/saadkamal/opensky) | [MIT](https://github.com/saadkamal/opensky/blob/main/LICENSE) | Refer to numbered controls by voice, show the proposed action and ask for approval before sensitive steps. |
+| [DeskDive](https://github.com/lymvista/DeskDive) | [MIT](https://github.com/lymvista/DeskDive/blob/main/LICENSE-MIT) OR [Apache-2.0](https://github.com/lymvista/DeskDive/blob/main/LICENSE-APACHE) | Pause automation when the user takes control of the mouse or keyboard. Reject synthetic input at the local confirmation prompt. |
+
 ## Speech recognition of Russian and Kazakh (downloaded when ru or kk is a language of speech)
 
 | Part | Name | License | SHA-256 |
