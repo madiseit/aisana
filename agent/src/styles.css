@@ -3783,8 +3783,15 @@ button.home-now-row:hover .home-now-label {
   flex-wrap: nowrap;
   overflow-x: auto;
   gap: 6px;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
+  padding-bottom: 2px;
+  padding-inline: 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, black 6px, black calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, black 6px, black calc(100% - 28px), transparent 100%);
+}
+.commands-chips::-webkit-scrollbar {
+  display: none;
 }
 .commands-chip {
   flex: none;
