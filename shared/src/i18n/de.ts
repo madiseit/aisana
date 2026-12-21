@@ -2048,7 +2048,7 @@ export const de: Dictionary = {
   "home.cta.voice_later": "Sprache kann später eingerichtet werden",
   "wizard.phone.connect_first": "Erstes Telefon verbinden",
   "update.details": "Details",
-  "about.run_setup_hint": "Tasten, Layout und gekoppelte Telefone bleiben erhalten.",
+  "about.run_setup_hint": "Tasten und Telefone bleiben erhalten.",
   "about.backup_link": "Sicherung & Wiederherstellung",
   "about.data": "Daten",
   "about.licenses": "Lizenzen",

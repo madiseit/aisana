@@ -2048,7 +2048,7 @@ export const ja: Dictionary = {
   "home.cta.voice_later": "音声は後で設定できます",
   "wizard.phone.connect_first": "最初のスマートフォンを接続",
   "update.details": "詳細",
-  "about.run_setup_hint": "ボタン、レイアウト、ペアリング済み端末は保持されます。",
+  "about.run_setup_hint": "ボタンと端末は保持されます。",
   "about.backup_link": "バックアップと復元",
   "about.data": "データ",
   "about.licenses": "ライセンス",

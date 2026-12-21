@@ -2048,7 +2048,7 @@ export const es: Dictionary = {
   "home.cta.voice_later": "La voz se puede configurar después",
   "wizard.phone.connect_first": "Conectar el primer teléfono",
   "update.details": "Detalles",
-  "about.run_setup_hint": "Tus botones, diseño y teléfonos vinculados se conservan.",
+  "about.run_setup_hint": "Botones y teléfonos se conservan.",
   "about.backup_link": "Copia de seguridad",
   "about.data": "Datos",
   "about.licenses": "Licencias",

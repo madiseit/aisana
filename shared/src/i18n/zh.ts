@@ -2048,7 +2048,7 @@ export const zh: Dictionary = {
   "home.cta.voice_later": "语音可以稍后再设置",
   "wizard.phone.connect_first": "连接第一部手机",
   "update.details": "详情",
-  "about.run_setup_hint": "您的按钮、布局和已配对手机将被保留。",
+  "about.run_setup_hint": "按钮和手机将保留。",
   "about.backup_link": "备份与恢复",
   "about.data": "数据",
   "about.licenses": "许可证",

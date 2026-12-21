@@ -2091,7 +2091,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "home.cta.voice_later": "Голос можно настроить позже",
   "wizard.phone.connect_first": "Подключить первый телефон",
   "update.details": "Детали",
-  "about.run_setup_hint": "Кнопки, раскладка и подключённые телефоны сохранятся.",
+  "about.run_setup_hint": "Кнопки и телефоны сохранятся.",
   "about.backup_link": "Резервная копия",
   "about.data": "Данные",
   "about.licenses": "Лицензии",

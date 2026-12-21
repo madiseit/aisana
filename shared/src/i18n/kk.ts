@@ -2055,7 +2055,7 @@ export const kk: Dictionary = {
   "home.cta.voice_later": "Дауысты кейін баптауға болады",
   "wizard.phone.connect_first": "Алғашқы телефонды қосу",
   "update.details": "Мәліметтер",
-  "about.run_setup_hint": "Батырмалар, орналасу және қосылған телефондар сақталады.",
+  "about.run_setup_hint": "Батырмалар мен телефондар сақталады.",
   "about.backup_link": "Резервтік көшірме",
   "about.data": "Деректер",
   "about.licenses": "Лицензиялар",

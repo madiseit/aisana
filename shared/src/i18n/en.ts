@@ -2059,7 +2059,7 @@ export const en = {
   "home.cta.voice_later": "Voice can be set up later",
   "wizard.phone.connect_first": "Connect first phone",
   "update.details": "Details",
-  "about.run_setup_hint": "Your buttons, layout, and paired phones are kept.",
+  "about.run_setup_hint": "Buttons and phones are kept.",
   "about.backup_link": "Backup & restore",
   "about.data": "Data",
   "about.licenses": "Licenses",

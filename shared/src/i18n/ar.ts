@@ -2108,7 +2108,7 @@ export const ar: Dictionary = {
   "home.cta.voice_later": "يمكن إعداد الصوت لاحقاً",
   "wizard.phone.connect_first": "توصيل أول هاتف",
   "update.details": "التفاصيل",
-  "about.run_setup_hint": "يتم الاحتفاظ بأزرارك وتخطيطك والهواتف المقترنة.",
+  "about.run_setup_hint": "تُحفظ الأزرار والهواتف.",
   "about.backup_link": "النسخ الاحتياطي والاستعادة",
   "about.data": "البيانات",
   "about.licenses": "التراخيص",

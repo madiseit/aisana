@@ -2681,10 +2681,8 @@ textarea:focus {
   font-size: 13px;
   font-weight: 400;
   color: var(--muted);
-  white-space: nowrap;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.45;
 }
 .about-licenses { margin-top: 20px; }
 .about-licenses p { margin: 8px 0 0; font-size: 12px; line-height: 1.5; }
@@ -4133,9 +4131,7 @@ button.commands-row:hover {
   transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
 }
 .hub-tabs-bar.is-scrolled {
-  background: color-mix(in srgb, var(--bg) 96%, transparent);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: var(--bg);
   border-bottom-color: var(--line);
 }
 .hub-tabs-inner {

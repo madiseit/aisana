@@ -2048,7 +2048,7 @@ export const hi: Dictionary = {
   "home.cta.voice_later": "वॉइस बाद में सेट किया जा सकता है",
   "wizard.phone.connect_first": "पहला फ़ोन कनेक्ट करें",
   "update.details": "विवरण",
-  "about.run_setup_hint": "आपके बटन, लेआउट और पेयर किए गए फ़ोन सुरक्षित रहेंगे।",
+  "about.run_setup_hint": "बटन और फ़ोन सुरक्षित रहेंगे।",
   "about.backup_link": "बैकअप और रीस्टोर",
   "about.data": "डेटा",
   "about.licenses": "लाइसेंस",
