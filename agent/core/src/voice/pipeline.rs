@@ -378,7 +378,7 @@ impl State {
 }
 
 /// The `voice` section of the state (PROTOCOL.md 3).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct VoiceInfo {
     pub state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -499,6 +499,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::NoAudio => "NoAudio",
         Event::TooShort => "TooShort",
         Event::Cancel => "Cancel",
+        Event::Typed { .. } => "Typed",
         Event::Announce { .. } => "Announce",
         Event::ModelLoading => "ModelLoading",
         Event::ModelReady => "ModelReady",
@@ -575,6 +576,8 @@ pub enum Event {
     Reset,
     /// M30: the PC itself asks (a button of the island): the call waits for the "yes" like a spoken one.
     Propose { id: String, call: Validated },
+    /// T71.3s: a request typed in the field of the Talk screen: it goes the way of recognised words.
+    Typed { id: String, text: String },
     /// M72: the end of a task that ran by itself, or why it waits.
     Announce { id: String, text: String, key: ReplyKey },
 }
@@ -928,7 +931,7 @@ fn proceed(mut s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model:
 const PRESS_WAIT_MS: u64 = 30_000;
 
 /// M72: what a spoken "yes" cannot allow: paying and passwords.
-fn press_only(call: &ToolCall) -> bool {
+pub(crate) fn press_only(call: &ToolCall) -> bool {
     match call {
         ToolCall::ScreenTask { goal: None, press_only } => *press_only,
         ToolCall::UiAct { target: Some(target), action, .. } => action.presses() && super::screentask::pays(target),
@@ -1160,6 +1163,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             confirming(s, call, now_ms, env)
         }
         (Phase::Idle, Event::Cancel) => (s, Vec::new()),
+        // T71.3s: the typed words are what the recognition would have heard, with no microphone.
+        (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Typed { id, text }) => {
+            let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), ..State::idle() };
+            advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
+        }
         // M72: a task in the background says how it ended. A request in progress is not interrupted.
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Announce { id, text, key }) => {
             finish_key(State { id: Some(id), source: Some(Source::Pc), ..State::idle() }, Phase::Done(text), key)
@@ -2631,6 +2639,19 @@ mod tests {
             apps: vec![AppRef { name: "Calculator".into(), program: "calc.exe".into() }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn typed_words_take_the_way_of_recognised_words() {
+        let (s, fx) = run(vec![Event::Typed { id: "t1".into(), text: "open calculator".into() }]);
+        assert_eq!(s.id.as_deref(), Some("t1"));
+        assert_eq!(s.source, Some(Source::Pc));
+        assert_eq!(s.heard.as_deref(), Some("open calculator"));
+        assert!(fx.iter().any(|e| matches!(e, Effect::Execute(_))), "{fx:?}");
+        assert!(!fx.contains(&Effect::StartCapture), "no microphone for typed words");
+        // Not while another request is in progress.
+        let (busy, _) = run(vec![Event::Start { id: "a".into(), source: Source::Pc }, Event::Typed { id: "t2".into(), text: "open calculator".into() }]);
+        assert_eq!(busy.id.as_deref(), Some("a"));
     }
 
     /// Runs `events` from idle; returns the last state and every effect.

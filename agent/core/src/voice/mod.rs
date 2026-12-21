@@ -65,6 +65,7 @@ pub mod screenhelp;
 pub mod screenkeys;
 pub mod screenrun;
 pub mod screentask;
+pub mod tasks;
 pub mod slowpath;
 pub mod soundlike;
 pub mod speak;

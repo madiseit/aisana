@@ -93,5 +93,10 @@ pub fn setup(app: &AppHandle, agent: &Agent) {
             let _ = tauri::Emitter::emit(&window, "voice_recent_changed", ());
         }
     });
+    // T71.3s: one card of the Talk screen changed.
+    let window = app.clone();
+    host.on_task_changed(std::sync::Arc::new(move |card| {
+        let _ = tauri::Emitter::emit(&window, "task_changed", card);
+    }));
     app.manage(host);
 }

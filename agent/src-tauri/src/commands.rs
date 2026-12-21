@@ -802,6 +802,28 @@ pub fn voice_recent(app: AppHandle) -> Result<Vec<aisana_core::voice::phrases::R
     Ok(voice_host(&app)?.recent_requests())
 }
 
+#[derive(serde::Serialize)]
+pub struct TextStarted {
+    id: String,
+}
+
+/// T71.3s: a request typed in the Talk screen.
+#[tauri::command]
+pub fn voice_text(app: AppHandle, text: String) -> Result<TextStarted, String> {
+    voice_host(&app)?.voice_text(&text).map(|id| TextStarted { id })
+}
+
+/// T71.3s: the cards of the Talk screen; a change of one is the event `task_changed`.
+#[tauri::command]
+pub fn tasks_recent(app: AppHandle) -> Result<Vec<aisana_core::voice::tasks::TaskCard>, String> {
+    Ok(voice_host(&app)?.tasks_recent())
+}
+
+#[tauri::command]
+pub fn task_stop(app: AppHandle, id: String) -> Result<(), String> {
+    voice_host(&app)?.task_stop(&id)
+}
+
 #[tauri::command]
 pub fn voice_commands(app: AppHandle, query: Option<String>) -> Result<Vec<aisana_core::voice::host::CommandSample>, String> {
     Ok(voice_host(&app)?.commands(query.as_deref()))

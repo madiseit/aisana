@@ -1,0 +1,370 @@
+//! T71.3s: the feed of the "Talk" screen (PROTOCOL.md 9, `TaskCard`). One card for each request: from the words to the result.
+//! Memory only. The pipeline's `publish` feeds it; chains of commands and the screen helper (T72.5) fill the steps.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+
+use super::pipeline::{ConfirmInfo, Phase, Source, State, VoiceInfo};
+
+/// Most cards kept.
+pub const MAX_CARDS: usize = 30;
+/// Most steps of a card.
+pub const MAX_STEPS: usize = 20;
+/// The words of a request are cut to this.
+const MAX_HEARD: usize = 300;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Step {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<&'static str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    /// `pending`, `running`, `done`, `failed` or `skipped`.
+    pub state: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Confirm {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<&'static str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    /// Paying and passwords: only a press answers, never a spoken yes.
+    pub physical_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskCard {
+    pub id: String,
+    /// `voice`, `text` or `phone`.
+    pub source: &'static str,
+    pub heard: String,
+    /// `working`, `confirm`, `done`, `failed`, `not_understood`, `cancelled` or `paused`.
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_key: Option<&'static str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub reply_args: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<Confirm>,
+    pub steps: Vec<Step>,
+    pub started_at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<u64>,
+}
+
+/// What the card keeps besides what it shows.
+#[derive(Debug, Clone, Default)]
+struct Inner {
+    card: Option<TaskCard>,
+    /// Steps of a chain that are over, and the one that runs.
+    chain_done: Vec<Step>,
+    running: Option<ConfirmInfo>,
+    pending: Vec<Step>,
+    /// More than one step was seen: the list stays after the last one.
+    chained: bool,
+    /// Steps of a screen task, by their number.
+    task: Vec<Step>,
+    /// A task of the screen helper runs for this card: the request itself is over, the card is not.
+    held: bool,
+    typed: bool,
+}
+
+#[derive(Default)]
+struct Cards {
+    /// Oldest first.
+    list: Vec<Inner>,
+}
+
+type Notify = Arc<dyn Fn(TaskCard) + Send + Sync>;
+
+#[derive(Clone, Default)]
+pub struct Tasks {
+    cards: Arc<Mutex<Cards>>,
+    notify: Arc<Mutex<Option<Notify>>>,
+}
+
+fn now_ms() -> u64 {
+    crate::auth::now_ms()
+}
+
+fn cut(s: &str) -> String {
+    s.chars().take(MAX_HEARD).collect()
+}
+
+impl Tasks {
+    /// The card changed: who listens is told (the window of the PC).
+    pub fn on_change(&self, notify: Notify) {
+        *self.notify.lock().unwrap() = Some(notify);
+    }
+
+    /// The newest first.
+    pub fn recent(&self) -> Vec<TaskCard> {
+        self.cards.lock().unwrap().list.iter().rev().filter_map(|i| i.card.clone()).collect()
+    }
+
+    /// The request of this id was typed, not said: its card begins here, with the words.
+    pub fn typed(&self, id: &str, text: &str) {
+        let card = {
+            let mut cards = self.cards.lock().unwrap();
+            let mut card = TaskCard::new(id, "text");
+            card.heard = cut(text);
+            cards.list.push(Inner { typed: true, card: Some(card.clone()), ..Inner::default() });
+            if cards.list.len() > MAX_CARDS {
+                cards.list.remove(0);
+            }
+            card
+        };
+        self.tell(Some(card));
+    }
+
+    /// The card is given up by "stop" while it waits (a paused task, a question).
+    pub fn cancel(&self, id: &str) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(i) = cards.list.iter_mut().find(|i| i.card.as_ref().is_some_and(|c| c.id == id)) else { return };
+            i.held = false;
+            if let Some(c) = i.card.as_mut() {
+                c.state = "cancelled";
+                c.confirm = None;
+                c.ended_at = Some(now_ms());
+            }
+            i.finish_steps(false);
+            i.refresh();
+            i.card.clone()
+        };
+        self.tell(changed);
+    }
+
+    /// A task of the screen helper begins or ends for the card of this id.
+    pub fn hold(&self, id: &str, on: bool) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(i) = cards.list.iter_mut().find(|i| i.card.as_ref().is_some_and(|c| c.id == id)) else { return };
+            i.held = on;
+            if on {
+                i.task.clear();
+                if let Some(c) = i.card.as_mut() {
+                    c.state = "working";
+                    c.ended_at = None;
+                }
+            }
+            i.card.clone()
+        };
+        self.tell(changed);
+    }
+
+    /// A step of the screen task of the card of this id: `step` from 1, `active: false` is the end.
+    pub fn screen_step(&self, id: &str, step: u32, text: &str, active: bool) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(i) = cards.list.iter_mut().find(|i| i.card.as_ref().is_some_and(|c| c.id == id)) else { return };
+            if !active {
+                for s in i.task.iter_mut().filter(|s| matches!(s.state, "running" | "pending")) {
+                    s.state = "done";
+                }
+            } else if (1..=MAX_STEPS as u32).contains(&step) {
+                let at = step as usize - 1;
+                for s in i.task.iter_mut().take(at) {
+                    if s.state == "running" {
+                        s.state = "done";
+                    }
+                }
+                while i.task.len() <= at {
+                    i.task.push(Step { label: None, key: None, args: BTreeMap::new(), state: "pending" });
+                }
+                // The model is still thinking about the step: no words yet.
+                i.task[at].state = "running";
+                if !text.is_empty() {
+                    i.task[at].label = Some(cut(text));
+                }
+            }
+            i.refresh();
+            i.card.clone()
+        };
+        self.tell(changed);
+    }
+
+    /// The id of the card that waits for a task of the screen helper, or the one in progress.
+    pub fn held_id(&self) -> Option<String> {
+        self.cards.lock().unwrap().list.iter().rev().find(|i| i.held).and_then(|i| i.card.as_ref().map(|c| c.id.clone()))
+    }
+
+    pub fn is_held(&self, id: &str) -> bool {
+        self.cards.lock().unwrap().list.iter().any(|i| i.held && i.card.as_ref().is_some_and(|c| c.id == id))
+    }
+
+    /// Called with every state of the pipeline.
+    pub fn update(&self, info: &VoiceInfo, state: &State) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(id) = info.id.clone() else {
+                // Given up before anything was heard: nothing to show. A card in progress ends as cancelled.
+                if info.state == "idle" {
+                    if let Some(i) = cards.list.iter_mut().rev().find(|i| i.card.as_ref().is_some_and(|c| matches!(c.state, "working" | "confirm")) && !i.held) {
+                        if let Some(c) = i.card.as_mut() {
+                            c.state = "cancelled";
+                            c.ended_at = Some(now_ms());
+                        }
+                        i.finish_steps(false);
+                        i.refresh();
+                        let c = i.card.clone();
+                        drop(cards);
+                        return self.tell(c);
+                    }
+                }
+                return;
+            };
+            let at = match cards.list.iter().position(|i| i.card.as_ref().is_some_and(|c| c.id == id)) {
+                Some(at) => at,
+                None => {
+                    // Nothing is said yet: the card begins with the words.
+                    if info.heard.is_none() {
+                        return;
+                    }
+                    let source = match info.source {
+                        Some(Source::Phone) => "phone",
+                        _ => "voice",
+                    };
+                    cards.list.push(Inner { card: Some(TaskCard::new(&id, source)), ..Inner::default() });
+                    if cards.list.len() > MAX_CARDS {
+                        cards.list.remove(0);
+                    }
+                    cards.list.len() - 1
+                }
+            };
+            let inner = &mut cards.list[at];
+            inner.apply(info, state);
+            inner.card.clone()
+        };
+        self.tell(changed);
+    }
+
+    fn tell(&self, card: Option<TaskCard>) {
+        let (Some(card), Some(notify)) = (card, self.notify.lock().unwrap().clone()) else { return };
+        notify(card);
+    }
+}
+
+impl TaskCard {
+    fn new(id: &str, source: &'static str) -> TaskCard {
+        TaskCard {
+            id: id.to_string(),
+            source,
+            heard: String::new(),
+            state: "working",
+            reply: None,
+            reply_key: None,
+            reply_args: BTreeMap::new(),
+            confirm: None,
+            steps: Vec::new(),
+            started_at: now_ms(),
+            ended_at: None,
+        }
+    }
+}
+
+impl Inner {
+    fn apply(&mut self, info: &VoiceInfo, state: &State) {
+        let typed = self.typed;
+        let held = self.held;
+        // A chain: what ran is a step done, what runs now is the step that runs, what is left is pending.
+        let current = info.understood.clone().filter(|_| info.executing);
+        // The end of the request closes the step that ran, by how it ended.
+        let closing = matches!(info.state, "done" | "error") && !held || info.state == "idle";
+        if current != self.running && !closing {
+            if let Some(done) = self.running.take() {
+                self.chain_done.push(step_of(&done, "done"));
+            }
+            self.running = current;
+        }
+        let Some(card) = self.card.as_mut() else { return };
+        if let Some(heard) = &info.heard {
+            card.heard = cut(heard);
+        }
+        if typed {
+            card.source = "text";
+        }
+        card.reply = info.reply.clone();
+        card.reply_key = info.reply_key;
+        card.reply_args = info.reply_args.clone();
+        card.confirm = None;
+        let ended = matches!(info.state, "done" | "error");
+        card.state = match info.state {
+            "confirm" => {
+                let physical = match &state.phase {
+                    Phase::Confirming { call, .. } => super::pipeline::press_only(&call.call),
+                    _ => false,
+                };
+                card.confirm = info.confirm.as_ref().map(|c| Confirm { text: Some(c.text.clone()), key: c.key, args: c.args.clone(), physical_only: physical });
+                "confirm"
+            }
+            "done" if held => "working",
+            "done" if info.reply_key == Some("voice.reply.task_paused") => "paused",
+            "done" => "done",
+            // A failure that only says "did not get it" is not a failure of the work.
+            "error" if matches!(info.reply_key, Some("voice.reply.didnt_get" | "voice.reply.didnt_catch" | "voice.reply.no_speech")) => "not_understood",
+            "error" => "failed",
+            "idle" => "cancelled",
+            _ => "working",
+        };
+        let over = ended && !held || info.state == "idle";
+        card.ended_at = if over || card.state == "paused" { card.ended_at.or(Some(now_ms())) } else { None };
+        if over {
+            let ok = card.state == "done" || card.state == "paused";
+            self.finish_steps(ok);
+        }
+        self.pending = state.rest.iter().take(MAX_STEPS).map(|p| Step { label: Some(cut(p)), key: None, args: BTreeMap::new(), state: "pending" }).collect();
+        self.refresh();
+    }
+
+    /// The step that runs ends; what is left pending is skipped when the request did not succeed.
+    fn finish_steps(&mut self, ok: bool) {
+        if let Some(done) = self.running.take() {
+            self.chain_done.push(step_of(&done, if ok { "done" } else { "failed" }));
+        }
+        if !ok {
+            for s in self.task.iter_mut().filter(|s| matches!(s.state, "running" | "pending")) {
+                s.state = "failed";
+            }
+        }
+        self.pending.clear();
+    }
+
+    /// The steps of the card: the chain, then the screen task. One step alone is no list.
+    fn refresh(&mut self) {
+        let mut steps: Vec<Step> = self.chain_done.clone();
+        if let Some(r) = &self.running {
+            steps.push(step_of(r, "running"));
+        }
+        steps.extend(self.pending.iter().cloned());
+        let chain = steps.len();
+        self.chained |= chain > 1;
+        steps.extend(self.task.iter().cloned());
+        if !self.chained && self.task.is_empty() {
+            steps.clear();
+        }
+        steps.truncate(MAX_STEPS);
+        if let Some(c) = self.card.as_mut() {
+            c.steps = steps;
+        }
+    }
+}
+
+fn step_of(info: &ConfirmInfo, state: &'static str) -> Step {
+    Step { label: Some(info.text.clone()), key: info.key, args: info.args.clone(), state }
+}
+
+#[cfg(test)]
+#[path = "tasks_tests.rs"]
+mod tests;

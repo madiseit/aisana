@@ -289,6 +289,10 @@ impl ScreenRun {
         }
     }
 
+    pub fn task_running(&self) -> bool {
+        self.task_running.load(Ordering::SeqCst)
+    }
+
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed) || self.task_running.load(Ordering::Relaxed) || self.has_paused_task()
     }

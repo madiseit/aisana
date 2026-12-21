@@ -1186,6 +1186,8 @@ struct Inner {
     fired: Arc<Mutex<Option<(String, String, String)>>>,
     /// M51: the request on its way for the phrase journal, and the last phrases that nothing understood.
     phrases: Arc<super::phrases::Session>,
+    /// T71.3s: the cards of the Talk screen.
+    tasks: super::tasks::Tasks,
     /// T29.6: the page the voice went to last, for when no phone has said which page it shows.
     current_page: Arc<Mutex<Option<String>>>,
     /// T30.2: the last answer to "what uses the memory".
@@ -1291,6 +1293,7 @@ impl Host {
             speech_lang: Arc::new(Mutex::new(None)),
             fired: Arc::default(),
             phrases: Arc::default(),
+            tasks: Default::default(),
             current_page: Arc::default(),
             heavy: Arc::default(),
             focus_timer: Arc::default(),
@@ -1858,6 +1861,53 @@ impl Host {
         Ok(())
     }
 
+    /// T71.3s: the cards of the Talk screen, the newest first; `notify` is told of every change of one.
+    pub fn tasks_recent(&self) -> Vec<super::tasks::TaskCard> {
+        self.inner.tasks.recent()
+    }
+
+    pub fn on_task_changed(&self, notify: Arc<dyn Fn(super::tasks::TaskCard) + Send + Sync>) {
+        self.inner.tasks.on_change(notify);
+    }
+
+    /// T71.3s: words typed in the Talk screen go the way of recognised words. Errors: `invalid_args: ...`, `busy`.
+    pub fn voice_text(&self, text: &str) -> Result<String, String> {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 500 {
+            return Err("invalid_args: the text is 1 to 500 characters".into());
+        }
+        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !matches!(self.inner.driver().state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
+            return Err("busy".into());
+        }
+        let id = format!("{:016x}", rand::random::<u64>());
+        self.inner.tasks.typed(&id, text);
+        self.inner.driver().handle_event(Event::Typed { id: id.clone(), text: text.to_string() });
+        Ok(id)
+    }
+
+    /// T71.3s: "stop" of a card: a task of the screen helper stops, a request that is not over is given up.
+    pub fn task_stop(&self, id: &str) -> Result<(), String> {
+        if let Some(screen) = self.inner.screen.get() {
+            let running = screen.task_running();
+            if self.inner.tasks.is_held(id) || screen.has_paused_task() {
+                super::speak::stop();
+                screen.stop_task();
+                if !running {
+                    self.inner.tasks.cancel(id);
+                }
+                return Ok(());
+            }
+        }
+        let driver = self.inner.driver();
+        let state = driver.state();
+        if state.id.as_deref() == Some(id) {
+            if let Some(e) = esc_event(&state) {
+                driver.handle_event(e);
+            }
+        }
+        Ok(())
+    }
+
     /// T48.3f: the last requests of this run, and a signal that they changed.
     pub fn recent_requests(&self) -> Vec<super::phrases::Request> {
         self.inner.phrases.history()
@@ -1908,6 +1958,7 @@ impl Host {
 
     /// M27: gives the screen help its highlight (the window of the application) and the sink of the guide events. Once.
     pub fn attach_screen(&self, highlighter: super::highlight::Highlighter, events: Arc<dyn super::screenrun::GuideSink>, danger: Vec<String>) {
+        let events: Arc<dyn super::screenrun::GuideSink> = Arc::new(TaskSteps { inner: events, tasks: self.inner.tasks.clone() });
         let guides = super::guides::Guides::new(self.inner.agent.config_dir());
         let run = super::screenrun::ScreenRun::new(Arc::new(super::screenrun::WinScreen::new()), highlighter, guides, events, danger);
         let _ = self.inner.screen.set(Arc::new(run));
@@ -2159,6 +2210,21 @@ impl Host {
     }
 }
 
+/// T71.3s: the steps of a task of the screen helper go to its card as well as to the island.
+struct TaskSteps {
+    inner: Arc<dyn super::screenrun::GuideSink>,
+    tasks: super::tasks::Tasks,
+}
+
+impl super::screenrun::GuideSink for TaskSteps {
+    fn event(&self, e: super::screenrun::GuideEvent) {
+        if let Some(id) = self.tasks.held_id() {
+            self.tasks.screen_step(&id, e.step, &e.text, e.active);
+        }
+        self.inner.event(e);
+    }
+}
+
 /// M72: runs a task beside the voice requests, so that "stop" can be said meanwhile; how it ends comes back as a question
 /// or as an answer of the island.
 fn start_task(
@@ -2168,11 +2234,15 @@ fn start_task(
     runner: Arc<dyn crate::actions::ActionRunner>,
     asker: LlamaAsker,
     driver: Driver,
+    tasks: super::tasks::Tasks,
     handle: &tokio::runtime::Handle,
 ) -> Result<(), String> {
     if !screen.claim_task() {
         return Err("A task is already running".into());
     }
+    // The card of the request stays in progress until the task ends.
+    let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
+    tasks.hold(&card, true);
     let list = apps.clone();
     screen.set_opener(Arc::new(move |name: &str| {
         let (name, program) = list.iter().find(|a| a.0 == name).cloned().ok_or("That program is not installed")?;
@@ -2183,7 +2253,8 @@ fn start_task(
         use super::screentask::Outcome;
         let names: Vec<String> = apps.into_iter().map(|a| a.0).collect();
         let outcome = screen.run_task(data, &names, &asker).await;
-        let id = format!("{:016x}", rand::random::<u64>());
+        let id = card;
+        tasks.hold(&id, false);
         let say = |key: &'static str, text: String| Event::Announce { id: id.clone(), text: text.clone(), key: ReplyKey::with(key, "text", &text) };
         let event = match outcome {
             Outcome::Confirm(ask) => Event::Propose { id: id.clone(), call: super::pipeline::screen_question(&ask) },
@@ -3223,6 +3294,7 @@ impl Ports for Inner {
         let handle = self.handle.clone();
         let (sup, lang, service) = (self.service.supervisor().clone(), self.language(), self.service.clone());
         let screen = self.screen.get().cloned();
+        let tasks = self.tasks.clone();
         // M72: what `open_app` of a task may choose from.
         let apps: Vec<(String, String)> = self.installed.lock().unwrap().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect();
         let focus = self.focus.clone();
@@ -3292,7 +3364,7 @@ impl Ports for Inner {
                         }
                     };
                     let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
-                    start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), &handle)?;
+                    start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle)?;
                     return Ok(String::new());
                 }
                 ToolCall::NotesRecord { start } => {
@@ -3401,7 +3473,7 @@ impl Ports for Inner {
                             if kind == GuideCtl::Next && screen.has_paused_task() {
                                 if let Some(super::screentask::Pending::Task(data)) = screen.take_pending() {
                                     let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
-                                    start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), &handle)?;
+                                    start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle)?;
                                     return Ok(String::new());
                                 }
                             }
@@ -3895,6 +3967,7 @@ impl Ports for Inner {
         }
         let was_listening = self.last.lock().unwrap().as_ref().is_some_and(|i| i.state == "listening");
         *self.last.lock().unwrap() = Some(info.clone());
+        self.tasks.update(&info, &state);
         clear_shown_list(&self.heavy, &info);
         // M51: the request is over: what was heard goes to the unheard list and, when asked, to the journal.
         if matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) {
