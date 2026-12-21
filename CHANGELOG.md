@@ -4,6 +4,8 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.95.0 — 2026-12-21
+
 ### Added
 - A new window with four sections: Talk, Remote, Things and Settings. Talk shows every request as a card (in progress, waiting for a yes, done); type a request in the field or say it.
 - The screen helper works for you: say "open Chrome and find tickets" and Aisana clicks and types in the front window, step by step, with the steps shown beside the card. Moving the mouse pauses it, pressing Esc twice stops it; sending, deleting, paying and passwords always ask first.
