@@ -111,7 +111,10 @@ export type VoiceMode = "ai" | "commands";
 /** T72.6: the two switches of the screen helper (PROTOCOL §9). */
 export interface AssistInfo {
   showOnly: boolean;
+  /** Only what the owner added (T72.8). */
   blockedApps: string[];
+  /** Always protected, read-only (T72.8): exe and a readable name. */
+  protectedApps: { exe: string; name: string }[];
 }
 
 /** T71.3s: one card of the Talk screen (PROTOCOL.md 9). */
@@ -456,7 +459,8 @@ export interface IpcCommands {
   revoke_device(args: { deviceId: Id }): void;
   set_can_approve(args: { deviceId: Id; allowed: boolean }): boolean;   // M18: `Can answer Claude Code`
   send_test_notification(): void;                              // title "Aisana test", level "info", source "aisana"
-  list_window_apps(): string[];                                // M11: exe names (lower case, unique, sorted) of processes with visible top-level windows, without aisana-agent.exe
+  list_window_apps_named(): { exe: string; name: string }[];   // T72.8: the same programs with a readable name (the description of the exe file, else the file name)
+  list_window_apps(): string[];                              // M11: exe names (lower case, unique, sorted) of processes with visible top-level windows, without aisana-agent.exe
   get_templates(): PageTemplate[];                             // M11: DATA_MODEL.md 7
   add_template(args: { templateId: string }): SaveResult;      // M11: adds the template's actions and page, saves both files
   open_config_dir(): void;

@@ -31,11 +31,20 @@ const CURSOR_SLACK: i32 = 2;
 /// The keys the model may ask for. Nothing opens the Run dialog, closes a window or confirms by itself.
 const KEYS: &[&str] = &["enter", "tab", "escape", "backspace", "up", "down", "left", "right", "page_up", "page_down", "ctrl+a", "ctrl+f", "ctrl+l", "ctrl+t", "alt+left"];
 
-/// The list "Do not touch" until the owner changes it (DATA_MODEL 4): password managers, terminals and the registry.
-pub const DEFAULT_BLOCKED: &[&str] = &[
-    "KeePass.exe", "KeePassXC.exe", "1Password.exe", "Bitwarden.exe", "LastPass.exe", "Dashlane.exe", "Enpass.exe", "NordPass.exe",
-    "cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe", "conhost.exe", "regedit.exe", "mmc.exe",
+/// Always protected (T72.8, DATA_MODEL 4): password managers, terminals and the registry. Sewn into the code, read-only
+/// for the owner; `(exe, readable name)`. The owner's own list (`assist.blockedApps`) comes on top of these.
+pub const PROTECTED: &[(&str, &str)] = &[
+    ("KeePass.exe", "KeePass"), ("KeePassXC.exe", "KeePassXC"), ("1Password.exe", "1Password"), ("Bitwarden.exe", "Bitwarden"),
+    ("LastPass.exe", "LastPass"), ("Dashlane.exe", "Dashlane"), ("Enpass.exe", "Enpass"), ("NordPass.exe", "NordPass"),
+    ("cmd.exe", "Command Prompt"), ("powershell.exe", "Windows PowerShell"), ("pwsh.exe", "PowerShell"),
+    ("WindowsTerminal.exe", "Windows Terminal"), ("conhost.exe", "Console Window Host"), ("regedit.exe", "Registry Editor"),
+    ("mmc.exe", "Management Console"),
 ];
+
+/// Whether an exe name is one of the always protected programs (any case).
+pub fn is_protected(exe: &str) -> bool {
+    PROTECTED.iter().any(|(e, _)| e.eq_ignore_ascii_case(exe))
+}
 /// Aisana itself is never in the owner's hands to unlock.
 const ALWAYS_BLOCKED: &[&str] = &["aisana-agent.exe", "aisana.exe"];
 /// Words of a window title that mean a bank.
@@ -154,12 +163,26 @@ pub enum Outcome {
 #[serde(rename_all = "camelCase")]
 pub struct AssistInfo {
     pub show_only: bool,
+    /// Only what the owner added.
     pub blocked_apps: Vec<String>,
+    /// Always protected, read-only.
+    pub protected_apps: Vec<ProtectedApp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ProtectedApp {
+    pub exe: String,
+    pub name: String,
+}
+
+/// The always protected programs for `assist_get`.
+pub fn protected_apps() -> Vec<ProtectedApp> {
+    PROTECTED.iter().map(|(exe, name)| ProtectedApp { exe: exe.to_string(), name: name.to_string() }).collect()
 }
 
 fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
     let p = process.to_lowercase();
-    if ALWAYS_BLOCKED.contains(&p.as_str()) || list.iter().any(|a| a.eq_ignore_ascii_case(&p)) {
+    if ALWAYS_BLOCKED.contains(&p.as_str()) || is_protected(&p) || list.iter().any(|a| a.eq_ignore_ascii_case(&p)) {
         return Some(p);
     }
     let t = title.to_lowercase();
@@ -319,7 +342,7 @@ impl ScreenRun {
 
     /// What the settings show: both switches of the helper.
     pub fn assist(&self) -> AssistInfo {
-        AssistInfo { show_only: self.show_only(), blocked_apps: self.blocked_apps() }
+        AssistInfo { show_only: self.show_only(), blocked_apps: self.blocked_apps(), protected_apps: protected_apps() }
     }
 
     /// The window of the PC hears of every change of `assist` (the voice too changes "only show").

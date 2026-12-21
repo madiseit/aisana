@@ -12,10 +12,12 @@ async fn start(dir: &std::path::Path) -> Agent {
 async fn the_blocked_list_is_checked_and_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let agent = start(dir.path()).await;
-    // Not set yet: the default list (password managers, terminals, the registry).
+    // Not set yet: the owner's list is empty; password managers, terminals and the registry are always protected (T72.8).
     let default = agent.assist_blocked_apps();
+    assert!(default.is_empty());
+    let protected = aisana_core::voice::screentask::protected_apps();
     for must in ["KeePass.exe", "1Password.exe", "Bitwarden.exe", "regedit.exe", "cmd.exe", "powershell.exe", "WindowsTerminal.exe"] {
-        assert!(default.iter().any(|a| a == must), "{must}");
+        assert!(protected.iter().any(|p| p.exe == must && !p.name.is_empty()), "{must}");
     }
     let too_many: Vec<String> = (0..51).map(|i| format!("p{i}.exe")).collect();
     for bad in [too_many, vec!["".into()], vec!["C:\\x\\a.exe".into()], vec!["a".repeat(65)]] {
@@ -31,4 +33,17 @@ async fn the_blocked_list_is_checked_and_survives_a_restart() {
     again.set_assist_blocked_apps(vec![]).unwrap();
     assert!(again.assist_blocked_apps().is_empty());
     again.shutdown().await;
+}
+
+/// T72.8: an old config that holds the protected names in `blockedApps` is read without them; a save drops them too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_config_loses_the_protected_names_from_the_owners_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = aisana_core::config::default_config();
+    config.assist = Some(aisana_core::model::AssistConfig { blocked_apps: Some(vec!["cmd.exe".into(), "Bank.exe".into(), "KeePass.EXE".into()]) });
+    aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    let agent = start(dir.path()).await;
+    assert_eq!(agent.assist_blocked_apps(), ["Bank.exe"]);
+    assert_eq!(agent.set_assist_blocked_apps(vec!["regedit.exe".into(), "A.exe".into()]).unwrap(), ["A.exe"]);
+    agent.shutdown().await;
 }

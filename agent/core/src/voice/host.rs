@@ -1971,7 +1971,7 @@ impl Host {
     pub fn assist_get(&self) -> super::screentask::AssistInfo {
         match self.inner.screen.get() {
             Some(screen) => screen.assist(),
-            None => super::screentask::AssistInfo { show_only: false, blocked_apps: self.inner.agent.assist_blocked_apps() },
+            None => super::screentask::AssistInfo { show_only: false, blocked_apps: self.inner.agent.assist_blocked_apps(), protected_apps: super::screentask::protected_apps() },
         }
     }
 

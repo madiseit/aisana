@@ -258,8 +258,12 @@ fn esc_twice_within_a_second() {
 #[tokio::test]
 async fn t72_6_the_list_do_not_touch_is_the_owners_and_aisana_stays_closed() {
     let (run, w, _d) = up(&["OK"], "notepad.exe");
-    // The default list closes a terminal; the owner's list replaces it.
-    assert!(run.blocked_apps().iter().any(|a| a == "cmd.exe"));
+    // The owner's list starts empty; a terminal is closed anyway (always protected), and shows in `protectedApps`.
+    assert!(run.blocked_apps().is_empty());
+    assert!(run.assist().protected_apps.iter().any(|p| p.exe == "cmd.exe" && p.name == "Command Prompt"));
+    *w.process.lock().unwrap() = "CMD.exe".into();
+    assert!(matches!(go(&run, "do it", &model(&[&click(1)]), &[]).await, Outcome::Blocked(_)));
+    *w.process.lock().unwrap() = "notepad.exe".into();
     run.set_blocked_apps(vec!["Notepad.EXE".into()]);
     assert!(matches!(go(&run, "do it", &model(&[&click(1)]), &[]).await, Outcome::Blocked(_)));
     assert!(log(&w).is_empty());

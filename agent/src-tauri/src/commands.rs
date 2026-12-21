@@ -477,6 +477,12 @@ pub fn list_window_apps() -> Vec<String> {
     aisana_core::collectors::focus::list_window_apps()
 }
 
+/// T72.8: the same programs, each with a readable name from the description of its exe file.
+#[tauri::command]
+pub fn list_window_apps_named() -> Vec<aisana_core::collectors::focus::WindowApp> {
+    aisana_core::collectors::focus::list_window_apps_named()
+}
+
 /// The built-in context page templates (DATA_MODEL.md 7).
 #[tauri::command]
 pub fn get_templates(app: AppHandle) -> Result<Vec<aisana_core::templates::PageTemplate>, String> {

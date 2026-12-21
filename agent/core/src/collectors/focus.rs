@@ -192,12 +192,140 @@ pub fn list_window_apps() -> Vec<String> {
     Vec::new()
 }
 
+/// A program with a window, for a list the owner reads (T72.8).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct WindowApp {
+    pub exe: String,
+    pub name: String,
+}
+
+/// The name the owner reads: the description inside the exe file ("Google Chrome"), else the file name without `.exe`
+/// with a capital letter ("Notepad"). An empty or spaces-only description counts as none.
+pub fn friendly_name(description: Option<&str>, exe: &str) -> String {
+    if let Some(d) = description.map(str::trim).filter(|d| !d.is_empty()) {
+        return d.chars().take(64).collect();
+    }
+    let stem = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
+    let stem = stem.strip_suffix(".exe").or_else(|| stem.strip_suffix(".EXE")).unwrap_or(stem);
+    let mut chars = stem.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// Same programs as `list_window_apps`, each with a readable name taken from the description of its exe file.
+#[cfg(windows)]
+pub fn list_window_apps_named() -> Vec<WindowApp> {
+    let mut apps: Vec<WindowApp> = window_pids()
+        .into_iter()
+        .filter_map(|pid| {
+            let path = exe_path_of(pid)?;
+            let exe = normalize_exe(&path)?;
+            (!is_ignored(&exe)).then(|| WindowApp { name: friendly_name(file_description(&path).as_deref(), &exe), exe })
+        })
+        .collect();
+    apps.sort_by(|a, b| a.exe.cmp(&b.exe));
+    apps.dedup_by(|a, b| a.exe == b.exe);
+    apps
+}
+
+#[cfg(not(windows))]
+pub fn list_window_apps_named() -> Vec<WindowApp> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn window_pids() -> Vec<u32> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible};
+
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` is the address of the Vec below, which lives until EnumWindows returns.
+        let pids = unsafe { &mut *(lparam.0 as *mut Vec<u32>) };
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+            pids.push(pid);
+        }
+        BOOL(1)
+    }
+
+    let mut pids: Vec<u32> = Vec::new();
+    // SAFETY: see `visit`.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut pids as *mut Vec<u32> as isize)) };
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
+#[cfg(windows)]
+fn exe_path_of(pid: u32) -> Option<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: the buffer outlives the call and `len` holds its size in characters.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buffer = [0u16; 1024];
+        let mut len = buffer.len() as u32;
+        let queried = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut len);
+        let _ = CloseHandle(process);
+        queried.ok()?;
+        Some(String::from_utf16_lossy(&buffer[..len as usize]))
+    }
+}
+
+/// `FileDescription` of the version resource of an exe file, if it has one.
+#[cfg(windows)]
+fn file_description(path: &str) -> Option<String> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+
+    let file: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: `file` is NUL-terminated and outlives the calls; `data` is sized by the API itself and the pointers
+    // returned by VerQueryValueW point inside `data`, which is alive while they are read.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(PCWSTR(file.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(PCWSTR(file.as_ptr()), None, size, data.as_mut_ptr().cast()).ok()?;
+        let mut translation: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        let (lang, page) = if VerQueryValueW(data.as_ptr().cast(), w!("\\VarFileInfo\\Translation"), &mut translation, &mut len).as_bool() && len >= 4 {
+            let pair = std::slice::from_raw_parts(translation as *const u16, 2);
+            (pair[0], pair[1])
+        } else {
+            (0x0409, 0x04B0)
+        };
+        let query: Vec<u16> = format!("\\StringFileInfo\\{lang:04x}{page:04x}\\FileDescription").encode_utf16().chain(Some(0)).collect();
+        let mut text: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut chars = 0u32;
+        if !VerQueryValueW(data.as_ptr().cast(), PCWSTR(query.as_ptr()), &mut text, &mut chars).as_bool() || chars == 0 {
+            return None;
+        }
+        let units = std::slice::from_raw_parts(text as *const u16, chars as usize);
+        Some(String::from_utf16_lossy(units).trim_end_matches('\0').to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn s(v: &str) -> Option<String> {
         Some(v.to_string())
+    }
+
+    #[test]
+    fn a_program_is_named_by_its_description_else_by_its_file() {
+        assert_eq!(friendly_name(Some(" Google Chrome "), "chrome.exe"), "Google Chrome");
+        assert_eq!(friendly_name(Some("  "), "notepad.exe"), "Notepad");
+        assert_eq!(friendly_name(None, "obs64.exe"), "Obs64");
     }
 
     #[test]

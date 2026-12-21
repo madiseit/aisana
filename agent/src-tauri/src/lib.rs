@@ -164,6 +164,7 @@ pub fn run() {
             commands::refresh_program_icons,
             commands::count_lowres_icons,
             commands::list_window_apps,
+            commands::list_window_apps_named,
             commands::get_templates,
             commands::add_template,
             commands::voice_status,
