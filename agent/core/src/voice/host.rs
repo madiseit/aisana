@@ -1963,7 +1963,38 @@ impl Host {
         let events: Arc<dyn super::screenrun::GuideSink> = Arc::new(TaskSteps { inner: events, tasks: self.inner.tasks.clone(), service: self.inner.service.clone(), language });
         let guides = super::guides::Guides::new(self.inner.agent.config_dir());
         let run = super::screenrun::ScreenRun::new(Arc::new(super::screenrun::WinScreen::new()), highlighter, guides, events, danger);
+        run.set_blocked_apps(self.inner.agent.assist_blocked_apps());
         let _ = self.inner.screen.set(Arc::new(run));
+    }
+
+    /// T72.6: both switches of the screen helper; before the helper starts, what the config says.
+    pub fn assist_get(&self) -> super::screentask::AssistInfo {
+        match self.inner.screen.get() {
+            Some(screen) => screen.assist(),
+            None => super::screentask::AssistInfo { show_only: false, blocked_apps: self.inner.agent.assist_blocked_apps() },
+        }
+    }
+
+    /// T72.6: what is given changes, the rest stays. The list is saved in `config.json`, "only show" lives in memory.
+    /// A list that does not fit is `invalid_args` and nothing changes.
+    pub fn assist_set(&self, show_only: Option<bool>, blocked_apps: Option<Vec<String>>) -> Result<(), String> {
+        let saved = blocked_apps.map(|apps| self.inner.agent.set_assist_blocked_apps(apps)).transpose()?;
+        if let Some(screen) = self.inner.screen.get() {
+            if let Some(apps) = saved {
+                screen.set_blocked_apps(apps);
+            }
+            if let Some(on) = show_only {
+                screen.set_show_only(on);
+            }
+        }
+        Ok(())
+    }
+
+    /// T72.6: the event `assist_changed`, also when the voice changes "only show". Needs the screen helper to exist.
+    pub fn on_assist_changed(&self, notify: Arc<dyn Fn(super::screentask::AssistInfo) + Send + Sync>) {
+        if let Some(screen) = self.inner.screen.get() {
+            screen.on_assist_changed(notify);
+        }
     }
 
     /// T27.8: every few seconds looks at the widgets and, when a rule says so, shows a short note on the island (no sound).

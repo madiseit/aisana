@@ -72,6 +72,7 @@ pub fn default_config() -> ConfigFile {
         ha: None,
         calendar: None,
         tray: None,
+        assist: None,
     }
 }
 

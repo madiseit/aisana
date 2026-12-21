@@ -31,11 +31,13 @@ const CURSOR_SLACK: i32 = 2;
 /// The keys the model may ask for. Nothing opens the Run dialog, closes a window or confirms by itself.
 const KEYS: &[&str] = &["enter", "tab", "escape", "backspace", "up", "down", "left", "right", "page_up", "page_down", "ctrl+a", "ctrl+f", "ctrl+l", "ctrl+t", "alt+left"];
 
-/// Programs a task never touches: password managers, terminals and the registry, and Aisana itself.
-const BLOCKED: &[&str] = &[
-    "keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe", "lastpass.exe", "dashlane.exe", "enpass.exe", "nordpass.exe",
-    "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "conhost.exe", "regedit.exe", "mmc.exe", "aisana-agent.exe", "aisana.exe",
+/// The list "Do not touch" until the owner changes it (DATA_MODEL 4): password managers, terminals and the registry.
+pub const DEFAULT_BLOCKED: &[&str] = &[
+    "KeePass.exe", "KeePassXC.exe", "1Password.exe", "Bitwarden.exe", "LastPass.exe", "Dashlane.exe", "Enpass.exe", "NordPass.exe",
+    "cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe", "conhost.exe", "regedit.exe", "mmc.exe",
 ];
+/// Aisana itself is never in the owner's hands to unlock.
+const ALWAYS_BLOCKED: &[&str] = &["aisana-agent.exe", "aisana.exe"];
 /// Words of a window title that mean a bank.
 const BANK_WORDS: &[&str] = &["bank", "банк", "kaspi", "halyk"];
 /// Words whose press the person must make by hand (button or Enter on the PC), a spoken yes is not enough.
@@ -147,9 +149,17 @@ pub enum Outcome {
     Shown(String),
 }
 
-fn blocked(process: &str, title: &str) -> Option<String> {
+/// `assist_get` / the event `assist_changed` (PROTOCOL 9).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistInfo {
+    pub show_only: bool,
+    pub blocked_apps: Vec<String>,
+}
+
+fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
     let p = process.to_lowercase();
-    if BLOCKED.contains(&p.as_str()) {
+    if ALWAYS_BLOCKED.contains(&p.as_str()) || list.iter().any(|a| a.eq_ignore_ascii_case(&p)) {
         return Some(p);
     }
     let t = title.to_lowercase();
@@ -300,12 +310,44 @@ impl ScreenRun {
         title.chars().take(60).collect()
     }
 
+    /// "Only show": memory only, back to off at exit. A change is told to the window (`assist_changed`).
     pub fn set_show_only(&self, on: bool) {
-        self.show_only.store(on, Ordering::SeqCst);
+        if self.show_only.swap(on, Ordering::SeqCst) != on {
+            self.tell_assist();
+        }
+    }
+
+    /// What the settings show: both switches of the helper.
+    pub fn assist(&self) -> AssistInfo {
+        AssistInfo { show_only: self.show_only(), blocked_apps: self.blocked_apps() }
+    }
+
+    /// The window of the PC hears of every change of `assist` (the voice too changes "only show").
+    pub fn on_assist_changed(&self, notify: std::sync::Arc<dyn Fn(AssistInfo) + Send + Sync>) {
+        *self.assist_notify.lock().unwrap() = Some(notify);
+    }
+
+    fn tell_assist(&self) {
+        let notify = self.assist_notify.lock().unwrap().clone();
+        if let Some(notify) = notify {
+            notify(self.assist());
+        }
     }
 
     pub fn show_only(&self) -> bool {
         self.show_only.load(Ordering::SeqCst)
+    }
+
+    /// "Do not touch" (T72.6): the owner's list; the default one until the host gives another.
+    pub fn blocked_apps(&self) -> Vec<String> {
+        self.blocked_apps.lock().unwrap().clone()
+    }
+
+    pub fn set_blocked_apps(&self, apps: Vec<String>) {
+        let changed = std::mem::replace(&mut *self.blocked_apps.lock().unwrap(), apps.clone()) != apps;
+        if changed {
+            self.tell_assist();
+        }
     }
 
     pub(super) fn keep(&self, pending: Pending) {
@@ -466,7 +508,7 @@ impl ScreenRun {
             }
             let (process, title) = (self.screen.process(), self.screen.title());
             // A blocked program may be in front when the task is said; then only opening another one is possible.
-            let refused = blocked(&process, &title);
+            let refused = blocked(&process, &title, &self.blocked_apps());
             if refused.is_some() && (!data.done.is_empty() || apps.is_empty()) {
                 return Outcome::Blocked(refused.unwrap_or_default());
             }

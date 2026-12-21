@@ -192,6 +192,8 @@ pub fn run() {
             commands::voice_text,
             commands::tasks_recent,
             commands::task_stop,
+            commands::assist_get,
+            commands::assist_set,
             commands::voice_commands,
             commands::voice_unheard,
             commands::voice_teach,
@@ -342,6 +344,11 @@ pub fn run() {
                     let highlighter = highlight::setup(app.handle());
                     if let Some(host) = app.try_state::<aisana_core::voice::host::Host>() {
                         host.attach_screen(highlighter, std::sync::Arc::new(highlight::GuideEmitter(app.handle().clone())), Vec::new());
+                        // T72.6: "only show" or the list "Do not touch" changed (by the window or by voice).
+                        let window = app.handle().clone();
+                        host.on_assist_changed(std::sync::Arc::new(move |info| {
+                            let _ = tauri::Emitter::emit(&window, "assist_changed", info);
+                        }));
                         host.start_notices();
                         // T29.6: a button that asks for something is finished in the settings window.
                         let handle = app.handle().clone();

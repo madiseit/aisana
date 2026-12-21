@@ -108,6 +108,12 @@ export interface YoutubeStatus {
 export type VoiceMode = "ai" | "commands";
 
 /** M21: the voice package as the settings window sees it (DATA_MODEL.md 12.7). Window event `voice-status` carries it on every change. */
+/** T72.6: the two switches of the screen helper (PROTOCOL §9). */
+export interface AssistInfo {
+  showOnly: boolean;
+  blockedApps: string[];
+}
+
 /** T71.3s: one card of the Talk screen (PROTOCOL.md 9). */
 export interface TaskCard {
   id: string;
@@ -367,6 +373,8 @@ export interface IpcCommands {
   voice_text(args: { text: string }): { id: string };          // T71.3s: a request typed in the Talk screen; errors `invalid_args`, `busy`
   tasks_recent(): TaskCard[];                                  // the cards of the Talk screen, newest first, <= 30; then the event `task_changed` (one TaskCard)
   task_stop(args: { id: string }): void;                       // "Stop" of a card
+  assist_get(): AssistInfo;                                    // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
+  assist_set(args: { showOnly?: boolean; blockedApps?: string[] }): void; // blockedApps: <= 50 names of exe, each <= 64, no path; else `invalid_args`
   voice_enable(): VoiceStatus;                                 // Turn on voice control / Retry
   voice_cancel(): VoiceStatus;
   voice_listen(): void;                                        // island "Retry" after "Heard nothing": as if the hotkey were pressed

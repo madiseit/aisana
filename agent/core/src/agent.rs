@@ -1558,6 +1558,37 @@ impl Agent {
         }
     }
 
+    /// `assist.blockedApps` (T72.6): the programs the screen helper never works in; the default list while the owner has not changed it.
+    pub fn assist_blocked_apps(&self) -> Vec<String> {
+        match self.config().assist.and_then(|a| a.blocked_apps) {
+            Some(list) => list,
+            None => crate::voice::screentask::DEFAULT_BLOCKED.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    /// Saves the list: at most 50 names, each 1..=64 characters, without a path; the same name twice (any case) is kept once.
+    pub fn set_assist_blocked_apps(&self, apps: Vec<String>) -> Result<Vec<String>, String> {
+        if apps.len() > 50 {
+            return Err("invalid_args: at most 50 programs".into());
+        }
+        let mut clean: Vec<String> = Vec::new();
+        for app in apps {
+            let app = app.trim().to_string();
+            if app.is_empty() || app.chars().count() > 64 || app.contains(['\\', '/', ':']) {
+                return Err("invalid_args: a program is a name of an exe file, up to 64 characters, without a path".into());
+            }
+            if !clean.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+                clean.push(app);
+            }
+        }
+        let mut config = self.config();
+        config.assist.get_or_insert_with(Default::default).blocked_apps = Some(clean.clone());
+        match self.write_config(config) {
+            SaveResult::Saved => Ok(clean),
+            SaveResult::Rejected(issues) => Err(issues.first().map(|i| i.message.clone()).unwrap_or_default()),
+        }
+    }
+
     /// `tray_press`: runs a key of the mini panel - one of its favourites or "Join" of an event, nothing else.
     pub async fn tray_press(&self, action_id: &str) -> Result<(), String> {
         let allowed = action_id.starts_with(crate::calendar::JOIN_PREFIX) || crate::tray_panel::favorite_ids(self).iter().any(|id| id == action_id);
