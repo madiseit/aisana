@@ -1558,12 +1558,11 @@ impl Agent {
         }
     }
 
-    /// `assist.blockedApps` (T72.6): the programs the screen helper never works in; the default list while the owner has not changed it.
+    /// `assist.blockedApps` (T72.6/T72.8): only the programs the owner added. An old config that still holds the
+    /// always protected names (they were the default list before) is read without them.
     pub fn assist_blocked_apps(&self) -> Vec<String> {
-        match self.config().assist.and_then(|a| a.blocked_apps) {
-            Some(list) => list,
-            None => crate::voice::screentask::DEFAULT_BLOCKED.iter().map(|s| s.to_string()).collect(),
-        }
+        let list = self.config().assist.and_then(|a| a.blocked_apps).unwrap_or_default();
+        list.into_iter().filter(|a| !crate::voice::screentask::is_protected(a)).collect()
     }
 
     /// Saves the list: at most 50 names, each 1..=64 characters, without a path; the same name twice (any case) is kept once.
@@ -1577,7 +1576,8 @@ impl Agent {
             if app.is_empty() || app.chars().count() > 64 || app.contains(['\\', '/', ':']) {
                 return Err("invalid_args: a program is a name of an exe file, up to 64 characters, without a path".into());
             }
-            if !clean.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+            // The always protected ones are not the owner's to keep in the list.
+            if !crate::voice::screentask::is_protected(&app) && !clean.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
                 clean.push(app);
             }
         }

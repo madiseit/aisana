@@ -834,7 +834,7 @@ pub struct ConfigFile {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistConfig {
-    /// Names of programs (exe, no path) the helper never works in; absent = `DEFAULT_BLOCKED_APPS`.
+    /// Names of programs (exe, no path) the owner added; absent = empty. The always protected ones live in code (T72.8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_apps: Option<Vec<String>>,
 }

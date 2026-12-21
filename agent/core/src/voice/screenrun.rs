@@ -160,7 +160,7 @@ impl ScreenRun {
             task_running: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             show_only: AtomicBool::new(false),
-            blocked_apps: Mutex::new(screentask::DEFAULT_BLOCKED.iter().map(|s| s.to_string()).collect()),
+            blocked_apps: Mutex::new(Vec::new()),
             assist_notify: Mutex::new(None),
             pending: Mutex::new(None),
             numbers: Mutex::new(None),
