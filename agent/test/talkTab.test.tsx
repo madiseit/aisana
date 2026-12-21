@@ -84,9 +84,14 @@ describe("T71.3b TalkTab TaskCard feed", () => {
     expect(html).toContain(">Оплатить 12 400 ₸</button>");
     expect(html).not.toContain(">Да</button>");
     expect(html).toContain(">Отмена</button>");
-    // Confirmation is rendered ONCE (inside steps panel), not duplicated in the feed card.
+    // Confirmation is rendered ONCE (inside steps panel), not duplicated in the feed card, and no second "ждёт ответа →" line.
     expect(html.split("talk-confirm-block")).toHaveLength(2);
-    expect(html).toContain("ждёт ответа →");
+    expect(html).not.toContain("ждёт ответа →");
+    expect(html).not.toContain("Нажать кнопку «Оплатить 12 400 ₸» в браузере?");
+    // Single orb on Talk (the 32 px voice button in composer), no "Сказать" button, text "Остановить" button.
+    expect(html.split("ring-face-canvas")).toHaveLength(2);
+    expect(html).not.toContain(">Сказать</button>");
+    expect(html).toContain(">Остановить</button>");
     expect(html).toContain("talk-steps-progress-fill");
     expect(html).toContain("talk-history-row");
     expect(html).not.toContain("talk-pill");

@@ -99,8 +99,17 @@ function errorMessageForText(err: unknown): string {
  * Extracts a verb + object label from a confirmation prompt (DESIGN §14.5:
  * primary button names the action, never "Yes").
  */
-function confirmActionLabel(resolvedText?: string): string {
+function confirmActionLabel(card: TaskCard, resolvedText?: string): string {
+  if (card.confirm?.key === "voice.confirm.screen_enter") {
+    return t("talk.btn_send");
+  }
   const text = resolvedText ?? "";
+  if (card.confirm?.key === "voice.confirm.screen_press" && card.confirm.args?.what) {
+    return card.confirm.args.what;
+  }
+  const buttonMatch = text.match(/(?:кнопку|button|нажать|press|click)\s+[«“"]([^»”"]{2,40})[»”"]/i);
+  if (buttonMatch?.[1]) return buttonMatch[1].trim();
+  if (/:\s*[«“"]/.test(text)) return t("talk.btn_send");
   const quoted = text.match(/«([^»]{2,40})»|“([^”]{2,40})”|"([^"]{2,40})"/);
   const picked = (quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? "").trim();
   if (picked) return picked;
@@ -120,10 +129,11 @@ function stepsProgressPercent(steps: TaskCard["steps"]): number {
 }
 
 /**
- * T71.3 / T71.3b / T71.4 (D-61, DESIGN §14): Quiet "Talk" screen.
- * Monochrome + single accent, hairline cards, 3 type sizes (22/15/13),
- * status dot + word (no pills, no orange/green), single-line completed history,
- * verb+object confirmation only inside the steps panel when open.
+ * T71.3 / T71.3b / T71.4 v2 (D-61, DESIGN §14.1–§14.14): Quiet "Talk" screen.
+ * One Aisana orb on screen (the 32 px voice button inside the 52 px capsule composer),
+ * morphing to Send arrow on typing; monochrome + single accent; hairline cards;
+ * 3 type sizes (22/15/13); status dot + word; single-line completed history;
+ * verb+object confirm only inside the steps panel when open (no duplicate text).
  */
 export default function TalkTab({
   onNavigate,
@@ -271,9 +281,7 @@ export default function TalkTab({
     e.preventDefault();
     if (typing) {
       void submitText();
-      return;
     }
-    void triggerSpeak();
   };
 
   const confirmTask = (id: string, yes: boolean) => {
@@ -290,14 +298,14 @@ export default function TalkTab({
     setActiveStepsCardId(card.id);
   };
 
-  const renderConfirmBlock = (card: TaskCard) => {
+  const renderConfirmBlock = (card: TaskCard, inPanel = false) => {
     const confirmText = card.confirm ? tVoice(card.confirm.key, card.confirm.args, card.confirm.text) : undefined;
-    const actionLabel = confirmActionLabel(confirmText);
+    const actionLabel = confirmActionLabel(card, confirmText);
     const destructive = isDestructiveConfirm(actionLabel, confirmText);
     const physicalOnly = Boolean(card.confirm?.physicalOnly);
     return (
       <div className="talk-confirm-block">
-        {confirmText && <div className="talk-meta-text">{confirmText}</div>}
+        {!inPanel && confirmText && <div className="talk-meta-text">{confirmText}</div>}
         {physicalOnly && <div className="talk-meta-text">{t("talk.confirm_physical_only")}</div>}
         <div className="talk-confirm-actions">
           <button
@@ -336,16 +344,6 @@ export default function TalkTab({
       <div className="talk-main">
         {quiet ? (
           <section className="talk-hero-quiet">
-            <div className="talk-orb-large">
-              <RingFace
-                state={ringState}
-                variant="mini"
-                theme={resolvedTheme}
-                size={164}
-                progress={face?.progress}
-                level={face?.level}
-              />
-            </div>
             {dateLabel && <div className="talk-meta-text">{dateLabel}</div>}
             <h1 className="talk-title">{t(greetingKey)}</h1>
             {needsFirstPhone && (
@@ -378,17 +376,7 @@ export default function TalkTab({
           </section>
         ) : (
           <header className="talk-header">
-            <div className="talk-header-left">
-              <RingFace
-                state={ringState}
-                variant="mini"
-                theme={resolvedTheme}
-                size={36}
-                progress={face?.progress}
-                level={face?.level}
-              />
-              <h1 className="talk-title">{t("nav.talk")}</h1>
-            </div>
+            <h1 className="talk-title">{t("nav.talk")}</h1>
             <div className="talk-header-actions">
               {needsFirstPhone && (
                 <button type="button" className="talk-btn-primary" onClick={() => onNavigate?.("phone")}>
@@ -423,35 +411,21 @@ export default function TalkTab({
                     {!panelOpenForThis && (card.state === "working" || card.state === "paused") && (
                       <button
                         type="button"
-                        className="talk-icon-btn"
-                        aria-label={t("island.stop")}
-                        title={t("island.stop")}
+                        className="talk-btn-stop"
                         onClick={(e) => {
                           e.stopPropagation();
                           stopTask(card.id);
                         }}
                       >
-                        <PhIcon name="stop" size={16} />
+                        {t("talk.btn_stop")}
                       </button>
                     )}
                   </div>
                   <div className="talk-card-req">{card.heard}</div>
                   {replyText && card.state !== "confirm" && <div className="talk-meta-text">{replyText}</div>}
-                  {card.state === "confirm" &&
-                    (panelOpenForThis ? (
-                      <button
-                        type="button"
-                        className="talk-inline-link"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openSteps(card);
-                        }}
-                      >
-                        {t("talk.waiting_reply")} →
-                      </button>
-                    ) : (
-                      <div onClick={(e) => e.stopPropagation()}>{renderConfirmBlock(card)}</div>
-                    ))}
+                  {card.state === "confirm" && !panelOpenForThis && (
+                    <div onClick={(e) => e.stopPropagation()}>{renderConfirmBlock(card, false)}</div>
+                  )}
                 </article>
               );
             })}
@@ -497,14 +471,6 @@ export default function TalkTab({
         )}
 
         <form className="talk-composer" onSubmit={onComposerSubmit}>
-          <RingFace
-            state={typing ? "muted" : ringState}
-            variant="mini"
-            theme={resolvedTheme}
-            size={30}
-            progress={face?.progress}
-            level={typing ? 0 : face?.level}
-          />
           <input
             type="text"
             className="talk-composer-input"
@@ -517,19 +483,35 @@ export default function TalkTab({
             placeholder={t("talk.input_placeholder")}
             aria-label={t("talk.input_placeholder")}
           />
-          {typing && (
-            <button type="submit" className="talk-btn-text" disabled={sending}>
-              {t("talk.btn_send")}
+          <div className="talk-composer-slot">
+            <button
+              type="button"
+              className={`talk-composer-orb${typing ? " is-hidden" : ""}`}
+              aria-label={t("talk.btn_say")}
+              title={t("talk.btn_say")}
+              tabIndex={typing ? -1 : 0}
+              onClick={() => void triggerSpeak()}
+            >
+              <RingFace
+                state={ringState}
+                variant="mini"
+                theme={resolvedTheme}
+                size={32}
+                progress={face?.progress}
+                level={face?.level}
+              />
             </button>
-          )}
-          <button
-            type="button"
-            className="talk-composer-say"
-            onClick={() => void triggerSpeak()}
-            title={typing ? t("talk.mic_paused_typing") : t("talk.btn_say")}
-          >
-            {t("talk.btn_say")}
-          </button>
+            <button
+              type="submit"
+              className={`talk-composer-send${typing ? " is-visible" : ""}`}
+              aria-label={t("talk.btn_send")}
+              title={t("talk.btn_send")}
+              disabled={sending}
+              tabIndex={typing ? 0 : -1}
+            >
+              <PhIcon name="arrow-up" size={16} />
+            </button>
+          </div>
         </form>
         {notice && (
           <p className="talk-composer-notice" role="status">
@@ -552,12 +534,10 @@ export default function TalkTab({
               {isActiveCard(activeStepsCard) && (
                 <button
                   type="button"
-                  className="talk-icon-btn"
-                  aria-label={t("island.stop")}
-                  title={t("island.stop")}
+                  className="talk-btn-stop"
                   onClick={() => stopTask(activeStepsCard.id)}
                 >
-                  <PhIcon name="stop" size={16} />
+                  {t("talk.btn_stop")}
                 </button>
               )}
               <button
@@ -587,7 +567,7 @@ export default function TalkTab({
               </li>
             ))}
           </ul>
-          {activeStepsCard.state === "confirm" && renderConfirmBlock(activeStepsCard)}
+          {activeStepsCard.state === "confirm" && renderConfirmBlock(activeStepsCard, true)}
         </aside>
       )}
 
