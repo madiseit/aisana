@@ -422,7 +422,7 @@
 
 .tray-vol-pct {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   min-width: 24px;
   text-align: right;
@@ -472,12 +472,18 @@
 }
 
 .tray-sec-title {
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 1.4px;
-  color: var(--tray-faint);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--tray-muted);
   margin: 0 4px;
+}
+
+.tray-favs-empty {
+  font-size: 12.5px;
+  color: var(--tray-muted);
+  padding: 10px 4px;
 }
 
 .tray-favs-grid {

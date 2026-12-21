@@ -119,7 +119,7 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
 
       <Group id="about-version">
         <div style={{ padding: "16px 0", display: "flex", gap: 18, alignItems: "center" }}>
-          <RingFace state="idle" variant="mini" size={96} />
+          <RingFace state="idle" variant="mini" size={96} staticFrame />
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <div style={{ fontSize: 28, fontWeight: 600, lineHeight: 1.15 }}>
               {t("sidebar.group.assistant")}

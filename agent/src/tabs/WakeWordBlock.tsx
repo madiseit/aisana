@@ -17,7 +17,11 @@ export interface WakeWordBlockProps {
 
 /** What the line under the switch says besides the privacy notice; null when there is nothing to add. */
 export function wakeStateText(status: WakeStatus): string | null {
-  if (!status.enabled) return status.installed ? null : t("m32.wake_download_note", { mb: Math.round(status.size / 1_000_000) });
+  if (!status.enabled) {
+    if (status.installed) return null;
+    const mb = Math.round(status.size / 1_000_000);
+    return mb > 0 ? t("m32.wake_download_note", { mb }) : null;
+  }
   switch (status.state) {
     case "downloading":
       return t("m32.wake_downloading", { pct: status.percent ?? 0 });
@@ -78,7 +82,6 @@ export default function WakeWordBlock({ initialStatus, initialTestFrom, hideHead
   const sensitivity = status?.sensitivity ?? "medium";
   const hit = status !== null && testFrom !== null && status.heard > testFrom;
   const listening = !hit && (status?.testing ?? false);
-  const badgeClass = hit ? "is-ok" : listening ? "is-running" : "is-pending";
   const badgeText = hit ? t("m32.wake_test_hit") : listening ? t("m32.wake_test_listening") : t("m32.wake_test_idle");
   const extra = status ? wakeStateText(status) : null;
 
@@ -121,13 +124,13 @@ export default function WakeWordBlock({ initialStatus, initialTestFrom, hideHead
           id="section-voice-wake-test"
           title={t("m32.wake_test_prompt")}
           description={
-            <span className={`voice-check-status ${badgeClass}`} style={{ marginTop: 4, display: "inline-block" }}>
+            <span className="muted" style={{ marginTop: 4, display: "inline-block" }}>
               {badgeText}
             </span>
           }
           icon="microphone"
         >
-          <Button variant={listening ? undefined : "primary"} disabled={status?.state !== "listening"} onClick={runTest}>
+          <Button disabled={status?.state !== "listening"} onClick={runTest}>
             {t("m32.wake_test_btn")}
           </Button>
         </Row>

@@ -80,10 +80,7 @@ export default function ThemeCards({ value, display, onPick }: { value: ThemeId;
               </span>
             )}
             <Preview theme={id} display={display} />
-            <div className="row" style={{ gap: 6, alignItems: "center" }}>
-              <strong>{themeName(id)}</strong>
-              <span className="theme-device-tag">{t("theme.device_phone")}</span>
-            </div>
+            <strong>{themeName(id)}</strong>
             <small className="muted">{themeHint(id)}</small>
           </button>
         );

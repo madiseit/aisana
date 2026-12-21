@@ -286,19 +286,23 @@ export default function TrayMiniPanel({
       {/* 6 Favorite Actions (3 x N, height 68) */}
       <div className="tray-favs-section">
         <div className="tray-sec-title">{t("m32.tray_favorites")}</div>
-        <div className="tray-favs-grid">
-          {shownFavs.map((act) => (
-            <button
-              key={act.id}
-              type="button"
-              className={`tray-fav-btn${act.active ? " active" : ""}`}
-              onClick={() => onFavorite?.(act.id)}
-            >
-              <Icon icon={act.icon} size={19} />
-              <span className="tray-fav-label">{act.label}</span>
-            </button>
-          ))}
-        </div>
+        {shownFavs.length === 0 ? (
+          <div className="tray-favs-empty">{t("tray.favs_empty_hint")}</div>
+        ) : (
+          <div className="tray-favs-grid">
+            {shownFavs.map((act) => (
+              <button
+                key={act.id}
+                type="button"
+                className={`tray-fav-btn${act.active ? " active" : ""}`}
+                onClick={() => onFavorite?.(act.id)}
+              >
+                <Icon icon={act.icon} size={19} />
+                <span className="tray-fav-label">{act.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Calendar row */}
