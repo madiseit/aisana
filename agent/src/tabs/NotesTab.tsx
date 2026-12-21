@@ -4,6 +4,7 @@ import { t, type NoteEntry } from "@aisana/shared";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import { formatShortDate } from "../ui/formatDate";
 import PhIcon from "../ui/PhIcon";
 import SearchField from "../ui/SearchField";
 import { Group, PageHeader, Row, SettingsEmpty } from "../ui/SettingsGroup";
@@ -182,7 +183,7 @@ export default function NotesTab({ initialNotes, embedded = false }: NotesTabPro
                   }}
                 >
                   <strong className="notes-list-title">{n.title}</strong>
-                  <span className="notes-list-date">{n.date}</span>
+                  <span className="notes-list-date">{formatShortDate(n.date)}</span>
                 </button>
               );
             })}
@@ -195,7 +196,7 @@ export default function NotesTab({ initialNotes, embedded = false }: NotesTabPro
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 17 }}>{selected.title}</div>
                     <div className="notes-header-meta">
-                      <span>{selected.date}</span>
+                      <span>{formatShortDate(selected.date)}</span>
                       {durationMin !== null && (
                         <>
                           <span aria-hidden="true">·</span>

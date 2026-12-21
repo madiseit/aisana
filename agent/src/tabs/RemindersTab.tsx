@@ -296,7 +296,7 @@ export function ListsView({ onError }: { onError: (e: unknown) => void }) {
           </div>
         ) : (
           <button type="button" className="rem-new-list-link" onClick={() => setAddingList(true)}>
-            {`+ ${t("rem.add_list")}`}
+            {`+ ${t("rem.add_list").replace(/[….]+$/, "")}`}
           </button>
         )}
       </div>

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@aisana/shared";
 import Segmented from "../ui/Segmented";
+import { useScrolled } from "../ui/useScrolled";
 import ActionsTab from "./ActionsTab";
 import AppearanceTab from "./AppearanceTab";
 import LayoutTab from "./LayoutTab";
@@ -16,6 +17,8 @@ export interface DeckHubTabProps {
 /** T71.3 / T71.3a / T71.4c (D-61, §14): "Deck" hub — uniform 760px grid, no header icon, borderless tabs. */
 export default function DeckHubTab({ initialSub = "buttons" }: DeckHubTabProps) {
   const [sub, setSub] = useState<DeckSubTab>(initialSub);
+  const headRef = useRef<HTMLDivElement>(null);
+  const scrolled = useScrolled(headRef);
 
   useEffect(() => {
     setSub(initialSub);
@@ -23,7 +26,7 @@ export default function DeckHubTab({ initialSub = "buttons" }: DeckHubTabProps) 
 
   return (
     <div className="hub-container">
-      <div className="hub-head">
+      <div ref={headRef} className={scrolled ? "hub-head is-scrolled" : "hub-head"}>
         <div className="hub-head-inner">
           <h1 className="hub-title">{t("nav.deck")}</h1>
           <div className="hub-bar">

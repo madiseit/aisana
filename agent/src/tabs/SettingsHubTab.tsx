@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@aisana/shared";
 import type { useUpdates } from "../updates";
 import Segmented from "../ui/Segmented";
+import { useScrolled } from "../ui/useScrolled";
 import IntegrationsTab from "./IntegrationsTab";
 import { About } from "./MoreTab";
 import SettingsTab from "./SettingsTab";
@@ -18,6 +19,8 @@ export interface SettingsHubTabProps {
 /** T71.3 / T71.3a / T71.4c (D-61, §14): "Settings" hub — sticky borderless tabs, no title icon. */
 export default function SettingsHubTab({ initialSub = "general", updates, onNavigate }: SettingsHubTabProps) {
   const [sub, setSub] = useState<SettingsSubTab>(initialSub);
+  const headRef = useRef<HTMLDivElement>(null);
+  const scrolled = useScrolled(headRef);
 
   useEffect(() => {
     setSub(initialSub);
@@ -25,7 +28,7 @@ export default function SettingsHubTab({ initialSub = "general", updates, onNavi
 
   return (
     <div className="hub-container">
-      <div className="hub-head">
+      <div ref={headRef} className={scrolled ? "hub-head is-scrolled" : "hub-head"}>
         <div className="hub-head-inner">
           <h1 className="hub-title">{t("nav.settings")}</h1>
           <div className="hub-bar">

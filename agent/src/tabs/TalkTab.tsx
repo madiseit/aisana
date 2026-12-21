@@ -12,6 +12,7 @@ import {
 } from "@aisana/shared";
 import { RingFace, type RingState } from "@aisana/ui";
 import { call, onAssistChanged, onFace, onTaskChanged } from "../ipc";
+import { formatDateTime } from "../ui/formatDate";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";
 import Switch from "../ui/Switch";
@@ -361,7 +362,7 @@ export default function TalkTab({
     const time =
       card.state === "working"
         ? t("talk.status_now")
-        : new Date(card.startedAt).toLocaleTimeString(activeLang, { hour: "2-digit", minute: "2-digit" });
+        : formatDateTime(card.startedAt);
     const waiting = isWaitingOnUser(card.state);
     return (
       <div className="talk-card-meta">
@@ -484,10 +485,7 @@ export default function TalkTab({
             {historyCards.length > 0 && (
               <div className="talk-history" role="list">
                 {historyCards.map((card) => {
-                  const time = new Date(card.startedAt).toLocaleTimeString(activeLang, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  });
+                  const time = formatDateTime(card.startedAt);
                   const replyText = tVoice(card.replyKey, card.replyArgs, card.reply);
                   const expanded = expandedHistoryId === card.id;
                   const canExpand = Boolean(replyText) || card.steps.length > 0;

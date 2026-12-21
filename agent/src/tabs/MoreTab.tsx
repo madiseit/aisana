@@ -14,6 +14,7 @@ import RemindersTab from "./RemindersTab";
 import { isMoreSection, type MoreSection } from "./moreSections";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import { formatDateTime } from "../ui/formatDate";
 import { Group, PageHeader, Row, SectionHeader } from "../ui/SettingsGroup";
 import Switch from "../ui/Switch";
 import { RingFace } from "@aisana/ui";
@@ -111,7 +112,7 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
     }
   }
 
-  const checked = status?.checkedAt != null ? t("about.last_check", { time: new Date(status.checkedAt).toLocaleString(locale()) }) : t("about.never_checked");
+  const checked = status?.checkedAt != null ? t("about.last_check", { time: formatDateTime(status.checkedAt) }) : t("about.never_checked");
   return (
     <div className="page-container">
       <PageHeader icon="info" title={t("more.about")} />
@@ -120,7 +121,7 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
         <div style={{ padding: "16px 0", display: "flex", gap: 18, alignItems: "center" }}>
           <RingFace state="idle" variant="mini" size={96} staticFrame />
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <div style={{ fontSize: 28, fontWeight: 600, lineHeight: 1.15 }}>
+            <div style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.2 }}>
               {t("sidebar.group.assistant")}
             </div>
             {version && (
@@ -128,7 +129,7 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
                 {`v${version}`}
               </div>
             )}
-            <p style={{ margin: "4px 0 0", fontSize: 13 }}>{t("about.text")}</p>
+            <p style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 400 }}>{t("about.text")}</p>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>{t("about.licence")}</p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
               <Button onClick={() => void call("open_release", { url: "https://aisana.madiseit.com" })}>
@@ -140,7 +141,11 @@ export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: 
             </div>
           </div>
         </div>
-        <Row title={t("about.data")} description={t("about.run_setup_hint")}>
+      </Group>
+
+      <SectionHeader id="section-about-data" title={t("about.data")} />
+      <Group>
+        <Row title={t("about.run_setup_hint")}>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <Button onClick={() => window.dispatchEvent(new CustomEvent("aisana:run-setup", { detail: { step: 0 } }))}>
               {t("about.run_setup")}

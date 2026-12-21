@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { locale, t, type ReminderRepeat } from "@aisana/shared";
+import { formatDateTime } from "./formatDate";
 import PhIcon from "./PhIcon";
 import Button from "./Button";
 import Segmented from "./Segmented";
@@ -30,39 +31,7 @@ export function isOverdue(iso: string): boolean {
 }
 
 export function formatReminderLabel(iso: string): string {
-  const d = parseLocalIso(iso);
-  const now = new Date();
-  const timeStr = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-
-  const isToday =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
-
-  if (isToday) {
-    return t("rem.today_at", { time: timeStr });
-  }
-
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  const isTomorrow =
-    d.getFullYear() === tomorrow.getFullYear() &&
-    d.getMonth() === tomorrow.getMonth() &&
-    d.getDate() === tomorrow.getDate();
-
-  if (isTomorrow) {
-    return t("rem.tomorrow_at", { time: timeStr });
-  }
-
-  try {
-    return new Intl.DateTimeFormat(locale(), {
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(d);
-  } catch {
-    return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)} ${timeStr}`;
-  }
+  return formatDateTime(iso);
 }
 
 export interface TimePickerPopoverProps {

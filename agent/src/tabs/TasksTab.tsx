@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { t, type NoteEntry, type ReminderRow } from "@aisana/shared";
 import { formatRepeatLabel } from "@aisana/ui";
 import { call } from "../ipc";
 import Banner from "../ui/Banner";
+import { formatShortDate } from "../ui/formatDate";
 import Segmented from "../ui/Segmented";
 import { Group, Row, SettingsEmpty } from "../ui/SettingsGroup";
 import { formatReminderLabel, isOverdue } from "../ui/TimePickerPopover";
+import { useScrolled } from "../ui/useScrolled";
 import { loadNotes } from "./m30Ipc";
 import NotesTab from "./NotesTab";
 import { ListsView, RemindersView } from "./RemindersTab";
@@ -119,7 +121,7 @@ function AllTasksView({
                 title={
                   <button type="button" className="tasks-all-row-btn" onClick={onOpenNotes}>
                     <span className="tasks-all-row-title">{n.title}</span>
-                    <span className="tasks-all-row-meta">{n.date}</span>
+                    <span className="tasks-all-row-meta">{formatShortDate(n.date)}</span>
                   </button>
                 }
               />
@@ -135,6 +137,8 @@ function AllTasksView({
 export default function TasksTab({ initialFilter = "all" }: TasksTabProps) {
   const [filter, setFilter] = useState<TasksFilter>(initialFilter);
   const [error, setError] = useState<string | null>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const scrolled = useScrolled(headRef);
   const onError = useCallback((e: unknown) => setError(String(e)), []);
 
   useEffect(() => {
@@ -143,7 +147,7 @@ export default function TasksTab({ initialFilter = "all" }: TasksTabProps) {
 
   return (
     <div className="hub-container">
-      <div className="hub-head">
+      <div ref={headRef} className={scrolled ? "hub-head is-scrolled" : "hub-head"}>
         <div className="hub-head-inner">
           <h1 className="hub-title">{t("nav.tasks")}</h1>
           <div className="hub-bar">
