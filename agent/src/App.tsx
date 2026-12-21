@@ -12,93 +12,122 @@ import UpdateBanner from "./tabs/UpdateBanner";
 import { useUpdates } from "./updates";
 import { showVoiceCommands } from "./tabs/showVoiceCommands";
 import FirstRun, { wizardDone } from "./tabs/FirstRun";
-import { isMoreSection, type MoreSection } from "./tabs/moreSections";
+import { isMoreSection } from "./tabs/moreSections";
 import Sidebar from "./ui/Sidebar";
 import type { SearchTargetPage } from "./ui/searchRegistry";
 
-// T31.5: the pages are loaded when shown, so the frame of the window (the menu) is on screen first.
-const AppearanceTab = lazy(() => import("./tabs/AppearanceTab"));
-const HomeTab = lazy(() => import("./tabs/HomeTab"));
-const LayoutTab = lazy(() => import("./tabs/LayoutTab"));
-const MoreTab = lazy(() => import("./tabs/MoreTab"));
-const PhoneTab = lazy(() => import("./tabs/PhoneTab"));
+// T31.5 / T71.3 (D-61): 4 top-level sections — Talk, Deck, Tasks, Settings.
+const TalkTab = lazy(() => import("./tabs/TalkTab"));
+const DeckHubTab = lazy(() => import("./tabs/DeckHubTab"));
+const TasksTab = lazy(() => import("./tabs/TasksTab"));
+const SettingsHubTab = lazy(() => import("./tabs/SettingsHubTab"));
 
-type TabId = "home" | "deck" | "look" | "phone" | "more";
-
-const TAB_IDS: TabId[] = ["home", "deck", "look", "phone", "more"];
-
-const isTab = (s: string): s is TabId => (TAB_IDS as string[]).includes(s);
+export type TabId = "talk" | "deck" | "tasks" | "settings";
+export type RouteTarget =
+  | { tab: "talk"; modal?: "commands" | "screen_help" }
+  | { tab: "deck"; sub?: "buttons" | "actions" | "look" | "phone" }
+  | { tab: "tasks"; filter?: "all" | "notes" | "reminders" }
+  | { tab: "settings"; sub?: "voice" | "links" | "general" | "about" };
 
 /**
- * Where a name goes: the tabs and sections of the sidebar menu, and the old names of the tray,
- * the editor and the first-run guide (`status`, `pairing` -> Phone; `appearance` -> Look; `layout`/`keys` -> Deck; `actions`, `integrations`, `settings`, `voice`, `reminders`, `about` -> More).
+ * Maps both the 4 new sections and all legacy tab/section names (tray, notifications, help, editor)
+ * so no link breaks (T71.3 / D-61).
  */
-export function resolveTarget(target: string): { tab: TabId; section?: MoreSection } | null {
+export function resolveTarget(target: string): RouteTarget | null {
   const name = target.split(":")[0] ?? "";
-  if (isTab(name)) return { tab: name };
   switch (name) {
+    case "talk":
+    case "home":
+      return { tab: "talk" };
+    case "commands":
+    case "voice-commands":
+      return { tab: "talk", modal: "commands" };
+    case "screen_help":
+      return { tab: "talk", modal: "screen_help" };
+    case "deck":
     case "keys":
     case "layout":
-      return { tab: "deck" };
+      return { tab: "deck", sub: "buttons" };
+    case "actions":
+      return { tab: "deck", sub: "actions" };
+    case "look":
+    case "appearance":
+      return { tab: "deck", sub: "look" };
+    case "phone":
     case "status":
     case "pairing":
-      return { tab: "phone" };
-    case "appearance":
-      return { tab: "look" };
-    // T38.2: the list of what can be said, on the voice page.
-    case "voice-commands":
-      return { tab: "more", section: "voice" };
+      return { tab: "deck", sub: "phone" };
+    case "tasks":
+      return { tab: "tasks", filter: "all" };
+    case "notes":
+      return { tab: "tasks", filter: "notes" };
+    case "reminders":
+      return { tab: "tasks", filter: "reminders" };
+    case "voice":
+      return { tab: "settings", sub: "voice" };
+    case "integrations":
+      return { tab: "settings", sub: "links" };
+    case "settings":
+    case "more":
+      return { tab: "settings", sub: "general" };
+    case "about":
+      return { tab: "settings", sub: "about" };
     default:
-      return isMoreSection(name) ? { tab: "more", section: name } : null;
+      return isMoreSection(name) ? { tab: "settings", sub: "general" } : null;
   }
 }
 
-function getActivePage(tab: TabId, section: MoreSection): SearchTargetPage {
-  if (tab === "home") return "home";
-  if (tab === "deck") return "deck";
-  if (tab === "look") return "look";
-  if (tab === "phone") return "phone";
-  return section;
+function getActivePage(tab: TabId): SearchTargetPage {
+  switch (tab) {
+    case "talk":
+      return "home";
+    case "deck":
+      return "deck";
+    case "tasks":
+      return "reminders";
+    case "settings":
+      return "settings";
+  }
 }
 
 function TabBody({
-  tab,
-  section,
+  route,
   updates,
   onNavigate,
   windowTheme,
 }: {
-  tab: TabId;
-  section: MoreSection;
+  route: RouteTarget;
   updates: ReturnType<typeof useUpdates>;
   onNavigate: (target: string) => void;
   windowTheme: "light" | "dark";
 }) {
-  switch (tab) {
-    case "home":
-      return <HomeTab onNavigate={onNavigate} updates={updates} theme={windowTheme} />;
+  switch (route.tab) {
+    case "talk":
+      return <TalkTab onNavigate={onNavigate} theme={windowTheme} initialModal={route.modal ?? null} />;
     case "deck":
-      return <LayoutTab />;
-    case "look":
-      return <AppearanceTab />;
-    case "phone":
-      return <PhoneTab />;
-    case "more":
-      return <MoreTab section={section} updates={updates} onNavigate={onNavigate} />;
+      return <DeckHubTab initialSub={route.sub ?? "buttons"} />;
+    case "tasks":
+      return <TasksTab initialFilter={route.filter ?? "all"} />;
+    case "settings":
+      return <SettingsHubTab initialSub={route.sub ?? "general"} updates={updates} onNavigate={onNavigate} />;
   }
 }
 
 export default function App() {
-  const [tab, setTab] = useState<TabId>("home");
+  const [route, setRoute] = useState<RouteTarget>({ tab: "talk" });
+  const tab = route.tab;
   const updates = useUpdates();
-  const [section, setSection] = useState<MoreSection>("actions");
   const open = useCallback((target: string) => {
     const r = resolveTarget(target);
     if (!r) return;
-    setTab(r.tab);
-    if (r.section) setSection(r.section);
+    setRoute(r);
     requestCatalogItem(target);
-    if (target === "voice-commands") showVoiceCommands();
+    if (target === "voice-commands" || target === "commands") {
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent("aisana:open-commands")), 50);
+      showVoiceCommands();
+    } else if (target === "screen_help") {
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent("aisana:open-screen-help")), 50);
+    }
   }, []);
   // A window that was created for a target finds it in its address (`?go=`).
   useEffect(() => {
@@ -193,10 +222,23 @@ export default function App() {
     };
   }, []);
 
-  const handleSidebarNavigate = useCallback((target: { tab: TabId; section?: MoreSection }) => {
-    setTab(target.tab);
-    if (target.section) setSection(target.section);
-  }, []);
+  const handleSidebarNavigate = useCallback((target: RouteTarget | { tab: TabId; section?: string }) => {
+    if ("modal" in target && target.modal) {
+      setRoute(target as RouteTarget);
+      if (target.modal === "commands") {
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent("aisana:open-commands")), 50);
+        showVoiceCommands();
+      } else if (target.modal === "screen_help") {
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent("aisana:open-screen-help")), 50);
+      }
+      return;
+    }
+    if ("sub" in target || "filter" in target) {
+      setRoute(target as RouteTarget);
+      return;
+    }
+    open("section" in target && target.section ? target.section : target.tab);
+  }, [open]);
 
   const resolvedTheme: "light" | "dark" =
     windowTheme === "light" || windowTheme === "dark"
@@ -210,7 +252,7 @@ export default function App() {
       <div className="shell-bleed" aria-hidden="true" />
       <div className="shell-noise" aria-hidden="true" />
       <Sidebar
-        activePage={getActivePage(tab, section)}
+        activePage={getActivePage(tab)}
         onNavigate={handleSidebarNavigate}
         updateAvailable={updates.status?.available != null}
         windowTheme={resolvedTheme}
@@ -218,7 +260,7 @@ export default function App() {
       <main className="content">
         <UpdateBanner status={updates.status} />
         <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
-          <TabBody tab={tab} section={section} updates={updates} onNavigate={open} windowTheme={resolvedTheme} />
+          <TabBody route={route} updates={updates} onNavigate={open} windowTheme={resolvedTheme} />
         </Suspense>
       </main>
       <ToastContainer />

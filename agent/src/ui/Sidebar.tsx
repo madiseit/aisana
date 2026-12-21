@@ -17,53 +17,39 @@ export interface SidebarGroupDef {
   }[];
 }
 
-const MAIN_PAGES = new Set<SearchTargetPage>(["home", "voice", "deck", "phone", "settings"]);
+const MAIN_PAGES = new Set<SearchTargetPage>(["home", "deck", "reminders", "settings"]);
+
+const PAGE_TITLE_KEY: Record<SearchTargetPage, TranslationKey> = {
+  home: "nav.talk",
+  voice: "settings.tab_voice",
+  commands: "talk.what_i_can_do",
+  screen_help: "talk.screen_help",
+  notes: "tasks.filter_notes",
+  reminders: "tasks.filter_reminders",
+  deck: "nav.deck",
+  look: "deck.tab_look",
+  phone: "deck.tab_phone",
+  integrations: "settings.tab_links",
+  actions: "deck.tab_actions",
+  settings: "nav.settings",
+  about: "settings.tab_about",
+};
 
 /** Localized menu name of a page, for the badge of a search result. */
 function pageTitle(page: SearchTargetPage): string {
-  const item = sidebarGroups()
-    .flatMap((g) => g.items)
-    .find((i) => i.id === page);
-  return item ? t(item.titleKey) : page;
+  return t(PAGE_TITLE_KEY[page]);
 }
 
 export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
   return [
     {
-      id: "assistant",
+      id: "main",
       titleKey: "sidebar.group.assistant",
       items: [
-        { id: "home", titleKey: "sidebar.item.home", shortTitleKey: "nav.short.home", icon: "house" },
-        { id: "voice", titleKey: "sidebar.item.voice", shortTitleKey: "nav.short.voice", icon: "microphone" },
-        { id: "commands", titleKey: "sidebar.item.commands", shortTitleKey: "nav.short.commands", icon: "chat-circle-text" },
-        { id: "screen_help", titleKey: "sidebar.item.screen_help", shortTitleKey: "nav.short.screen_help", icon: "monitor" },
-        { id: "notes", titleKey: "sidebar.item.notes", shortTitleKey: "nav.short.notes", icon: "notepad" },
-        { id: "reminders", titleKey: "sidebar.item.reminders", shortTitleKey: "nav.short.reminders", icon: "alarm" },
-      ],
-    },
-    {
-      id: "deck",
-      titleKey: "sidebar.group.deck",
-      items: [
-        { id: "deck", titleKey: "sidebar.item.keys", shortTitleKey: "nav.short.deck", icon: "squares-four" },
-        { id: "look", titleKey: "sidebar.item.look", shortTitleKey: "nav.short.look", icon: "palette" },
-        { id: "phone", titleKey: "sidebar.item.phone", shortTitleKey: "nav.short.phone", icon: "device-mobile" },
-      ],
-    },
-    {
-      id: "connections",
-      titleKey: "sidebar.group.connections",
-      items: [
-        { id: "integrations", titleKey: "sidebar.item.integrations", shortTitleKey: "nav.short.integrations", icon: "plugs-connected" },
-        { id: "actions", titleKey: "sidebar.item.actions", shortTitleKey: "nav.short.actions", icon: "lightning" },
-      ],
-    },
-    {
-      id: "app",
-      titleKey: "sidebar.group.app",
-      items: [
-        { id: "settings", titleKey: "sidebar.item.settings", shortTitleKey: "nav.short.settings", icon: "gear-six" },
-        { id: "about", titleKey: "sidebar.item.about", shortTitleKey: "nav.short.about", icon: "info", dot: updateAvailable },
+        { id: "home", titleKey: "nav.talk", shortTitleKey: "nav.short.talk", icon: "chat-circle-dots" },
+        { id: "deck", titleKey: "nav.deck", shortTitleKey: "nav.short.deck", icon: "squares-four" },
+        { id: "reminders", titleKey: "nav.tasks", shortTitleKey: "nav.short.tasks", icon: "check-square" },
+        { id: "settings", titleKey: "nav.settings", shortTitleKey: "nav.short.settings", icon: "gear-six", dot: updateAvailable },
       ],
     },
   ];
@@ -71,7 +57,7 @@ export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
 
 export interface SidebarProps {
   activePage: SearchTargetPage;
-  onNavigate: (target: { tab: "home" | "deck" | "look" | "phone" | "more"; section?: "commands" | "actions" | "integrations" | "settings" | "voice" | "screen_help" | "notes" | "reminders" | "about" }) => void;
+  onNavigate: (target: { tab: "talk" | "deck" | "tasks" | "settings"; sub?: string; filter?: string; modal?: string }) => void;
   updateAvailable?: boolean;
   windowTheme?: "light" | "dark";
 }
@@ -302,7 +288,6 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
       <nav className="sidebar-groups" aria-label={t("more.settings")}>
         {groups.map((g) => (
           <div key={g.id} className="sidebar-group">
-            <div className="sidebar-group-title">{t(g.titleKey)}</div>
             <div className="sidebar-items">
               {g.items.map((item) => {
                 const isActive = item.id === activePage;

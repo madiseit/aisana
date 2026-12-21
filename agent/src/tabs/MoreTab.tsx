@@ -85,7 +85,7 @@ export function ProblemReport({ initialFiles }: { initialFiles?: { name: string;
 }
 
 /** The version, what is new, and the daily check for a newer release (ARCHITECTURE.md 8a). */
-function About({ updates, onNavigate }: { updates: Updates; onNavigate?: (target: string) => void }) {
+export function About({ updates, onNavigate }: { updates: Updates; onNavigate?: (target: string) => void }) {
   const [version, setVersion] = useState<string | null>(null);
   const [enabled, setEnabled] = useState(true);
   const { status, check, checking } = updates;

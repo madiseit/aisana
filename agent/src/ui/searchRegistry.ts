@@ -124,19 +124,41 @@ export function searchRegistry(
   return scored.map((s) => s.entry).slice(0, 8);
 }
 
-/** Map target search page to internal tab and optional more section. */
-export function targetForPage(page: SearchTargetPage): { tab: "home" | "deck" | "look" | "phone" | "more"; section?: "commands" | "actions" | "integrations" | "settings" | "voice" | "screen_help" | "notes" | "reminders" | "about" } {
+/** Map target search page to the 4 new top-level tabs and optional sub-tab (T71.3 / D-61). */
+export function targetForPage(page: SearchTargetPage): {
+  tab: "talk" | "deck" | "tasks" | "settings";
+  sub?: "buttons" | "actions" | "look" | "phone" | "voice" | "links" | "general" | "about";
+  filter?: "all" | "notes" | "reminders";
+  modal?: "commands" | "screen_help";
+} {
   switch (page) {
     case "home":
-      return { tab: "home" };
+      return { tab: "talk" };
+    case "commands":
+      return { tab: "talk", modal: "commands" };
+    case "screen_help":
+      return { tab: "talk", modal: "screen_help" };
     case "deck":
-      return { tab: "deck" };
+      return { tab: "deck", sub: "buttons" };
+    case "actions":
+      return { tab: "deck", sub: "actions" };
     case "look":
-      return { tab: "look" };
+      return { tab: "deck", sub: "look" };
     case "phone":
-      return { tab: "phone" };
+      return { tab: "deck", sub: "phone" };
+    case "notes":
+      return { tab: "tasks", filter: "notes" };
+    case "reminders":
+      return { tab: "tasks", filter: "reminders" };
+    case "voice":
+      return { tab: "settings", sub: "voice" };
+    case "integrations":
+      return { tab: "settings", sub: "links" };
+    case "about":
+      return { tab: "settings", sub: "about" };
+    case "settings":
     default:
-      return { tab: "more", section: page };
+      return { tab: "settings", sub: "general" };
   }
 }
 

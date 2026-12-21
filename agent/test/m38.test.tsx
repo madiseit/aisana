@@ -35,7 +35,7 @@ describe("T38.2 new voice tools", () => {
   });
 
   it("opens the voice page and brings the list into view, also when it appears later", () => {
-    expect(resolveTarget("voice-commands")).toEqual({ tab: "more", section: "voice" });
+    expect(resolveTarget("voice-commands")).toEqual({ tab: "talk", modal: "commands" });
     const first = vi.fn();
     showVoiceCommands();
     const stop = onShowVoiceCommands(first);

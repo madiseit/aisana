@@ -43,14 +43,14 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
     expect(contrast("#06202b", "#49c9f4")).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("renders Aisana sidebar with RingFace 28 and ordered §10.3 groups", () => {
+  it("renders Aisana sidebar with RingFace 28 and 4 T71.3 sections", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(<Sidebar activePage="home" onNavigate={() => {}} windowTheme="dark" />);
     expect(html).toContain("Aisana");
-    expect(html).toContain("Главная");
-    expect(html).toContain("Команды");
-    expect(html).toContain("Напоминания и будильники");
-    expect(html).toContain("Пульт");
+    const order = ["Разговор", "Пульт", "Дела", "Настройки"].map((label) => html.indexOf(`>${label}</span>`));
+    expect(order.every((i) => i > -1)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(html).toContain("width:28px;height:28px");
   });
 
   it("renders HomeTab with 160 px ring, 6 chips, recent empty text and 3 tiles", () => {
