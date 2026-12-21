@@ -17,10 +17,11 @@ export interface SidebarGroupDef {
   }[];
 }
 
-const MAIN_PAGES = new Set<SearchTargetPage>(["home", "deck", "reminders", "settings"]);
+const MAIN_PAGES = new Set<SearchTargetPage>(["home", "assistant", "deck", "reminders", "settings"]);
 
 const PAGE_TITLE_KEY: Record<SearchTargetPage, TranslationKey> = {
   home: "nav.talk",
+  assistant: "nav.assistant",
   voice: "settings.tab_voice",
   commands: "talk.what_i_can_do",
   screen_help: "talk.screen_help",
@@ -47,6 +48,7 @@ export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
       titleKey: "sidebar.group.assistant",
       items: [
         { id: "home", titleKey: "nav.talk", shortTitleKey: "nav.short.talk", icon: "chat-circle-dots" },
+        { id: "assistant", titleKey: "nav.assistant", shortTitleKey: "nav.short.assistant", icon: "cursor-click" },
         { id: "deck", titleKey: "nav.deck", shortTitleKey: "nav.short.deck", icon: "squares-four" },
         { id: "reminders", titleKey: "nav.tasks", shortTitleKey: "nav.short.tasks", icon: "check-square" },
         { id: "settings", titleKey: "nav.settings", shortTitleKey: "nav.short.settings", icon: "gear-six", dot: updateAvailable },
@@ -57,7 +59,7 @@ export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
 
 export interface SidebarProps {
   activePage: SearchTargetPage;
-  onNavigate: (target: { tab: "talk" | "deck" | "tasks" | "settings"; sub?: string; filter?: string; modal?: string }) => void;
+  onNavigate: (target: { tab: "talk" | "assistant" | "deck" | "tasks" | "settings"; sub?: string; filter?: string; modal?: string }) => void;
   updateAvailable?: boolean;
   windowTheme?: "light" | "dark";
 }

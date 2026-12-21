@@ -26,14 +26,14 @@ describe("T31.1b Settings shell & Phosphor icons", () => {
     expect(html).toContain("Добавить");
   });
 
-  it("renders Sidebar with 18px Phosphor icons and 4 top-level items (T71.3/T71.3a) and VoiceCommands without lucide-react", () => {
+  it("renders Sidebar with 18px Phosphor icons and 5 top-level items (T71.5/D-62) and VoiceCommands without lucide-react", () => {
     setLanguage("ru");
     const sbHtml = renderToStaticMarkup(
       <Sidebar activePage="home" onNavigate={() => {}} />,
     );
     expect(sbHtml).toContain("width:18px;height:18px");
     expect(sbHtml).not.toContain("sidebar-group-title");
-    for (const label of ["Разговор", "Пульт", "Дела", "Настройки"]) {
+    for (const label of ["Разговор", "Помощник", "Пульт", "Дела", "Настройки"]) {
       expect(sbHtml).toContain(`>${label}</span>`);
     }
 

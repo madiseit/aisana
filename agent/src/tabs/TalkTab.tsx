@@ -16,6 +16,7 @@ import { formatDateTime } from "../ui/formatDate";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";
 import Switch from "../ui/Switch";
+import VoiceComposer from "../ui/VoiceComposer";
 import CommandsTab from "./CommandsTab";
 import ScreenHelpTab from "./ScreenHelpTab";
 import { greetingKeyForHour } from "./HomeTab";
@@ -411,10 +412,6 @@ export default function TalkTab({
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")} →
               </button>
-              {showOnlyButton}
-              <button type="button" className="talk-btn-text" onClick={() => setOpenModal("screen_help")}>
-                {t("talk.screen_help")}
-              </button>
             </div>
           </section>
         ) : (
@@ -428,10 +425,6 @@ export default function TalkTab({
               )}
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")}
-              </button>
-              {showOnlyButton}
-              <button type="button" className="talk-btn-text" onClick={() => setOpenModal("screen_help")}>
-                {t("talk.screen_help")}
               </button>
             </div>
           </header>
@@ -519,54 +512,7 @@ export default function TalkTab({
           </div>
         )}
 
-        <form className="talk-composer" onSubmit={onComposerSubmit}>
-          <input
-            type="text"
-            className="talk-composer-input"
-            value={draft}
-            disabled={sending}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              if (notice) setNotice(null);
-            }}
-            placeholder={t("talk.input_placeholder")}
-            aria-label={t("talk.input_placeholder")}
-          />
-          <div className="talk-composer-slot">
-            <button
-              type="button"
-              className={`talk-composer-orb${typing ? " is-hidden" : ""}`}
-              aria-label={t("talk.orb_tooltip")}
-              title={t("talk.orb_tooltip")}
-              tabIndex={typing ? -1 : 0}
-              onClick={() => void triggerSpeak()}
-            >
-              <RingFace
-                state={ringState}
-                variant="mini"
-                theme={resolvedTheme}
-                size={32}
-                progress={face?.progress}
-                level={face?.level}
-              />
-            </button>
-            <button
-              type="submit"
-              className={`talk-composer-send${typing ? " is-visible" : ""}`}
-              aria-label={t("talk.btn_send")}
-              title={t("talk.btn_send")}
-              disabled={sending}
-              tabIndex={typing ? 0 : -1}
-            >
-              <PhIcon name="arrow-up" size={16} />
-            </button>
-          </div>
-        </form>
-        {notice && (
-          <p className="talk-composer-notice" role="status">
-            {notice}
-          </p>
-        )}
+        <VoiceComposer theme={resolvedTheme} face={face} />
       </div>
 
       {activeStepsCard && activeStepsCard.steps.length > 0 && (

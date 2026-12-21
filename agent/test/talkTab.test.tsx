@@ -98,8 +98,9 @@ describe("T71.3b TalkTab TaskCard feed", () => {
     expect(html).toContain("talk-status-dot");
     expect(html).toContain("Продолжить");
     expect(html).toContain("Говорить — или скажи «Айсана»");
-    expect(html).toContain("Не нажимать самой");
-    expect(html).toContain("Объясни экран");
+    expect(html).toContain("Что я умею");
+    expect(html).not.toContain("Не нажимать самой");
+    expect(html).not.toContain("Объясни экран");
   });
 
   it("returns confirmation buttons to the card when the steps panel is closed (T71.4b.2)", () => {
@@ -132,6 +133,6 @@ describe("T71.3b TalkTab TaskCard feed", () => {
     expect(html).not.toContain("talk-steps-panel");
     expect(html).toContain(">Оплатить 12 400 ₸</button>");
     expect(html).toContain("Подтверди нажатием");
-    expect(html).toContain('aria-checked="true"');
+    expect(html).not.toContain("Не нажимать самой");
   });
 });

@@ -3,13 +3,12 @@ import { t } from "@aisana/shared";
 import type { useUpdates } from "../updates";
 import HubHeader from "../ui/HubHeader";
 import Segmented from "../ui/Segmented";
-import AssistantTab from "./AssistantTab";
 import IntegrationsTab from "./IntegrationsTab";
 import { About } from "./MoreTab";
 import SettingsTab from "./SettingsTab";
 import VoiceSection from "./VoiceSection";
 
-export type SettingsSubTab = "voice" | "links" | "assistant" | "general" | "about";
+export type SettingsSubTab = "voice" | "links" | "general" | "about";
 
 export interface SettingsHubTabProps {
   initialSub?: SettingsSubTab;
@@ -34,7 +33,6 @@ export default function SettingsHubTab({ initialSub = "general", updates, onNavi
           options={[
             { value: "voice", label: t("settings.tab_voice") },
             { value: "links", label: t("settings.tab_links") },
-            { value: "assistant", label: t("settings.tab_assistant") },
             { value: "general", label: t("settings.tab_general") },
             { value: "about", label: t("settings.tab_about") },
           ]}
@@ -44,7 +42,6 @@ export default function SettingsHubTab({ initialSub = "general", updates, onNavi
       <div className="hub-body">
         {sub === "voice" && <VoiceSection />}
         {sub === "links" && <IntegrationsTab />}
-        {sub === "assistant" && <AssistantTab />}
         {sub === "general" && <SettingsTab embedded />}
         {sub === "about" && <About updates={updates} onNavigate={onNavigate} />}
       </div>

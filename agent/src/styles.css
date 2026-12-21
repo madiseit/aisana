@@ -4316,6 +4316,158 @@ button.commands-row:hover {
 .assist-protected-row {
   color: var(--muted);
 }
+/* T71.5 (D-62): Assistant top-level section */
+.assistant-shell {
+  padding-bottom: 108px;
+}
+.assistant-head-wrap {
+  padding-bottom: 12px;
+}
+.assistant-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.assistant-sticky-bar {
+  position: fixed;
+  top: 0;
+  left: 240px;
+  right: 0;
+  z-index: 30;
+  height: 48px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease);
+}
+.assistant-sticky-bar.is-scrolled {
+  opacity: 1;
+  pointer-events: auto;
+}
+.assistant-sticky-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 760px;
+  width: 100%;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 40px;
+  box-sizing: border-box;
+}
+.assistant-mini-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.assistant-body {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 40px 24px;
+  box-sizing: border-box;
+}
+.assistant-subtitle {
+  margin: 0 0 24px;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.assistant-examples {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-bottom: 24px;
+}
+.assistant-example-btn {
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  margin-left: -8px;
+  border-radius: 8px;
+  min-height: 32px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+.assistant-example-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.assistant-empty {
+  margin: 0 0 24px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.assistant-tasks-feed {
+  margin-bottom: 24px;
+}
+.assistant-steps-list {
+  margin-top: 10px;
+}
+.assistant-dont-touch-wrap {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.assistant-dont-touch .disclosure-trigger {
+  padding: 6px 0;
+  min-height: 36px;
+}
+.assistant-dont-touch-body {
+  padding: 8px 0 4px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.assistant-dt-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.assistant-dt-empty {
+  margin: 0;
+  font-size: 13px;
+}
+.assistant-dt-list {
+  display: flex;
+  flex-direction: column;
+}
+.assistant-dt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.assistant-dt-row:first-child {
+  border-top: 0;
+}
+.assistant-dt-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.assistant-protected-line {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--muted);
+}
 .theme-card-meta {
   display: flex;
   align-items: flex-start;
