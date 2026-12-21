@@ -286,6 +286,28 @@ fn t72_6_a_change_of_assist_is_told_once_and_only_when_it_is_a_change() {
     assert_eq!(run.assist(), *told.last().unwrap());
 }
 
+/// T72.R: a phrase with a part that is no command of the fast path is one task, whole; names and real chains stay as they were.
+#[test]
+fn a_part_that_is_no_fast_command_makes_the_whole_phrase_a_task() {
+    use crate::voice::matcher::Table;
+    use crate::voice::{chain, tools::Context};
+    let ru = Table::parse(include_str!("../../../../shared/voice/ru.json")).unwrap();
+    let en = Table::parse(include_str!("../../../../shared/voice/en.json")).unwrap();
+    let ctx = Context::default();
+    for (table, phrase) in [
+        (&ru, "открой хром и найди билеты в алматы на пятницу"),
+        (&ru, "открой блокнот и включи музыку и найди билеты в алматы на пятницу"),
+        (&en, "open chrome and find tickets to almaty for friday"),
+    ] {
+        assert_eq!(chain::split(phrase, table, &ctx), chain::Split::Task, "{phrase}");
+    }
+    // Two commands of the fast path are still a chain; a name with "and" and a text that is typed are still one command.
+    assert!(matches!(chain::split("открой блокнот и включи музыку", &ru, &ctx), chain::Split::Steps(_)));
+    for phrase in ["открой Тома и Джерри", "включи Тома и Джерри на ютубе", "напечатай привет и открой дверь"] {
+        assert_eq!(chain::split(phrase, &ru, &ctx), chain::Split::One, "{phrase}");
+    }
+}
+
 #[test]
 fn a_whole_task_is_one_command_and_not_cut_at_its_and() {
     use crate::voice::matcher::{Match, Table};

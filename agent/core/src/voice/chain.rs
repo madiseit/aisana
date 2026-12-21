@@ -17,6 +17,8 @@ pub enum Split {
     One,
     /// Two or three commands in their order.
     Steps(Vec<String>),
+    /// A part of the phrase is no command of the fast path: the whole phrase is one task of the screen helper (T72.5).
+    Task,
     /// More commands than may be done at once.
     TooMany,
 }
@@ -113,6 +115,17 @@ pub fn split(phrase: &str, table: &Table, ctx: &Context) -> Split {
         let next = cuts.get(i + 1).map_or(all.len(), |c| c.0);
         if is_command(&slice(after, next), table, ctx) || next != all.len() && is_command(&slice(after, all.len()), table, ctx) {
             starts.push((before, after));
+        } else if all.len() - after >= 2 && table.begins_command(&slice(after, all.len())) {
+            // T72.R: what follows is said like a command but is none of the fast path ("open Chrome and find tickets for Friday"):
+            // the phrase is one task of the screen helper and is not cut, so that the part that is no command is not lost.
+            let from = starts.last().map_or(0, |s| s.1);
+            let head = slice(from, before);
+            let free = matches!(table.matches(&head), Match::Hit(h) if FREE_TEXT.contains(&h.tool.as_str()));
+            // A phrase that is a task by its own template ("do it for me ...") is one command as it stands.
+            let own_task = matches!(table.matches(phrase), Match::Hit(h) if h.tool == "screen_task");
+            if !free && !own_task && is_command(&head, table, ctx) {
+                return Split::Task;
+            }
         }
     }
     if starts.is_empty() {
