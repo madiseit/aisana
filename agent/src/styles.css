@@ -4015,20 +4015,37 @@ button.commands-row:hover {
   flex-direction: column;
   min-height: 100vh;
 }
+.hub-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: 880px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px 48px 12px;
+}
+.hub-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
 .hub-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--sp-3);
-  max-width: 880px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 20px 48px 4px;
   background: transparent;
 }
 .hub-body {
   flex: 1;
   min-width: 0;
+}
+.hub-body .deck-page-container {
+  padding-top: 8px;
+}
+.hub-body .settings-page-header {
+  padding-top: 4px;
 }
 .tasks-combined {
   display: flex;

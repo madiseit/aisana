@@ -40,7 +40,7 @@ import "./keysNarrow.css";
 
 const sameLayout = (a: LayoutFile, b: LayoutFile) => JSON.stringify(a) === JSON.stringify(b);
 
-export default function LayoutTab() {
+export default function LayoutTab({ embedded = false }: { embedded?: boolean } = {}) {
   // The layout being edited, with 50 steps of undo/redo; `saved` is what is on the PC now.
   const [hist, setHist] = useState<History<LayoutFile> | null>(null);
   const [saved, setSaved] = useState("");
@@ -784,7 +784,7 @@ export default function LayoutTab() {
 
   return (
     <div className="deck-page-container stack">
-      <h2>{t("tab.deck")}</h2>
+      {!embedded && <h2>{t("nav.deck")}</h2>}
 
       <div className="row wrap deck-bar">
         <div className="page-tabs">

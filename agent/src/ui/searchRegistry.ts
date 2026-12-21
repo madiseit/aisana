@@ -127,8 +127,7 @@ export function searchRegistry(
 /** Map target search page to the 4 new top-level tabs and optional sub-tab (T71.3 / D-61). */
 export function targetForPage(page: SearchTargetPage): {
   tab: "talk" | "deck" | "tasks" | "settings";
-  sub?: "buttons" | "look" | "phone" | "voice" | "links" | "general" | "about";
-  buttonsView?: "layout" | "actions";
+  sub?: "buttons" | "actions" | "look" | "phone" | "voice" | "links" | "general" | "about";
   filter?: "all" | "notes" | "reminders";
   modal?: "commands" | "screen_help";
 } {
@@ -140,9 +139,9 @@ export function targetForPage(page: SearchTargetPage): {
     case "screen_help":
       return { tab: "talk", modal: "screen_help" };
     case "deck":
-      return { tab: "deck", sub: "buttons", buttonsView: "layout" };
+      return { tab: "deck", sub: "buttons" };
     case "actions":
-      return { tab: "deck", sub: "buttons", buttonsView: "actions" };
+      return { tab: "deck", sub: "actions" };
     case "look":
       return { tab: "deck", sub: "look" };
     case "phone":

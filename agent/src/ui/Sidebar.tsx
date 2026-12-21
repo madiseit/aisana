@@ -57,7 +57,7 @@ export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
 
 export interface SidebarProps {
   activePage: SearchTargetPage;
-  onNavigate: (target: { tab: "talk" | "deck" | "tasks" | "settings"; sub?: string; buttonsView?: string; filter?: string; modal?: string }) => void;
+  onNavigate: (target: { tab: "talk" | "deck" | "tasks" | "settings"; sub?: string; filter?: string; modal?: string }) => void;
   updateAvailable?: boolean;
   windowTheme?: "light" | "dark";
 }
@@ -288,7 +288,6 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
       <nav className="sidebar-groups" aria-label={t("more.settings")}>
         {groups.map((g) => (
           <div key={g.id} className="sidebar-group">
-            <div className="sidebar-group-title">{t(g.titleKey)}</div>
             <div className="sidebar-items">
               {g.items.map((item) => {
                 const isActive = item.id === activePage;

@@ -18,7 +18,7 @@ import { useAutosave } from "../ui/useAutosave";
 import BackupSection from "./BackupSection";
 import TrayFavoritesSection from "./TrayFavoritesSection";
 
-export default function SettingsTab() {
+export default function SettingsTab({ embedded = false }: { embedded?: boolean } = {}) {
   const [config, setConfig] = useState<ConfigFile | null>(null);
   const [savedConfig, setSavedConfig] = useState<ConfigFile | null>(null);
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
@@ -92,7 +92,7 @@ export default function SettingsTab() {
 
   return (
     <div className="page-container">
-      <PageHeader icon="gear-six" title={t("more.settings")} />
+      {!embedded && <PageHeader icon="gear-six" title={t("more.settings")} />}
 
       <SectionHeader title={t("look.window_title")} />
       <Group>

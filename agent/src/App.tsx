@@ -25,7 +25,7 @@ const SettingsHubTab = lazy(() => import("./tabs/SettingsHubTab"));
 export type TabId = "talk" | "deck" | "tasks" | "settings";
 export type RouteTarget =
   | { tab: "talk"; modal?: "commands" | "screen_help" }
-  | { tab: "deck"; sub?: "buttons" | "look" | "phone"; buttonsView?: "layout" | "actions" }
+  | { tab: "deck"; sub?: "buttons" | "actions" | "look" | "phone" }
   | { tab: "tasks"; filter?: "all" | "notes" | "reminders" }
   | { tab: "settings"; sub?: "voice" | "links" | "general" | "about" };
 
@@ -47,9 +47,9 @@ export function resolveTarget(target: string): RouteTarget | null {
     case "deck":
     case "keys":
     case "layout":
-      return { tab: "deck", sub: "buttons", buttonsView: "layout" };
+      return { tab: "deck", sub: "buttons" };
     case "actions":
-      return { tab: "deck", sub: "buttons", buttonsView: "actions" };
+      return { tab: "deck", sub: "actions" };
     case "look":
     case "appearance":
       return { tab: "deck", sub: "look" };
@@ -105,7 +105,7 @@ function TabBody({
     case "talk":
       return <TalkTab onNavigate={onNavigate} theme={windowTheme} initialModal={route.modal ?? null} />;
     case "deck":
-      return <DeckHubTab initialSub={route.sub ?? "buttons"} initialButtonsView={route.buttonsView ?? "layout"} />;
+      return <DeckHubTab initialSub={route.sub ?? "buttons"} />;
     case "tasks":
       return <TasksTab initialFilter={route.filter ?? "all"} />;
     case "settings":
