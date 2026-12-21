@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import type { AgentStatus, FaceInfo, IpcCommands, ShowState, TrainEvent, VoiceStatus } from "@aisana/shared";
+import type { AgentStatus, FaceInfo, IpcCommands, ShowState, TaskCard, TrainEvent, VoiceStatus } from "@aisana/shared";
 
 export { listen };
 
@@ -53,6 +53,11 @@ export async function onStatus(fn: (status: AgentStatus) => void): Promise<() =>
 /** Subscribes to `show_state` (M63); returns the unsubscribe function. */
 export async function onShowState(fn: (state: ShowState) => void): Promise<() => void> {
   return listen<ShowState>("show_state", (event) => fn(event.payload));
+}
+
+/** Subscribes to `task_changed` (PROTOCOL.md 9, T71.3s); returns the unsubscribe function. */
+export async function onTaskChanged(fn: (card: TaskCard) => void): Promise<() => void> {
+  return listen<TaskCard>("task_changed", (event) => fn(event.payload));
 }
 
 /** Asks the window to open a tab (`"actions"`) or a tab with a hint (`"actions:new"`); the tray uses the same event. */

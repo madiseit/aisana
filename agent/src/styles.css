@@ -4181,8 +4181,40 @@ button.commands-row:hover {
 .talk-card.working {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
 }
-.talk-card.confirm {
+.talk-card.confirm,
+.talk-card.paused {
   border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
+}
+.talk-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.talk-source-icon {
+  opacity: 0.75;
+}
+.talk-confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+.talk-confirm-text {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  line-height: 1.4;
+}
+.talk-physical-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 .talk-card-top {
   display: flex;
@@ -4271,6 +4303,7 @@ button.commands-row:hover {
   margin: -12px 12px 0;
   font-size: var(--fs-xs);
   text-align: center;
+  color: var(--warn);
 }
 .talk-steps-panel {
   position: sticky;
@@ -4331,6 +4364,31 @@ button.commands-row:hover {
 }
 .talk-step-item.running .ph-icon {
   color: var(--accent);
+}
+.talk-step-item.failed {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+.talk-step-item.failed .ph-icon {
+  color: var(--danger);
+}
+.talk-step-item.skipped {
+  opacity: 0.65;
+}
+.talk-steps-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: var(--surface);
+}
+.talk-steps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 @media (max-width: 1099px) {
   .hub-bar,
