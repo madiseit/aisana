@@ -37,7 +37,8 @@ describe("T37.1 the first ten minutes of a newcomer", () => {
 
   test("the pairing step says where the phone app comes from", () => {
     setLanguage("ru");
-    expect(wizard(1, voice)).toContain("Открыть страницу загрузки");
+    // T71.4d (item 5): the line about the app moved into the empty list of phones, as a link.
+    expect(wizard(1, voice)).toContain("Приложение для телефона — на странице загрузки");
   });
 
   test("a running download says that the guide can go on, and can be paused", () => {
