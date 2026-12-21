@@ -101,8 +101,9 @@ impl HighlightSink for WindowSink {
         let _ = w.set_size(PhysicalSize::new(size.width, size.height));
         // The page works in CSS pixels from the corner of its own window.
         let rel = |v: i32, o: i32| f64::from(v - o) / scale;
-        let rect = json!({ "x": rel(h.rect.x, origin.x), "y": rel(h.rect.y, origin.y), "width": f64::from(h.rect.width) / scale, "height": f64::from(h.rect.height) / scale });
-        let event = json!({ "rect": rect, "text": h.text, "step": h.step, "total": h.total });
+        let css = |r: &aisana_core::voice::ui_snapshot::Rect| json!({ "x": rel(r.x, origin.x), "y": rel(r.y, origin.y), "width": f64::from(r.width) / scale, "height": f64::from(r.height) / scale });
+        let badges: Vec<Value> = h.badges.iter().map(css).collect();
+        let event = json!({ "rect": css(&h.rect), "badges": badges, "text": h.text, "step": h.step, "total": h.total });
         *self.current.lock().unwrap() = Some(event.clone());
         set_resting(&w, false);
         on_hwnd(&w, overlay::show);

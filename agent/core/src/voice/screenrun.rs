@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use super::guides::{Guides, Recipe, RecipeStep};
 use super::highlight::{Highlight, Highlighter};
 use super::screenhelp::{self, ActPlan, Finder, Guide, Step, StepError, UiAction};
+use super::screentask::{self, Focused, Pending};
 use super::tools::GuideCtl;
 use super::ui_snapshot::{Element, Rect, Snapshot};
 
@@ -32,6 +33,40 @@ pub trait Screen: Send + Sync {
     fn now_ms(&self) -> u64;
     /// A new left click since the last call, where it was.
     fn click(&self) -> Option<(i32, i32)>;
+    /// Title of the active window.
+    fn title(&self) -> String {
+        String::new()
+    }
+    /// What has the keyboard focus.
+    fn focused(&self) -> Focused {
+        Focused::default()
+    }
+    fn type_text(&self, _text: &str) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    /// A key or a chord by its name ("enter", "ctrl+l").
+    fn key(&self, _key: &str) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    fn open_app(&self, _name: &str) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    /// Changes when the person (or a program) touched the mouse or the keyboard.
+    fn input_mark(&self) -> u64 {
+        0
+    }
+    fn cursor(&self) -> (i32, i32) {
+        (0, 0)
+    }
+    fn esc_down(&self) -> bool {
+        false
+    }
+    /// How `open_app` starts a program by its name; the application gives it.
+    fn set_opener(&self, _opener: Opener) {}
+    /// A picture of the active window and its place, for a window with no elements (only with the Screen help package).
+    fn picture(&self) -> Option<(String, Rect)> {
+        None
+    }
     /// Asks to be told on `events` that the window in front, the focus or the set of windows changed; the subscription
     /// lasts as long as what is returned. `None`: no such news here, the guide looks by itself.
     fn watch(&self, _events: mpsc::UnboundedSender<()>) -> Option<Box<dyn Send>> {
@@ -71,19 +106,27 @@ impl GuideSink for NoGuideSink {
 }
 
 pub struct ScreenRun {
-    screen: Arc<dyn Screen>,
-    highlighter: Highlighter,
+    pub(super) screen: Arc<dyn Screen>,
+    pub(super) highlighter: Highlighter,
     guides: Guides,
-    events: Arc<dyn GuideSink>,
+    pub(super) events: Arc<dyn GuideSink>,
     danger: Vec<String>,
     finder: Mutex<Option<Finder>>,
     snapshot: Mutex<Snapshot>,
     last: Mutex<Option<Element>>,
     ctl: Mutex<Option<mpsc::UnboundedSender<GuideCtl>>>,
-    running: AtomicBool,
-    recording: AtomicBool,
+    pub(super) running: AtomicBool,
+    pub(super) recording: AtomicBool,
+    /// M72: a task runs, "stop" was said, "only show", what waits for the person, the numbers on the screen.
+    pub(super) task_running: AtomicBool,
+    pub(super) stop: AtomicBool,
+    pub(super) show_only: AtomicBool,
+    pub(super) pending: Mutex<Option<(std::time::Instant, Pending)>>,
+    pub(super) numbers: Mutex<Option<(u64, Vec<Element>)>>,
+    pub(super) settle: Duration,
+    pub(super) tick: Duration,
+    pub(super) before_click: Duration,
     poll: Duration,
-    settle: Duration,
     quiet_look: Duration,
     safety_look: Duration,
 }
@@ -112,6 +155,13 @@ impl ScreenRun {
             ctl: Mutex::new(None),
             running: AtomicBool::new(false),
             recording: AtomicBool::new(false),
+            task_running: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            show_only: AtomicBool::new(false),
+            pending: Mutex::new(None),
+            numbers: Mutex::new(None),
+            tick: screentask::TICK,
+            before_click: screentask::STILL,
             poll: POLL,
             settle: SETTLE,
             quiet_look: QUIET_LOOK,
@@ -122,6 +172,7 @@ impl ScreenRun {
     /// Other timing (tests).
     pub fn with_timing(mut self, poll: Duration, settle: Duration) -> ScreenRun {
         (self.poll, self.settle, self.quiet_look, self.safety_look) = (poll, settle, poll, poll);
+        (self.tick, self.before_click) = (poll, settle);
         self
     }
 
@@ -131,8 +182,12 @@ impl ScreenRun {
         self
     }
 
-    fn danger_words(&self) -> Vec<&str> {
+    pub(super) fn danger_words(&self) -> Vec<&str> {
         screenhelp::all_danger_words().iter().map(String::as_str).chain(self.danger.iter().map(String::as_str)).collect()
+    }
+
+    pub fn set_opener(&self, opener: Opener) {
+        self.screen.set_opener(opener);
     }
 
     pub fn guides(&self) -> &Guides {
@@ -141,7 +196,7 @@ impl ScreenRun {
 
     fn show(&self, e: &Element, text: &str, step: Option<u32>) {
         *self.last.lock().unwrap() = Some(e.clone());
-        self.highlighter.show(Highlight { rect: e.rect, text: text.to_string(), step, total: None }, self.screen.now_ms(), self.screen.foreground());
+        self.highlighter.show(Highlight { rect: e.rect, text: text.to_string(), step, total: None, badges: Vec::new() }, self.screen.now_ms(), self.screen.foreground());
     }
 
     // ---- T27.3 --------------------------------------------------------------------------------------------------
@@ -178,8 +233,27 @@ impl ScreenRun {
             let at = last_id.and_then(|i| snap.get(i)).map(|e| e.rect).or_else(|| snap.elements.first().map(|e| e.rect)).ok_or("Nothing to scroll")?;
             return self.screen.perform(at, action);
         }
+        // T72.2: "press 7" while the numbers are shown.
+        if let Some(e) = target.and_then(screentask::said_number).and_then(|n| self.numbered(n)) {
+            let e = e?;
+            if self.show_only() {
+                self.show(&e, &e.name, None);
+                return Ok(format!("Here: {}", e.name));
+            }
+            if !confirmed && action.presses() && screenhelp::is_dangerous(&e.name, &self.danger_words()) {
+                return Ok(self.ask_press(&e, action));
+            }
+            self.highlighter.clear();
+            return self.screen.perform(e.rect, action);
+        }
         let danger = self.danger_words();
         match screenhelp::plan_act(&snap, target, last_id, confirmed, &danger) {
+            // T72.4: only shown, never pressed.
+            ActPlan::Do(id) | ActPlan::NeedsConfirm { id, .. } if self.show_only() => {
+                let e = snap.get(id).cloned().ok_or("Not found on the screen")?;
+                self.show(&e, &e.name, None);
+                Ok(format!("Here: {}", e.name))
+            }
             ActPlan::Do(id) => {
                 let e = snap.get(id).cloned().ok_or("Not found on the screen")?;
                 self.highlighter.clear();
@@ -187,14 +261,22 @@ impl ScreenRun {
                 *self.last.lock().unwrap() = None;
                 done
             }
-            ActPlan::NeedsConfirm { id, name } => {
-                if let Some(e) = snap.get(id) {
-                    self.show(e, &name, None);
-                }
-                Err(format!("Not pressed: \"{name}\" needs a yes first"))
+            ActPlan::NeedsConfirm { id, .. } => {
+                let e = snap.get(id).cloned().ok_or("Not found on the screen")?;
+                self.show(&e, &e.name, None);
+                Ok(self.ask_press(&e, action))
             }
             ActPlan::NotFound => Err("Did not find it on the screen".into()),
         }
+    }
+
+    /// Nothing is pressed yet: the press is kept and the question goes back.
+    fn ask_press(&self, e: &Element, action: UiAction) -> String {
+        let process = self.screen.process();
+        let title = self.screen.title();
+        let place = if title.trim().is_empty() { process.clone() } else { title.chars().take(60).collect() };
+        self.keep(Pending::Act { step: RecipeStep::of(e), action, process });
+        screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: screentask::pays(&e.name) }.encode()
     }
 
     // ---- T27.5 --------------------------------------------------------------------------------------------------
@@ -208,13 +290,13 @@ impl ScreenRun {
     }
 
     pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed)
+        self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed) || self.task_running.load(Ordering::Relaxed) || self.has_paused_task()
     }
 
     /// The guide: at most 15 steps. A saved recipe of this goal in this program goes first and without the model; a step that is not in
     /// the window hands over to the model. Returns the closing words.
     pub async fn guide(&self, goal: &str, lang_name: &str, asker: &dyn StepAsker) -> Result<String, String> {
-        if self.is_running() {
+        if self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed) || self.task_running.load(Ordering::Relaxed) {
             return Err("A guide is already running".into());
         }
         self.running.store(true, Ordering::Relaxed);
@@ -346,7 +428,7 @@ impl ScreenRun {
 
     /// "Remember how to <goal>": the clicks of the person become the steps until "done"; then the recipe is saved.
     pub async fn record(&self, goal: &str) -> Result<String, String> {
-        if self.is_running() {
+        if self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed) || self.task_running.load(Ordering::Relaxed) {
             return Err("A guide is already running".into());
         }
         self.recording.store(true, Ordering::Relaxed);
@@ -390,14 +472,18 @@ fn changed(before: &Snapshot, after: &Snapshot) -> bool {
     (whole && before.elements.len() != after.elements.len()) || after.elements.is_empty() || before.elements.iter().zip(&after.elements).any(|(a, b)| !same(a, b))
 }
 /// The real windows.
+/// The names of the programs that can be opened, and the start of one of them; the application gives it.
+pub type Opener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
 pub struct WinScreen {
     started: std::time::Instant,
     was_down: AtomicBool,
+    opener: Mutex<Option<Opener>>,
 }
 
 impl WinScreen {
     pub fn new() -> WinScreen {
-        WinScreen { started: std::time::Instant::now(), was_down: AtomicBool::new(false) }
+        WinScreen { started: std::time::Instant::now(), was_down: AtomicBool::new(false), opener: Mutex::new(None) }
     }
 }
 
@@ -440,6 +526,37 @@ impl Screen for WinScreen {
     }
     fn watch(&self, events: mpsc::UnboundedSender<()>) -> Option<Box<dyn Send>> {
         super::uia_events::watch(None, events).map(|w| Box::new(w) as Box<dyn Send>)
+    }
+    fn title(&self) -> String {
+        super::screenkeys::title()
+    }
+    fn focused(&self) -> Focused {
+        super::screenkeys::focused()
+    }
+    fn type_text(&self, text: &str) -> Result<(), String> {
+        super::winops::type_text(text)
+    }
+    fn key(&self, key: &str) -> Result<(), String> {
+        super::screenkeys::press(key)
+    }
+    fn set_opener(&self, opener: Opener) {
+        *self.opener.lock().unwrap() = Some(opener);
+    }
+    fn open_app(&self, name: &str) -> Result<(), String> {
+        let opener = self.opener.lock().unwrap().clone().ok_or("Cannot open programs")?;
+        opener(name)
+    }
+    fn input_mark(&self) -> u64 {
+        super::screenkeys::input_mark()
+    }
+    fn cursor(&self) -> (i32, i32) {
+        super::winops::left_button_and_cursor().1
+    }
+    fn esc_down(&self) -> bool {
+        super::screenkeys::esc_down()
+    }
+    fn picture(&self) -> Option<(String, Rect)> {
+        super::screenkeys::picture()
     }
 }
 
@@ -551,8 +668,8 @@ mod tests {
     #[test]
     fn a_dangerous_element_is_never_pressed_without_the_yes() {
         let (sr, fake, rec, _d) = run(vec![snap(&["Cancel", "Delete all"])]);
-        let err = sr.act(Some("delete all"), UiAction::Click, false).unwrap_err();
-        assert!(err.contains("needs a yes"), "{err}");
+        let asked = sr.act(Some("delete all"), UiAction::Click, false).unwrap();
+        assert!(super::super::screentask::Ask::decode(&asked).is_some_and(|a| a.what == "Delete all" && !a.press_only), "{asked}");
         assert!(fake.performed.lock().unwrap().is_empty(), "nothing was pressed");
         assert_eq!(rec.shown.lock().unwrap().len(), 1, "but it is shown");
         assert!(sr.act(Some("delete all"), UiAction::Click, true).is_ok());

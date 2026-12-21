@@ -11,6 +11,8 @@ export interface HighlightRect {
 /** The event `highlight` (agent -> highlight window): the element in CSS pixels of that window and the text of the step. */
 export interface HighlightEvent {
   rect: HighlightRect;
+  /** T72.2: elements that carry a number (1, 2, ...); then no frame and no bubble are drawn. */
+  badges?: HighlightRect[];
   text: string;
   step?: number;
   total?: number;

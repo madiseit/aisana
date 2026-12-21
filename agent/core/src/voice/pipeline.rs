@@ -156,6 +156,8 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::FindOnScreen { .. } | ToolCall::UiAct { .. } | ToolCall::ReadAloud => plain("voice.did.screen"),
         ToolCall::ReplyVoice(_) | ToolCall::StopReading => plain("voice.did.speech"),
         ToolCall::Guide { .. } | ToolCall::GuideRecord { .. } | ToolCall::GuideControl { .. } => plain("voice.did.guide"),
+        ToolCall::ScreenTask { .. } => plain("voice.did.task"),
+        ToolCall::ScreenNumbers | ToolCall::ScreenMode { .. } => plain("voice.did.screen"),
         ToolCall::Ask { .. } => plain("voice.did.question"),
         // T68.3: a state command is named by what it tells.
         ToolCall::Calc { .. } => plain("voice.did.calc"),
@@ -497,6 +499,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::NoAudio => "NoAudio",
         Event::TooShort => "TooShort",
         Event::Cancel => "Cancel",
+        Event::Announce { .. } => "Announce",
         Event::ModelLoading => "ModelLoading",
         Event::ModelReady => "ModelReady",
         Event::Transcript(_) => "Transcript",
@@ -572,6 +575,8 @@ pub enum Event {
     Reset,
     /// M30: the PC itself asks (a button of the island): the call waits for the "yes" like a spoken one.
     Propose { id: String, call: Validated },
+    /// M72: the end of a task that ran by itself, or why it waits.
+    Announce { id: String, text: String, key: ReplyKey },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -852,7 +857,7 @@ fn resolve(s: State, raw: &RawCall, now_ms: u64, env: &Env, from_model: bool) ->
 }
 
 /// T47.5: commands whose own words are a negation ("не то", "stop reading", "don't remember").
-const SAID_AS_NEGATION: &[&str] = &["find_on_screen", "read_aloud", "memory_remove", "text_transform", "guide_control", "reply_action", "type_text"];
+const SAID_AS_NEGATION: &[&str] = &["find_on_screen", "screen_mode", "screen_task", "read_aloud", "memory_remove", "text_transform", "guide_control", "reply_action", "type_text"];
 
 /// T47.5: the phrase negates the command it reads as ("не включай ничего на ютубе"): nothing is done, by the tables
 /// and by the model alike. The words the command takes as they are (a query, a text) may hold a negation of their own.
@@ -919,12 +924,42 @@ fn proceed(mut s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model:
     }
 }
 
+/// How long a question that needs a press waits.
+const PRESS_WAIT_MS: u64 = 30_000;
+
+/// M72: what a spoken "yes" cannot allow: paying and passwords.
+fn press_only(call: &ToolCall) -> bool {
+    match call {
+        ToolCall::ScreenTask { goal: None, press_only } => *press_only,
+        ToolCall::UiAct { target: Some(target), action, .. } => action.presses() && super::screentask::pays(target),
+        _ => false,
+    }
+}
+
+/// The question of `screentask::Ask` as a confirmation of the island.
+pub fn screen_question(ask: &super::screentask::Ask) -> Validated {
+    let (key, summary) = match ask.kind {
+        "type" => ("voice.confirm.screen_type", format!("Type {} into a password field — {}?", ask.what, ask.place)),
+        "enter" => ("voice.confirm.screen_enter", format!("Press Enter and send “{}” — {}?", ask.what, ask.place)),
+        _ => ("voice.confirm.screen_press", format!("Press “{}” — {}?", ask.what, ask.place)),
+    };
+    Validated {
+        call: ToolCall::ScreenTask { goal: None, press_only: ask.press_only },
+        confirm: true,
+        summary,
+        key: Some(key),
+        args: [("what".to_string(), ask.what.clone()), ("place".to_string(), ask.place.clone())].into_iter().collect(),
+    }
+}
+
 /// Asks the question. A request of the PC also listens for the spoken answer, and gets half as long again to say it.
 fn confirming(mut s: State, call: Validated, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
     let pc = s.source == Some(Source::Pc);
     // T67.1a: a dangerous call waits a short, fixed time wherever it was asked from.
     let window = if pc { env.confirm_ms + env.confirm_ms / 2 } else { env.confirm_ms };
     let window = if super::safety::dangerous(&call.call, env.ctx) { window.min(super::safety::confirm_ms()) } else { window };
+    // M72: a press by hand needs the time to reach the PC.
+    let window = if press_only(&call.call) { window.max(PRESS_WAIT_MS) } else { window };
     s.phase = Phase::Confirming { call, deadline_ms: now_ms + window, ear: if pc { Ear::Open } else { Ear::Off } };
     let mut effects = vec![Effect::ScheduleTick(window)];
     if pc {
@@ -1125,6 +1160,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             confirming(s, call, now_ms, env)
         }
         (Phase::Idle, Event::Cancel) => (s, Vec::new()),
+        // M72: a task in the background says how it ended. A request in progress is not interrupted.
+        (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Announce { id, text, key }) => {
+            finish_key(State { id: Some(id), source: Some(Source::Pc), ..State::idle() }, Phase::Done(text), key)
+        }
         (Phase::Listening, Event::CaptureFailed(e)) => {
             tracing::warn!("voice microphone: {e}");
             if !cfg!(test) {
@@ -1199,7 +1238,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 return resolve(s, &RawCall { tool: "type_text".into(), args }, now_ms, env, false);
             }
             // T29.8: "stop" said over a spoken answer: the answer is silent already, nothing else is stopped.
-            if env.ctx.speech_interrupted && env.table.guide_control(&text) == Some("stop") {
+            if env.ctx.speech_interrupted && !env.ctx.guide_running && env.table.guide_control(&text) == Some("stop") {
                 return finish_key(s, Phase::Done(msg::DONE.into()), ReplyKey::plain(key::DONE));
             }
             // M63: while "show me once" records, "remember as ..." and "cancel" end it, before anything else.
@@ -1323,13 +1362,20 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
         (Phase::Confirming { ear: Ear::Open, .. }, Event::CaptureFailed(_)) => (hearing(s, Ear::Off), vec![Effect::StopCapture]),
         (Phase::Confirming { ear: Ear::Busy, .. }, Event::Transcript(Err(_)) | Event::ModelFailed(_)) => (hearing(s, Ear::Off), Vec::new()),
         // A spoken yes or no while a confirmation is open; anything else is not an answer.
-        (Phase::Confirming { call, ear, .. }, Event::Transcript(Ok(text))) => match env.table.answer(&text) {
+        (Phase::Confirming { call, ear, .. }, Event::Transcript(Ok(text))) => match env.table.answer(&text).filter(|yes| !*yes || !press_only(&call.call)) {
             Some(yes) => answered(s, call, yes),
             None if *ear == Ear::Busy => (hearing(s, Ear::Open), vec![Effect::StartCapture]),
             None => (s, Vec::new()),
         },
         (Phase::Confirming { call, .. }, Event::Confirm { id, yes }) if state.id.as_deref() == Some(id.as_str()) => answered(s, call, yes),
         (Phase::Confirming { call, deadline_ms, .. }, Event::Tick { now_ms }) if now_ms >= *deadline_ms => answered(s, call, false),
+        // M72: what was about to be pressed or typed cannot be taken back: the question comes first.
+        (Phase::Executing, Event::Executed(Ok(reply))) if super::screentask::Ask::decode(&reply).is_some() => {
+            let ask = super::screentask::Ask::decode(&reply).expect("checked above");
+            let mut s = s;
+            s.say = None;
+            confirming(s, screen_question(&ask), now_ms, env)
+        }
         // The model cannot know the answer offline: the pill asks, and only a yes searches the web (DATA_MODEL.md 12.5).
         (Phase::Executing, Event::Executed(Ok(reply))) if super::ask::web_question(&reply).is_some() => {
             let query = super::ask::web_question(&reply).unwrap_or_default();

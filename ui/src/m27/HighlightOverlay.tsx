@@ -84,7 +84,18 @@ export default function HighlightOverlay({
     width: typeof window !== "undefined" ? window.innerWidth : 1280,
     height: typeof window !== "undefined" ? window.innerHeight : 720,
   };
-  const { rect, text, step, total } = highlight;
+  const { rect, text, step, total, badges } = highlight;
+  if (badges?.length) {
+    return (
+      <div className={`m27-highlight-layer${contained ? " is-contained" : ""}`} data-m27-theme={theme} style={{ "--m27-accent": accent } as React.CSSProperties}>
+        {badges.map((b, i) => (
+          <span key={i} className="m27-number" style={{ left: Math.max(0, b.x - 6), top: Math.max(0, b.y - 6) }}>
+            {i + 1}
+          </span>
+        ))}
+      </div>
+    );
+  }
   const hasStep = typeof step === "number" && step > 0;
   const estWidth = Math.min(280, Math.max(120, Math.max(text.length, hasStep ? 14 : 0) * 8 + 32));
   const estHeight = hasStep ? 86 : 64;

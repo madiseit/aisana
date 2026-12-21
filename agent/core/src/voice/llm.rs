@@ -135,6 +135,8 @@ fn args_schema(tool: &str, ctx: &Context) -> Value {
         "find_on_screen" => obj(json!({ "query": { "type": "string", "minLength": 1, "maxLength": 100 }, "next": { "type": "boolean" } }), &[]),
         "ui_act" => obj(json!({ "target": { "type": "string", "minLength": 1, "maxLength": 100 }, "action": { "enum": ["click", "scroll_down", "scroll_up", "close_tab", "right_click", "double_click", "page_up", "page_down", "scroll_top", "scroll_bottom"] } }), &["action"]),
         "guide" | "guide_record" => obj(json!({ "goal": { "type": "string", "minLength": 1, "maxLength": 200 } }), &["goal"]),
+        "screen_task" => obj(json!({ "goal": { "type": "string", "minLength": 1, "maxLength": 300 } }), &["goal"]),
+        "screen_mode" => obj(json!({ "show_only": { "type": "boolean" } }), &["show_only"]),
         "guide_control" => obj(json!({ "kind": { "enum": ["next", "back", "stop", "done"] } }), &["kind"]),
         "system_theme" => obj(json!({ "mode": { "enum": ["light", "dark", "toggle"] }, "target": { "enum": ["windows", "aisana"] } }), &["mode"]),
         "screenshot" => obj(json!({ "area": { "enum": ["screen", "window", "region"] } }), &["area"]),
@@ -160,6 +162,8 @@ pub fn schema(ctx: &Context) -> Value {
         .filter(|t| !(ctx.no_reply && **t == "reply_action"))
         // "Next" and "stop" of a guide mean nothing while none runs.
         .filter(|t| ctx.guide_running || **t != "guide_control")
+        // Said word for word, never guessed.
+        .filter(|t| !matches!(**t, "screen_numbers" | "screen_mode"))
         // Without chosen entities there is no Home Assistant to speak to.
         .filter(|t| !ctx.ha.is_empty() || **t != "ha")
         // T35.10: the tool that was refused is not offered a second time.
@@ -662,7 +666,8 @@ mod tests {
         let names: Vec<&str> = variants.iter().map(|v| v["properties"]["command"]["const"].as_str().unwrap()).collect();
         // The order the server writes them in: the command first.
         assert_eq!(variants[0]["properties"].as_object().unwrap().keys().collect::<Vec<_>>(), ["command", "input", "say"]);
-        assert_eq!(names, TOOLS, "one variant per tool, in the order of the white list");
+        let offered: Vec<&str> = TOOLS.iter().copied().filter(|t| !matches!(*t, "screen_numbers" | "screen_mode")).collect();
+        assert_eq!(names, offered, "one variant per tool, in the order of the white list");
         assert!(variants.iter().all(|v| v["additionalProperties"] == json!(false) && v["properties"]["input"]["additionalProperties"] == json!(false)));
         // run_action may name only the ids that exist.
         let run = variants.iter().find(|v| v["properties"]["command"]["const"] == "run_action").unwrap();
@@ -746,7 +751,8 @@ mod tests {
         let mut c = ctx();
         c.guide_running = true;
         c.ha = vec![("light.a".into(), "A".into())];
-        let tools = |c: &Context| schema(c)["anyOf"].as_array().unwrap().len();
+        // The numbers and "only show" are said word for word, the model never chooses them.
+        let tools = |c: &Context| schema(c)["anyOf"].as_array().unwrap().len() + 2;
         assert_eq!(tools(&c), TOOLS.len());
         c.no_reply = true;
         assert_eq!(tools(&c), TOOLS.len() - 1);

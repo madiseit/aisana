@@ -16,7 +16,7 @@ const VALID_TOOLS = new Set([
   "go_page",
   "web_search",
   "open_site",
-  "type_text",
+  "type_text","screen_task","screen_numbers","screen_mode",
   "dictate",
   "timer",
   "system",

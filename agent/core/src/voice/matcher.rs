@@ -977,7 +977,7 @@ impl Table {
         let seek = args.get("op").and_then(Value::as_str) == Some("seek");
         power
             || match tool {
-                "volume" | "reply_action" | "ui_act" | "read_aloud" => Table::has(&self.microphone_words, phrase) || tool == "volume" && Table::has(&self.seek_words, phrase),
+                "volume" | "reply_action" | "ui_act" | "press_button" | "read_aloud" => Table::has(&self.microphone_words, phrase) || tool == "volume" && Table::has(&self.seek_words, phrase),
                 "media" => Table::has(&self.seek_words, phrase) && !seek || Table::has(&self.microphone_words, phrase),
                 _ => false,
             }
@@ -1088,6 +1088,8 @@ impl Table {
             // T38.2: "alle Fenster minimieren" holds "Fenster minimieren": what asks for the desktop is not one window.
             Match::Hit(i) if i.tool == "window" && self.asks_for_desktop(phrase) => Match::None,
             Match::Hit(i) if i.tool == "volume" && Table::has(&self.microphone_words, phrase) => Match::None,
+            // T72.1: "press the button mute the microphone" is no press on the screen.
+            Match::Hit(i) if i.tool == "press_button" && Table::has(&self.microphone_words, phrase) => Match::None,
             Match::Hit(i) if i.tool == "media" && i.args.get("op").and_then(Value::as_str) != Some("seek") && Table::has(&self.seek_words, phrase) => Match::None,
             // "Explain why the sky is blue" is a question for the model, not work on the selected text.
             Match::Hit(i) if i.tool == "text_transform" && self.hedged(phrase) && !self.is_written_bare(phrase) => Match::None,

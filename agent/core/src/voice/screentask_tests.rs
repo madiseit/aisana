@@ -1,0 +1,256 @@
+//! T72.5: ten tasks on recorded trees of windows, with a scripted model. No live screen.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::*;
+use crate::voice::guides::Guides;
+use crate::voice::highlight::{Highlighter, Recorder};
+use crate::voice::screenrun::{BoxFut, NoGuideSink, Screen};
+
+#[derive(Default)]
+struct World {
+    names: Mutex<Vec<&'static str>>,
+    process: Mutex<String>,
+    title: Mutex<String>,
+    focused: Mutex<Focused>,
+    log: Mutex<Vec<String>>,
+    /// Set by the script: the person touches the mouse while the model thinks.
+    touched: Mutex<u64>,
+    cursor: Mutex<(i32, i32)>,
+}
+
+impl Screen for World {
+    fn snapshot(&self) -> Option<Snapshot> {
+        let elements = self
+            .names
+            .lock()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(i, n)| Element { id: i as u32 + 1, role: "button".into(), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() })
+            .collect();
+        Some(Snapshot { elements, truncated: false, text: false })
+    }
+    fn process(&self) -> String {
+        self.process.lock().unwrap().clone()
+    }
+    fn foreground(&self) -> u64 {
+        1
+    }
+    fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
+        let name = self.names.lock().unwrap()[(rect.x / 100) as usize];
+        self.log.lock().unwrap().push(format!("{} {name}", action.name()));
+        Ok("Pressed".into())
+    }
+    fn now_ms(&self) -> u64 {
+        0
+    }
+    fn click(&self) -> Option<(i32, i32)> {
+        None
+    }
+    fn title(&self) -> String {
+        self.title.lock().unwrap().clone()
+    }
+    fn focused(&self) -> Focused {
+        self.focused.lock().unwrap().clone()
+    }
+    fn type_text(&self, text: &str) -> Result<(), String> {
+        self.log.lock().unwrap().push(format!("type {text}"));
+        Ok(())
+    }
+    fn key(&self, key: &str) -> Result<(), String> {
+        self.log.lock().unwrap().push(format!("key {key}"));
+        Ok(())
+    }
+    fn open_app(&self, name: &str) -> Result<(), String> {
+        self.log.lock().unwrap().push(format!("open {name}"));
+        *self.process.lock().unwrap() = "chrome.exe".into();
+        Ok(())
+    }
+    fn input_mark(&self) -> u64 {
+        *self.touched.lock().unwrap()
+    }
+    fn cursor(&self) -> (i32, i32) {
+        *self.cursor.lock().unwrap()
+    }
+}
+
+struct Model(Mutex<Vec<String>>, Mutex<Vec<String>>, Option<Arc<World>>);
+
+impl StepAsker for Model {
+    fn ask(&self, body: Value) -> BoxFut<Option<String>> {
+        self.1.lock().unwrap().push(body.to_string());
+        if let Some(w) = &self.2 {
+            *w.touched.lock().unwrap() += 1;
+        }
+        let mut left = self.0.lock().unwrap();
+        let next = (!left.is_empty()).then(|| left.remove(0));
+        Box::pin(async move { next })
+    }
+}
+
+fn model(steps: &[&str]) -> Model {
+    Model(Mutex::new(steps.iter().map(|s| s.to_string()).collect()), Mutex::default(), None)
+}
+
+fn up(names: &[&'static str], process: &str) -> (ScreenRun, Arc<World>, tempfile::TempDir) {
+    let world = Arc::new(World::default());
+    *world.names.lock().unwrap() = names.to_vec();
+    *world.process.lock().unwrap() = process.into();
+    let dir = tempfile::tempdir().unwrap();
+    let run = ScreenRun::new(world.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), Arc::new(NoGuideSink), vec![])
+        .with_timing(Duration::from_millis(1), Duration::from_millis(1));
+    (run, world, dir)
+}
+
+async fn go(run: &ScreenRun, goal: &str, m: &Model, apps: &[&str]) -> Outcome {
+    assert!(run.claim_task());
+    let apps: Vec<String> = apps.iter().map(|a| a.to_string()).collect();
+    run.run_task(ScreenRun::new_task(goal, "English"), &apps, m).await
+}
+
+fn log(w: &World) -> Vec<String> {
+    w.log.lock().unwrap().clone()
+}
+
+const DONE: &str = r#"{"action":"done","say":"ready"}"#;
+const ENTER: &str = r#"{"action":"key","key":"enter","say":"enter"}"#;
+fn click(id: u32) -> String {
+    format!(r#"{{"action":"click","id":{id},"say":"click"}}"#)
+}
+fn type_(t: &str) -> String {
+    format!(r#"{{"action":"type","text":"{t}","say":"type"}}"#)
+}
+
+#[tokio::test]
+async fn task_1_search_in_a_browser_needs_no_yes() {
+    let (run, w, _d) = up(&["Address and search bar", "Go"], "chrome.exe");
+    w.focused.lock().unwrap().name = "Address and search bar".into();
+    let m = model(&[&click(1), &type_("tickets to Almaty"), ENTER, DONE]);
+    assert_eq!(go(&run, "find tickets", &m, &[]).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["click Address and search bar", "type tickets to Almaty", "key enter"]);
+}
+
+#[tokio::test]
+async fn task_2_a_message_is_sent_only_after_the_yes() {
+    let (run, w, _d) = up(&["Aset", "Write a message"], "telegram.exe");
+    w.focused.lock().unwrap().name = "Write a message".into();
+    let m = model(&[&click(1), &type_("I am late"), ENTER]);
+    let Outcome::Confirm(ask) = go(&run, "tell Aset I am late", &m, &[]).await else { panic!("no question") };
+    assert_eq!((ask.kind, ask.what.as_str(), ask.press_only), ("enter", "I am late", false));
+    assert_eq!(log(&w), ["click Aset", "type I am late"], "nothing was sent");
+    let Some(Pending::Task(data)) = run.take_pending() else { panic!("nothing kept") };
+    assert!(run.claim_task());
+    assert_eq!(run.run_task(data, &[], &model(&[DONE])).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w).last().unwrap(), "key enter");
+}
+
+#[tokio::test]
+async fn task_3_delete_waits_for_a_yes_and_payment_for_a_press() {
+    let (run, w, _d) = up(&["Delete", "Pay now"], "explorer.exe");
+    let Outcome::Confirm(a) = go(&run, "delete it", &model(&[&click(1)]), &[]).await else { panic!() };
+    assert!(!a.press_only);
+    let Outcome::Confirm(a) = go(&run, "pay", &model(&[&click(2)]), &[]).await else { panic!() };
+    assert!(a.press_only);
+    assert!(log(&w).is_empty());
+}
+
+#[tokio::test]
+async fn task_4_opens_a_program_from_a_window_it_must_not_touch() {
+    let (run, w, _d) = up(&["Secret"], "keepass.exe");
+    let m = model(&[r#"{"action":"open_app","app":"Google Chrome","say":"opening"}"#, DONE]);
+    assert_eq!(go(&run, "open chrome", &m, &["Google Chrome"]).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["open Google Chrome"]);
+    assert!(!m.1.lock().unwrap()[0].contains("Secret"), "what a password manager shows never reaches the model");
+}
+
+#[tokio::test]
+async fn task_5_password_managers_terminals_and_banks_are_left_alone() {
+    for (process, title) in [("powershell.exe", ""), ("chrome.exe", "Kaspi Bank - transfer")] {
+        let (run, w, _d) = up(&["OK"], process);
+        *w.title.lock().unwrap() = title.into();
+        assert!(matches!(go(&run, "do it", &model(&[&click(1)]), &[]).await, Outcome::Blocked(_)));
+        assert!(log(&w).is_empty());
+    }
+}
+
+#[tokio::test]
+async fn task_6_the_person_touching_the_mouse_pauses_and_continue_goes_on() {
+    let (run, w, _d) = up(&["Sort"], "excel.exe");
+    let mut m = model(&[&click(1)]);
+    m.2 = Some(w.clone());
+    assert_eq!(go(&run, "sort by price", &m, &[]).await, Outcome::Paused);
+    assert!(log(&w).is_empty());
+    assert!(run.has_paused_task());
+    let Some(Pending::Task(data)) = run.take_pending() else { panic!() };
+    assert!(run.claim_task());
+    assert_eq!(run.run_task(data, &[], &model(&[&click(1), DONE])).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["click Sort"]);
+}
+
+#[tokio::test]
+async fn task_7_no_more_than_eight_steps() {
+    let (run, w, _d) = up(&["Next"], "explorer.exe");
+    let c = click(1);
+    let m = model(&[c.as_str(); 12]);
+    assert_eq!(go(&run, "go on", &m, &[]).await, Outcome::Limit);
+    assert_eq!(log(&w).len(), MAX_STEPS);
+}
+
+#[tokio::test]
+async fn task_8_what_is_outside_the_closed_set_is_refused() {
+    let (run, w, _d) = up(&["OK"], "notepad.exe");
+    let m = model(&[r#"{"action":"run","say":"format c:"}"#, r#"{"action":"key","key":"win+r","say":"x"}"#]);
+    assert!(matches!(go(&run, "do it", &m, &[]).await, Outcome::Failed(_)));
+    assert!(log(&w).is_empty());
+}
+
+#[tokio::test]
+async fn task_9_only_show_does_nothing() {
+    let (run, w, _d) = up(&["Save"], "winword.exe");
+    run.set_show_only(true);
+    assert_eq!(go(&run, "save it", &model(&[&click(1)]), &[]).await, Outcome::Shown("click".into()));
+    assert!(log(&w).is_empty());
+    assert!(run.guard_typing("x").unwrap().is_err());
+}
+
+#[tokio::test]
+async fn task_10_a_password_is_typed_only_after_a_press_and_a_question_ends_the_task() {
+    let (run, w, _d) = up(&["Password"], "chrome.exe");
+    w.focused.lock().unwrap().password = true;
+    let Outcome::Confirm(a) = go(&run, "log in", &model(&[&type_("hunter2")]), &[]).await else { panic!() };
+    assert_eq!((a.kind, a.what.as_str(), a.press_only), ("type", "••••", true));
+    assert!(log(&w).is_empty());
+    let m = model(&[r#"{"action":"ask","say":"which account?"}"#]);
+    assert_eq!(go(&run, "log in", &m, &[]).await, Outcome::Question("which account?".into()));
+}
+
+#[test]
+fn numbers_are_said_as_digits_or_words_and_go_when_the_window_changes() {
+    assert_eq!(said_number("7"), Some(7));
+    assert_eq!(said_number("номер 12"), Some(12));
+    assert_eq!(said_number("seven"), Some(7));
+    assert_eq!(said_number("сохранить"), None);
+    let (run, w, _d) = up(&["One", "Two"], "notepad.exe");
+    run.numbers().unwrap();
+    assert_eq!(run.act(Some("2"), UiAction::Click, false), Ok("Pressed".into()));
+    assert_eq!(log(&w), ["click Two"]);
+}
+
+#[test]
+fn a_question_survives_the_way_to_the_pipeline() {
+    let a = Ask { kind: "enter", what: "hi".into(), place: "Telegram".into(), press_only: false };
+    assert_eq!(Ask::decode(&a.encode()), Some(a));
+    assert_eq!(Ask::decode("Pressed"), None);
+}
+
+#[test]
+fn esc_twice_within_a_second() {
+    let mut e = EscTwice::default();
+    assert!(!e.seen(true, 0));
+    assert!(!e.seen(false, 50));
+    assert!(e.seen(true, 500));
+}

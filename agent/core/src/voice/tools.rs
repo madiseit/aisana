@@ -17,7 +17,7 @@ pub const TOOLS: &[&str] = &[
     "memory_add", "memory_remove", "day_brief", "remind", "reminders_show", "list_add", "list_show", "list_remove", "calc", "ask",
     "lyrics_window", "status", "reply_action",
     // M27: eyes and hands on the screen, reading aloud, work modes.
-    "find_on_screen", "ui_act", "guide", "guide_record", "guide_control", "read_aloud", "mode_run", "mode_save",
+    "find_on_screen", "ui_act", "screen_task", "screen_numbers", "screen_mode", "guide", "guide_record", "guide_control", "read_aloud", "mode_run", "mode_save",
     // M29: a ready-made button of the catalog, a picture of the screen.
     "add_button", "screenshot", "system_theme",
     // M30: meeting notes, what uses the memory, Home Assistant.
@@ -197,6 +197,12 @@ pub enum ToolCall {
     GuideRecord { goal: String },
     /// "Next", "back", "stop", "done" during a guide or a recording.
     GuideControl { kind: GuideCtl },
+    /// T72.5: a whole task; `None` does what waits for the yes (T72.3).
+    ScreenTask { goal: Option<String>, press_only: bool },
+    /// T72.2: numbers over what can be pressed.
+    ScreenNumbers,
+    /// T72.4: only show, never press.
+    ScreenMode { show_only: bool },
     /// T27.9: read the selection (or the element under the cursor) aloud.
     ReadAloud,
     /// T33.1b: "speak faster / slower", "change the voice".
@@ -547,7 +553,10 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
             cands.extend(ctx.actions.iter().map(|a| (a.name.clone(), a.id.clone())));
             let found = best(&ctx.lang, label, &cands, |c| c.0.as_str(), |c| c.1.clone());
             match found.as_slice() {
-                [] => reject("no such button"),
+                [] => {
+                    let danger = super::screenhelp::is_dangerous(label, &super::screenhelp::all_danger_words().iter().map(String::as_str).collect::<Vec<_>>());
+                    ready(ToolCall::UiAct { target: Some(label.to_string()), action: super::screenhelp::UiAction::Click, confirmed: danger }, danger, format!("Press {label}"))
+                }
                 [i] => match ctx.actions.iter().find(|a| a.id == cands[*i].1) {
                     Some(a) => run_action(a, ctx),
                     None => reject("no such action"),
@@ -675,6 +684,20 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
             let danger = action.presses() && target.as_deref().is_some_and(|t| super::screenhelp::is_dangerous(t, &super::screenhelp::all_danger_words().iter().map(String::as_str).collect::<Vec<_>>()));
             let summary = format!("Press {}", target.as_deref().unwrap_or("this"));
             ready(ToolCall::UiAct { target, action, confirmed: danger }, danger, summary)
+        }
+        "screen_task" => {
+            only(args, &["goal"])?;
+            let goal = text(args, "goal", 300)?.to_string();
+            ready(ToolCall::ScreenTask { goal: Some(goal.clone()), press_only: false }, false, format!("Task: {goal}"))
+        }
+        "screen_numbers" => {
+            only(args, &[])?;
+            ready(ToolCall::ScreenNumbers, false, "Show numbers")
+        }
+        "screen_mode" => {
+            only(args, &["show_only"])?;
+            let show_only = args.get("show_only").and_then(Value::as_bool).ok_or_else(|| reject("show_only is missing"))?;
+            ready(ToolCall::ScreenMode { show_only }, false, "Only show")
         }
         "guide" => {
             only(args, &["goal"])?;
@@ -1594,7 +1617,8 @@ mod tests {
         assert_eq!(ready_of(call("press_button", json!({ "label": "start recording" }))).call, ToolCall::RunAction { action_id: "obs-rec".into() });
         let v = ready_of(call("press_button", json!({ "label": "power off" })));
         assert!(v.confirm, "the layout marks this button for confirmation");
-        assert!(is_reject(call("press_button", json!({ "label": "nothing like it" }))));
+        // What no button of the deck is called is looked for in the active window (T72.1).
+        assert!(matches!(ready_of(call("press_button", json!({ "label": "nothing like it" }))).call, ToolCall::UiAct { .. }));
     }
 
     #[test]

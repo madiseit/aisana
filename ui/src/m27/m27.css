@@ -214,3 +214,16 @@
 .m27-guide-btn.is-stop {
   border-color: rgba(239, 68, 68, 0.35);
 }
+
+/* T72.2: the number over an element that can be pressed. */
+.m27-number {
+  position: absolute;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--m27-accent);
+  color: #0b0f14;
+  font: 700 12px/18px system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+}

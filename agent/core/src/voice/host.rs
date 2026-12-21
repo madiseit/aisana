@@ -18,7 +18,7 @@ use super::wake_host::{Surroundings, Wake, WakeDeps, Woken};
 use super::hotkey::{self, Pressed, Plan, Tracker};
 use super::matcher::Table;
 use super::mic;
-use super::pipeline::{follow_up_after, key, msg, BoxFut, Driver, Ear, Event, Phase, Ports, Source, State, VoiceInfo};
+use super::pipeline::{follow_up_after, key, msg, BoxFut, Driver, Ear, Event, Phase, Ports, ReplyKey, Source, State, VoiceInfo};
 use super::face::{self, Face, FaceInfo};
 use super::training::{self, TrainEvent, TrainPhrase, TrainResult, TrainStatus};
 use super::winops;
@@ -860,7 +860,7 @@ type HookWatch = (bool, bool, Vec<(super::winkeys::Held, (u32, u32))>);
 /// text and its continuations "another variant" and "in another language". Copy, insert and read aloud need no model.
 pub fn needs_model(call: &ToolCall) -> bool {
     use super::followup::Kind;
-    matches!(call, ToolCall::Ask { .. } | ToolCall::ScreenAsk { .. } | ToolCall::TextTransform { .. } | ToolCall::ReplyAction { kind: Kind::Again | Kind::Lang(_) } | ToolCall::DictationTranslate { to: Some(_) })
+    matches!(call, ToolCall::Ask { .. } | ToolCall::ScreenAsk { .. } | ToolCall::TextTransform { .. } | ToolCall::ReplyAction { kind: Kind::Again | Kind::Lang(_) } | ToolCall::DictationTranslate { to: Some(_) } | ToolCall::ScreenTask { goal: Some(_), .. })
 }
 
 async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, answers: &Answers, kind: &super::followup::Kind, style: super::speak::Style) -> Result<String, String> {
@@ -2159,6 +2159,48 @@ impl Host {
     }
 }
 
+/// M72: runs a task beside the voice requests, so that "stop" can be said meanwhile; how it ends comes back as a question
+/// or as an answer of the island.
+fn start_task(
+    screen: Arc<super::screenrun::ScreenRun>,
+    data: super::screentask::TaskData,
+    apps: Vec<(String, String)>,
+    runner: Arc<dyn crate::actions::ActionRunner>,
+    asker: LlamaAsker,
+    driver: Driver,
+    handle: &tokio::runtime::Handle,
+) -> Result<(), String> {
+    if !screen.claim_task() {
+        return Err("A task is already running".into());
+    }
+    let list = apps.clone();
+    screen.set_opener(Arc::new(move |name: &str| {
+        let (name, program) = list.iter().find(|a| a.0 == name).cloned().ok_or("That program is not installed")?;
+        let (action, _) = tool_action(&ToolCall::OpenApp { name, program })?;
+        runner.run("voice", &action)
+    }));
+    handle.spawn(async move {
+        use super::screentask::Outcome;
+        let names: Vec<String> = apps.into_iter().map(|a| a.0).collect();
+        let outcome = screen.run_task(data, &names, &asker).await;
+        let id = format!("{:016x}", rand::random::<u64>());
+        let say = |key: &'static str, text: String| Event::Announce { id: id.clone(), text: text.clone(), key: ReplyKey::with(key, "text", &text) };
+        let event = match outcome {
+            Outcome::Confirm(ask) => Event::Propose { id: id.clone(), call: super::pipeline::screen_question(&ask) },
+            Outcome::Done(text) => say("voice.reply.task_done", text),
+            Outcome::Question(text) | Outcome::Shown(text) => say("voice.reply.task_say", text),
+            Outcome::Paused => say("voice.reply.task_paused", String::new()),
+            Outcome::Stopped => say("voice.reply.task_stopped", String::new()),
+            Outcome::Limit => say("voice.reply.task_limit", String::new()),
+            Outcome::Blind => say("voice.reply.task_blind", String::new()),
+            Outcome::Blocked(what) => say("voice.reply.task_blocked", what),
+            Outcome::Failed(why) => say("voice.reply.task_failed", why),
+        };
+        driver.handle_event(event);
+    });
+    Ok(())
+}
+
 /// The model of the guide: the chat body goes to the local server, the text of the answer comes back. While it thinks the island
 /// shows the estimate (the slow path).
 struct LlamaAsker {
@@ -3181,6 +3223,8 @@ impl Ports for Inner {
         let handle = self.handle.clone();
         let (sup, lang, service) = (self.service.supervisor().clone(), self.language(), self.service.clone());
         let screen = self.screen.get().cloned();
+        // M72: what `open_app` of a task may choose from.
+        let apps: Vec<(String, String)> = self.installed.lock().unwrap().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect();
         let focus = self.focus.clone();
         let download = self.download.clone();
         let (current_page, settings) = (self.current_page.clone(), self.settings.get().cloned());
@@ -3204,7 +3248,7 @@ impl Ports for Inner {
             let reply = answer_language(driver.state().heard.as_deref(), &speech, &lang).to_string();
             // T29.P: while the model loads, the PC is busy and a window is read only in part ("did not find it"): the
             // search on the screen waits for the model, and the island says so.
-            if matches!(call, ToolCall::FindOnScreen { .. } | ToolCall::UiAct { .. }) && !sup.is_up(Server::Llm) && sup.can_start(Server::Llm) {
+            if matches!(call, ToolCall::FindOnScreen { .. }) && !sup.is_up(Server::Llm) && sup.can_start(Server::Llm) {
                 driver.handle_event(Event::ModelLoading);
                 // A model that cannot start does not stop the search.
                 let _ = sup.ensure_llm().await;
@@ -3217,7 +3261,40 @@ impl Ports for Inner {
             if !matches!(call, ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. }) {
                 answers.lock().unwrap().clear();
             }
+            // M72: typing waits in "only show", and a password field is asked about.
+            if let (ToolCall::TypeText { text } | ToolCall::PasteText { text }, Some(screen)) = (&call, &screen) {
+                let (screen, text) = (screen.clone(), text.clone());
+                if let Some(held) = tokio::task::spawn_blocking(move || screen.guard_typing(&text)).await.map_err(|e| format!("The action did not finish: {e}"))? {
+                    return held;
+                }
+            }
             match &call {
+                ToolCall::ScreenNumbers => {
+                    let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
+                    return tokio::task::spawn_blocking(move || screen.numbers()).await.map_err(|e| format!("The action did not finish: {e}"))?;
+                }
+                ToolCall::ScreenMode { show_only } => {
+                    let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
+                    screen.set_show_only(*show_only);
+                    let said = if *show_only { answer("voice.reply.show_only_on", None, "I will only show and press nothing") } else { answer("voice.reply.show_only_off", None, "I may press again") };
+                    return Ok(super::status::encode(&said));
+                }
+                ToolCall::ScreenTask { goal, .. } => {
+                    let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
+                    let data = match goal {
+                        Some(goal) => super::screenrun::ScreenRun::new_task(goal, super::llm::language_name(lang)),
+                        None => {
+                            use super::screentask::Pending;
+                            match screen.take_pending().ok_or("Nothing is waiting")? {
+                                Pending::Task(data) => data,
+                                one => return tokio::task::spawn_blocking(move || screen.confirmed(one)).await.map_err(|e| format!("The action did not finish: {e}"))?,
+                            }
+                        }
+                    };
+                    let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
+                    start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), &handle)?;
+                    return Ok(String::new());
+                }
                 ToolCall::NotesRecord { start } => {
                     let start = start.unwrap_or(!agent.notes().status().active);
                     let said = tokio::task::spawn_blocking(move || {
@@ -3313,8 +3390,20 @@ impl Ports for Inner {
                         }
                         ToolCall::GuideRecord { goal } => screen.record(&goal).await,
                         ToolCall::GuideControl { kind } => {
-                            if kind == super::tools::GuideCtl::Stop {
+                            use super::tools::GuideCtl;
+                            if kind == GuideCtl::Stop {
                                 super::speak::stop();
+                                if screen.stop_task() {
+                                    return Ok(super::status::encode(&answer("voice.reply.task_stopped", None, "Stopped")));
+                                }
+                            }
+                            // "Next" or "continue" goes on with a task that the person paused.
+                            if kind == GuideCtl::Next && screen.has_paused_task() {
+                                if let Some(super::screentask::Pending::Task(data)) = screen.take_pending() {
+                                    let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
+                                    start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), &handle)?;
+                                    return Ok(String::new());
+                                }
                             }
                             screen.control(kind)
                         }

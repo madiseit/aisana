@@ -14,6 +14,8 @@ pub const HIGHLIGHT_MS: u64 = 30_000;
 /// What the highlight window shows: the event `highlight { rect, text, step?, total? }` (physical screen pixels).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Highlight {
+    /// T72.2: the elements that carry a number (1, 2, ...); empty for an ordinary highlight.
+    pub badges: Vec<Rect>,
     pub rect: Rect,
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,7 +131,7 @@ mod tests {
     use super::*;
 
     fn h() -> Highlight {
-        Highlight { rect: Rect { x: 100, y: 100, width: 50, height: 20 }, text: "Press Save".into(), step: Some(1), total: None }
+        Highlight { rect: Rect { x: 100, y: 100, width: 50, height: 20 }, text: "Press Save".into(), step: Some(1), total: None, badges: Vec::new() }
     }
 
     fn watch(now_ms: u64) -> Watch {

@@ -1485,6 +1485,12 @@
     {"tool":"browser","args":{"op":"zoom_in"},"patterns":["zoom in","{v:set} it bigger","zoom the page in","enlarge the page","bigger text","increase zoom"]},
     {"tool":"browser","args":{"op":"zoom_out"},"patterns":["zoom out","{v:set} it smaller","zoom the page out","shrink the page","smaller text","decrease zoom"]},
     {"tool":"browser","args":{"op":"zoom_reset"},"patterns":["reset zoom","normal zoom","zoom to 100 percent","actual size","default zoom","reset the page zoom"]},
+    {"tool":"ui_act","args":{"action":"click"},"patterns":["click {target}","click on {target}"]},
+    {"tool":"type_text","patterns":["type {text}"]},
+    {"tool":"screen_numbers","patterns":["show numbers","show the numbers","number the buttons"]},
+    {"tool":"screen_mode","args":{"show_only":true},"patterns":["only show","show only","only show me do not press","just show me where"]},
+    {"tool":"screen_mode","args":{"show_only":false},"patterns":["you may press","you can press","press by yourself","turn off show only"]},
+    {"tool":"screen_task","patterns":["do it for me {goal}","do this for me {goal}","do the task {goal}"]},
     {"tool":"ui_act","args":{"action":"right_click"},"patterns":["right click","right click here","right click on this","context menu","open the context menu","right click on {target}"]},
     {"tool":"ui_act","args":{"action":"double_click"},"patterns":["double click","double click here","double click on this","double click it","open with a double click","double click on {target}"]},
     {"tool":"ui_act","args":{"action":"page_up"},"patterns":["one page up","scroll a page up","go a page up","previous screen","up one screen","scroll up one page","up a page"]},
@@ -1626,7 +1632,7 @@
   "guide_controls": {
     "next": [
       "next",
-      "next step",
+      "next step", "go on", "carry on",
       "continue"
     ],
     "back": [
