@@ -2140,6 +2140,10 @@ export const pt: Dictionary = {
   "tasks.filter_reminders": "Lembretes",
   "settings.tab_voice": "Voz",
   "settings.tab_links": "Conexões",
+  "settings.tab_assistant": "Assistente",
+  "assist.dont_press_hint": "Aisana explica e destaca sem clicar.",
+  "assist.always_protected": "Sempre protegidos",
+  "assist.added_by_you": "Adicionados por você",
   "settings.tab_general": "Geral",
   "settings.tab_about": "Sobre",
 };

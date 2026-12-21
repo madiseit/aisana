@@ -2140,6 +2140,10 @@ export const hi: Dictionary = {
   "tasks.filter_reminders": "रिमाइंडर",
   "settings.tab_voice": "आवाज़",
   "settings.tab_links": "कनेक्शन",
+  "settings.tab_assistant": "सहायक",
+  "assist.dont_press_hint": "Aisana समझाती और हाइलाइट करती है, खुद क्लिक नहीं करती।",
+  "assist.always_protected": "हमेशा सुरक्षित",
+  "assist.added_by_you": "आपके द्वारा जोड़े गए",
   "settings.tab_general": "सामान्य",
   "settings.tab_about": "परिचय",
 };

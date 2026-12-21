@@ -2183,6 +2183,10 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "tasks.filter_reminders": "Напоминания",
   "settings.tab_voice": "Голос",
   "settings.tab_links": "Связи",
+  "settings.tab_assistant": "Помощник",
+  "assist.dont_press_hint": "Aisana объясняет и подсвечивает, но не нажимает сама.",
+  "assist.always_protected": "Всегда защищены",
+  "assist.added_by_you": "Добавлено тобой",
   "settings.tab_general": "Общие",
   "settings.tab_about": "О программе",
 };

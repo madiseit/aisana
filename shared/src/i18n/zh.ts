@@ -2140,6 +2140,10 @@ export const zh: Dictionary = {
   "tasks.filter_reminders": "提醒",
   "settings.tab_voice": "语音",
   "settings.tab_links": "连接",
+  "settings.tab_assistant": "助手",
+  "assist.dont_press_hint": "Aisana 会说明并高亮显示，但不会自动点击。",
+  "assist.always_protected": "始终受保护",
+  "assist.added_by_you": "由你添加",
   "settings.tab_general": "常规",
   "settings.tab_about": "关于",
 };

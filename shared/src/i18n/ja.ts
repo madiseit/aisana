@@ -2140,6 +2140,10 @@ export const ja: Dictionary = {
   "tasks.filter_reminders": "リマインダー",
   "settings.tab_voice": "音声",
   "settings.tab_links": "連携",
+  "settings.tab_assistant": "アシスタント",
+  "assist.dont_press_hint": "Aisana は説明と強調表示のみ行い、自分ではクリックしません。",
+  "assist.always_protected": "常に保護",
+  "assist.added_by_you": "あなたが追加",
   "settings.tab_general": "一般",
   "settings.tab_about": "このアプリについて",
 };

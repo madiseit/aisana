@@ -2151,6 +2151,10 @@ export const en = {
   "tasks.filter_reminders": "Reminders",
   "settings.tab_voice": "Voice",
   "settings.tab_links": "Links",
+  "settings.tab_assistant": "Assistant",
+  "assist.dont_press_hint": "Aisana explains and highlights without clicking.",
+  "assist.always_protected": "Always protected",
+  "assist.added_by_you": "Added by you",
   "settings.tab_general": "General",
   "settings.tab_about": "About",
 } as const;

@@ -2200,6 +2200,10 @@ export const ar: Dictionary = {
   "tasks.filter_reminders": "التذكيرات",
   "settings.tab_voice": "الصوت",
   "settings.tab_links": "الروابط",
+  "settings.tab_assistant": "المساعد",
+  "assist.dont_press_hint": "تشرح Aisana وتبرز العناصر دون النقر تلقائياً.",
+  "assist.always_protected": "محمية دائماً",
+  "assist.added_by_you": "أضفتها بنفسك",
   "settings.tab_general": "عام",
   "settings.tab_about": "حول",
 };

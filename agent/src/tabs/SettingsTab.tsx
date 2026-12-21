@@ -16,7 +16,6 @@ import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import { useAutosave } from "../ui/useAutosave";
 import BackupSection from "./BackupSection";
-import BlockedAppsSection from "./BlockedAppsSection";
 
 export default function SettingsTab({ embedded = false }: { embedded?: boolean } = {}) {
   const [config, setConfig] = useState<ConfigFile | null>(null);
@@ -242,8 +241,6 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
           </Group>
         </div>
       </Disclosure>
-
-      <BlockedAppsSection />
 
       <BackupSection onRestored={load} />
 

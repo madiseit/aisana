@@ -4303,6 +4303,16 @@ button.commands-row:hover {
 .assist-blocked-section {
   margin-top: 24px;
 }
+.assist-group-label {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.assist-protected-row .settings-row-title,
+.assist-protected-row {
+  color: var(--muted);
+}
 .assist-blocked-add {
   display: flex;
   align-items: center;

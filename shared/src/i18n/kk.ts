@@ -2147,6 +2147,10 @@ export const kk: Dictionary = {
   "tasks.filter_reminders": "Еске салулар",
   "settings.tab_voice": "Дауыс",
   "settings.tab_links": "Байланыстар",
+  "settings.tab_assistant": "Көмекші",
+  "assist.dont_press_hint": "Aisana түсіндіріп көрсетеді, бірақ өзі баспайды.",
+  "assist.always_protected": "Әрқашан қорғалған",
+  "assist.added_by_you": "Сіз қосқан",
   "settings.tab_general": "Жалпы",
   "settings.tab_about": "Бағдарлама туралы",
 };

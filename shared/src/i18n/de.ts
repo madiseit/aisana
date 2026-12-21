@@ -2140,6 +2140,10 @@ export const de: Dictionary = {
   "tasks.filter_reminders": "Erinnerungen",
   "settings.tab_voice": "Sprache",
   "settings.tab_links": "Verbindungen",
+  "settings.tab_assistant": "Assistent",
+  "assist.dont_press_hint": "Aisana erklärt und markiert, klickt aber nicht selbst.",
+  "assist.always_protected": "Immer geschützt",
+  "assist.added_by_you": "Von dir hinzugefügt",
   "settings.tab_general": "Allgemein",
   "settings.tab_about": "Über",
 };
