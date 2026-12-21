@@ -4,19 +4,19 @@
   --bg: #f6f7fa;
   --panel: #ffffff;
   --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.78));
-  --surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 20px -6px rgba(15, 23, 42, 0.06);
+  --surface-shadow: none;
   --text: #12151c;
   --muted: #525a6a; /* >= 4.5:1 on --bg and --panel */
-  --faint: #6c7486; /* captions/labels only */
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.14);
+  --faint: #6B7280; /* §14: contrast floor on light */
+  --line: rgba(15, 23, 42, 0.06);
+  --line-strong: rgba(15, 23, 42, 0.09);
   --border: var(--line);
   --border-strong: var(--line-strong);
   --hover: rgba(15, 23, 42, 0.05);
   --accent: var(--accent-chosen, #05648a);
   --on-accent: var(--on-accent-chosen, #ffffff);
   --btn-primary-bg: var(--accent);
-  --btn-primary-shadow: 0 8px 24px -6px rgba(5, 100, 138, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --btn-primary-shadow: none;
   --keycap-bg: rgba(15, 23, 42, 0.05);
   --bleed-bg:
     radial-gradient(900px 520px at -8% -10%, rgba(56, 140, 255, 0.09), transparent 60%),
@@ -61,19 +61,19 @@
   --bg: #07080c;
   --panel: #10131a;
   --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
-  --surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --surface-shadow: none;
   --text: #eef1f7;
   --muted: #9aa3b5;
-  --faint: #5f677a;
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.11);
+  --faint: #8B9099; /* §14: contrast floor on dark */
+  --line: rgba(255, 255, 255, 0.06);
+  --line-strong: rgba(255, 255, 255, 0.09);
   --border: var(--line);
   --border-strong: var(--line-strong);
   --hover: rgba(255, 255, 255, 0.05);
   --accent: var(--accent-chosen, #7fd8ff);
   --on-accent: var(--on-accent-chosen, #04121a);
-  --btn-primary-bg: var(--accent-chosen, linear-gradient(180deg, #a5e6ff, #62c8f5));
-  --btn-primary-shadow: 0 8px 28px -6px color-mix(in srgb, var(--accent) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --btn-primary-bg: var(--accent);
+  --btn-primary-shadow: none;
   --keycap-bg: rgba(255, 255, 255, 0.05);
   --bleed-bg:
     radial-gradient(900px 520px at -8% -10%, rgba(56, 140, 255, 0.20), transparent 60%),
@@ -95,19 +95,19 @@
     --bg: #07080c;
     --panel: #10131a;
     --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
-    --surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --surface-shadow: none;
     --text: #eef1f7;
     --muted: #9aa3b5;
-    --faint: #5f677a;
-    --line: rgba(255, 255, 255, 0.07);
-    --line-strong: rgba(255, 255, 255, 0.11);
+    --faint: #8B9099;
+    --line: rgba(255, 255, 255, 0.06);
+    --line-strong: rgba(255, 255, 255, 0.09);
     --border: var(--line);
     --border-strong: var(--line-strong);
     --hover: rgba(255, 255, 255, 0.05);
     --accent: var(--accent-chosen, #7fd8ff);
     --on-accent: var(--on-accent-chosen, #04121a);
-    --btn-primary-bg: var(--accent-chosen, linear-gradient(180deg, #a5e6ff, #62c8f5));
-    --btn-primary-shadow: 0 8px 28px -6px color-mix(in srgb, var(--accent) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    --btn-primary-bg: var(--accent);
+    --btn-primary-shadow: none;
     --keycap-bg: rgba(255, 255, 255, 0.05);
     --bleed-bg:
       radial-gradient(900px 520px at -8% -10%, rgba(56, 140, 255, 0.20), transparent 60%),
@@ -559,13 +559,13 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   color: var(--text);
 }
 .sidebar-item.active {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 2%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--hover);
+  box-shadow: none;
   color: var(--text);
   font-weight: 500;
 }
 .sidebar-item.active .ph-icon {
-  color: var(--accent);
+  color: var(--text);
 }
 .sidebar-item-label {
   flex: 1;
@@ -1917,20 +1917,20 @@ textarea:focus {
   background: color-mix(in srgb, var(--danger) 10%, var(--hover));
 }
 
-.banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); }
-.banner-icon { flex: none; }
+.banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.banner-icon { flex: none; color: var(--muted); }
 .banner-body { flex: 1; min-width: 0; }
-.banner-error { border-color: var(--danger); color: var(--danger); }
-.banner-success { border-color: var(--ok); color: var(--ok); }
+.banner-error { border-color: var(--line); color: var(--text); }
+.banner-success { border-color: var(--line); color: var(--text); }
 .banner-warning {
   justify-content: flex-start;
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
-  border-color: color-mix(in srgb, var(--warn) 28%, transparent);
+  background: var(--surface);
+  border-color: var(--line);
   color: var(--text);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 400;
 }
-.banner-info { background: var(--panel); }
+.banner-info { background: var(--surface); }
 
 /* DESIGN.md §4.15: Unified controls (Checkbox, Disclosure, Select, Modal, Panel spacing) */
 .deck-page-container {
@@ -4030,6 +4030,32 @@ button.commands-row:hover {
   gap: var(--sp-3);
   min-width: 0;
 }
+.hub-title-row .settings-page-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.35px;
+}
+.hub-title-row .ph-icon {
+  color: var(--muted);
+}
+.hub-body .settings-group-card {
+  box-shadow: none;
+  border-color: var(--line);
+}
+.assist-blocked-section {
+  margin-top: 24px;
+}
+.assist-blocked-add {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assist-blocked-error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--danger);
+}
 .hub-bar {
   display: flex;
   align-items: center;
@@ -4150,7 +4176,7 @@ button.commands-row:hover {
 .talk-meta-text {
   font-size: 13px;
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--muted);
 }
 .talk-header-actions {
@@ -4187,7 +4213,9 @@ button.commands-row:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 7px 10px;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -4204,6 +4232,14 @@ button.commands-row:hover {
   background: var(--hover);
   color: var(--text);
 }
+.talk-show-only-btn.is-on {
+  color: var(--text);
+}
+.talk-card-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .talk-btn-text:disabled,
 .talk-btn-primary:disabled {
   opacity: 0.5;
@@ -4212,9 +4248,10 @@ button.commands-row:hover {
 .talk-btn-stop {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
+  min-height: 32px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   box-shadow: none;
   color: var(--muted);
@@ -4234,8 +4271,10 @@ button.commands-row:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  min-width: 32px;
+  min-height: 32px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 7px;
@@ -4259,6 +4298,8 @@ button.commands-row:hover {
   gap: 16px;
 }
 .talk-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -4268,6 +4309,16 @@ button.commands-row:hover {
   border: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
   box-shadow: none;
   transition: background-color 160ms var(--ease);
+}
+.talk-card.is-working::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: -35%;
+  width: 35%;
+  height: 2px;
+  background: var(--accent);
+  animation: talk-running-bar 1.8s ease-in-out infinite;
 }
 [data-window-theme="light"] .talk-card {
   background: #ffffff;
@@ -4309,7 +4360,7 @@ button.commands-row:hover {
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
-  line-height: 1.4;
+  line-height: 1.5;
 }
 .talk-inline-link {
   align-self: flex-start;
@@ -4448,16 +4499,16 @@ button.commands-row:hover {
 }
 .talk-composer-slot {
   position: relative;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   flex: none;
 }
 .talk-composer-orb,
 .talk-composer-send {
   position: absolute;
   inset: 0;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -4465,22 +4516,28 @@ button.commands-row:hover {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease), background-color 160ms var(--ease);
 }
 .talk-composer-orb {
   background: transparent;
   opacity: 1;
   transform: scale(1);
 }
-.talk-composer-orb.is-hidden {
+.talk-composer-orb:hover {
+  background: var(--hover);
+}
+.talk-composer-send {
+  width: 32px;
+  height: 32px;
+  inset: 3px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
   opacity: 0;
   transform: scale(0.9);
   pointer-events: none;
 }
-.talk-composer-send {
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: none;
+.talk-composer-orb.is-hidden {
   opacity: 0;
   transform: scale(0.9);
   pointer-events: none;
@@ -4577,7 +4634,15 @@ button.commands-row:hover {
 }
 .talk-step-item.is-pending,
 .talk-step-item.is-skipped {
-  opacity: 0.65;
+  color: var(--muted);
+}
+@keyframes talk-running-bar {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(390%);
+  }
 }
 @keyframes talk-fade-shift {
   from {
@@ -4610,7 +4675,8 @@ button.commands-row:hover {
 @media (prefers-reduced-motion: reduce) {
   .talk-history-detail,
   .talk-steps-panel,
-  .talk-spin {
+  .talk-spin,
+  .talk-card.is-working::after {
     animation: none;
   }
 }

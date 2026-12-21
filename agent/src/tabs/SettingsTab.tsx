@@ -16,6 +16,7 @@ import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import { useAutosave } from "../ui/useAutosave";
 import BackupSection from "./BackupSection";
+import BlockedAppsSection from "./BlockedAppsSection";
 import TrayFavoritesSection from "./TrayFavoritesSection";
 
 export default function SettingsTab({ embedded = false }: { embedded?: boolean } = {}) {
@@ -242,6 +243,8 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
           </Group>
         </div>
       </Disclosure>
+
+      <BlockedAppsSection />
 
       <TrayFavoritesSection />
 

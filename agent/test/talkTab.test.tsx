@@ -96,5 +96,42 @@ describe("T71.3b TalkTab TaskCard feed", () => {
     expect(html).toContain("talk-history-row");
     expect(html).not.toContain("talk-pill");
     expect(html).toContain("talk-status-dot");
+    expect(html).toContain("Продолжить");
+    expect(html).toContain("Говорить — или скажи «Айсана»");
+    expect(html).toContain("Только покажи");
+    expect(html).toContain("Покажи на экране");
+  });
+
+  it("returns confirmation buttons to the card when the steps panel is closed (T71.4b.2)", () => {
+    setLanguage("ru");
+    const cards: TaskCard[] = [
+      {
+        id: "t1",
+        source: "text",
+        heard: "Оплати заказ на сайте",
+        state: "confirm",
+        confirm: { text: "Нажать кнопку «Оплатить 12 400 ₸» в браузере?", physicalOnly: true },
+        steps: [
+          { label: "Открыл браузер", state: "done" },
+          { label: "Жду подтверждения", state: "running" },
+        ],
+        startedAt: Date.now() - 60_000,
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <TalkTab
+        theme="dark"
+        initialStatus={baseStatus}
+        initialVoice={baseVoice}
+        initialFace={{ state: "idle", level: 0 }}
+        initialCards={cards}
+        initialShowOnly={true}
+        initialStepsDismissedId="t1"
+      />,
+    );
+    expect(html).not.toContain("talk-steps-panel");
+    expect(html).toContain(">Оплатить 12 400 ₸</button>");
+    expect(html).toContain("Подтверди нажатием");
+    expect(html).toContain('aria-pressed="true"');
   });
 });

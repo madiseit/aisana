@@ -72,11 +72,9 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
   });
 
   const [query, setQuery] = useState("");
-  const [version, setVersion] = useState<string | null>(null);
   const [face, setFace] = useState<FaceInfo | null>(null);
 
   useEffect(() => {
-    call("get_status").then((s) => setVersion(s.version), () => {});
     call("face_get").then(setFace, () => {});
     let live = true;
     let off: (() => void) | undefined;
@@ -210,7 +208,6 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
           />
           <div className="sidebar-brand-info">
             <span className="sidebar-brand-name">{t("sidebar.group.assistant")}</span>
-            {version && <span className="sidebar-version">{version}</span>}
           </div>
         </button>
       </div>

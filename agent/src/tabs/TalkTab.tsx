@@ -11,7 +11,7 @@ import {
   type VoiceStatus,
 } from "@aisana/shared";
 import { RingFace, type RingState } from "@aisana/ui";
-import { call, onFace, onTaskChanged } from "../ipc";
+import { call, onAssistChanged, onFace, onTaskChanged } from "../ipc";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";
 import CommandsTab from "./CommandsTab";
@@ -30,6 +30,9 @@ export interface TalkTabProps {
   initialFace?: FaceInfo | null;
   initialCards?: TaskCard[];
   initialModal?: "commands" | "screen_help" | null;
+  initialShowOnly?: boolean;
+  /** Optional override for tests verifying closed vs open steps panel. */
+  initialStepsDismissedId?: string | null;
 }
 
 const MAX_FEED_CARDS = 30;
@@ -129,11 +132,11 @@ function stepsProgressPercent(steps: TaskCard["steps"]): number {
 }
 
 /**
- * T71.3 / T71.3b / T71.4 v2 (D-61, DESIGN §14.1–§14.14): Quiet "Talk" screen.
- * One Aisana orb on screen (the 32 px voice button inside the 52 px capsule composer),
- * morphing to Send arrow on typing; monochrome + single accent; hairline cards;
- * 3 type sizes (22/15/13); status dot + word; single-line completed history;
- * verb+object confirm only inside the steps panel when open (no duplicate text).
+ * T71.3 / T71.3b / T71.4 / T71.4b (D-61, DESIGN §14.1–§14.14): Quiet "Talk" screen.
+ * One Aisana orb on screen (32 px voice button in the 52 px capsule composer);
+ * monochrome + single accent; hairline cards; 3 type sizes (22/15/13);
+ * status dot + word; 2 px running line on working cards; "Continue" + "Stop" on paused cards;
+ * confirmation returns to the card when the steps panel is closed; quiet "Show only" toggle.
  */
 export default function TalkTab({
   onNavigate,
@@ -143,18 +146,21 @@ export default function TalkTab({
   initialFace,
   initialCards,
   initialModal = null,
+  initialShowOnly,
+  initialStepsDismissedId = null,
 }: TalkTabProps) {
   const [status, setStatus] = useState<AgentStatus | null>(initialStatus ?? null);
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(initialVoice ?? null);
   const [face, setFace] = useState<FaceInfo | null>(initialFace ?? null);
   const [cards, setCards] = useState<TaskCard[]>(initialCards ?? []);
+  const [showOnly, setShowOnly] = useState<boolean>(initialShowOnly ?? false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [openModal, setOpenModal] = useState<"commands" | "screen_help" | null>(initialModal);
   const [activeStepsCardId, setActiveStepsCardId] = useState<string | null>(null);
-  const [dismissedStepsId, setDismissedStepsId] = useState<string | null>(null);
+  const [dismissedStepsId, setDismissedStepsId] = useState<string | null>(initialStepsDismissedId);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -177,6 +183,25 @@ export default function TalkTab({
       off?.();
     };
   }, [initialStatus, initialVoice, initialFace]);
+
+  useEffect(() => {
+    if (initialShowOnly !== undefined) return;
+    let live = true;
+    let off: (() => void) | undefined;
+    void call("assist_get").then((info) => {
+      if (live) setShowOnly(info.showOnly);
+    }, () => {});
+    void onAssistChanged((info) => {
+      if (live) setShowOnly(info.showOnly);
+    }).then((fn) => {
+      if (live) off = fn;
+      else fn();
+    }, () => {});
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [initialShowOnly]);
 
   useEffect(() => {
     if (initialCards !== undefined) return;
@@ -235,7 +260,7 @@ export default function TalkTab({
     });
   }, [activeLang]);
 
-  // Auto-open the slide-out steps panel while a multi-step task is active.
+  // Auto-open the slide-out steps panel while a multi-step task is active (unless dismissed).
   const autoStepsCard = cards.find((c) => isActiveCard(c) && c.steps.length > 0 && c.id !== dismissedStepsId) ?? null;
   const manualStepsCard = activeStepsCardId ? cards.find((c) => c.id === activeStepsCardId && c.steps.length > 0) ?? null : null;
   const activeStepsCard = manualStepsCard ?? autoStepsCard;
@@ -259,6 +284,14 @@ export default function TalkTab({
     } catch {
       // Status line reflects the error.
     }
+  };
+
+  const toggleShowOnly = () => {
+    const next = !showOnly;
+    setShowOnly(next);
+    void call("assist_set", { showOnly: next }).catch(() => {
+      setShowOnly(!next);
+    });
   };
 
   const submitText = async () => {
@@ -339,6 +372,18 @@ export default function TalkTab({
     );
   };
 
+  const showOnlyButton = (
+    <button
+      type="button"
+      className={`talk-btn-text talk-show-only-btn${showOnly ? " is-on" : ""}`}
+      aria-pressed={showOnly}
+      onClick={toggleShowOnly}
+    >
+      {showOnly && <span className="talk-status-dot" aria-hidden="true" />}
+      <span>{t("talk.show_only")}</span>
+    </button>
+  );
+
   return (
     <div className={`talk-layout${activeStepsCard ? " has-steps" : ""}`}>
       <div className="talk-main">
@@ -369,6 +414,7 @@ export default function TalkTab({
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")} →
               </button>
+              {showOnlyButton}
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("screen_help")}>
                 {t("talk.screen_help")}
               </button>
@@ -386,6 +432,7 @@ export default function TalkTab({
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")}
               </button>
+              {showOnlyButton}
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("screen_help")}>
                 {t("talk.screen_help")}
               </button>
@@ -403,22 +450,30 @@ export default function TalkTab({
                 <article
                   key={card.id}
                   role="listitem"
-                  className={`talk-card${hasSteps ? " is-clickable" : ""}`}
+                  className={`talk-card${card.state === "working" ? " is-working" : ""}${hasSteps ? " is-clickable" : ""}`}
                   onClick={() => openSteps(card)}
                 >
                   <div className="talk-card-top">
                     {renderMetaLine(card)}
                     {!panelOpenForThis && (card.state === "working" || card.state === "paused") && (
-                      <button
-                        type="button"
-                        className="talk-btn-stop"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          stopTask(card.id);
-                        }}
-                      >
-                        {t("talk.btn_stop")}
-                      </button>
+                      <div className="talk-card-top-actions" onClick={(e) => e.stopPropagation()}>
+                        {card.state === "paused" && (
+                          <button
+                            type="button"
+                            className="talk-btn-stop"
+                            onClick={() => confirmTask(card.id, true)}
+                          >
+                            {t("talk.btn_resume")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="talk-btn-stop"
+                          onClick={() => stopTask(card.id)}
+                        >
+                          {t("talk.btn_stop")}
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="talk-card-req">{card.heard}</div>
@@ -487,8 +542,8 @@ export default function TalkTab({
             <button
               type="button"
               className={`talk-composer-orb${typing ? " is-hidden" : ""}`}
-              aria-label={t("talk.btn_say")}
-              title={t("talk.btn_say")}
+              aria-label={t("talk.orb_tooltip")}
+              title={t("talk.orb_tooltip")}
               tabIndex={typing ? -1 : 0}
               onClick={() => void triggerSpeak()}
             >
