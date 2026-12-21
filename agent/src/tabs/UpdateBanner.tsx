@@ -2,12 +2,10 @@ import { useState } from "react";
 import { t, type UpdateStatus } from "@aisana/shared";
 import { call } from "../ipc";
 import { installUpdate, type UpdatePhase } from "../updater";
-import Banner from "../ui/Banner";
-import Button from "../ui/Button";
 
 /**
- * `Aisana X.Y.Z is available` + `Update to X.Y.Z` (downloads, verifies the signature, installs, restarts) + `Download`
- * (opens the release page: the fallback); nothing when there is no newer release.
+ * Quiet single-row update notice inside a 760 px column above the heading:
+ * `Aisana X.Y.Z is available · Update · What's new` (DESIGN §14, T71.4d item 14).
  */
 export default function UpdateBanner({ status }: { status: UpdateStatus | null }) {
   const [phase, setPhase] = useState<UpdatePhase>({ phase: "idle" });
@@ -18,20 +16,22 @@ export default function UpdateBanner({ status }: { status: UpdateStatus | null }
   if (phase.phase === "downloading") line = t("update.downloading", { pct: phase.pct });
   else if (phase.phase === "installing") line = t("update.installing");
   else if (phase.phase === "error") line = phase.kind === "signature" ? t("update.not_signed") : t("update.failed");
+  const isError = phase.phase === "error";
   return (
-    <Banner kind={phase.phase === "error" ? "error" : "info"}>
-      <span>{line ?? t("update.available", { version: found.version })}</span>
+    <div className={isError ? "update-quiet-row is-error" : "update-quiet-row"} role="status">
+      <span className="update-quiet-text">{line ?? t("update.available", { version: found.version })}</span>
       {!busy && (
         <>
-          <Button variant="primary" onClick={() => void installUpdate(setPhase)}>
-            {t("update.install", { version: found.version })}
-          </Button>
-          <details className="update-details">
-            <summary>{t("update.details")}</summary>
-            <Button onClick={() => void call("open_release", { url: found.url })}>{t("update.download")}</Button>
-          </details>
+          <span className="update-quiet-sep" aria-hidden="true">·</span>
+          <button type="button" className="update-quiet-link is-accent" onClick={() => void installUpdate(setPhase)}>
+            {t("update.action")}
+          </button>
+          <span className="update-quiet-sep" aria-hidden="true">·</span>
+          <button type="button" className="update-quiet-link" onClick={() => void call("open_release", { url: found.url })}>
+            {t("about.changelog")}
+          </button>
         </>
       )}
-    </Banner>
+    </div>
   );
 }

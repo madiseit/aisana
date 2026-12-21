@@ -167,38 +167,26 @@ export default function NotesTab({ initialNotes, embedded = false }: NotesTabPro
         <SettingsEmpty icon="notepad">{t("m30.notes_empty")}</SettingsEmpty>
       ) : (
         <div className="notes-split">
-          <Group className="notes-list-card">
-            {filtered.map((n, idx) => {
+          <div className="notes-list-plain">
+            {filtered.map((n) => {
               const active = selected?.id === n.id;
               return (
                 <button
                   key={n.id}
                   type="button"
+                  className={active ? "notes-list-item is-active" : "notes-list-item"}
                   onClick={() => {
                     setSelectedId(n.id);
                     setConfirmDeleteId(null);
                     setShowFull(false);
                   }}
-                  style={{
-                    width: "100%",
-                    textAlign: "start",
-                    padding: "10px 14px",
-                    border: 0,
-                    borderTop: idx > 0 ? "1px solid var(--border)" : undefined,
-                    background: active ? "var(--hover)" : "transparent",
-                    color: "var(--text)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 3,
-                  }}
                 >
-                  <strong style={{ fontSize: 13 }}>{n.title}</strong>
-                  <span style={{ fontSize: 11, color: "var(--muted)" }}>{n.date}</span>
+                  <strong className="notes-list-title">{n.title}</strong>
+                  <span className="notes-list-date">{n.date}</span>
                 </button>
               );
             })}
-          </Group>
+          </div>
 
           {selected && sections ? (
             <Group className="notes-doc">

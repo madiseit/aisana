@@ -230,6 +230,7 @@ export function ListsView({ onError }: { onError: (e: unknown) => void }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [newItem, setNewItem] = useState("");
   const [newList, setNewList] = useState("");
+  const [addingList, setAddingList] = useState(false);
   const load = useCallback(() => call("lists_get").then(setLists, onError), [onError]);
   useEffect(() => {
     void load();
@@ -251,6 +252,7 @@ export function ListsView({ onError }: { onError: (e: unknown) => void }) {
       const made = await call("list_upsert", { name, items: [] });
       setCurrent(made.id);
       setNewList("");
+      setAddingList(false);
     } catch (e) {
       onError(e);
     }
@@ -258,38 +260,55 @@ export function ListsView({ onError }: { onError: (e: unknown) => void }) {
   };
   return (
     <div id="reminders-items" className="rem-lists" style={{ marginTop: 16 }}>
-      <Group className="rem-names">
-        {lists.length === 0 && <p className="muted" style={{ padding: "14px 0" }}>{t("rem.lists_empty")}</p>}
+      <div className="rem-names-plain">
+        {lists.length === 0 && !addingList && <p className="muted" style={{ padding: "6px 10px", margin: 0, fontSize: 13 }}>{t("rem.lists_empty")}</p>}
         {lists.map((l) => (
-          <Row
-            key={l.id}
-            title={
-              <button type="button" className={l.id === list?.id ? "link rem-edit grow on" : "link rem-edit grow"} onClick={() => setCurrent(l.id)}>
-                {l.name}
-              </button>
-            }
-          >
-            <ConfirmButton icon label={<PhIcon name="trash" size={16} />} title={t("common.delete")} question={t("rem.confirm_delete_list", { name: l.name })} onConfirm={() => void run(call("list_delete", { id: l.id }))} />
-          </Row>
+          <div key={l.id} className={l.id === list?.id ? "rem-list-item is-active" : "rem-list-item"}>
+            <button type="button" className="rem-list-btn" onClick={() => setCurrent(l.id)}>
+              {l.name}
+            </button>
+            <span className="rem-row-trash">
+              <ConfirmButton icon label={<PhIcon name="trash" size={16} />} title={t("common.delete")} question={t("rem.confirm_delete_list", { name: l.name })} onConfirm={() => void run(call("list_delete", { id: l.id }))} />
+            </span>
+          </div>
         ))}
-        <div className="row rem-add" style={{ padding: "14px 0" }}>
-          <input className="grow" maxLength={200} placeholder={t("rem.add_list")} aria-label={t("rem.add_list")} value={newList} onChange={(e) => setNewList(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void addList()} />
-          <Button disabled={newList.trim() === ""} onClick={() => void addList()}>
-            {t("rem.add_button")}
-          </Button>
-        </div>
-      </Group>
+        {addingList ? (
+          <div className="row rem-add" style={{ padding: "6px 4px" }}>
+            <input
+              autoFocus
+              className="grow"
+              maxLength={200}
+              placeholder={t("rem.add_list")}
+              aria-label={t("rem.add_list")}
+              value={newList}
+              onChange={(e) => setNewList(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void addList();
+                else if (e.key === "Escape") {
+                  setAddingList(false);
+                  setNewList("");
+                }
+              }}
+            />
+            <Button disabled={newList.trim() === ""} onClick={() => void addList()}>
+              {t("rem.add_button")}
+            </Button>
+          </div>
+        ) : (
+          <button type="button" className="rem-new-list-link" onClick={() => setAddingList(true)}>
+            {`+ ${t("rem.add_list")}`}
+          </button>
+        )}
+      </div>
 
       <Group className="rem-items">
         {list ? (
           <>
-            <div className="row" style={{ padding: "14px 0" }}>
-              <InlineText value={list.name} label={t("rem.list_name")} onSave={(name) => void save(list, {}, name)} />
-            </div>
             {list.items.length === 0 && <p className="muted" style={{ padding: "8px 0" }}>{t("lists.empty")}</p>}
             {list.items.map((i) => (
               <Row
                 key={i.id}
+                className="rem-item-row"
                 title={
                   <div className="row" style={{ flexWrap: "wrap" }}>
                     <Checkbox aria-label={i.text} checked={i.done} onChange={(done) => void save(list, { id: i.id, done })} />
@@ -297,9 +316,11 @@ export function ListsView({ onError }: { onError: (e: unknown) => void }) {
                   </div>
                 }
               >
-                <Button className="btn-icon" aria-label={t("common.delete")} title={t("common.delete")} onClick={() => void save(list, { id: i.id, text: null })}>
-                  <PhIcon name="trash" size={16} />
-                </Button>
+                <span className="rem-row-trash">
+                  <Button className="btn-icon" aria-label={t("common.delete")} title={t("common.delete")} onClick={() => void save(list, { id: i.id, text: null })}>
+                    <PhIcon name="trash" size={16} />
+                  </Button>
+                </span>
               </Row>
             ))}
             <div className="row rem-add" style={{ padding: "14px 0" }}>
