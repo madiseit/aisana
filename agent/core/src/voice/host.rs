@@ -1958,7 +1958,9 @@ impl Host {
 
     /// M27: gives the screen help its highlight (the window of the application) and the sink of the guide events. Once.
     pub fn attach_screen(&self, highlighter: super::highlight::Highlighter, events: Arc<dyn super::screenrun::GuideSink>, danger: Vec<String>) {
-        let events: Arc<dyn super::screenrun::GuideSink> = Arc::new(TaskSteps { inner: events, tasks: self.inner.tasks.clone() });
+        let inner = Arc::downgrade(&self.inner);
+        let language: Arc<dyn Fn() -> String + Send + Sync> = Arc::new(move || inner.upgrade().map(|i| i.language().to_string()).unwrap_or_default());
+        let events: Arc<dyn super::screenrun::GuideSink> = Arc::new(TaskSteps { inner: events, tasks: self.inner.tasks.clone(), service: self.inner.service.clone(), language });
         let guides = super::guides::Guides::new(self.inner.agent.config_dir());
         let run = super::screenrun::ScreenRun::new(Arc::new(super::screenrun::WinScreen::new()), highlighter, guides, events, danger);
         let _ = self.inner.screen.set(Arc::new(run));
@@ -2214,12 +2216,22 @@ impl Host {
 struct TaskSteps {
     inner: Arc<dyn super::screenrun::GuideSink>,
     tasks: super::tasks::Tasks,
+    /// M72: a step is said in a few words when the answers are spoken at all.
+    service: VoiceService,
+    language: Arc<dyn Fn() -> String + Send + Sync>,
 }
 
 impl super::screenrun::GuideSink for TaskSteps {
     fn event(&self, e: super::screenrun::GuideEvent) {
         if let Some(id) = self.tasks.held_id() {
             self.tasks.screen_step(&id, e.step, &e.text, e.active);
+            if e.active && !e.text.is_empty() && !cfg!(test) && self.service.settings().speak {
+                let (text, hint, style) = (e.text.clone(), (self.language)(), self.service.speech_style());
+                std::thread::spawn(move || {
+                    super::speak::stop();
+                    let _ = super::speak::speak(&text, &hint, style);
+                });
+            }
         }
         self.inner.event(e);
     }

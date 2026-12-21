@@ -254,3 +254,17 @@ fn esc_twice_within_a_second() {
     assert!(!e.seen(false, 50));
     assert!(e.seen(true, 500));
 }
+
+#[test]
+fn a_whole_task_is_one_command_and_not_cut_at_its_and() {
+    use crate::voice::matcher::{Match, Table};
+    use crate::voice::{chain, tools::Context};
+    for (file, phrase) in [
+        (include_str!("../../../../shared/voice/ru.json"), "сделай за меня открой хром и найди билеты в алматы"),
+        (include_str!("../../../../shared/voice/en.json"), "do it for me open chrome and find tickets to almaty"),
+    ] {
+        let table = Table::parse(file).unwrap();
+        assert!(matches!(chain::split(phrase, &table, &Context::default()), chain::Split::One), "{phrase}");
+        assert!(matches!(table.matches(phrase), Match::Hit(i) if i.tool == "screen_task"), "{phrase}");
+    }
+}
