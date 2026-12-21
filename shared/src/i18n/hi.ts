@@ -2130,6 +2130,7 @@ export const hi: Dictionary = {
   "talk.btn_stop": "रोकें",
   "talk.btn_resume": "जारी रखें",
   "talk.orb_tooltip": "बोलें — या «Aisana» कहें",
+  "talk.esc_cancel": "Esc — रद्द करें",
   "talk.show_only": "केवल दिखाएँ",
   "talk.dont_press": "खुद क्लिक न करें",
   "tasks.group_today": "आज",

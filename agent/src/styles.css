@@ -4468,6 +4468,16 @@ button.commands-row:hover {
   line-height: 1.45;
   color: var(--muted);
 }
+.assistant-composer-dock {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 40px 24px;
+  box-sizing: border-box;
+}
+.assistant-composer-dock .talk-composer-wrap {
+  padding: 0;
+}
 .theme-card-meta {
   display: flex;
   align-items: flex-start;
@@ -5154,6 +5164,17 @@ button.commands-row:hover {
 }
 .talk-composer-orb:hover {
   background: var(--hover);
+}
+.talk-composer-input.is-listening-live {
+  color: var(--muted);
+}
+.talk-composer-esc {
+  flex: none;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--faint);
+  white-space: nowrap;
+  padding-inline-end: 8px;
 }
 .talk-composer-send {
   width: 32px;

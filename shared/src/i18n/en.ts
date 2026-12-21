@@ -2141,6 +2141,7 @@ export const en = {
   "talk.btn_stop": "Stop",
   "talk.btn_resume": "Continue",
   "talk.orb_tooltip": "Speak — or say “Aisana”",
+  "talk.esc_cancel": "Esc — cancel",
   "talk.show_only": "Show only",
   "talk.dont_press": "Don't click",
   "tasks.group_today": "Today",

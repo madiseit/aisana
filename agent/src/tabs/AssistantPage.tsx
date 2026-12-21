@@ -31,19 +31,19 @@ function isActiveCard(card: TaskCard): boolean {
 function statusWord(state: TaskCard["state"]): string {
   switch (state) {
     case "working":
-      return t("talk.status_working");
+      return t("talk.status_working").toLocaleLowerCase();
     case "confirm":
       return t("talk.waiting_reply");
     case "paused":
-      return t("talk.status_paused");
+      return t("talk.status_paused").toLocaleLowerCase();
     case "done":
-      return t("talk.status_done");
+      return t("talk.status_done").toLocaleLowerCase();
     case "failed":
-      return t("talk.status_failed");
+      return t("talk.status_failed").toLocaleLowerCase();
     case "cancelled":
-      return t("talk.status_cancelled");
+      return t("talk.status_cancelled").toLocaleLowerCase();
     case "not_understood":
-      return t("talk.status_unknown");
+      return t("talk.status_unknown").toLocaleLowerCase();
   }
 }
 
@@ -268,7 +268,7 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                 const time = card.state === "working" ? t("talk.status_now") : formatDateTime(card.startedAt);
                 return (
                   <article key={card.id} role="listitem" className={`talk-card${active ? " is-active" : ""}`}>
-                    <div className="talk-card-head">
+                    <div className="talk-card-top">
                       <div className="talk-card-meta">
                         {waiting && <span className="talk-status-dot" aria-hidden="true" />}
                         <span>{time}</span>
@@ -281,7 +281,7 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                         </button>
                       )}
                     </div>
-                    <div className="talk-card-heard">{card.heard}</div>
+                    <div className="talk-card-req">{card.heard}</div>
                     {card.state === "paused" && (
                       <div className="talk-paused-note">{t("talk.status_paused")}</div>
                     )}
@@ -395,7 +395,9 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
         </div>
       </div>
 
-      <VoiceComposer theme={theme} face={face} />
+      <div className="assistant-composer-dock">
+        <VoiceComposer theme={theme} face={face} />
+      </div>
 
       {screenHelpOpen && (
         <Modal title={t("talk.screen_help")} onClose={() => setScreenHelpOpen(false)}>

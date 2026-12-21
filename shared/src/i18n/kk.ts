@@ -2137,6 +2137,7 @@ export const kk: Dictionary = {
   "talk.btn_stop": "Тоқтату",
   "talk.btn_resume": "Жалғастыру",
   "talk.orb_tooltip": "Сөйлеу — немесе «Айсана» де",
+  "talk.esc_cancel": "Esc — болдырмау",
   "talk.show_only": "Тек көрсет",
   "talk.dont_press": "Өзі баспасын",
   "tasks.group_today": "Бүгін",

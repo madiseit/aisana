@@ -2130,6 +2130,7 @@ export const ja: Dictionary = {
   "talk.btn_stop": "停止",
   "talk.btn_resume": "続ける",
   "talk.orb_tooltip": "話す — または「Aisana」と呼びかける",
+  "talk.esc_cancel": "Esc — キャンセル",
   "talk.show_only": "表示のみ",
   "talk.dont_press": "自動でクリックしない",
   "tasks.group_today": "今日",

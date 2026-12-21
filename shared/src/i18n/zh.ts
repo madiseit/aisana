@@ -2130,6 +2130,7 @@ export const zh: Dictionary = {
   "talk.btn_stop": "停止",
   "talk.btn_resume": "继续",
   "talk.orb_tooltip": "说话 — 或喊「Aisana」",
+  "talk.esc_cancel": "Esc — 取消",
   "talk.show_only": "仅显示",
   "talk.dont_press": "不要自动点击",
   "tasks.group_today": "今天",

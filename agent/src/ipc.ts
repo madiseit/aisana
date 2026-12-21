@@ -45,6 +45,11 @@ export async function onVoicePill(fn: (data: VoicePillEvent) => void): Promise<(
   return listen<VoicePillEvent>("voice-pill", (event) => fn(event.payload));
 }
 
+/** Subscribes to `voice_draft` (T72.7); returns the unsubscribe function. */
+export async function onVoiceDraft(fn: (draft: import("@aisana/shared").VoiceDraft) => void): Promise<() => void> {
+  return listen<import("@aisana/shared").VoiceDraft>("voice_draft", (event) => fn(event.payload));
+}
+
 /** Subscribes to `aisana://status-changed`; returns the unsubscribe function. */
 export async function onStatus(fn: (status: AgentStatus) => void): Promise<() => void> {
   return listen<AgentStatus>("aisana://status-changed", (event) => fn(event.payload));

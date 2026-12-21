@@ -2173,6 +2173,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "talk.btn_stop": "Остановить",
   "talk.btn_resume": "Продолжить",
   "talk.orb_tooltip": "Говорить — или скажи «Айсана»",
+  "talk.esc_cancel": "Esc — отмена",
   "talk.show_only": "Только покажи",
   "talk.dont_press": "Не нажимать самой",
   "tasks.group_today": "Сегодня",

@@ -2190,6 +2190,7 @@ export const ar: Dictionary = {
   "talk.btn_stop": "إيقاف",
   "talk.btn_resume": "متابعة",
   "talk.orb_tooltip": "تحدث — أو قل «أيسانا»",
+  "talk.esc_cancel": "Esc — إلغاء",
   "talk.show_only": "عرض فقط",
   "talk.dont_press": "لا تنقر تلقائيًا",
   "tasks.group_today": "اليوم",

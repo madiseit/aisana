@@ -2130,6 +2130,7 @@ export const fr: Dictionary = {
   "talk.btn_stop": "Arrêter",
   "talk.btn_resume": "Continuer",
   "talk.orb_tooltip": "Parler — ou dis « Aisana »",
+  "talk.esc_cancel": "Esc — annuler",
   "talk.show_only": "Montrer seulement",
   "talk.dont_press": "Ne pas cliquer",
   "tasks.group_today": "Aujourd’hui",
