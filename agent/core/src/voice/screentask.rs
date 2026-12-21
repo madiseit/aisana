@@ -180,6 +180,29 @@ pub fn protected_apps() -> Vec<ProtectedApp> {
     PROTECTED.iter().map(|(exe, name)| ProtectedApp { exe: exe.to_string(), name: name.to_string() }).collect()
 }
 
+/// "to whom · where" for the card that asks: `Aset · Telegram` from the window `Aset - Telegram` of `telegram.exe`. The
+/// parts of a title that only name the program are dropped; with nothing else left it is the program alone. At most 60 characters.
+pub fn place_line(title: &str, process: &str) -> String {
+    let app = crate::collectors::focus::friendly_name(None, process);
+    let app_lower = app.to_lowercase();
+    // A title is parts joined by a dash or a bar; a part that holds the name of the program is the program itself.
+    let to: Vec<&str> = title
+        .split(" - ")
+        .flat_map(|p| p.split(" — "))
+        .flat_map(|p| p.split(" – "))
+        .flat_map(|p| p.split(" | "))
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && (app_lower.is_empty() || !p.to_lowercase().contains(&app_lower)))
+        .collect();
+    let line = match (to.is_empty(), app.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => app,
+        (false, true) => to.join(" - "),
+        (false, false) => format!("{} · {}", to.join(" - "), app),
+    };
+    line.chars().take(60).collect()
+}
+
 fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
     let p = process.to_lowercase();
     if ALWAYS_BLOCKED.contains(&p.as_str()) || is_protected(&p) || list.iter().any(|a| a.eq_ignore_ascii_case(&p)) {
@@ -327,10 +350,9 @@ impl ScreenRun {
         screenhelp::is_dangerous(name, &self.danger_words()) || screenhelp::is_dangerous(name, SUBMIT_WORDS)
     }
 
+    /// "to whom · where" of a question (T72.3): the title of the window without the name of the program, then the program.
     fn place(&self) -> String {
-        let title = self.screen.title();
-        let title = if title.trim().is_empty() { self.screen.process() } else { title };
-        title.chars().take(60).collect()
+        place_line(&self.screen.title(), &self.screen.process())
     }
 
     /// "Only show": memory only, back to off at exit. A change is told to the window (`assist_changed`).

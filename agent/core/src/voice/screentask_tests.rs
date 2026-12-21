@@ -274,6 +274,22 @@ async fn t72_6_the_list_do_not_touch_is_the_owners_and_aisana_stays_closed() {
     assert!(matches!(go(&run, "do it", &model(&[&click(1)]), &[]).await, Outcome::Blocked(_)));
 }
 
+/// T72.3: the card that asks says "to whom · where · what": the title of the window without the program's name, the program, then the action.
+#[test]
+fn the_question_is_to_whom_where_what() {
+    use crate::voice::screentask::place_line;
+    assert_eq!(place_line("Aset - Telegram", "telegram.exe"), "Aset · Telegram");
+    assert_eq!(place_line("Telegram", "telegram.exe"), "Telegram");
+    assert_eq!(place_line("", "notepad.exe"), "Notepad");
+    assert_eq!(place_line("New Tab - Google Chrome", "chrome.exe"), "New Tab · Chrome");
+    assert_eq!(place_line("Chat | Aset — Telegram", "telegram.exe"), "Chat - Aset · Telegram");
+    assert!(place_line(&"x".repeat(200), "a.exe").chars().count() <= 60);
+    let ask = Ask { kind: "press", what: "Send".into(), place: place_line("Aset - Telegram", "telegram.exe"), press_only: false };
+    let v = crate::voice::pipeline::screen_question(&ask);
+    assert_eq!(v.summary, "Aset · Telegram · Press “Send”");
+    assert_eq!(v.key, Some("voice.confirm.screen_press"));
+}
+
 #[test]
 fn t72_6_a_change_of_assist_is_told_once_and_only_when_it_is_a_change() {
     let (run, _w, _d) = up(&["OK"], "notepad.exe");

@@ -963,9 +963,10 @@ pub(crate) fn press_only(call: &ToolCall) -> bool {
 /// The question of `screentask::Ask` as a confirmation of the island.
 pub fn screen_question(ask: &super::screentask::Ask) -> Validated {
     let (key, summary) = match ask.kind {
-        "type" => ("voice.confirm.screen_type", format!("Type {} into a password field — {}?", ask.what, ask.place)),
-        "enter" => ("voice.confirm.screen_enter", format!("Press Enter and send “{}” — {}?", ask.what, ask.place)),
-        _ => ("voice.confirm.screen_press", format!("Press “{}” — {}?", ask.what, ask.place)),
+        // "to whom · where · what" (T72.3): `place` is already "to whom · where".
+        "type" => ("voice.confirm.screen_type", format!("{} · Type {} into a password field", ask.place, ask.what)),
+        "enter" => ("voice.confirm.screen_enter", format!("{} · Press Enter and send “{}”", ask.place, ask.what)),
+        _ => ("voice.confirm.screen_press", format!("{} · Press “{}”", ask.place, ask.what)),
     };
     Validated {
         call: ToolCall::ScreenTask { goal: None, press_only: ask.press_only },
