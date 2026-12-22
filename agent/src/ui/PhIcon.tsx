@@ -20,8 +20,11 @@ export default function PhIcon({
   className,
   title,
 }: PhIconProps) {
+  // Custom app icons live in `public/icons/<name>.svg` and are referenced as `custom:<name>`.
   // Phosphor names the files of every weight but regular with a suffix: fill/check-circle-fill.svg.
-  const mask = `url("phosphor/${weight}/${weight === "regular" ? name : `${name}-${weight}`}.svg")`;
+  const mask = name.startsWith("custom:")
+    ? `url("icons/${name.slice(7)}.svg")`
+    : `url("phosphor/${weight}/${weight === "regular" ? name : `${name}-${weight}`}.svg")`;
   return (
     <span
       aria-hidden={title ? undefined : "true"}

@@ -48,7 +48,7 @@ export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
       titleKey: "sidebar.group.assistant",
       items: [
         { id: "home", titleKey: "nav.talk", shortTitleKey: "nav.short.talk", icon: "chat-circle-dots" },
-        { id: "assistant", titleKey: "nav.assistant", shortTitleKey: "nav.short.assistant", icon: "cursor-click" },
+        { id: "assistant", titleKey: "nav.assistant", shortTitleKey: "nav.short.assistant", icon: "custom:assistant-cursor" },
         { id: "deck", titleKey: "nav.deck", shortTitleKey: "nav.short.deck", icon: "squares-four" },
         { id: "reminders", titleKey: "nav.tasks", shortTitleKey: "nav.short.tasks", icon: "check-square" },
         { id: "settings", titleKey: "nav.settings", shortTitleKey: "nav.short.settings", icon: "gear-six", dot: updateAvailable },
@@ -272,7 +272,12 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
                   onClick={() => handleSelectResult(r)}
                   onMouseEnter={() => setSelectedIndex(i)}
                 >
-                  <span className="sidebar-search-item-title">{t(r.titleKey)}</span>
+                  <span className="sidebar-search-item-title">
+                    {r.page === "assistant" && (
+                      <PhIcon name="custom:assistant-cursor" size={16} style={{ marginInlineEnd: 8, verticalAlign: "text-bottom" }} />
+                    )}
+                    {t(r.titleKey)}
+                  </span>
                   <span className="sidebar-search-item-badge">{pageTitle(r.page)}</span>
                 </li>
               ))
