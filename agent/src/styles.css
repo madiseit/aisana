@@ -4477,10 +4477,12 @@ button.commands-row:hover {
   margin: auto auto 0;
   padding: 12px 40px 24px;
   box-sizing: border-box;
-  background: var(--bg);
+  background: transparent;
+  pointer-events: none;
 }
 .assistant-composer-dock .talk-composer-wrap {
   padding: 0;
+  pointer-events: auto;
 }
 .theme-card-meta {
   display: flex;
