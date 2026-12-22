@@ -33,6 +33,8 @@ const KEYS: &[&str] = &[
     "enter", "tab", "escape", "backspace", "up", "down", "left", "right", "page_up", "page_down", "ctrl+a", "ctrl+f", "ctrl+l", "ctrl+t", "alt+left",
     // T72.10: File Explorer: search, rename, a new folder.
     "f2", "f3", "ctrl+e", "ctrl+shift+n",
+    // T72.11: Excel: Go To a cell.
+    "f5",
 ];
 
 /// T72.10: the known folders `open_folder` may open (always as a File Explorer window, by their `shell:` name).
@@ -348,6 +350,11 @@ address bar = ctrl+l.\n"
             "Keys of the browser: address bar = ctrl+l (or click it), then type the words to search, then key enter (a search needs the \
 enter); when the page of results is open, say done. A word ON THE OPEN PAGE (\"find the word X on the page\") is not a web search: \
 key ctrl+f, type the word, key enter (it goes to the next match), then say done; never use the address bar for it. Do not ask the owner to repeat the task.\n"
+        }
+        "excel.exe" => {
+            "Excel, never click the cells or the ribbon. Fixed steps for \"put X into cell B4\", each ONCE, in this order, look at \"Done so far\" \
+and do the first step that is not there: 1) key f5; 2) type B4 (the address); 3) key enter; 4) type the content (a sum of B1 to B3 is \
+=SUM(B1:B3)); 5) key enter; 6) done. Never type the same text twice.\n"
         }
         "code.exe" => {
             "Keys of Visual Studio Code: open a file by clicking its name ONCE in the explorer list (a second click on it is a mistake); \
@@ -706,7 +713,7 @@ impl ScreenRun {
             let (planned, say) = match choice {
                 // T72.11: the same words typed twice in a row would be glued together in the field (the model cannot see
                 // what it typed); the next step after typing is Enter.
-                Some(Choice::Act(Planned::Type { text }, say)) if !data.typed.is_empty() && text == data.typed && data.done.last().is_some_and(|n| *n == format!("typed \"{text}\"")) => {
+                Some(Choice::Act(Planned::Type { text }, say)) if !data.typed.is_empty() && browser_exe_of_process(&process) && text == data.typed && data.done.last().is_some_and(|n| *n == format!("typed \"{text}\"")) => {
                     (Planned::Key { key: "enter".into() }, say)
                 }
                 Some(Choice::Act(p, say)) => (p, say),
@@ -783,7 +790,8 @@ impl ScreenRun {
                 let lower = field.name.to_lowercase();
                 if field.password {
                     ask("enter", "••••", true)
-                } else if self.screen.process() == "explorer.exe" {
+                } else if matches!(self.screen.process().as_str(), "explorer.exe" | "excel.exe") {
+                    // T72.11: Enter in a sheet only moves to a cell or fills one: nothing leaves the PC.
                     // T72.10: nothing is sent from File Explorer: Enter names a folder, runs a search or opens an item.
                     None
                 } else if SEARCH_WORDS.iter().any(|w| lower.contains(w)) {

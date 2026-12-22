@@ -55,6 +55,7 @@ fn codes(chord: &str) -> Option<Vec<u8>> {
                 "shift" => 0x10,
                 "f2" => 0x71,
                 "f3" => 0x72,
+                "f5" => 0x74,
                 "enter" => 0x0D,
                 "tab" => 0x09,
                 "escape" => 0x1B,
