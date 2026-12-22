@@ -258,9 +258,14 @@ pub fn control(call: &ToolCall) -> bool {
 
 /// A choice of the model the phrase has no word for: "даун айт" is no order to turn the sound down.
 pub fn unworded(call: &ToolCall, phrase: &str) -> bool {
+    use super::status::Topic;
     let tool = match call {
         ToolCall::Volume(_) => "volume",
         ToolCall::SystemTheme(_) => "system_theme",
+        // T72.10: the load of the processor is no answer to "show the version of Windows": the phrase must name the thing.
+        ToolCall::Status { topic: Topic::Cpu } => "status_cpu",
+        ToolCall::Status { topic: Topic::Ram } => "status_ram",
+        ToolCall::Status { topic: Topic::Disk } => "status_disk",
         _ => return false,
     };
     let Some(words) = data().model_needs_word.get(tool) else { return false };

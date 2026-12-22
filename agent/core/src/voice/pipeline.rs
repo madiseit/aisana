@@ -2294,6 +2294,22 @@ mod tests {
         assert_eq!(chain(&en, &pc("en"), "could you start a queen video on youtube").0, ["youtube_play"]);
     }
 
+    /// T72.10: the model answers "show the version of Windows" with the load of the processor: a status says only what the phrase names.
+    #[test]
+    fn a_status_the_phrase_does_not_name_is_not_told() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let env = Env { table: &ru, ctx: &pc("ru"), confirm_ms: 8000, dictate: false };
+        let ask = |heard: &str, topic: &str| {
+            let thinking = State { phase: Phase::Thinking, id: Some("1".into()), source: Some(Source::Pc), heard: Some(heard.into()), retried: true, ..State::idle() };
+            step(&thinking, Event::LlmAnswer(Some((RawCall { tool: "status".into(), args: json!({ "topic": topic }) }, None))), 0, &env)
+        };
+        let (s, effects) = ask("покажи версию программы", "cpu");
+        assert_eq!((s.reply_key.map(|k| k.key), effects.iter().any(|e| matches!(e, Effect::Execute(_)))), (Some(key::DIDNT_GET), false));
+        for (heard, topic) in [("как там процессор", "cpu"), ("сколько памяти занято", "ram"), ("сколько места на диске", "disk")] {
+            assert_ne!(ask(heard, topic).0.reply_key.map(|k| k.key), Some(key::DIDNT_GET), "{heard}");
+        }
+    }
+
     /// T47.4: "yes" and "no" to a guess in every language.
     #[test]
     fn a_guess_is_answered_yes_or_no_in_all_11_languages() {
@@ -2846,7 +2862,7 @@ mod tests {
         // A status answer keeps its key and numbers, and the model's own words do not replace it (T26.1).
         let st = RawCall { tool: "status".into(), args: serde_json::json!({ "topic": "cpu" }) };
         let answer = crate::voice::status::answer_for(crate::voice::status::Topic::Cpu, &crate::voice::status::Sections { sys: serde_json::json!({ "cpu": 23 }), ..Default::default() }, "en", &crate::assistant::Local::now());
-        let events = vec![start(Source::Phone), Event::AudioEnd, said("hm"), Event::LlmAnswer(Some((st, Some("it is fine".into())))), Event::Executed(Ok(crate::voice::status::encode(&answer)))];
+        let events = vec![start(Source::Phone), Event::AudioEnd, said("how is the processor"), Event::LlmAnswer(Some((st, Some("it is fine".into())))), Event::Executed(Ok(crate::voice::status::encode(&answer)))];
         let (s, _) = run(events);
         let i = s.info();
         assert_eq!((s.phase.clone(), i.reply_key, i.reply_args.get("pct").map(String::as_str)), (Phase::Done("Processor: 23% busy".into()), Some("voice.status.cpu"), Some("23")));

@@ -1846,6 +1846,17 @@ mod tests {
     }
 
     #[test]
+    fn t7210_the_version_of_windows_is_the_about_page() {
+        let ru = Table::parse(include_str!("../../../../shared/voice/ru.json")).unwrap();
+        for say in ["покажи версию windows", "покажи версию виндовс", "версия windows"] {
+            let i = hit(&ru, say);
+            assert_eq!((i.tool.as_str(), i.args["target"].as_str()), ("open_system", Some("about")), "{say}");
+        }
+        let i = hit(&en(), "show windows version");
+        assert_eq!(i.args["target"], "about");
+    }
+
+    #[test]
     fn filler_words_before_a_template_are_skipped() {
         let t = en();
         let i = hit(&t, "can you open spotify");

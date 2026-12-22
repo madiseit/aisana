@@ -70,6 +70,16 @@ impl Screen for World {
         *self.process.lock().unwrap() = "chrome.exe".into();
         Ok(())
     }
+    fn open_folder(&self, folder: &str) -> Result<(), String> {
+        self.log.lock().unwrap().push(format!("folder {folder}"));
+        *self.process.lock().unwrap() = "explorer.exe".into();
+        Ok(())
+    }
+    fn show_latest(&self, folder: &str) -> Result<(), String> {
+        self.log.lock().unwrap().push(format!("latest {folder}"));
+        *self.process.lock().unwrap() = "explorer.exe".into();
+        Ok(())
+    }
     fn input_mark(&self) -> u64 {
         *self.touched.lock().unwrap()
     }
@@ -125,12 +135,63 @@ fn type_(t: &str) -> String {
     format!(r#"{{"action":"type","text":"{t}","say":"type"}}"#)
 }
 
+#[test]
+fn t7210_a_goal_that_starts_at_a_known_folder_names_it() {
+    for (goal, folder) in [
+        ("Открой Загрузки и покажи последний файл", Some("downloads")),
+        ("открой папку документы", Some("documents")),
+        ("Создай папку Отчёты на рабочем столе", Some("desktop")),
+        ("open downloads and show the last file", Some("downloads")),
+        ("create a folder on the desktop", Some("desktop")),
+        // Not a place to start at: a word of a page, a program.
+        ("Найди на странице слово Загрузки", None),
+        ("открой хром", None),
+        ("Найди в папке все сметы", None),
+    ] {
+        assert_eq!(folder_of(goal), folder, "{goal}");
+    }
+}
+
+#[tokio::test]
+async fn t7210_a_folder_is_opened_in_explorer_without_the_model_and_the_enter_there_asks_nothing() {
+    let (run, w, _d) = up(&["Date modified", "Search Downloads"], "notepad.exe");
+    w.focused.lock().unwrap().name = "Item name".into();
+    // The model is asked only after the folder is open; it makes a folder with the keys of File Explorer.
+    let m = model(&[r#"{"action":"key","key":"ctrl+shift+n","say":"new folder"}"#, &type_("Reports"), ENTER, DONE]);
+    assert_eq!(go(&run, "Создай папку Reports на рабочем столе", &m, &["Notepad"]).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["folder desktop", "key ctrl+shift+n", "type Reports", "key enter"]);
+    assert!(m.1.lock().unwrap()[0].contains("opened the folder desktop"), "the model is told what was done");
+}
+
+#[tokio::test]
+async fn t7210_the_last_file_of_a_folder_is_found_by_the_pc_and_shown_selected() {
+    for (goal, yes) in [("Открой Загрузки и покажи последний файл", true), ("open downloads and show the newest file", true), ("Открой Загрузки", false), ("Найди на странице последний файл", false)] {
+        assert_eq!(latest_wanted(goal) && folder_of(goal).is_some(), yes, "{goal}");
+    }
+    let (run, w, _d) = up(&["Name"], "chrome.exe");
+    let m = model(&[DONE]);
+    assert_eq!(go(&run, "Открой Загрузки и покажи последний файл", &m, &["Notepad"]).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["latest downloads"], "no click on a header, no program opened");
+}
+
+#[test]
+fn t7210_the_model_may_choose_a_folder_and_the_keys_of_explorer() {
+    let snap = Snapshot::default();
+    let Some(Choice::Act(Planned::OpenFolder { folder }, _)) = parse(r#"{"action":"open_folder","folder":"downloads","say":"x"}"#, &snap, &[]) else { panic!("not parsed") };
+    assert_eq!(folder, "downloads");
+    assert!(parse(r#"{"action":"open_folder","folder":"C:\\Windows","say":"x"}"#, &snap, &[]).is_none());
+    for key in ["f2", "f3", "ctrl+e", "ctrl+shift+n"] {
+        assert!(matches!(parse(&format!(r#"{{"action":"key","key":"{key}","say":"x"}}"#), &snap, &[]), Some(Choice::Act(Planned::Key { .. }, _))), "{key}");
+    }
+}
+
 #[tokio::test]
 async fn task_1_search_in_a_browser_needs_no_yes() {
     let (run, w, _d) = up(&["Address and search bar", "Go"], "chrome.exe");
     w.focused.lock().unwrap().name = "Address and search bar".into();
     let m = model(&[&click(1), &type_("tickets to Almaty"), ENTER, DONE]);
-    assert_eq!(go(&run, "find tickets", &m, &[]).await, Outcome::Done("ready".into()));
+    // T72.10: the search sent from the address bar ends the task, the model is not asked again.
+    assert_eq!(go(&run, "find tickets", &m, &[]).await, Outcome::Done("enter".into()));
     assert_eq!(log(&w), ["click Address and search bar", "type tickets to Almaty", "key enter"]);
 }
 

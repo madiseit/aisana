@@ -51,6 +51,14 @@ pub trait Screen: Send + Sync {
     fn open_app(&self, _name: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
+    /// T72.10: a known folder (one of `screentask::FOLDERS`) as a window of File Explorer.
+    fn open_folder(&self, _folder: &str) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    /// T72.10: File Explorer on a known folder with its newest file selected.
+    fn show_latest(&self, _folder: &str) -> Result<(), String> {
+        Err("unsupported".into())
+    }
     /// Changes when the person (or a program) touched the mouse or the keyboard.
     fn input_mark(&self) -> u64 {
         0
@@ -553,6 +561,12 @@ impl Screen for WinScreen {
     fn open_app(&self, name: &str) -> Result<(), String> {
         let opener = self.opener.lock().unwrap().clone().ok_or("Cannot open programs")?;
         opener(name)
+    }
+    fn open_folder(&self, folder: &str) -> Result<(), String> {
+        super::screenkeys::open_folder(folder)
+    }
+    fn show_latest(&self, folder: &str) -> Result<(), String> {
+        super::screenkeys::show_latest(folder)
     }
     fn input_mark(&self) -> u64 {
         super::screenkeys::input_mark()

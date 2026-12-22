@@ -52,6 +52,9 @@ fn codes(chord: &str) -> Option<Vec<u8>> {
             Some(match k {
                 "ctrl" => 0x11,
                 "alt" => 0x12,
+                "shift" => 0x10,
+                "f2" => 0x71,
+                "f3" => 0x72,
                 "enter" => 0x0D,
                 "tab" => 0x09,
                 "escape" => 0x1B,
@@ -83,6 +86,71 @@ pub fn press(chord: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// T72.10: the `shell:` name of a known folder; only these names are ever given to Explorer.
+pub fn shell_name(folder: &str) -> Option<&'static str> {
+    Some(match folder {
+        "downloads" => "shell:Downloads",
+        "documents" => "shell:Personal",
+        "desktop" => "shell:Desktop",
+        "pictures" => "shell:My Pictures",
+        "videos" => "shell:My Video",
+        "music" => "shell:My Music",
+        _ => return None,
+    })
+}
+
+/// T72.10: a known folder as a window of File Explorer (a command, no shell, no window of its own).
+#[cfg(windows)]
+pub fn open_folder(folder: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let name = shell_name(folder).ok_or("Unknown folder")?;
+    std::process::Command::new("explorer.exe").arg(name).creation_flags(0x0800_0000).spawn().map(|_| ()).map_err(|e| format!("Cannot open the folder: {e}"))
+}
+
+/// T72.10: the newest file of a known folder (not a folder, nothing hidden or half downloaded) by the date of its change.
+#[cfg(windows)]
+fn newest_file(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            let partial = [".crdownload", ".part", ".tmp", ".download"].iter().any(|x| name.ends_with(x));
+            if !meta.is_file() || meta.file_attributes() & HIDDEN_OR_SYSTEM != 0 || partial {
+                return None;
+            }
+            Some((meta.modified().ok()?, e.path()))
+        })
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, path)| path)
+}
+
+/// T72.10: File Explorer on a known folder with its newest file selected; the folder alone when it holds no file.
+#[cfg(windows)]
+pub fn show_latest(folder: &str) -> Result<(), String> {
+    use super::quick::Folder;
+    use std::os::windows::process::CommandExt;
+    let known = match folder {
+        "downloads" => Folder::Downloads,
+        "documents" => Folder::Documents,
+        "desktop" => Folder::Desktop,
+        "pictures" => Folder::Pictures,
+        _ => return open_folder(folder),
+    };
+    let dir = super::quick::folder_path(known).ok_or("That folder is not on this PC")?;
+    let Some(file) = newest_file(std::path::Path::new(&dir)) else { return open_folder(folder) };
+    // `/select,"path"` is one raw argument: Explorer reads it as it is written, not as the quoting of Rust.
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{}\"", file.display()))
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Cannot open the folder: {e}"))
 }
 
 /// The time of the last input of the session: it moves with every touch of the mouse or the keyboard.
@@ -125,6 +193,12 @@ mod other {
     pub fn press(_: &str) -> Result<(), String> {
         Err("unsupported platform".into())
     }
+    pub fn open_folder(_: &str) -> Result<(), String> {
+        Err("unsupported platform".into())
+    }
+    pub fn show_latest(_: &str) -> Result<(), String> {
+        Err("unsupported platform".into())
+    }
     pub fn input_mark() -> u64 {
         0
     }
@@ -136,4 +210,4 @@ mod other {
     }
 }
 #[cfg(not(windows))]
-pub use other::{esc_down, focused, input_mark, picture, press, title};
+pub use other::{esc_down, focused, input_mark, open_folder, picture, press, show_latest, title};

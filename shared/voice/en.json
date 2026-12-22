@@ -1521,7 +1521,7 @@
     {"tool":"open_system","args":{"target":"startup_apps"},"patterns":["startup apps","startup programs","{v:open} startup apps","programs at startup","autostart settings","startup settings"]},
     {"tool":"open_system","args":{"target":"storage"},"patterns":["storage settings","{v:open} storage settings","disk space settings","storage sense","{v:open} storage","{v:show} storage"]},
     {"tool":"open_system","args":{"target":"windows_update"},"patterns":["windows update","{v:open} windows update","check for updates","update settings","windows updates","check windows updates"]},
-    {"tool":"open_system","args":{"target":"about"},"patterns":["about this pc","system information","pc info","about my computer","computer specs","{v:open} about"]},
+    {"tool":"open_system","args":{"target":"about"},"patterns":["about this pc","system information","pc info","about my computer","computer specs","{v:open} about","windows version","{v:show} windows version","{v:show} the windows version","{v:open} windows version"]},
     {"tool":"open_system","args":{"target":"explorer"},"patterns":["{v:open} file explorer","file explorer","{v:open} explorer","{v:open} my files","{v:open} this pc","windows explorer"]},
     {"tool":"open_system","args":{"target":"calculator"},"patterns":["{v:open} calculator","{v:open} the calculator","calculator","{v:turn_on} calculator","run calculator"]},
     {"tool":"open_system","args":{"target":"task_manager"},"patterns":["{v:open} task manager","task manager","{v:open} the task manager","{v:turn_on} task manager","{v:show} task manager"]},
