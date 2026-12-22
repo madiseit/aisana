@@ -349,6 +349,11 @@ address bar = ctrl+l.\n"
 enter); when the page of results is open, say done. A word ON THE OPEN PAGE (\"find the word X on the page\") is not a web search: \
 key ctrl+f, type the word, key enter (it goes to the next match), then say done; never use the address bar for it. Do not ask the owner to repeat the task.\n"
         }
+        "code.exe" => {
+            "Keys of Visual Studio Code: open a file by clicking its name ONCE in the explorer list (a second click on it is a mistake); \
+the text of the editor is not in the list, so never ask about it. A line or a word in the open file: key ctrl+f, type the word, key enter, \
+then say done. Never type into the file itself.\n"
+        }
         _ => "",
     }
 }
@@ -754,7 +759,7 @@ impl ScreenRun {
             // T72.10: a search sent from the address bar of a browser is the end of the task: the page of results is not
             // readable for the model, and it would only ask what it cannot see.
             let sends_search = matches!(&planned, Planned::Key { key } if key == "enter")
-                && matches!(process.as_str(), "chrome.exe" | "msedge.exe")
+                && matches!(process.as_str(), "chrome.exe" | "msedge.exe" | "code.exe")
                 && SEARCH_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w));
             match self.carry_out(&planned, &mut data).await {
                 Ok(true) if sends_search => return Outcome::Done(say),
