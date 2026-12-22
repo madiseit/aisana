@@ -136,6 +136,8 @@ pub struct ScreenRun {
     pub(super) settle: Duration,
     pub(super) tick: Duration,
     pub(super) before_click: Duration,
+    /// T72.11: how long a browser that was just opened is waited for (window in front, address bar in the tree).
+    pub(super) open_wait: Duration,
     poll: Duration,
     quiet_look: Duration,
     safety_look: Duration,
@@ -174,6 +176,7 @@ impl ScreenRun {
             numbers: Mutex::new(None),
             tick: screentask::TICK,
             before_click: screentask::STILL,
+            open_wait: Duration::from_secs(3),
             poll: POLL,
             settle: SETTLE,
             quiet_look: QUIET_LOOK,
@@ -185,6 +188,7 @@ impl ScreenRun {
     pub fn with_timing(mut self, poll: Duration, settle: Duration) -> ScreenRun {
         (self.poll, self.settle, self.quiet_look, self.safety_look) = (poll, settle, poll, poll);
         (self.tick, self.before_click) = (poll, settle);
+        self.open_wait = settle * 12;
         self
     }
 

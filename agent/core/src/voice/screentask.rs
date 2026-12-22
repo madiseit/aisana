@@ -98,6 +98,21 @@ const BANK_WORDS: &[&str] = &["bank", "банк", "kaspi", "halyk"];
 const PAY_WORDS: &[&str] = &["pay", "buy", "purchase", "checkout", "transfer", "оплат", "купить", "купи", "заплат", "перевести деньги", "төле", "сатып"];
 /// Words that ask for a yes in a task, besides the danger words.
 const SUBMIT_WORDS: &[&str] = &["submit", "publish", "post", "share", "confirm", "order", "опублик", "подтверд", "заказ", "оформ", "жібер", "өшір"];
+/// Names of the address bar of a browser (English, Russian, Kazakh).
+const ADDRESS_WORDS: &[&str] = &["address", "адрес", "мекенжай"];
+
+/// The program a browser name from the list of programs runs as.
+fn browser_exe(app: &str) -> Option<&'static str> {
+    let a = app.to_lowercase();
+    if a.contains("chrome") {
+        Some("chrome.exe")
+    } else if a.contains("edge") {
+        Some("msedge.exe")
+    } else {
+        None
+    }
+}
+
 /// Fields where Enter only searches or opens an address.
 const SEARCH_WORDS: &[&str] = &["search", "address", "url", "find", "поиск", "найти", "адрес", "іздеу", "мекенжай"];
 
@@ -766,6 +781,25 @@ impl ScreenRun {
         }
     }
 
+    /// Waits (up to `open_wait`, in steps of a wait) until the browser is the active program and its address bar is in the tree.
+    async fn browser_ready(&self, app: &str) -> bool {
+        let Some(exe) = browser_exe(app) else { return true };
+        let step = self.settle * 4;
+        let until = std::time::Instant::now() + self.open_wait;
+        loop {
+            if self.screen.process() == exe {
+                let bar = self.screen.snapshot().is_some_and(|s| s.elements.iter().any(|e| ADDRESS_WORDS.iter().any(|w| e.name.to_lowercase().contains(w))));
+                if bar {
+                    return true;
+                }
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            tokio::time::sleep(step).await;
+        }
+    }
+
     /// Does one action. `Ok(false)`: the person moved the mouse, nothing was done.
     async fn carry_out(&self, planned: &Planned, data: &mut TaskData) -> Result<bool, String> {
         let still = || async {
@@ -807,6 +841,14 @@ impl ScreenRun {
             }
             Planned::OpenApp { name } => {
                 self.screen.open_app(name)?;
+                // T72.11: a browser gets typed into only when its window is in front and the address bar is there.
+                if browser_exe(name).is_some() && !self.browser_ready(name).await {
+                    // One more try: opening it again brings an existing window to the front.
+                    self.screen.open_app(name)?;
+                    if !self.browser_ready(name).await {
+                        return Err(format!("{name} did not open"));
+                    }
+                }
                 format!("opened {name}")
             }
             Planned::OpenFolder { folder } => {

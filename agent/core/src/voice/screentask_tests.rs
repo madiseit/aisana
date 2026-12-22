@@ -221,11 +221,20 @@ async fn task_3_delete_waits_for_a_yes_and_payment_for_a_press() {
 
 #[tokio::test]
 async fn task_4_opens_a_program_from_a_window_it_must_not_touch() {
-    let (run, w, _d) = up(&["Secret"], "keepass.exe");
+    let (run, w, _d) = up(&["Secret", "Address and search bar"], "keepass.exe");
     let m = model(&[r#"{"action":"open_app","app":"Google Chrome","say":"opening"}"#, DONE]);
     assert_eq!(go(&run, "open chrome", &m, &["Google Chrome"]).await, Outcome::Done("ready".into()));
     assert_eq!(log(&w), ["open Google Chrome"]);
     assert!(!m.1.lock().unwrap()[0].contains("Secret"), "what a password manager shows never reaches the model");
+}
+
+#[tokio::test]
+async fn task_4b_a_browser_without_an_address_bar_is_tried_twice_then_reported() {
+    let (run, w, _d) = up(&["Loading"], "keepass.exe");
+    let m = model(&[r#"{"action":"open_app","app":"Google Chrome","say":"opening"}"#, DONE]);
+    let Outcome::Failed(e) = go(&run, "open chrome", &m, &["Google Chrome"]).await else { panic!() };
+    assert!(e.contains("Google Chrome did not open"));
+    assert_eq!(log(&w), ["open Google Chrome", "open Google Chrome"]);
 }
 
 #[tokio::test]
