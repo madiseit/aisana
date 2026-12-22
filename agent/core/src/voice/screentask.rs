@@ -346,7 +346,8 @@ address bar = ctrl+l.\n"
         }
         "chrome.exe" | "msedge.exe" => {
             "Keys of the browser: address bar = ctrl+l (or click it), then type the words to search, then key enter (a search needs the \
-enter); when the page of results is open, say done. Do not ask the owner to repeat the task.\n"
+enter); when the page of results is open, say done. A word ON THE OPEN PAGE (\"find the word X on the page\") is not a web search: \
+key ctrl+f, type the word, key enter (it goes to the next match), then say done; never use the address bar for it. Do not ask the owner to repeat the task.\n"
         }
         _ => "",
     }
