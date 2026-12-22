@@ -694,6 +694,11 @@ impl ScreenRun {
                 None => parse(&answer, &snap, &apps),
             };
             let (planned, say) = match choice {
+                // T72.11: the same words typed twice in a row would be glued together in the field (the model cannot see
+                // what it typed); the next step after typing is Enter.
+                Some(Choice::Act(Planned::Type { text }, say)) if !data.typed.is_empty() && text == data.typed && data.done.last().is_some_and(|n| *n == format!("typed \"{text}\"")) => {
+                    (Planned::Key { key: "enter".into() }, say)
+                }
                 Some(Choice::Act(p, say)) => (p, say),
                 Some(Choice::Done(say)) => return Outcome::Done(say),
                 Some(Choice::Ask(q)) => return Outcome::Question(q),

@@ -135,6 +135,16 @@ fn type_(t: &str) -> String {
     format!(r#"{{"action":"type","text":"{t}","say":"type"}}"#)
 }
 
+#[tokio::test]
+async fn t7211_the_same_words_typed_twice_in_a_row_become_enter() {
+    let (run, w, _d) = up(&["Address and search bar"], "chrome.exe");
+    w.focused.lock().unwrap().name = "Address and search bar".into();
+    let m = model(&[&type_("weather"), &type_("weather")]);
+    // Enter in the address bar of a browser sends the search and ends the task.
+    assert!(matches!(go(&run, "find weather", &m, &[]).await, Outcome::Done(_)));
+    assert_eq!(log(&w), ["type weather", "key enter"]);
+}
+
 #[test]
 fn t7210_a_goal_that_starts_at_a_known_folder_names_it() {
     for (goal, folder) in [
