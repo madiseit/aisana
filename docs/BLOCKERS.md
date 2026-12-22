@@ -1574,3 +1574,6 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 - `send` — обычная голосовая просьба (карточка в ленте, быстрый путь и модель). `voice_listen_stop` для `send` — отмена («текст стал обычным»). `draft` — те же микрофон и языки речи, что у слова вызова, но слова только пишутся: ничего не понимается и не выполняется, перевод и «причёсывание» моделью выключены, карточки нет; конец — обычная пауза (ранний конец «целая команда» выключен), `voice_listen_stop` или тишина (тогда `voice_draft` с пустым `text`). Занято другой просьбой — `busy`.
 - Тесты: `pipeline::tests` — `the_partial_words_come_at_least_four_times_a_second...`, `a_draft_gives_its_words_and_does_nothing...`, `a_send_is_a_spoken_request_and_stopping_it_gives_it_up`. Вся группа `voice::` — 659 прошли. Живой микрофон не пробовался.
 - PROTOCOL §9 упоминает `voice_state`, а в коде событие называется `voice-pill` — архитектору поправить слово при случае.
+
+## redesign: ready for 0.95.0 rebuild (2026-12-22)
+- В `redesign` готовы: `0b7da408` (`T71.5: own assistant icon`) и `ee43f462` (`T71.5: assistant composer dock like Talk`). Снимки в `Aisana-devlog\2026-12-22\quiet\v6\`.
