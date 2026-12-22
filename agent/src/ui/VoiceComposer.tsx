@@ -11,6 +11,8 @@ export interface VoiceComposerProps {
   face: FaceInfo | null;
   onSent?: (text: string) => void;
   placeholder?: string;
+  /** Puts `text` into the input and focuses it without sending; a new `nonce` re-applies the same text. */
+  prefill?: { text: string; nonce: number } | null;
 }
 
 /**
@@ -25,6 +27,7 @@ export default function VoiceComposer({
   face,
   onSent,
   placeholder,
+  prefill,
 }: VoiceComposerProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -42,6 +45,13 @@ export default function VoiceComposer({
   listenIdRef.current = listenId;
   listenModeRef.current = listenMode;
   partialRef.current = partial;
+
+  useEffect(() => {
+    if (!prefill) return;
+    setDraft(prefill.text);
+    setNotice(null);
+    inputRef.current?.focus();
+  }, [prefill]);
 
   useEffect(() => {
     if (!notice) return;

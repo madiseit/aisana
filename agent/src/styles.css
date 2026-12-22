@@ -4318,7 +4318,7 @@ button.commands-row:hover {
 }
 /* T71.5 (D-62): Assistant top-level section */
 .assistant-shell {
-  padding-bottom: 108px;
+  padding-bottom: 0;
 }
 .assistant-head-wrap {
   padding-bottom: 12px;
@@ -4469,11 +4469,15 @@ button.commands-row:hover {
   color: var(--muted);
 }
 .assistant-composer-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   max-width: 760px;
   width: 100%;
-  margin: 0 auto;
-  padding: 0 40px 24px;
+  margin: auto auto 0;
+  padding: 12px 40px 24px;
   box-sizing: border-box;
+  background: var(--bg);
 }
 .assistant-composer-dock .talk-composer-wrap {
   padding: 0;

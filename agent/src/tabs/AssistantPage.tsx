@@ -138,6 +138,8 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
     };
   }, []);
 
+  const [prefill, setPrefill] = useState<{ text: string; nonce: number } | null>(null);
+
   const examples = [
     t("assistant.try_1"),
     t("assistant.try_2"),
@@ -146,13 +148,10 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
     t("assistant.try_5"),
   ];
 
-  const sendExample = async (text: string) => {
+  // An example only fills the input and focuses it; nothing is sent.
+  const pickExample = (text: string) => {
     setError(null);
-    try {
-      await call("voice_text", { text });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    setPrefill((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
   const toggleShowOnly = async (next: boolean) => {
@@ -250,7 +249,7 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                 key={phrase}
                 type="button"
                 className="assistant-example-btn"
-                onClick={() => void sendExample(phrase)}
+                onClick={() => pickExample(phrase)}
               >
                 {phrase}
               </button>
@@ -396,7 +395,7 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
       </div>
 
       <div className="assistant-composer-dock">
-        <VoiceComposer theme={theme} face={face} />
+        <VoiceComposer theme={theme} face={face} prefill={prefill} />
       </div>
 
       {screenHelpOpen && (
