@@ -142,7 +142,8 @@ async fn t7211_the_same_words_typed_twice_in_a_row_become_enter() {
     let m = model(&[&type_("weather"), &type_("weather")]);
     // Enter in the address bar of a browser sends the search and ends the task.
     assert!(matches!(go(&run, "find weather", &m, &[]).await, Outcome::Done(_)));
-    assert_eq!(log(&w), ["type weather", "key enter"]);
+    // Delete after typing removes what the address bar completed from its history.
+    assert_eq!(log(&w), ["type weather", "key delete", "key enter"]);
 }
 
 #[test]
@@ -202,7 +203,7 @@ async fn task_1_search_in_a_browser_needs_no_yes() {
     let m = model(&[&click(1), &type_("tickets to Almaty"), ENTER, DONE]);
     // T72.10: the search sent from the address bar ends the task, the model is not asked again.
     assert_eq!(go(&run, "find tickets", &m, &[]).await, Outcome::Done("enter".into()));
-    assert_eq!(log(&w), ["click Address and search bar", "type tickets to Almaty", "key enter"]);
+    assert_eq!(log(&w), ["click Address and search bar", "type tickets to Almaty", "key delete", "key enter"]);
 }
 
 #[tokio::test]

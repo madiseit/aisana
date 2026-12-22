@@ -113,6 +113,10 @@ fn browser_exe(app: &str) -> Option<&'static str> {
     }
 }
 
+fn browser_exe_of_process(process: &str) -> bool {
+    matches!(process, "chrome.exe" | "msedge.exe")
+}
+
 /// Fields where Enter only searches or opens an address.
 const SEARCH_WORDS: &[&str] = &["search", "address", "url", "find", "поиск", "найти", "адрес", "іздеу", "мекенжай"];
 
@@ -799,6 +803,10 @@ impl ScreenRun {
                 }
             }
             if std::time::Instant::now() >= until {
+                if std::env::var_os("AISANA_TASK_DEBUG").is_some() {
+                    let names: Vec<String> = self.screen.snapshot().map(|s| s.elements.iter().take(60).map(|e| e.name.clone()).collect()).unwrap_or_default();
+                    eprintln!("browser_ready: process={} elements={names:?}", self.screen.process());
+                }
                 return false;
             }
             tokio::time::sleep(step).await;
@@ -833,6 +841,12 @@ impl ScreenRun {
             Planned::Type { text } => {
                 self.screen.type_text(text)?;
                 data.typed = text.clone();
+                // T72.11: the address bar of a browser completes the words from its history after they are typed, and
+                // selects the completion; Delete removes it, so Enter sends exactly what was typed.
+                if browser_exe_of_process(&self.screen.process()) && ADDRESS_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w)) {
+                    tokio::time::sleep(self.settle * 2).await;
+                    self.screen.key("delete")?;
+                }
                 format!("typed \"{text}\"")
             }
             Planned::Key { key } => {
