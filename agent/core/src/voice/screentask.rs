@@ -188,6 +188,8 @@ const SEARCH_WORDS: &[&str] = &["search", "address", "url", "find", "поиск"
 pub struct Focused {
     pub name: String,
     pub password: bool,
+    /// Text is edited here: Delete removes a letter, not a file (T73.1).
+    pub editable: bool,
 }
 
 /// Whether the word of an element or a phrase is about paying.
@@ -206,7 +208,7 @@ pub fn said_number(target: &str) -> Option<usize> {
 }
 
 /// A title without the numbers of unread messages and marks that come and go.
-fn same_title(title: &str) -> String {
+pub(super) fn same_title(title: &str) -> String {
     title.chars().filter(|c| c.is_alphabetic()).collect()
 }
 
@@ -435,7 +437,7 @@ pub fn title_without_program(title: &str, process: &str) -> Option<String> {
     (!to.is_empty()).then(|| to.join(" - "))
 }
 
-fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
+pub(super) fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
     let p = process.to_lowercase();
     if ALWAYS_BLOCKED.contains(&p.as_str()) || is_protected(&p) || list.iter().any(|a| a.eq_ignore_ascii_case(&p)) {
         return Some(p);
@@ -1089,12 +1091,14 @@ impl ScreenRun {
                     ask("enter", chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()).unwrap_or(typed), pays_goal)
                 }
             }
+            // T73.1: outside a text Delete removes the chosen things (files, messages).
+            Planned::Key { key } if key == "delete" && !self.screen.focused().editable => ask("press", "Delete", false),
             _ => None,
         }
     }
 
     /// Waits (up to `open_wait`, in steps of a wait) until the browser is the active program and its address bar is in the tree.
-    async fn browser_ready(&self, app: &str) -> bool {
+    pub(super) async fn browser_ready(&self, app: &str) -> bool {
         let Some(exe) = browser_exe(app) else { return true };
         let step = self.settle * 4;
         let until = std::time::Instant::now() + self.open_wait;
@@ -1114,6 +1118,16 @@ impl ScreenRun {
             }
             tokio::time::sleep(step).await;
         }
+    }
+
+    /// T72.11: the address bar of a browser completes the words from its history after they are typed, and selects the
+    /// completion; Delete removes it, so Enter sends exactly what was typed.
+    pub(super) async fn typed_into_address_bar(&self) -> Result<(), String> {
+        if browser_exe_of_process(&self.screen.process()) && ADDRESS_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w)) {
+            tokio::time::sleep(self.settle * 2).await;
+            self.screen.key("delete")?;
+        }
+        Ok(())
     }
 
     /// Does one action. `Ok(false)`: the person moved the mouse, nothing was done.
@@ -1144,12 +1158,7 @@ impl ScreenRun {
             Planned::Type { text } => {
                 self.screen.type_text(text)?;
                 data.typed = text.clone();
-                // T72.11: the address bar of a browser completes the words from its history after they are typed, and
-                // selects the completion; Delete removes it, so Enter sends exactly what was typed.
-                if browser_exe_of_process(&self.screen.process()) && ADDRESS_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w)) {
-                    tokio::time::sleep(self.settle * 2).await;
-                    self.screen.key("delete")?;
-                }
+                self.typed_into_address_bar().await?;
                 format!("typed \"{text}\"")
             }
             Planned::Key { key } => {
@@ -1199,13 +1208,13 @@ impl ScreenRun {
 
 /// Esc pressed twice within a second.
 #[derive(Default)]
-struct EscTwice {
+pub(crate) struct EscTwice {
     was_down: bool,
     last: Option<u64>,
 }
 
 impl EscTwice {
-    fn seen(&mut self, down: bool, now_ms: u64) -> bool {
+    pub(crate) fn seen(&mut self, down: bool, now_ms: u64) -> bool {
         let pressed = down && !self.was_down;
         self.was_down = down;
         if !pressed {

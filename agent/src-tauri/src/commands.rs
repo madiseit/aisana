@@ -847,6 +847,32 @@ pub fn assist_set(app: AppHandle, show_only: Option<bool>, blocked_apps: Option<
     voice_host(&app)?.assist_set(show_only, blocked_apps)
 }
 
+/// T73.1 (PROTOCOL.md 11): the MCP server; a change is the event `mcp_changed`.
+#[tauri::command]
+pub fn mcp_info(app: AppHandle) -> Result<aisana_core::mcp::McpInfo, String> {
+    Ok(agent_of(&app)?.mcp().info())
+}
+
+#[tauri::command]
+pub fn mcp_set(app: AppHandle, on: bool) -> Result<(), String> {
+    agent_of(&app)?.mcp_set(on)
+}
+
+/// `agent`: `claude`, `codex` or `antigravity`.
+#[tauri::command]
+pub fn mcp_command(app: AppHandle, agent: String) -> Result<aisana_core::mcp::McpCommand, String> {
+    agent_of(&app)?.mcp_command(&agent)
+}
+
+#[tauri::command]
+pub fn mcp_reset(app: AppHandle) -> Result<(), String> {
+    agent_of(&app)?.mcp_reset()
+}
+
+fn agent_of(app: &AppHandle) -> Result<Agent, String> {
+    app.try_state::<Agent>().map(|a| a.inner().clone()).ok_or_else(|| "the agent is not running".to_string())
+}
+
 #[tauri::command]
 pub fn voice_commands(app: AppHandle, query: Option<String>) -> Result<Vec<aisana_core::voice::host::CommandSample>, String> {
     Ok(voice_host(&app)?.commands(query.as_deref()))

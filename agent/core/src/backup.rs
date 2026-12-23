@@ -143,6 +143,10 @@ fn export_config(config: &ConfigFile) -> ConfigFile {
     if let Some(ha) = c.ha.as_mut() {
         ha.token = String::new();
     }
+    // T73.1: the MCP server is a door of this PC.
+    if let Some(assist) = c.assist.as_mut() {
+        assist.mcp = None;
+    }
     // T32.2: the link of the calendar is a secret as a whole.
     c.calendar = None;
     c
@@ -305,6 +309,11 @@ fn merge_config(current: &ConfigFile, backup: ConfigFile) -> (ConfigFile, Vec<Mi
     c.network = current.network.clone();
     c.api_token = current.api_token.clone();
     c.usb.adb_path = current.usb.adb_path.clone();
+    // T73.1: a file neither opens the MCP server nor changes its token.
+    let mcp = current.assist.as_ref().and_then(|a| a.mcp.clone());
+    if mcp.is_some() || c.assist.is_some() {
+        c.assist.get_or_insert_with(Default::default).mcp = mcp;
+    }
 
     match c.ai.as_mut() {
         Some(ai) => {

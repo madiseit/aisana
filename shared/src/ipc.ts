@@ -117,6 +117,22 @@ export interface AssistInfo {
   protectedApps: { exe: string; name: string }[];
 }
 
+/** T73.1: the MCP server "aisana-screen" (PROTOCOL.md 11); also the event `mcp_changed`. `failed`: the last attempt got 401 or 403. */
+export interface McpInfo {
+  on: boolean;
+  state: "off" | "waiting" | "connected" | "failed";
+  client?: string;
+  lastSeenAt?: number;
+}
+
+/** How an agent is connected by hand; dots stand for the token in the shown fields. An empty `copy`: this agent has only the file. */
+export interface McpCommand {
+  shown: string;
+  copy: string;
+  configShown: string;
+  configCopy: string;
+}
+
 /** T72.7: the event `voice_draft` — the words of a `draft` listening; `text` is empty when nothing was said (PROTOCOL.md 9). */
 export interface VoiceDraft {
   id: string;
@@ -126,7 +142,9 @@ export interface VoiceDraft {
 /** T71.3s: one card of the Talk screen (PROTOCOL.md 9). */
 export interface TaskCard {
   id: string;
-  source: "voice" | "text" | "phone";
+  source: "voice" | "text" | "phone" | "agent";
+  /** T73.1, with `source: "agent"`: the name the agent gave itself; plain text, never markup. */
+  agent?: string;
   heard: string;
   state: "working" | "confirm" | "done" | "failed" | "not_understood" | "cancelled" | "paused";
   reply?: string;
@@ -386,6 +404,10 @@ export interface IpcCommands {
   voice_listen_stop(args: { id: string }): void;               // T72.7: `draft` ends now and gives its words; `send` is given up
   assist_get(): AssistInfo;                                   // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
   assist_set(args: { showOnly?: boolean; blockedApps?: string[] }): void; // blockedApps: <= 50 names of exe, each <= 64, no path; else `invalid_args`
+  mcp_info(): McpInfo;                                         // T73.1 (PROTOCOL 11); then the event `mcp_changed` (McpInfo)
+  mcp_set(args: { on: boolean }): void;                        // the first "on" makes the token; "off" closes the session
+  mcp_command(args: { agent: "claude" | "codex" | "antigravity" }): McpCommand; // an error until the server was switched on once
+  mcp_reset(): void;                                           // "Disconnect": a new token, the session is closed
   voice_enable(): VoiceStatus;                                 // Turn on voice control / Retry
   voice_cancel(): VoiceStatus;
   island_open_answer(): void;                                  // T53.7: a click on the answer in the tray panel: the island shows it whole

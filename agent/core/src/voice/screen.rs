@@ -102,6 +102,12 @@ pub type Picture = (Vec<u8>, u32, u32, (i32, i32));
 /// `capture_active_window` with the place of the window.
 #[cfg(windows)]
 pub fn capture_active_window_at() -> Result<Picture, String> {
+    capture_active_window_as().map(|(picture, _, _)| picture)
+}
+
+/// Also whether the picture was copied from the screen (other windows may lie over it), and the window.
+#[cfg(windows)]
+fn capture_active_window_as() -> Result<(Picture, bool, u64), String> {
     use std::ffi::c_void;
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
@@ -149,10 +155,50 @@ pub fn capture_active_window_at() -> Result<Picture, String> {
         for p in px.as_chunks_mut::<4>().0 {
             p[3] = 255; // GDI leaves the alpha at 0
         }
-        Ok((px, w as u32, h as u32, (r.left, r.top)))
+        Ok(((px, w as u32, h as u32, (r.left, r.top)), !printed, hwnd.0 as usize as u64))
     }
 }
 
+/// T73.1: black over these places of a BGRA picture whose corner is at `corner` of the screen.
+pub fn paint_over(px: &mut [u8], w: u32, h: u32, corner: (i32, i32), places: &[super::ui_snapshot::Rect]) {
+    for p in places {
+        let clamp = |v: i32, max: u32| v.clamp(0, max as i32) as usize;
+        let (x0, x1) = (clamp(p.x - corner.0, w), clamp(p.x + p.width - corner.0, w));
+        let (y0, y1) = (clamp(p.y - corner.1, h), clamp(p.y + p.height - corner.1, h));
+        for y in y0..y1 {
+            for dot in px[(y * w as usize + x0) * 4..(y * w as usize + x1) * 4].as_chunks_mut::<4>().0 {
+                *dot = [0, 0, 0, 255];
+            }
+        }
+    }
+}
+
+/// T73.1: the active window as a PNG of at most `MAX_SIDE`, for an agent. When the window did not draw itself the picture is a copy of
+/// the screen: the protected windows that lie over it are painted black. Nothing is written to the disk.
+#[cfg(windows)]
+pub fn shot(blocked: &[String]) -> Option<super::screenagent::Shot> {
+    use super::ui_snapshot::Rect;
+    let ((mut px, w, h, corner), copied, window) = capture_active_window_as().ok()?;
+    if copied {
+        let covers: Vec<Rect> = super::winops::windows_over(window)
+            .into_iter()
+            // A window whose program cannot be told is covered too.
+            .filter(|(exe, title, _)| exe.is_empty() || super::screentask::blocked(exe, title, blocked).is_some())
+            .map(|(_, _, r)| Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
+            .collect();
+        paint_over(&mut px, w, h, corner, &covers);
+    }
+    let (tw, th) = target_size(w, h);
+    let small = downscale(&px, w, h, tw, th);
+    drop(px);
+    let png = crate::sta::run(move || crate::imaging::encode_png(&small, tw, th).map_err(|e| e.to_string())).ok()?.ok()?;
+    Some(super::screenagent::Shot { png, width: tw, height: th, place: Rect { x: corner.0, y: corner.1, width: w as i32, height: h as i32 } })
+}
+
+#[cfg(not(windows))]
+pub fn shot(_: &[String]) -> Option<super::screenagent::Shot> {
+    None
+}
 /// The active window as a JPEG data URL, scaled to `MAX_SIDE`.
 #[cfg(windows)]
 pub fn capture_data_url() -> Result<String, String> {
@@ -181,6 +227,17 @@ mod tests {
         assert_eq!(target_size(1280, 1280), (1280, 1280));
         assert_eq!(target_size(5120, 10), (1280, 3), "never below one pixel");
         assert_eq!(target_size(0, 0), (1, 1));
+    }
+
+    #[test]
+    fn t731_a_protected_window_is_black_and_the_rest_stays() {
+        use crate::voice::ui_snapshot::Rect;
+        let mut px = vec![9u8; 4 * 3 * 4];
+        // The picture begins at (100, 50); one place hangs over its corner, one is elsewhere.
+        paint_over(&mut px, 4, 3, (100, 50), &[Rect { x: 102, y: 51, width: 50, height: 50 }, Rect { x: 0, y: 0, width: 20, height: 20 }]);
+        let black: Vec<usize> = (0..12).filter(|i| px[i * 4..i * 4 + 4] == [0, 0, 0, 255]).collect();
+        assert_eq!(black, [6, 7, 10, 11]);
+        assert!((0..12).filter(|i| !black.contains(i)).all(|i| px[i * 4..i * 4 + 4] == [9; 4]));
     }
 
     #[test]

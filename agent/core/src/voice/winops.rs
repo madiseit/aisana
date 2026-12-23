@@ -225,7 +225,7 @@ pub fn remembered_front() -> Option<(u64, bool)> {
 }
 
 #[cfg(windows)]
-pub use win::{focus_window, is_explorer_folder, window_title};
+pub use win::{focus_window, is_explorer_folder, window_title, windows_over};
 #[cfg(not(windows))]
 pub fn window_title(_: u64) -> String {
     String::new()
@@ -337,6 +337,29 @@ mod win {
             queried.ok()?;
             Some(String::from_utf16_lossy(&buffer[..len as usize]))
         }
+    }
+
+    /// T73.1: the windows that lie over this one: lower-case exe name, title and place.
+    pub fn windows_over(handle: u64) -> Vec<(String, String, Rect)> {
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_HWNDPREV};
+        let mut out = Vec::new();
+        let mut at = HWND(handle as usize as *mut core::ffi::c_void);
+        // SAFETY: plain queries of window handles; the buffers live for the calls. The count ends a list that changes meanwhile.
+        unsafe {
+            for _ in 0..2000 {
+                let Ok(above) = GetWindow(at, GW_HWNDPREV) else { break };
+                at = above;
+                let mut r = RECT::default();
+                if !IsWindowVisible(at).as_bool() || GetWindowRect(at, &mut r).is_err() || r.right <= r.left || r.bottom <= r.top {
+                    continue;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(at, Some(&mut pid));
+                let exe = exe_path(pid).unwrap_or_default().to_lowercase();
+                out.push((exe.rsplit('\\').next().unwrap_or_default().to_string(), super::window_title(at.0 as usize as u64), rect(r)));
+            }
+        }
+        out
     }
 
     /// Visible top-level windows with a title: the windows of the taskbar, more or less.
@@ -727,6 +750,22 @@ pub fn foreground_handle() -> u64 {
     }
     #[cfg(not(windows))]
     {
+        0
+    }
+}
+
+/// T73.1: the top-level window at a point of the screen (0 when there is none or not on Windows).
+pub fn window_at(x: i32, y: i32) -> u64 {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+        // SAFETY: plain queries of the window manager.
+        unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT).0 as usize as u64 }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y);
         0
     }
 }

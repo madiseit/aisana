@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use super::chatmark::{Chat, Mark};
 use super::guides::{Guides, Recipe, RecipeStep};
 use super::highlight::{Highlight, Highlighter};
+use super::screenagent::{Seen, Shot};
 use super::screenhelp::{self, ActPlan, Finder, Guide, Step, StepError, UiAction};
 use super::screentask::{self, Focused, Pending};
 use super::tools::GuideCtl;
@@ -99,6 +100,23 @@ pub trait Screen: Send + Sync {
     }
     /// How `open_app` starts a program by its name; the application gives it.
     fn set_opener(&self, _opener: Opener) {}
+    /// T73.1: what an agent is told of the active window: also texts, values and what is switched off.
+    fn read(&self) -> Option<Vec<Seen>> {
+        Some(self.targets()?.elements.into_iter().map(|element| Seen { element, value: None, enabled: true, password: false }).collect())
+    }
+    /// T73.1: a picture of the active window; protected windows (the always protected ones and "blocked") are painted over.
+    fn shot(&self, _blocked: &[String]) -> Option<Shot> {
+        None
+    }
+    /// T73.1: the top window at a point of the screen.
+    fn window_at(&self, _x: i32, _y: i32) -> u64 {
+        self.foreground()
+    }
+    /// T73.1: what can be pressed at a point, else what is there.
+    fn element_at(&self, x: i32, y: i32) -> Option<Element> {
+        let inside = |r: &Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        self.targets()?.elements.into_iter().filter(|e| inside(&e.rect)).min_by_key(|e| i64::from(e.rect.width) * i64::from(e.rect.height))
+    }
     /// A picture of the active window and its place, for a window with no elements (only with the Screen help package).
     fn picture(&self) -> Option<(String, Rect)> {
         None
@@ -620,6 +638,18 @@ impl Screen for WinScreen {
     }
     fn chat(&self) -> Option<Chat> {
         super::chatmark::read()
+    }
+    fn read(&self) -> Option<Vec<Seen>> {
+        super::ui_snapshot::everything().or_else(|| Some(self.targets()?.elements.into_iter().map(|element| Seen { element, value: None, enabled: true, password: false }).collect()))
+    }
+    fn shot(&self, blocked: &[String]) -> Option<Shot> {
+        super::screen::shot(blocked)
+    }
+    fn window_at(&self, x: i32, y: i32) -> u64 {
+        super::winops::window_at(x, y)
+    }
+    fn element_at(&self, x: i32, y: i32) -> Option<Element> {
+        super::ui_snapshot::element_at(x, y)
     }
     fn folder_names(&self, handle: u64) -> Option<Vec<String>> {
         super::screensearch::folder_names(handle)

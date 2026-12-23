@@ -1,6 +1,7 @@
 pub mod api_auth;
 pub mod host;
 pub mod http;
+pub mod mcp;
 pub mod static_files;
 pub mod ws;
 
@@ -24,7 +25,8 @@ pub const MAX_BODY_BYTES: usize = 16384;
 /// `/ws` decides for itself, because it needs the handshake mode.
 async fn network_policy(State(agent): State<Agent>, req: Request, next: Next) -> Response {
     let path = req.uri().path();
-    let kind = if path == "/ws" {
+    // "/mcp" decides for itself (PROTOCOL.md 11): this PC only.
+    let kind = if path == "/ws" || path == "/mcp" {
         return next.run(req).await;
     } else if path == "/api" || path.starts_with("/api/") {
         crate::netpolicy::Request::Api
@@ -42,6 +44,10 @@ async fn network_policy(State(agent): State<Agent>, req: Request, next: Next) ->
 
 /// T29.P: the `Host` of every request, the socket included, must name this PC (see `host`).
 async fn host_policy(State(agent): State<Agent>, req: Request, next: Next) -> Response {
+    // "/mcp" is stricter, and says nothing while it is off (PROTOCOL.md 11).
+    if req.uri().path() == "/mcp" {
+        return next.run(req).await;
+    }
     let named = req.headers().get(header::HOST).and_then(|h| h.to_str().ok());
     if named.is_some_and(|name| host::allowed(name, host::pc_names(), &agent.allowed_hosts())) {
         return next.run(req).await;
@@ -61,6 +67,7 @@ pub fn router(agent: Agent, client_dist: Option<PathBuf>) -> Router {
         .route("/api/vars/{name}", put(http::var_put).delete(http::var_delete))
         .route("/api/cc/statusline", post(http::cc_statusline))
         .route("/api/cc/permission", post(http::cc_permission))
+        .route("/mcp", any(mcp::handler))
         .route("/api", any(http::api_not_found))
         .route("/api/{*rest}", any(http::api_not_found));
     static_files::attach(router, client_dist)
