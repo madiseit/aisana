@@ -64,6 +64,7 @@ pub mod guard;
 pub mod screenhelp;
 pub mod screenkeys;
 pub mod screenrun;
+pub mod screensearch;
 pub mod screentask;
 pub mod tasks;
 pub mod slowpath;

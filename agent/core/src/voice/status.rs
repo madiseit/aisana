@@ -416,6 +416,10 @@ pub fn decode(s: &str) -> Option<(&'static str, BTreeMap<String, String>, String
 
 const ALL_KEYS: &[&str] = &[
     // Keys written outside this module (quick.rs, host.rs, pipeline.rs); a test keeps the list whole.
+    "voice.reply.task_busy",
+    "voice.reply.task_not_ready",
+    "voice.reply.task_nothing",
+    "voice.reply.task_started",
     "voice.reply.alarm_cancelled",
     "voice.reply.alarm_set",
     "voice.reply.alarms",

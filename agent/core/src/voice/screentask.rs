@@ -283,6 +283,81 @@ pub enum Outcome {
     Failed(String),
     /// "Only show": the first step is highlighted and nothing is done.
     Shown(String),
+    /// T72.13: how many items a search of a folder found, the first names, and what was searched for.
+    Found { count: usize, names: Vec<String>, query: String },
+}
+
+/// The reply of a task for the island and the card: the key of `shared/src/i18n`, its arguments and the English text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskReply {
+    pub key: &'static str,
+    pub args: Vec<(&'static str, String)>,
+    pub text: String,
+}
+
+/// T72.13: every end of a task is said by a key, so no English of the code reaches another language.
+pub fn reply_of(outcome: Outcome) -> TaskReply {
+    let of = |key, args: Vec<(&'static str, String)>, text: String| TaskReply { key, args, text };
+    let plain = |key, text: &str| of(key, Vec::new(), text.to_string());
+    let with_text = |key, text: String| of(key, vec![("text", text.clone())], text);
+    match outcome {
+        Outcome::Done(say) => with_text("voice.reply.task_done", say),
+        Outcome::Question(q) if q.is_empty() => plain("voice.reply.task_ask", "What should I do?"),
+        Outcome::Shown(say) if say.is_empty() => plain("voice.reply.task_shown", "Only showing"),
+        Outcome::Question(say) | Outcome::Shown(say) => with_text("voice.reply.task_say", say),
+        Outcome::Paused => plain("voice.reply.task_paused", ""),
+        Outcome::Stopped => plain("voice.reply.task_stopped", ""),
+        Outcome::Limit => plain("voice.reply.task_limit", ""),
+        Outcome::Blind => plain("voice.reply.task_blind", ""),
+        Outcome::Blocked(what) => with_text("voice.reply.task_blocked", what),
+        Outcome::Found { count: 0, query, .. } => of("voice.reply.task_found_none", vec![("query", query.clone())], format!("Found nothing for {query}")),
+        Outcome::Found { count, names, .. } => {
+            let mut list = names.join(", ");
+            if count > names.len() {
+                list.push('…');
+            }
+            of("voice.reply.task_found", vec![("number", count.to_string()), ("names", list.clone())], format!("Found {count}: {list}"))
+        }
+        Outcome::Failed(why) => {
+            if let Some(name) = why.strip_suffix(" did not open") {
+                return of("voice.reply.task_not_opened", vec![("name", name.to_string())], why.clone());
+            }
+            let key = match why.as_str() {
+                OPEN_FOLDER_FIRST => "voice.reply.task_open_folder",
+                "The window changed, nothing was pressed" => "voice.reply.task_window_changed",
+                "The model did not answer" => "voice.reply.task_no_model",
+                "I did not understand what to do next" => "voice.reply.task_unclear",
+                "Cannot read this window" => "voice.reply.task_unreadable",
+                "It is not on the screen any more" => "voice.reply.task_gone",
+                "Nothing to scroll" => "voice.reply.task_no_scroll",
+                "The search box did not open" => "voice.reply.task_no_search",
+                // An error of Windows or of a program is in whatever words it has: not for the island.
+                _ => "voice.reply.task_failed",
+            };
+            of(key, Vec::new(), why)
+        }
+        Outcome::Confirm(_) => plain("voice.reply.task_paused", ""),
+    }
+}
+
+/// T72.13: the words of the model, only when they are in the language of the owner (a small model answers "Done" in any).
+pub fn in_language(say: &str, lang_name: &str) -> String {
+    let say = say.trim();
+    let bare = say.trim_end_matches(['.', '!']).to_lowercase();
+    // The reply already begins with "done".
+    if ["done", "готово", "ok", "okay"].contains(&bare.as_str()) {
+        return String::new();
+    }
+    let has = |from: char, to: char| say.chars().any(|c| (from..=to).contains(&c));
+    let fits = match lang_name {
+        "Russian" | "Kazakh" => has('\u{400}', '\u{4ff}'),
+        "Hindi" => has('\u{900}', '\u{97f}'),
+        "Arabic" => has('\u{600}', '\u{6ff}'),
+        "Chinese" | "Japanese" => has('\u{3040}', '\u{30ff}') || has('\u{4e00}', '\u{9fff}'),
+        "English" => true,
+        _ => !["finished", "task done", "task completed"].contains(&bare.as_str()),
+    };
+    if fits { say.to_string() } else { String::new() }
 }
 
 /// `assist_get` / the event `assist_changed` (PROTOCOL 9).
@@ -742,6 +817,24 @@ impl ScreenRun {
                 _ => return Outcome::Failed(OPEN_FOLDER_FIRST.into()),
             }
         }
+        // T72.13: "find in this folder X" needs no model.
+        if data.done.is_empty() {
+            if let (Some(search), Some((handle, true))) = (super::screensearch::search_of(&data.goal), data.front) {
+                if let Some(what) = blocked(&self.screen.process(), &self.screen.title(), &self.blocked_apps()) {
+                    return Outcome::Blocked(what);
+                }
+                if self.show_only() {
+                    return Outcome::Shown(String::new());
+                }
+                if self.stopped(&mut esc) {
+                    return Outcome::Stopped;
+                }
+                if self.screen.input_mark() != mark {
+                    return self.pause(data);
+                }
+                return self.folder_search(&search, handle).await.unwrap_or_else(Outcome::Failed);
+            }
+        }
         let mut bad = 0;
         while data.done.len() < MAX_STEPS {
             if self.stopped(&mut esc) {
@@ -790,6 +883,11 @@ impl ScreenRun {
                 None if snap.elements.is_empty() && refused.is_none() && data.done.is_empty() && apps.is_empty() => return Outcome::Blind,
                 None => parse(&answer, &snap, &apps),
             };
+            let choice = choice.map(|c| match c {
+                Choice::Act(p, say) => Choice::Act(p, in_language(&say, &data.lang_name)),
+                Choice::Done(say) => Choice::Done(in_language(&say, &data.lang_name)),
+                Choice::Ask(say) => Choice::Ask(in_language(&say, &data.lang_name)),
+            });
             let (planned, say) = match choice {
                 // T72.11: the same words typed twice in a row would be glued together in the field (the model cannot see
                 // what it typed); the next step after typing is Enter.

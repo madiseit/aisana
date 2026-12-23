@@ -226,7 +226,9 @@ fn speech_for(state: &State, spoken: &mut Option<String>, on: bool, text: &str, 
         return None;
     }
     let text = text.trim();
-    if text.is_empty() || *spoken == state.id {
+    // T72.13: "working on it" is not the answer of the request: the one reading is kept for how the task ended.
+    let started = state.reply_key.as_ref().is_some_and(|k| k.key == "voice.reply.task_started");
+    if text.is_empty() || started || *spoken == state.id {
         return None;
     }
     spoken.clone_from(&state.id);
@@ -2365,20 +2367,19 @@ fn start_task(
     handle.spawn(async move {
         use super::screentask::Outcome;
         let names: Vec<String> = apps.into_iter().map(|a| a.0).collect();
+        let began = Instant::now();
         let outcome = screen.run_task(data, &names, &asker).await;
+        // A task that ends at once would be published before "working on it" and then be covered by it.
+        tokio::time::sleep(Duration::from_millis(300).saturating_sub(began.elapsed())).await;
         let id = card;
         tasks.hold(&id, false);
-        let say = |key: &'static str, text: String| Event::Announce { id: id.clone(), text: text.clone(), key: ReplyKey::with(key, "text", &text) };
         let event = match outcome {
             Outcome::Confirm(ask) => Event::Propose { id: id.clone(), call: super::pipeline::screen_question(&ask) },
-            Outcome::Done(text) => say("voice.reply.task_done", text),
-            Outcome::Question(text) | Outcome::Shown(text) => say("voice.reply.task_say", text),
-            Outcome::Paused => say("voice.reply.task_paused", String::new()),
-            Outcome::Stopped => say("voice.reply.task_stopped", String::new()),
-            Outcome::Limit => say("voice.reply.task_limit", String::new()),
-            Outcome::Blind => say("voice.reply.task_blind", String::new()),
-            Outcome::Blocked(what) => say("voice.reply.task_blocked", what),
-            Outcome::Failed(why) => say("voice.reply.task_failed", why),
+            end => {
+                let reply = super::screentask::reply_of(end);
+                let args = reply.args.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+                Event::Announce { id: id.clone(), text: reply.text, key: ReplyKey { key: reply.key, args } }
+            }
         };
         driver.handle_event(event);
     });
@@ -3493,20 +3494,24 @@ impl Ports for Inner {
                     return Ok(super::status::encode(&said));
                 }
                 ToolCall::ScreenTask { goal, .. } => {
-                    let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
+                    let said = |key: &'static str, text: &str| Ok(super::status::encode(&answer(key, None, text)));
+                    let Some(screen) = screen else { return said("voice.reply.task_not_ready", "The screen help is not ready") };
                     let data = match goal {
                         Some(goal) => super::screenrun::ScreenRun::with_front(super::screenrun::ScreenRun::new_task(goal, super::llm::language_name(lang)), super::winops::remembered_front()),
                         None => {
                             use super::screentask::Pending;
-                            match screen.take_pending().ok_or("Nothing is waiting")? {
+                            let Some(pending) = screen.take_pending() else { return said("voice.reply.task_nothing", "Nothing is waiting") };
+                            match pending {
                                 Pending::Task(data) => data,
                                 one => return tokio::task::spawn_blocking(move || screen.confirmed(one)).await.map_err(|e| format!("The action did not finish: {e}"))?,
                             }
                         }
                     };
                     let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
-                    start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle)?;
-                    return Ok(String::new());
+                    if start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle).is_err() {
+                        return said("voice.reply.task_busy", "A task is already running");
+                    }
+                    return said("voice.reply.task_started", "Working on it");
                 }
                 ToolCall::NotesRecord { start } => {
                     let start = start.unwrap_or(!agent.notes().status().active);

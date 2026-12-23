@@ -63,6 +63,14 @@ pub trait Screen: Send + Sync {
     fn focus_window(&self, _handle: u64) -> Result<(), String> {
         Err("unsupported".into())
     }
+    /// T72.13: the number of items of a File Explorer window and their names.
+    fn search_results(&self, _handle: u64) -> Option<(usize, Vec<String>)> {
+        None
+    }
+    /// T72.13: the search filter of Windows for a sort of file.
+    fn kind_filter(&self, _kind: super::screensearch::Kind) -> Option<String> {
+        None
+    }
     /// Changes when the person (or a program) touched the mouse or the keyboard.
     fn input_mark(&self) -> u64 {
         0
@@ -578,6 +586,12 @@ impl Screen for WinScreen {
     }
     fn focus_window(&self, handle: u64) -> Result<(), String> {
         super::winops::focus_window(handle)
+    }
+    fn search_results(&self, handle: u64) -> Option<(usize, Vec<String>)> {
+        super::screensearch::results(handle)
+    }
+    fn kind_filter(&self, kind: super::screensearch::Kind) -> Option<String> {
+        super::screensearch::kind_filter(kind)
     }
     fn input_mark(&self) -> u64 {
         super::screenkeys::input_mark()

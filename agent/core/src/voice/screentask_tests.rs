@@ -74,6 +74,9 @@ impl Screen for World {
         self.log.lock().unwrap().push(format!("focus {handle}"));
         Ok(())
     }
+    fn search_results(&self, _handle: u64) -> Option<(usize, Vec<String>)> {
+        Some((4, ["a.xlsx", "b.txt", "c.txt", "d.txt"].iter().map(|n| n.to_string()).collect()))
+    }
     fn open_folder(&self, folder: &str) -> Result<(), String> {
         self.log.lock().unwrap().push(format!("folder {folder}"));
         *self.process.lock().unwrap() = "explorer.exe".into();
@@ -203,7 +206,7 @@ fn t7212_here_is_the_open_window_and_a_word_of_the_subject_is_no_folder() {
 
 #[tokio::test]
 async fn t7212_here_is_the_window_in_front_when_the_phrase_began_and_nothing_else() {
-    let goal = "Найди в папке все сметы";
+    let goal = "Переименуй здесь файл";
     // A folder window of File Explorer was in front: it comes back to the front, the model works in it.
     let (run, w, _d) = up(&["Name"], "chrome.exe");
     let m = model(&[DONE]);
@@ -480,4 +483,36 @@ fn a_whole_task_is_one_command_and_not_cut_at_its_and() {
         assert!(matches!(chain::split(phrase, &table, &Context::default()), chain::Split::One), "{phrase}");
         assert!(matches!(table.matches(phrase), Match::Hit(i) if i.tool == "screen_task"), "{phrase}");
     }
+}
+#[tokio::test]
+async fn t7213_a_search_of_the_open_folder_is_a_recipe_without_the_model() {
+    let (run, w, _d) = up(&["Name"], "explorer.exe");
+    w.focused.lock().unwrap().name = "Поиск в: M72-test".into();
+    let m = model(&[]);
+    let search = |front| ScreenRun::with_front(ScreenRun::new_task("Найди в папке все сметы", "Russian"), front);
+    assert!(run.claim_task());
+    let found = run.run_task(search(Some((1, true))), &[], &m).await;
+    assert_eq!(found, Outcome::Found { count: 4, names: vec!["a.xlsx".into(), "b.txt".into(), "c.txt".into()], query: "сметы".into() });
+    assert_eq!(log(&w), ["key ctrl+e", "key ctrl+a", "type смет", "key enter"]);
+    assert!(m.1.lock().unwrap().is_empty(), "the model is not asked");
+    assert_eq!(reply_of(found).text, "Found 4: a.xlsx, b.txt, c.txt…");
+    // The search box did not take the focus: nothing is typed.
+    let (run, w, _d) = up(&["Name"], "explorer.exe");
+    w.focused.lock().unwrap().name = "Адресная строка".into();
+    assert!(run.claim_task());
+    assert_eq!(run.run_task(search(Some((1, true))), &[], &m).await, Outcome::Failed("The search box did not open".into()));
+    assert_eq!(log(&w), ["key ctrl+e"]);
+}
+
+#[test]
+fn t7213_no_english_of_the_code_or_the_model_reaches_another_language() {
+    for why in [OPEN_FOLDER_FIRST, "Google Chrome did not open", "Windows did not let Aisana switch to the window", "The model did not answer"] {
+        let reply = reply_of(Outcome::Failed(why.into()));
+        assert!(reply.key.starts_with("voice.reply.task_"), "{why}");
+        assert!(reply.args.iter().all(|(k, _)| *k == "name"), "{why}: {:?}", reply.args);
+    }
+    assert_eq!(in_language("Done.", "Russian"), "");
+    assert_eq!(in_language("Opening the folder", "Russian"), "");
+    assert_eq!(in_language("Открываю Chrome", "Russian"), "Открываю Chrome");
+    assert_eq!(in_language("Opening the folder", "English"), "Opening the folder");
 }

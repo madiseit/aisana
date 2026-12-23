@@ -355,7 +355,8 @@ impl Inner {
         steps.extend(self.pending.iter().cloned());
         let chain = steps.len();
         self.chained |= chain > 1;
-        steps.extend(self.task.iter().cloned());
+        // A finished step without words (the model said none in the language of the owner) would be an empty line.
+        steps.extend(self.task.iter().filter(|s| s.state != "done" || s.label.is_some() || s.key.is_some()).cloned());
         if !self.chained && self.task.is_empty() {
             steps.clear();
         }
