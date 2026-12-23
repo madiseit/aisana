@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use super::chatmark::{Chat, Mark};
 use super::guides::RecipeStep;
 use super::highlight::Highlight;
 use super::screenhelp::{self, UiAction};
@@ -21,6 +22,8 @@ use super::ui_snapshot::{Element, Rect, Snapshot};
 pub const MAX_STEPS: usize = 8;
 /// Most elements the model sees.
 const MAX_LISTED: usize = 80;
+/// Most numbers over the elements of a window.
+const MAX_NUMBERS: usize = 400;
 const MAX_TYPED: usize = 500;
 /// A pause or an open question is forgotten after this long.
 const PENDING_FOR: Duration = Duration::from_secs(120);
@@ -260,9 +263,11 @@ pub struct TaskData {
     lang_name: String,
     done: Vec<String>,
     typed: String,
-    /// The action that waits for the yes.
+    /// The action that waits for the yes, and where it was asked about (T73.5).
     planned: Option<Planned>,
     process: String,
+    window: u64,
+    mark: Option<Mark>,
     /// T72.12: the window in front when the phrase began (handle, whether it is a File Explorer folder): what "here" means.
     front: Option<(u64, bool)>,
     /// T73.4: the task is this search in the folder in front, understood by the model already.
@@ -275,7 +280,8 @@ pub const OPEN_FOLDER_FIRST: &str = "Open the folder and say it again";
 #[derive(Debug, Clone)]
 pub enum Pending {
     /// `window` and `title`: where the element was when the question was asked.
-    Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String },
+    /// `mark`: the recipient and the text of the field, of a press that sends (T73.5).
+    Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String, mark: Option<Mark> },
     Type { text: String, process: String },
     Task(TaskData),
 }
@@ -399,8 +405,24 @@ pub fn protected_apps() -> Vec<ProtectedApp> {
 /// "to whom · where" for the card that asks: `Aset · Telegram` from the window `Aset - Telegram` of `telegram.exe`. The
 /// parts of a title that only name the program are dropped; with nothing else left it is the program alone. At most 60 characters.
 pub fn place_line(title: &str, process: &str) -> String {
+    place_of(&title_without_program(title, process).unwrap_or_default(), process)
+}
+
+/// The same with the recipient known.
+pub fn place_of(to: &str, process: &str) -> String {
     let app = crate::collectors::focus::friendly_name(None, process);
-    let app_lower = app.to_lowercase();
+    let line = match (to.is_empty(), app.is_empty()) {
+        (true, _) => app,
+        (false, true) => to.to_string(),
+        // A long name does not push the program off the card.
+        (false, false) => format!("{} · {app}", to.chars().take(57usize.saturating_sub(app.chars().count())).collect::<String>()),
+    };
+    line.chars().take(60).collect()
+}
+
+/// The parts of a title that do not name the program; `None` when there are none.
+pub fn title_without_program(title: &str, process: &str) -> Option<String> {
+    let app_lower = crate::collectors::focus::friendly_name(None, process).to_lowercase();
     // A title is parts joined by a dash or a bar; a part that holds the name of the program is the program itself.
     let to: Vec<&str> = title
         .split(" - ")
@@ -410,13 +432,7 @@ pub fn place_line(title: &str, process: &str) -> String {
         .map(str::trim)
         .filter(|p| !p.is_empty() && (app_lower.is_empty() || !p.to_lowercase().contains(&app_lower)))
         .collect();
-    let line = match (to.is_empty(), app.is_empty()) {
-        (true, true) => String::new(),
-        (true, false) => app,
-        (false, true) => to.join(" - "),
-        (false, false) => format!("{} · {}", to.join(" - "), app),
-    };
-    line.chars().take(60).collect()
+    (!to.is_empty()).then(|| to.join(" - "))
 }
 
 fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
@@ -672,8 +688,9 @@ impl ScreenRun {
 
     /// "Show numbers": a number over everything that can be pressed in the active window.
     pub fn numbers(&self) -> Result<String, String> {
-        let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
-        let shown: Vec<Element> = snap.elements.iter().filter(|e| e.role != "text").cloned().collect();
+        // T73.5: read as "press ..." reads it, however deep in the tree.
+        let snap = self.screen.targets().ok_or("Cannot read this window")?;
+        let shown: Vec<Element> = snap.elements.iter().filter(|e| e.role != "text").take(MAX_NUMBERS).cloned().collect();
         if shown.is_empty() {
             return Err("Cannot see any buttons in this window".into());
         }
@@ -719,31 +736,37 @@ impl ScreenRun {
     /// The yes to a single press or a single typing: the target is looked for again.
     pub fn confirmed(&self, pending: Pending) -> Result<String, String> {
         match pending {
-            Pending::Act { step, action, process, window, title } => {
+            Pending::Act { step, action, process, window, title, mark } => {
                 const CHANGED: &str = "The window changed, nothing was pressed";
-                if screenhelp::is_send(&step.name) {
-                    if self.show_only() || self.screen.foreground() != window || self.screen.process() != process {
-                        return Err(CHANGED.into());
-                    }
-                    let snap = self.screen.send_buttons().ok_or("Cannot read this window")?;
-                    let [e] = snap.elements.as_slice() else { return Err("It is not on the screen any more".into()) };
-                    if RecipeStep::of(e) != step || e.role != "button" {
-                        return Err("It is not on the screen any more".into());
-                    }
-                    self.highlighter.clear();
-                    if self.screen.foreground() != window || self.screen.process() != process {
-                        return Err(CHANGED.into());
-                    }
-                    return self.screen.perform(e.rect, action);
+                if self.show_only() {
+                    return Err(CHANGED.into());
                 }
                 // T73.4: the "yes" may have been pressed in the island or in the window of Aisana.
                 if self.screen.foreground() != window {
                     self.screen.focus_window(window).map_err(|_| CHANGED)?;
                     std::thread::sleep(self.settle);
                 }
-                // Another chat of the same messenger has another title.
-                if self.screen.foreground() != window || self.screen.process() != process || same_title(&self.screen.title()) != same_title(&title) {
+                let sends = screenhelp::is_send(&step.name);
+                if self.screen.foreground() != window || self.screen.process() != process || !sends && same_title(&self.screen.title()) != same_title(&title) {
                     return Err(CHANGED.into());
+                }
+                if sends {
+                    let snap = self.screen.send_buttons().ok_or("Cannot read this window")?;
+                    let [e] = snap.elements.as_slice() else { return Err("It is not on the screen any more".into()) };
+                    if RecipeStep::of(e) != step || e.role != "button" {
+                        return Err("It is not on the screen any more".into());
+                    }
+                    // T73.5: another chat, another text, or they cannot be read: nothing is pressed, the question comes again.
+                    let chat = self.screen.chat();
+                    let now = chat.as_ref().map(|c| Mark::of_chat(window, c, ""));
+                    if self.screen.foreground() != window || self.screen.process() != process {
+                        return Err(CHANGED.into());
+                    }
+                    if now.is_none() || now != mark {
+                        return Ok(self.ask_press(e, action, false, chat));
+                    }
+                    self.highlighter.clear();
+                    return self.screen.perform(e.rect, action);
                 }
                 let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
@@ -774,7 +797,7 @@ impl ScreenRun {
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
-        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), front: None, search: None }
+        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, search: None }
     }
 
     /// T72.12: the window that was in front when the phrase began.
@@ -821,8 +844,23 @@ impl ScreenRun {
         let mut mark = self.screen.input_mark();
         // A yes was given: the action that waited is done first, after its target was looked for again.
         if let Some(planned) = data.planned.take() {
-            if self.screen.process() != data.process {
+            // The "yes" may have been pressed in the window of Aisana.
+            if self.screen.foreground() != data.window && self.screen.focus_window(data.window).is_ok() {
+                tokio::time::sleep(self.settle).await;
+            }
+            if self.screen.foreground() != data.window || self.screen.process() != data.process {
                 return Outcome::Failed("The window changed, nothing was pressed".into());
+            }
+            let (now, chat) = self.mark_of(&planned);
+            if now.is_none() || now != data.mark {
+                // Not what was asked about: nothing is done, the question comes again with what is there now.
+                let Some(ask) = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()) else {
+                    return Outcome::Failed("The window changed, nothing was pressed".into());
+                };
+                data.mark = now;
+                data.planned = Some(planned);
+                self.keep(Pending::Task(data));
+                return Outcome::Confirm(ask);
             }
             match self.carry_out(&planned, &mut data).await {
                 Ok(true) => mark = self.screen.input_mark(),
@@ -874,7 +912,7 @@ impl ScreenRun {
                 if self.screen.input_mark() != mark {
                     return self.pause(data);
                 }
-                return self.folder_search(&search, handle).await.unwrap_or_else(Outcome::Failed);
+                return self.folder_search(&search, handle, &data.goal, asker).await.unwrap_or_else(Outcome::Failed);
             }
         }
         let mut bad = 0;
@@ -891,7 +929,8 @@ impl ScreenRun {
             let front = self.screen.foreground();
             let snap = match refused {
                 Some(_) => Snapshot::default(),
-                None => self.screen.snapshot().unwrap_or_default(),
+                // T73.5: read as "press ..." reads it.
+                None => self.screen.targets().unwrap_or_default(),
             };
             let picture = (snap.elements.is_empty() && refused.is_none()).then(|| self.screen.picture()).flatten();
             let body = match &picture {
@@ -974,7 +1013,13 @@ impl ScreenRun {
             if matches!(&planned, Planned::Key { key } if key == "enter") && data.done.last().is_some_and(|n| n == "pressed enter") {
                 return Outcome::Done(say);
             }
-            if let Some(ask) = self.must_ask(&planned, &data) {
+            if self.must_ask(&planned, &data.typed, pays(&data.goal), None).is_some() {
+                let (mark, chat) = self.mark_of(&planned);
+                let Some(ask) = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()) else { return self.pause(data) };
+                if self.screen.foreground() != front {
+                    return self.pause(data);
+                }
+                (data.window, data.mark) = (front, mark);
                 data.process = self.screen.process();
                 data.planned = Some(planned);
                 self.keep(Pending::Task(data));
@@ -998,8 +1043,32 @@ impl ScreenRun {
         Outcome::Limit
     }
 
-    fn must_ask(&self, planned: &Planned, data: &TaskData) -> Option<Ask> {
-        let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: self.place(), press_only });
+    /// T73.5: whether an action sends a message, as far as can be told.
+    fn sends(&self, planned: &Planned) -> bool {
+        match planned {
+            Planned::Click { step, .. } => screenhelp::is_send(&step.name),
+            Planned::Key { key } => key == "enter" && !self.screen.focused().password,
+            _ => false,
+        }
+    }
+
+    /// T73.5: what must be the same when the "yes" comes: the recipient and the text of a message, else the window and its
+    /// title. `None`: a message whose place cannot be read.
+    pub(super) fn mark_of(&self, planned: &Planned) -> (Option<Mark>, Option<Chat>) {
+        let window = self.screen.foreground();
+        if !self.sends(planned) {
+            return (Some(Mark::of(window, &[&same_title(&self.screen.title())])), None);
+        }
+        let field = if matches!(planned, Planned::Key { .. }) { self.screen.focused().name } else { String::new() };
+        let chat = self.screen.chat();
+        (chat.as_ref().map(|c| Mark::of_chat(window, c, &field)), chat)
+    }
+
+    /// The question before an action that needs one. `typed`: the text the helper typed last; `pays_goal`: the request speaks
+    /// of paying; `chat`: where a message goes, when it is known.
+    pub(super) fn must_ask(&self, planned: &Planned, typed: &str, pays_goal: bool, chat: Option<&Chat>) -> Option<Ask> {
+        let place = || chat.map_or_else(|| self.place(), |c| place_of(&c.to, &self.screen.process()));
+        let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: place(), press_only });
         match planned {
             Planned::Click { step, .. } if self.danger_and_submit(&step.name) || pays(&step.name) => ask("press", &step.name, pays(&step.name)),
             // A place seen in a picture has no name that can be trusted.
@@ -1017,7 +1086,7 @@ impl ScreenRun {
                 } else if SEARCH_WORDS.iter().any(|w| lower.contains(w)) {
                     None
                 } else {
-                    ask("enter", &data.typed, pays(&data.goal))
+                    ask("enter", chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()).unwrap_or(typed), pays_goal)
                 }
             }
             _ => None,
@@ -1060,7 +1129,7 @@ impl ScreenRun {
                 if !still().await {
                     return Ok(false);
                 }
-                let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
+                let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).ok_or("It is not on the screen any more")?;
                 self.screen.perform(e.rect, UiAction::Click)?;
                 format!("clicked \"{}\"", step.name)

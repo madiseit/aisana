@@ -3533,7 +3533,7 @@ impl Ports for Inner {
                     use super::screenrun::ScreenRun;
                     let said = |key: &'static str, text: &str| Ok(super::status::encode(&answer(key, None, text)));
                     let Some(screen) = screen else { return said("voice.reply.task_not_ready", "The screen help is not ready") };
-                    let task = ScreenRun::with_front(ScreenRun::new_task(&search.said, super::llm::language_name(lang)), super::winops::remembered_front());
+                    let task = ScreenRun::with_front(ScreenRun::new_task(driver.state().heard.as_deref().unwrap_or(&search.said), super::llm::language_name(lang)), super::winops::remembered_front());
                     let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
                     if start_task(screen, ScreenRun::with_search(task, search.clone()), apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle).is_err() {
                         return said("voice.reply.task_busy", "A task is already running");

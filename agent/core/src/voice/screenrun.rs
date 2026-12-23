@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use super::chatmark::{Chat, Mark};
 use super::guides::{Guides, Recipe, RecipeStep};
 use super::highlight::{Highlight, Highlighter};
 use super::screenhelp::{self, ActPlan, Finder, Guide, Step, StepError, UiAction};
@@ -44,6 +45,10 @@ pub trait Screen: Send + Sync {
     fn title(&self) -> String {
         String::new()
     }
+    /// T73.5: the recipient and the text of the message field of the active window; `None`: cannot be read.
+    fn chat(&self) -> Option<Chat> {
+        None
+    }
     /// What has the keyboard focus.
     fn focused(&self) -> Focused {
         Focused::default()
@@ -72,6 +77,10 @@ pub trait Screen: Send + Sync {
     }
     /// T72.13: the number of items of a File Explorer window and their names.
     fn search_results(&self, _handle: u64) -> Option<(usize, Vec<String>)> {
+        None
+    }
+    /// T73.5: the names of the files of the folder a File Explorer window shows, read from the folder itself.
+    fn folder_names(&self, _handle: u64) -> Option<Vec<String>> {
         None
     }
     /// T72.13: the search filter of Windows for a sort of file.
@@ -288,7 +297,8 @@ impl ScreenRun {
                 return Ok(format!("Here: {}", e.name));
             }
             if action.presses() && screenhelp::is_dangerous(&e.name, &self.danger_words()) {
-                return Ok(self.ask_press(&e, action, false));
+                let chat = screenhelp::is_send(&e.name).then(|| self.screen.chat()).flatten();
+                return Ok(self.ask_press(&e, action, false, chat));
             }
             self.highlighter.clear();
             return self.screen.perform(e.rect, action);
@@ -320,19 +330,29 @@ impl ScreenRun {
             }
             ActPlan::NeedsConfirm { id, .. } => {
                 let e = snap.get(id).cloned().ok_or("Not found on the screen")?;
+                let chat = screenhelp::is_send(&e.name).then(|| self.screen.chat()).flatten();
+                if self.screen.foreground() != window {
+                    return Err("The window changed, nothing was pressed".into());
+                }
                 self.show(&e, &e.name, None);
-                Ok(self.ask_press(&e, action, target.is_some_and(screentask::pays)))
+                Ok(self.ask_press(&e, action, target.is_some_and(screentask::pays), chat))
             }
             ActPlan::NotFound => Err("Did not find it on the screen".into()),
         }
     }
 
     /// Nothing is pressed yet: the press is kept and the question goes back. `pays`: the words of the user speak of paying.
-    fn ask_press(&self, e: &Element, action: UiAction, pays: bool) -> String {
-        let process = self.screen.process();
-        let title = if screenhelp::is_send(&e.name) { String::new() } else { self.screen.title() };
-        let place = if title.trim().is_empty() { process.clone() } else { title.chars().take(60).collect() };
-        self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window: self.screen.foreground(), title });
+    /// `chat`: where a message goes, when the press sends one (T73.5).
+    pub(super) fn ask_press(&self, e: &Element, action: UiAction, pays: bool, chat: Option<Chat>) -> String {
+        let (process, title, window) = (self.screen.process(), self.screen.title(), self.screen.foreground());
+        let place = match &chat {
+            Some(c) => screentask::place_of(&c.to, &process),
+            None if screenhelp::is_send(&e.name) => screentask::place_line(&title, &process),
+            None if title.trim().is_empty() => process.clone(),
+            None => title.chars().take(60).collect(),
+        };
+        let mark = chat.map(|c| Mark::of_chat(window, &c, ""));
+        self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
         screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: pays || screentask::pays(&e.name) }.encode()
     }
 
@@ -597,6 +617,12 @@ impl Screen for WinScreen {
     }
     fn title(&self) -> String {
         super::screenkeys::title()
+    }
+    fn chat(&self) -> Option<Chat> {
+        super::chatmark::read()
+    }
+    fn folder_names(&self, handle: u64) -> Option<Vec<String>> {
+        super::screensearch::folder_names(handle)
     }
     fn focused(&self) -> Focused {
         super::screenkeys::focused()
