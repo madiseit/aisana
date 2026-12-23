@@ -176,7 +176,8 @@ fn t7212_task_phrases_go_to_the_helper_and_the_rest_stay_commands() {
         ("найди здесь все документы", true),
         ("покажи последний файл", true),
         ("открой загрузки и покажи последний файл", true),
-        ("открой Хром и найди билеты", true),
+        ("открой Хром и найди билеты", false), // the chain makes a task of it
+        ("открой дискорд и сделай громче", false), // two commands of the fast path
         ("find all estimates in this folder", true),
         ("create a folder Reports on the desktop", true),
         ("открой настройки Windows", false),

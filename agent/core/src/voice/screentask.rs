@@ -84,11 +84,8 @@ pub fn is_task_phrase(text: &str) -> bool {
     if ["переименуй", "выдели", "rename", "select"].contains(&first) {
         return here_wanted(text) || any(&things);
     }
-    // "open … and do …": the second part is a task, not a command of the fast path.
-    if ["открой", "открыть", "open", "зайди"].contains(&first) {
-        let verbs = ["сделай", "создай", "найди", "покажи", "выдели", "переименуй", "напиши", "скачай", "create", "find", "make", "show", "write", "download", "rename", "select"];
-        return words.windows(2).skip(1).any(|w| ["и", "and"].contains(&w[0]) && verbs.contains(&w[1]));
-    }
+    // "open … and do …" is not decided here: the chain cuts a part that is a fast command ("open Discord and make it louder")
+    // and makes a task of a part that is none (`chain::split`, T72.R).
     false
 }
 
