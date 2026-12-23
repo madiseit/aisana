@@ -22,6 +22,13 @@ pub type BoxFut<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// The windows, the mouse and the clock as the screen help sees them.
 pub trait Screen: Send + Sync {
     fn snapshot(&self) -> Option<Snapshot>;
+    /// T73.4: everything that can be pressed in the active window, however deep in its tree (for a press by name).
+    fn send_buttons(&self) -> Option<Snapshot> {
+        self.targets()
+    }
+    fn targets(&self) -> Option<Snapshot> {
+        self.snapshot()
+    }
     /// Lower-case exe name of the active program.
     fn process(&self) -> String;
     fn foreground(&self) -> u64;
@@ -233,7 +240,7 @@ impl ScreenRun {
     pub fn find(&self, query: Option<&str>) -> Result<String, String> {
         let id = match query {
             Some(q) => {
-                let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
+                let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let finder = Finder::new(&snap, q);
                 let id = finder.current();
                 *self.snapshot.lock().unwrap() = snap;
@@ -249,14 +256,26 @@ impl ScreenRun {
 
     // ---- T27.4 --------------------------------------------------------------------------------------------------
 
-    /// Presses, scrolls or closes a tab. "This" is the element highlighted last. A dangerous name is not pressed unless `confirmed`.
-    pub fn act(&self, target: Option<&str>, action: UiAction, confirmed: bool) -> Result<String, String> {
+    /// Presses, scrolls or closes a tab. "This" is the element highlighted last. What is dangerous is found first and then asked about
+    /// (`ask_press`); the press comes from `confirmed` after the "yes".
+    pub fn act(&self, target: Option<&str>, action: UiAction) -> Result<String, String> {
         if action == UiAction::CloseTab {
             return self.screen.perform(Rect::default(), action);
         }
-        let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
+        let scrolls = matches!(action, UiAction::ScrollDown | UiAction::ScrollUp);
+        let window = self.screen.foreground();
+        let snap = if scrolls {
+            self.screen.snapshot()
+        } else if target.is_some_and(screenhelp::is_send) {
+            self.screen.send_buttons()
+        } else {
+            self.screen.targets()
+        }.ok_or("Cannot read this window")?;
+        if self.screen.foreground() != window {
+            return Err("The window changed, nothing was pressed".into());
+        }
         let last_id = self.last.lock().unwrap().as_ref().and_then(|l| RecipeStep::of(l).find(&snap).map(|e| e.id));
-        if matches!(action, UiAction::ScrollDown | UiAction::ScrollUp) && target.is_none() {
+        if scrolls && target.is_none() {
             // Scrolling needs a place: the last highlight, or the middle of what the window shows.
             let at = last_id.and_then(|i| snap.get(i)).map(|e| e.rect).or_else(|| snap.elements.first().map(|e| e.rect)).ok_or("Nothing to scroll")?;
             return self.screen.perform(at, action);
@@ -268,14 +287,24 @@ impl ScreenRun {
                 self.show(&e, &e.name, None);
                 return Ok(format!("Here: {}", e.name));
             }
-            if !confirmed && action.presses() && screenhelp::is_dangerous(&e.name, &self.danger_words()) {
-                return Ok(self.ask_press(&e, action));
+            if action.presses() && screenhelp::is_dangerous(&e.name, &self.danger_words()) {
+                return Ok(self.ask_press(&e, action, false));
             }
             self.highlighter.clear();
             return self.screen.perform(e.rect, action);
         }
-        let danger = self.danger_words();
-        match screenhelp::plan_act(&snap, target, last_id, confirmed, &danger) {
+        // Scrolling presses nothing.
+        let danger = if scrolls { Vec::new() } else { self.danger_words() };
+        let plan = screenhelp::plan_act(&snap, target, last_id, &danger);
+        if !cfg!(test) {
+            // The role and the program only: a name may be the name of a chat.
+            let role = match &plan {
+                ActPlan::Do(id) | ActPlan::NeedsConfirm { id, .. } => snap.get(*id).map_or("nothing", |e| e.role.as_str()),
+                ActPlan::NotFound => "nothing",
+            };
+            super::mic::log_line(&format!("ui_act: found {role} among {} in {}, asks={}", snap.elements.len(), self.screen.process(), matches!(plan, ActPlan::NeedsConfirm { .. })));
+        }
+        match plan {
             // T72.4: only shown, never pressed.
             ActPlan::Do(id) | ActPlan::NeedsConfirm { id, .. } if self.show_only() => {
                 let e = snap.get(id).cloned().ok_or("Not found on the screen")?;
@@ -292,19 +321,19 @@ impl ScreenRun {
             ActPlan::NeedsConfirm { id, .. } => {
                 let e = snap.get(id).cloned().ok_or("Not found on the screen")?;
                 self.show(&e, &e.name, None);
-                Ok(self.ask_press(&e, action))
+                Ok(self.ask_press(&e, action, target.is_some_and(screentask::pays)))
             }
             ActPlan::NotFound => Err("Did not find it on the screen".into()),
         }
     }
 
-    /// Nothing is pressed yet: the press is kept and the question goes back.
-    fn ask_press(&self, e: &Element, action: UiAction) -> String {
+    /// Nothing is pressed yet: the press is kept and the question goes back. `pays`: the words of the user speak of paying.
+    fn ask_press(&self, e: &Element, action: UiAction, pays: bool) -> String {
         let process = self.screen.process();
-        let title = self.screen.title();
+        let title = if screenhelp::is_send(&e.name) { String::new() } else { self.screen.title() };
         let place = if title.trim().is_empty() { process.clone() } else { title.chars().take(60).collect() };
-        self.keep(Pending::Act { step: RecipeStep::of(e), action, process });
-        screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: screentask::pays(&e.name) }.encode()
+        self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window: self.screen.foreground(), title });
+        screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: pays || screentask::pays(&e.name) }.encode()
     }
 
     // ---- T27.5 --------------------------------------------------------------------------------------------------
@@ -526,6 +555,9 @@ impl Default for WinScreen {
 }
 
 impl Screen for WinScreen {
+    fn send_buttons(&self) -> Option<Snapshot> {
+        super::ui_snapshot::send_buttons()
+    }
     fn snapshot(&self) -> Option<Snapshot> {
         let found = super::ui_snapshot::active_window();
         // T30.6: a window that says almost nothing about itself is read from its picture.
@@ -535,6 +567,10 @@ impl Screen for WinScreen {
             }
         }
         found
+    }
+    fn targets(&self) -> Option<Snapshot> {
+        // A window that says almost nothing about itself is read as before (from its picture).
+        super::ui_snapshot::pressable().filter(|s| s.elements.len() >= super::ocr::FEW).or_else(|| self.snapshot())
     }
     fn click_text(&self, rect: Rect) -> Result<String, String> {
         super::ui_snapshot::click_centre(rect)
@@ -715,29 +751,67 @@ mod tests {
     #[test]
     fn a_dangerous_element_is_never_pressed_without_the_yes() {
         let (sr, fake, rec, _d) = run(vec![snap(&["Cancel", "Delete all"])]);
-        let asked = sr.act(Some("delete all"), UiAction::Click, false).unwrap();
+        let asked = sr.act(Some("delete all"), UiAction::Click).unwrap();
         assert!(super::super::screentask::Ask::decode(&asked).is_some_and(|a| a.what == "Delete all" && !a.press_only), "{asked}");
         assert!(fake.performed.lock().unwrap().is_empty(), "nothing was pressed");
         assert_eq!(rec.shown.lock().unwrap().len(), 1, "but it is shown");
-        assert!(sr.act(Some("delete all"), UiAction::Click, true).is_ok());
+        assert!(sr.confirmed(sr.take_pending().unwrap()).is_ok());
         assert_eq!(fake.performed.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn t734_a_send_button_that_is_not_there_is_said_at_once_and_a_chat_is_not_taken_for_it() {
+        let mut shot = snap(&["Voice message", "Attach"]);
+        shot.elements.push(el(3, "listitem", "I will send it tomorrow", 60));
+        let (sr, fake, _, _d) = run(vec![shot]);
+        assert_eq!(sr.act(Some("the send button"), UiAction::Click).unwrap_err(), "Did not find it on the screen");
+        assert!(sr.take_pending().is_none(), "no question waits");
+        assert!(fake.performed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn send_needs_one_exact_button_and_the_same_window() {
+        let (sr, f, _, _d) = run(vec![snap(&["Send", "Send message"]), snap(&["Send"]), snap(&["Send later"])]);
+        assert!(sr.act(Some("Отправить"), UiAction::Click).is_err());
+        assert!(sr.take_pending().is_none());
+        f.advance();
+        let ask = sr.act(Some("кнопку отправить"), UiAction::Click).unwrap();
+        assert!(screentask::Ask::decode(&ask).is_some_and(|a| a.what == "Send"));
+        f.advance();
+        assert!(sr.confirmed(sr.take_pending().unwrap()).is_err());
+        assert!(f.performed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn t734_the_target_is_looked_for_again_before_the_press() {
+        let gone = |change: &dyn Fn(&Fake)| {
+            let (sr, fake, _, _d) = run(vec![snap(&["Attach", "Send"]), snap(&["Attach", "Voice message"])]);
+            sr.act(Some("send"), UiAction::Click).unwrap();
+            change(&fake);
+            let end = sr.confirmed(sr.take_pending().unwrap());
+            assert!(fake.performed.lock().unwrap().is_empty(), "{end:?}");
+            end.unwrap_err()
+        };
+        assert_eq!(gone(&|f| f.advance()), "It is not on the screen any more");
+        // Another window is in front and the one of the question does not come back.
+        assert_eq!(gone(&|f| f.fore.store(9, Ordering::Relaxed)), "The window changed, nothing was pressed");
     }
 
     #[test]
     fn this_presses_what_was_highlighted_last_and_a_safe_name_needs_no_yes() {
         let (sr, fake, _, _d) = run(vec![snap(&["Cancel", "Save"])]);
-        assert!(sr.act(None, UiAction::Click, false).is_err(), "nothing highlighted yet");
+        assert!(sr.act(None, UiAction::Click).is_err(), "nothing highlighted yet");
         sr.find(Some("save")).unwrap();
-        assert!(sr.act(None, UiAction::Click, false).is_ok());
+        assert!(sr.act(None, UiAction::Click).is_ok());
         assert_eq!(fake.performed.lock().unwrap()[0].1, UiAction::Click);
-        assert!(sr.act(Some("cancel"), UiAction::Click, false).is_ok());
+        assert!(sr.act(Some("cancel"), UiAction::Click).is_ok());
     }
 
     #[test]
     fn closing_a_tab_and_scrolling_need_no_element() {
         let (sr, fake, _, _d) = run(vec![snap(&["Save"])]);
-        assert!(sr.act(None, UiAction::CloseTab, false).is_ok());
-        assert!(sr.act(None, UiAction::ScrollDown, false).is_ok());
+        assert!(sr.act(None, UiAction::CloseTab).is_ok());
+        assert!(sr.act(None, UiAction::ScrollDown).is_ok());
         assert_eq!(fake.performed.lock().unwrap().iter().map(|p| p.1).collect::<Vec<_>>(), vec![UiAction::CloseTab, UiAction::ScrollDown]);
     }
 

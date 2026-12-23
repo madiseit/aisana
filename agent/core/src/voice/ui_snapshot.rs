@@ -138,34 +138,144 @@ pub fn window(handle: Option<isize>) -> Option<Snapshot> {
     rx.recv_timeout(TIMEOUT + Duration::from_millis(200)).ok().flatten()
 }
 
+/// The name of a control type and whether a person can press it, type into it or choose it.
+#[cfg(windows)]
+fn role(control_type: i32) -> (&'static str, bool) {
+    // UIA_*ControlTypeId: Button 50000, CheckBox 50002, ComboBox 50003, Edit 50004, Hyperlink 50005, ListItem 50007, MenuItem 50011,
+    // RadioButton 50013, Slider 50015, Spinner 50016, SplitButton 50031, Tab 50018, TabItem 50019, TreeItem 50024, Document 50030.
+    match control_type {
+        50000 => ("button", true),
+        50002 => ("checkbox", true),
+        50003 => ("combobox", true),
+        50004 => ("edit", true),
+        50005 => ("link", true),
+        50007 => ("listitem", true),
+        50011 => ("menuitem", true),
+        50013 => ("radiobutton", true),
+        50015 => ("slider", true),
+        50016 => ("spinner", true),
+        50019 => ("tab", true),
+        50024 => ("treeitem", true),
+        50031 => ("splitbutton", true),
+        50030 => ("document", false),
+        _ => ("other", false),
+    }
+}
+
+/// The control types `role` calls interactive.
+#[cfg(windows)]
+const PRESSABLE: &[i32] = &[50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50016, 50019, 50024, 50031];
+
+/// How long one request for everything that can be pressed may take.
+const PRESSABLE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// A provider-side filter avoids the depth and time limits of a full tree walk.
+pub fn pressable() -> Option<Snapshot> {
+    filtered(false)
+}
+
+pub(super) fn send_buttons() -> Option<Snapshot> {
+    filtered(true)
+}
+
+fn filtered(send_only: bool) -> Option<Snapshot> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_pressable(send_only));
+    });
+    rx.recv_timeout(PRESSABLE_TIMEOUT).ok().flatten()
+}
+
+#[cfg(not(windows))]
+fn read_pressable(_: bool) -> Option<Snapshot> {
+    None
+}
+
+#[cfg(windows)]
+fn read_pressable(send_only: bool) -> Option<Snapshot> {
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationCondition, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId,
+        UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `read` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let read = || -> Option<Snapshot> {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_invalid() {
+                return None;
+            }
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let root = automation.ElementFromHandle(hwnd).ok()?;
+            let mut kinds: Option<IUIAutomationCondition> = None;
+            for kind in if send_only { &[50000][..] } else { PRESSABLE } {
+                let one = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(*kind)).ok()?;
+                kinds = Some(match kinds {
+                    None => one,
+                    Some(others) => automation.CreateOrCondition(&others, &one).ok()?,
+                });
+            }
+            let seen = automation.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false)).ok()?;
+            let enabled = automation.CreatePropertyCondition(UIA_IsEnabledPropertyId, &VARIANT::from(true)).ok()?;
+            let wanted = automation.CreateAndCondition(&automation.CreateAndCondition(&kinds?, &seen).ok()?, &enabled).ok()?;
+            // Filter before retrieving properties. Chat text and unrelated button labels stay in the provider.
+            let wanted = if send_only {
+                let mut labels: Option<IUIAutomationCondition> = None;
+                for label in super::screenhelp::SEND_LABELS {
+                    let value = VARIANT::from(windows::core::BSTR::from(*label));
+                    let name = automation.CreatePropertyCondition(UIA_NamePropertyId, &value).ok()?;
+                    labels = Some(match labels {
+                        None => name,
+                        Some(other) => automation.CreateOrCondition(&other, &name).ok()?,
+                    });
+                }
+                automation.CreateAndCondition(&wanted, &labels?).ok()?
+            } else {
+                wanted
+            };
+            let cache = automation.CreateCacheRequest().ok()?;
+            for property in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId] {
+                cache.AddProperty(property).ok()?;
+            }
+            let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
+            let mut out = Snapshot::default();
+            for i in 0..found.Length().ok()? {
+                let Ok(e) = found.GetElement(i) else { continue };
+                let r = e.CachedBoundingRectangle().unwrap_or_default();
+                let rect = Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
+                if rect.width <= 0 || rect.height <= 0 {
+                    continue;
+                }
+                out.elements.push(Element {
+                    id: out.elements.len() as u32 + 1,
+                    role: role(e.CachedControlType().map(|t| t.0).unwrap_or(0)).0.to_string(),
+                    name: cut(&e.CachedName().map(|s| s.to_string()).unwrap_or_default()),
+                    // Not cut: the ids of Telegram are long paths that differ only at the end.
+                    automation_id: e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default(),
+                    rect,
+                    parent_name: String::new(),
+                });
+            }
+            Some(out)
+        };
+        let out = read();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
 #[cfg(windows)]
 fn read_window(handle: Option<isize>) -> Option<Snapshot> {
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTreeWalker};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-
-    fn role(control_type: i32) -> (&'static str, bool) {
-        // UIA_*ControlTypeId: Button 50000, CheckBox 50002, ComboBox 50003, Edit 50004, Hyperlink 50005, ListItem 50007, MenuItem 50011,
-        // RadioButton 50013, Slider 50015, Spinner 50016, SplitButton 50031, Tab 50018, TabItem 50019, TreeItem 50024, Document 50030.
-        match control_type {
-            50000 => ("button", true),
-            50002 => ("checkbox", true),
-            50003 => ("combobox", true),
-            50004 => ("edit", true),
-            50005 => ("link", true),
-            50007 => ("listitem", true),
-            50011 => ("menuitem", true),
-            50013 => ("radiobutton", true),
-            50015 => ("slider", true),
-            50016 => ("spinner", true),
-            50019 => ("tab", true),
-            50024 => ("treeitem", true),
-            50031 => ("splitbutton", true),
-            50030 => ("document", false),
-            _ => ("other", false),
-        }
-    }
 
     fn node(walker: &IUIAutomationTreeWalker, el: &IUIAutomationElement, depth: usize, started: Instant, budget: &mut usize) -> RawNode {
         // SAFETY: COM calls on the thread that initialised COM; the objects are local to this walk.

@@ -379,7 +379,7 @@ fn numbers_are_said_as_digits_or_words_and_go_when_the_window_changes() {
     assert_eq!(said_number("сохранить"), None);
     let (run, w, _d) = up(&["One", "Two"], "notepad.exe");
     run.numbers().unwrap();
-    assert_eq!(run.act(Some("2"), UiAction::Click, false), Ok("Pressed".into()));
+    assert_eq!(run.act(Some("2"), UiAction::Click), Ok("Pressed".into()));
     assert_eq!(log(&w), ["click Two"]);
 }
 

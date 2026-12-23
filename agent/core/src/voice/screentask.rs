@@ -196,6 +196,11 @@ pub fn said_number(target: &str) -> Option<usize> {
     }
 }
 
+/// A title without the numbers of unread messages and marks that come and go.
+fn same_title(title: &str) -> String {
+    title.chars().filter(|c| c.is_alphabetic()).collect()
+}
+
 /// The reply of a command that must be asked about first; `pipeline` turns it into the question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
@@ -261,7 +266,8 @@ pub const OPEN_FOLDER_FIRST: &str = "Open the folder and say it again";
 
 #[derive(Debug, Clone)]
 pub enum Pending {
-    Act { step: RecipeStep, action: UiAction, process: String },
+    /// `window` and `title`: where the element was when the question was asked.
+    Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String },
     Type { text: String, process: String },
     Task(TaskData),
 }
@@ -705,12 +711,34 @@ impl ScreenRun {
     /// The yes to a single press or a single typing: the target is looked for again.
     pub fn confirmed(&self, pending: Pending) -> Result<String, String> {
         match pending {
-            Pending::Act { step, action, process } => {
-                if self.screen.process() != process {
-                    return Err("The window changed, nothing was pressed".into());
+            Pending::Act { step, action, process, window, title } => {
+                const CHANGED: &str = "The window changed, nothing was pressed";
+                if screenhelp::is_send(&step.name) {
+                    if self.show_only() || self.screen.foreground() != window || self.screen.process() != process {
+                        return Err(CHANGED.into());
+                    }
+                    let snap = self.screen.send_buttons().ok_or("Cannot read this window")?;
+                    let [e] = snap.elements.as_slice() else { return Err("It is not on the screen any more".into()) };
+                    if RecipeStep::of(e) != step || e.role != "button" {
+                        return Err("It is not on the screen any more".into());
+                    }
+                    self.highlighter.clear();
+                    if self.screen.foreground() != window || self.screen.process() != process {
+                        return Err(CHANGED.into());
+                    }
+                    return self.screen.perform(e.rect, action);
                 }
-                let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
-                let e = step.find(&snap).ok_or("It is not on the screen any more")?;
+                // T73.4: the "yes" may have been pressed in the island or in the window of Aisana.
+                if self.screen.foreground() != window {
+                    self.screen.focus_window(window).map_err(|_| CHANGED)?;
+                    std::thread::sleep(self.settle);
+                }
+                // Another chat of the same messenger has another title.
+                if self.screen.foreground() != window || self.screen.process() != process || same_title(&self.screen.title()) != same_title(&title) {
+                    return Err(CHANGED.into());
+                }
+                let snap = self.screen.targets().ok_or("Cannot read this window")?;
+                let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
                 self.screen.perform(e.rect, action)
             }
             Pending::Type { text, process } => {

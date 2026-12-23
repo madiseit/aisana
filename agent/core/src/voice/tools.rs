@@ -188,9 +188,9 @@ pub enum ToolCall {
     Status { topic: super::status::Topic },
     /// T27.3: highlight the element of the active window that fits `query`; `None` with `next` is "not that one" (the next candidate).
     FindOnScreen { query: Option<String> },
-    /// T27.4: press, scroll or close a tab. `target: None` is "this" (the last highlight). A dangerous name is pressed only when
-    /// `confirmed` (the pipeline sets it after the "yes").
-    UiAct { target: Option<String>, action: super::screenhelp::UiAction, confirmed: bool },
+    /// T27.4: press, scroll or close a tab. `target: None` is "this" (the last highlight). A dangerous one is looked for first and
+    /// asked about then (T73.4): the executor answers with `screentask::Ask`, and only the "yes" to that presses.
+    UiAct { target: Option<String>, action: super::screenhelp::UiAction },
     /// T27.5: a guide through the program, step by step.
     Guide { goal: String },
     /// T27.6: record the steps of the user as a recipe for `goal`.
@@ -553,10 +553,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
             cands.extend(ctx.actions.iter().map(|a| (a.name.clone(), a.id.clone())));
             let found = best(&ctx.lang, label, &cands, |c| c.0.as_str(), |c| c.1.clone());
             match found.as_slice() {
-                [] => {
-                    let danger = super::screenhelp::is_dangerous(label, &super::screenhelp::all_danger_words().iter().map(String::as_str).collect::<Vec<_>>());
-                    ready(ToolCall::UiAct { target: Some(label.to_string()), action: super::screenhelp::UiAction::Click, confirmed: danger }, danger, format!("Press {label}"))
-                }
+                [] => ready(ToolCall::UiAct { target: Some(label.to_string()), action: super::screenhelp::UiAction::Click }, false, format!("Press {label}")),
                 [i] => match ctx.actions.iter().find(|a| a.id == cands[*i].1) {
                     Some(a) => run_action(a, ctx),
                     None => reject("no such action"),
@@ -680,10 +677,9 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                     (!matches!(t.to_lowercase().as_str(), "this" | "it" | "это" | "это самое")).then(|| t.to_string())
                 }
             };
-            // A dangerous name that was said is confirmed before anything is pressed; what is only "this" is checked when it runs.
-            let danger = action.presses() && target.as_deref().is_some_and(|t| super::screenhelp::is_dangerous(t, &super::screenhelp::all_danger_words().iter().map(String::as_str).collect::<Vec<_>>()));
+            // T73.4: what is dangerous is asked about when it was found (`ScreenRun::act`).
             let summary = format!("Press {}", target.as_deref().unwrap_or("this"));
-            ready(ToolCall::UiAct { target, action, confirmed: danger }, danger, summary)
+            ready(ToolCall::UiAct { target, action }, false, summary)
         }
         "screen_task" => {
             only(args, &["goal"])?;
@@ -1367,7 +1363,7 @@ mod tests {
         assert!(is_reject(call("find_on_screen", json!({}))));
         assert!(is_reject(call("find_on_screen", json!({ "query": "x", "x": 1 }))));
         let v = ready_of(call("ui_act", json!({ "action": "click", "target": "this" })));
-        assert_eq!((v.call.clone(), v.confirm), (ToolCall::UiAct { target: None, action: UiAction::Click, confirmed: false }, false));
+        assert_eq!((v.call.clone(), v.confirm), (ToolCall::UiAct { target: None, action: UiAction::Click }, false));
         assert!(matches!(ready_of(call("ui_act", json!({ "action": "scroll_down" }))).call, ToolCall::UiAct { target: None, action: UiAction::ScrollDown, .. }));
         for bad in [json!({ "action": "drag" }), json!({ "target": "x" }), json!({ "action": "click", "path": "C:\\x" })] {
             assert!(is_reject(call("ui_act", bad.clone())), "{bad}");
@@ -1454,12 +1450,16 @@ mod tests {
     }
 
     #[test]
-    fn pressing_a_dangerous_name_waits_for_a_yes_and_runs_only_after_it() {
-        use super::super::screenhelp::UiAction;
+    fn pressing_a_dangerous_name_is_looked_for_before_anything_is_asked() {
+        use super::super::screenhelp::{all_danger_words, plan_act, ActPlan, UiAction};
+        use super::super::ui_snapshot::{Element, Rect, Snapshot};
+        let danger: Vec<&str> = all_danger_words().iter().map(String::as_str).collect();
         for name in ["delete all", "Удалить", "send message", "оплатить заказ"] {
             let v = ready_of(call("ui_act", json!({ "action": "click", "target": name })));
-            assert!(v.confirm, "{name} asks first");
-            assert_eq!(v.call, ToolCall::UiAct { target: Some(name.into()), action: UiAction::Click, confirmed: true }, "the call is marked confirmed only for the run after the yes");
+            assert_eq!((v.call, v.confirm), (ToolCall::UiAct { target: Some(name.into()), action: UiAction::Click }, false), "{name}: no question yet");
+            let there = Element { id: 1, role: "button".into(), name: name.into(), automation_id: String::new(), rect: Rect::default(), parent_name: String::new() };
+            assert!(matches!(plan_act(&Snapshot { elements: vec![there], ..Default::default() }, Some(name), None, &danger), ActPlan::NeedsConfirm { id: 1, .. }), "{name} asks when it is there");
+            assert_eq!(plan_act(&Snapshot::default(), Some(name), None, &danger), ActPlan::NotFound);
         }
         assert!(!ready_of(call("ui_act", json!({ "action": "click", "target": "save" }))).confirm);
         assert!(!ready_of(call("ui_act", json!({ "action": "scroll_down", "target": "delete" }))).confirm, "scrolling presses nothing");
@@ -1541,8 +1541,9 @@ mod tests {
             other => panic!("{other:?}"),
         }
         for name in ["Delete", "Send message", "Pay now", "Удалить", "Отправить", "Оплатить"] {
+            // T73.4: the question comes from the screen help, once the button was found.
             let v = ready_of(call("ui_act", json!({ "action": "click", "target": name })));
-            assert!(v.confirm, "{name}");
+            assert!(matches!(v.call, ToolCall::UiAct { .. }) && !v.confirm, "{name}");
         }
         assert!(!ready_of(call("ui_act", json!({ "action": "click", "target": "Save" }))).confirm);
         for tool in ["create_button", "add_action", "save_actions", "write_actions"] {

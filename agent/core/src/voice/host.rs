@@ -3600,7 +3600,7 @@ impl Ports for Inner {
                     let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
                     return match call.clone() {
                         ToolCall::FindOnScreen { query } => tokio::task::spawn_blocking(move || screen.find(query.as_deref())).await.map_err(|e| format!("The action did not finish: {e}"))?,
-                        ToolCall::UiAct { target, action, confirmed } => tokio::task::spawn_blocking(move || screen.act(target.as_deref(), action, confirmed)).await.map_err(|e| format!("The action did not finish: {e}"))?,
+                        ToolCall::UiAct { target, action } => tokio::task::spawn_blocking(move || screen.act(target.as_deref(), action)).await.map_err(|e| format!("The action did not finish: {e}"))?,
                         ToolCall::Guide { goal } => {
                             // The model reads the window and answers: the island shows "~N s" for as long as it thinks (slow path).
                             let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
