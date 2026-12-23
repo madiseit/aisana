@@ -3495,7 +3495,7 @@ impl Ports for Inner {
                 ToolCall::ScreenTask { goal, .. } => {
                     let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
                     let data = match goal {
-                        Some(goal) => super::screenrun::ScreenRun::new_task(goal, super::llm::language_name(lang)),
+                        Some(goal) => super::screenrun::ScreenRun::with_front(super::screenrun::ScreenRun::new_task(goal, super::llm::language_name(lang)), super::winops::remembered_front()),
                         None => {
                             use super::screentask::Pending;
                             match screen.take_pending().ok_or("Nothing is waiting")? {

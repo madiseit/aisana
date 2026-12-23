@@ -1324,6 +1324,13 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     return (State::idle(), Vec::new());
                 }
             }
+            // T72.12: a task over the screen or the files goes to the screen helper before the model of commands,
+            // which would take it for an ordinary command ("open Windows settings").
+            if !env.dictate && super::screentask::is_task_phrase(&text) {
+                let goal: String = text.chars().take(300).collect();
+                s.heard = Some(text.clone());
+                return resolve(s, &RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, now_ms, env, false);
+            }
             // T43.1: several commands in one phrase are done one after another.
             match super::chain::split(&text, env.table, env.ctx) {
                 super::chain::Split::One => understand(s, text, now_ms, env),
@@ -1895,6 +1902,10 @@ impl Driver {
         let env = Env { table: &table, ctx: &ctx, confirm_ms: self.confirm_ms, dictate: self.ports.dictating() };
         let now_ms = self.t0.elapsed().as_millis() as u64;
         let name = event_name(&event);
+        // T72.12: the window in front is taken before the island or the window of Aisana can take the focus.
+        if !cfg!(test) && matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. }) {
+            super::winops::remember_front();
+        }
         if !cfg!(test) {
             match &event {
                 Event::LlmAnswer(Some((call, _))) => super::mic::log_line(&format!("model chose tool {}", call.tool)),

@@ -208,6 +208,20 @@ pub(crate) fn series_of(phrase: &str) -> Option<(&'static str, Option<&'static s
     find_repeat(&words).map(|(repeat, day, _)| (repeat.as_str(), day))
 }
 
+/// T72.12: a relative time in a phrase ("через час", "через полчаса", "через два часа", "in 90 minutes"): the minutes and the
+/// phrase without those words. For the commands that take a delay (the shutdown), so that the time is worked out here and not by the template.
+pub fn relative_minutes(phrase: &str) -> Option<(u32, String)> {
+    let raw: Vec<&str> = phrase.split_whitespace().collect();
+    let words: Vec<String> = raw.iter().map(|w| norm(w)).collect();
+    match find(&words)? {
+        (Found::In(minutes), used) => {
+            let rest: Vec<&str> = raw.iter().enumerate().filter(|(i, _)| !used.contains(i)).map(|(_, w)| *w).collect();
+            Some((minutes, rest.join(" ")))
+        }
+        _ => None,
+    }
+}
+
 /// The reminder of a phrase that has a lead-in word (one of `leads`, each a list of normalised words) and a time: the
 /// `remind` call with the text cut free of the lead-in and the time. `None` when there is no lead-in, no time or no text.
 pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option<Intent> {

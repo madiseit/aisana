@@ -59,6 +59,10 @@ pub trait Screen: Send + Sync {
     fn show_latest(&self, _folder: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
+    /// T72.12: the window with this handle (the one in front when the phrase began) brought to the front.
+    fn focus_window(&self, _handle: u64) -> Result<(), String> {
+        Err("unsupported".into())
+    }
     /// Changes when the person (or a program) touched the mouse or the keyboard.
     fn input_mark(&self) -> u64 {
         0
@@ -571,6 +575,9 @@ impl Screen for WinScreen {
     }
     fn show_latest(&self, folder: &str) -> Result<(), String> {
         super::screenkeys::show_latest(folder)
+    }
+    fn focus_window(&self, handle: u64) -> Result<(), String> {
+        super::winops::focus_window(handle)
     }
     fn input_mark(&self) -> u64 {
         super::screenkeys::input_mark()

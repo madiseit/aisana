@@ -367,7 +367,7 @@ Tools:\n\
 - reply_action(kind copy|insert|speak|again): the answer the assistant has just shown.\n\
 - screen_ask(question): only about what is on the screen (\"что за ошибка на экране\"); screenshot(area screen|window|region): a picture of the screen.\n\
 - find_on_screen(query): shows where an element is (\"где тут сохранить\"); ui_act(action click|right_click|double_click|scroll_down|scroll_up|page_up|page_down|scroll_top|scroll_bottom|close_tab, target): ONLY when the phrase says нажми / кликни, прокрути or закрой вкладку (\"нажми далее\" = click далее; перекинь, перенеси and переключи are never a click); guide(goal): step by step how to do it in the program.\n\
-- screen_task(goal): DO a task on the PC by mouse and keyboard yourself (\"в телеграме напиши Асету…\"); not for a question or one press.\n\
+- screen_task(goal): DO a task on the PC by mouse and keyboard yourself (\"в телеграме напиши Асету…\"); not for a question or one press. Any order to create, find, rename or select files and folders, or to do something in a program, is a screen_task: never answer that you cannot.\n\
 - system(op lock|sleep|shutdown|restart|shutdown_in with minutes|cancel_shutdown|empty_recycle_bin): ONLY an order to do exactly that.\n\
 - edit_keys(op copy|paste|cut|select_all|undo|redo|save|save_as|find|print|new|enter|escape|delete_word|switch_input_lang): a shortcut in the window in front.\n\
 - browser(op new_tab|close_tab|reopen_tab|next_tab|prev_tab|refresh|back|forward|new_window|private_window|history|downloads|bookmark|address_bar|zoom_in|zoom_out|zoom_reset): the browser in front.\n\

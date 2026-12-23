@@ -239,6 +239,47 @@ mod tests {
         matches!(s.phase, Phase::Confirming { .. })
     }
 
+    /// T72.12: through the real router (not a shortcut of a live example): the phrases of tasks reach the screen helper
+    /// without the model of commands.
+    #[test]
+    fn t7212_the_phrases_of_tasks_reach_the_screen_helper_through_the_router() {
+        let ctx = pc("ru");
+        for phrase in ["Создай папку Отчёты на рабочем столе", "Найди в папке все сметы", "найди в папке все музыки", "Покажи последний файл"] {
+            let (_, calls, asked) = say("ru", &ctx, phrase, &[]);
+            assert!(asked.is_empty(), "{phrase}: the model was asked");
+            assert!(matches!(calls.as_slice(), [ToolCall::ScreenTask { goal: Some(g), .. }] if g == phrase), "{phrase}: {calls:?}");
+        }
+    }
+
+    /// T72.12: the delay of the shutdown is read by the shared time parser, up to 240 minutes.
+    #[test]
+    fn t7212_shutdown_takes_its_delay_from_the_shared_time_phrase() {
+        use crate::voice::quick::Quick;
+        let ctx = pc("ru");
+        for (phrase, minutes) in [
+            ("выключи компьютер через час", 60),
+            ("выключи компьютер через полчаса", 30),
+            ("выключи компьютер через два часа", 120),
+            ("выключи компьютер через 90 минут", 90),
+            ("выключи компьютер через 5 минут", 5),
+            ("выключи пк через четыре часа", 240),
+        ] {
+            let (state, calls, asked) = say("ru", &ctx, phrase, &[]);
+            assert!(asked.is_empty(), "{phrase}: the model was asked");
+            // A shutdown waits for a yes: the call is in the card of the confirmation.
+            let found = calls.iter().cloned().chain(match &state.phase {
+                Phase::Confirming { call, .. } => Some(call.call.clone()),
+                _ => None,
+            });
+            assert!(found.into_iter().any(|c| c == ToolCall::Quick(Quick::ShutdownIn(minutes))), "{phrase}");
+        }
+        // Over 240 minutes, and a plain shutdown, are not this command.
+        let (state, ..) = say("ru", &ctx, "выключи компьютер через пять часов", &[]);
+        assert!(!matches!(&state.phase, Phase::Confirming { call, .. } if matches!(call.call, ToolCall::Quick(Quick::ShutdownIn(_)))));
+        let (state, ..) = say("ru", &ctx, "выключи компьютер", &[]);
+        assert!(matches!(&state.phase, Phase::Confirming { call, .. } if call.call == ToolCall::System(SystemOp::Shutdown)));
+    }
+
     #[test]
     fn the_phrases_of_the_owner_run_the_right_command_without_the_model() {
         let ctx = pc("ru");

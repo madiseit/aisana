@@ -70,6 +70,10 @@ impl Screen for World {
         *self.process.lock().unwrap() = "chrome.exe".into();
         Ok(())
     }
+    fn focus_window(&self, handle: u64) -> Result<(), String> {
+        self.log.lock().unwrap().push(format!("focus {handle}"));
+        Ok(())
+    }
     fn open_folder(&self, folder: &str) -> Result<(), String> {
         self.log.lock().unwrap().push(format!("folder {folder}"));
         *self.process.lock().unwrap() = "explorer.exe".into();
@@ -160,6 +164,60 @@ fn t7210_a_goal_that_starts_at_a_known_folder_names_it() {
         ("Найди в папке все сметы", None),
     ] {
         assert_eq!(folder_of(goal), folder, "{goal}");
+    }
+}
+
+#[test]
+fn t7212_task_phrases_go_to_the_helper_and_the_rest_stay_commands() {
+    for (phrase, yes) in [
+        ("создай папку Отчёты на рабочем столе", true),
+        ("найди в папке все сметы", true),
+        ("найди в папке все музыки", true),
+        ("найди здесь все документы", true),
+        ("покажи последний файл", true),
+        ("открой загрузки и покажи последний файл", true),
+        ("открой Хром и найди билеты", true),
+        ("find all estimates in this folder", true),
+        ("create a folder Reports on the desktop", true),
+        ("открой настройки Windows", false),
+        ("найди в интернете погоду", false),
+        ("открой загрузки", false),
+        ("создай напоминание", false),
+        ("сделай громче", false),
+    ] {
+        assert_eq!(is_task_phrase(phrase), yes, "{phrase}");
+    }
+}
+
+#[test]
+fn t7212_here_is_the_open_window_and_a_word_of_the_subject_is_no_folder() {
+    for (goal, here) in [("найди в папке все музыки", true), ("найди здесь все документы", true), ("найди в этом окне сметы", true), ("открой документы", false), ("найди в Загрузках сметы", false)] {
+        assert_eq!(here_wanted(goal), here, "{goal}");
+    }
+    assert_eq!(folder_of("найди в папке все музыки"), None);
+    assert_eq!(folder_of("покажи документы в папке"), None);
+    assert_eq!(folder_of("найди в Загрузках все сметы"), Some("downloads"));
+    assert_eq!(folder_of("найди все документы"), None);
+}
+
+#[tokio::test]
+async fn t7212_here_is_the_window_in_front_when_the_phrase_began_and_nothing_else() {
+    let goal = "Найди в папке все сметы";
+    // A folder window of File Explorer was in front: it comes back to the front, the model works in it.
+    let (run, w, _d) = up(&["Name"], "chrome.exe");
+    let m = model(&[DONE]);
+    assert!(run.claim_task());
+    let data = ScreenRun::with_front(ScreenRun::new_task(goal, "English"), Some((77, true)));
+    assert_eq!(run.run_task(data, &[], &m).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["focus 77"], "no other folder is opened");
+    // The window in front was no folder, or nothing was remembered: an honest answer, the model is not asked.
+    for front in [Some((5, false)), None] {
+        let (run, w, _d) = up(&["Name"], "explorer.exe");
+        let m = model(&[DONE]);
+        assert!(run.claim_task());
+        let data = ScreenRun::with_front(ScreenRun::new_task(goal, "English"), front);
+        assert_eq!(run.run_task(data, &[], &m).await, Outcome::Failed(OPEN_FOLDER_FIRST.into()));
+        assert!(log(&w).is_empty() && m.1.lock().unwrap().is_empty());
     }
 }
 

@@ -208,6 +208,33 @@ pub fn voice_step(now: u8, up: bool) -> u8 {
     if up { now.saturating_add(VOICE_STEP).min(100) } else { now.min(100).saturating_sub(VOICE_STEP) }
 }
 
+/// T72.12: the window in front when a phrase began, and whether it is a folder window of File Explorer. Taken before the
+/// island or the window of Aisana can take the focus; "here" in a task means this window.
+static FRONT: std::sync::Mutex<Option<(u64, bool)>> = std::sync::Mutex::new(None);
+
+/// Remembers the window in front now (the start of a spoken or typed phrase).
+pub fn remember_front() {
+    let handle = foreground_handle();
+    let explorer = handle != 0 && is_explorer_folder(handle);
+    *FRONT.lock().unwrap() = Some((handle, explorer));
+}
+
+/// The window remembered by `remember_front`: its handle and whether it is a File Explorer folder.
+pub fn remembered_front() -> Option<(u64, bool)> {
+    *FRONT.lock().unwrap()
+}
+
+#[cfg(windows)]
+pub use win::{focus_window, is_explorer_folder};
+#[cfg(not(windows))]
+pub fn is_explorer_folder(_: u64) -> bool {
+    false
+}
+#[cfg(not(windows))]
+pub fn focus_window(_: u64) -> Result<(), String> {
+    Err("unsupported platform".into())
+}
+
 #[cfg(windows)]
 pub use win::{allow_foreground, bring_forward, close_app, default_browser, move_to_other_monitor, program_windows, switch_app, titled_windows, which_monitor, window_op, Forward};
 #[cfg(windows)]
@@ -354,6 +381,36 @@ mod win {
                 let _ = AttachThreadInput(me, fore, false);
             }
             if ok { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
+        }
+    }
+
+    /// T72.12: whether the window is a folder window of File Explorer (not the desktop, not the taskbar).
+    pub fn is_explorer_folder(handle: u64) -> bool {
+        let hwnd = HWND(handle as usize as *mut core::ffi::c_void);
+        let mut class = [0u16; 64];
+        // SAFETY: the buffer lives for the call; a stale handle only gives an empty name.
+        let n = unsafe { GetClassNameW(hwnd, &mut class) };
+        String::from_utf16_lossy(&class[..n.max(0) as usize]) == "CabinetWClass"
+    }
+
+    /// T72.12: brings the window with this handle to the front (restoring it when minimised); an error when it is gone.
+    pub fn focus_window(handle: u64) -> Result<(), String> {
+        let hwnd = HWND(handle as usize as *mut core::ffi::c_void);
+        // SAFETY: Win32 calls on a handle that is checked first; the input queues are detached again before returning.
+        unsafe {
+            if !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(hwnd)).as_bool() {
+                return Err("The window is gone".into());
+            }
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let (fore, me) = (GetWindowThreadProcessId(GetForegroundWindow(), None), GetCurrentThreadId());
+            let attached = fore != 0 && fore != me && AttachThreadInput(me, fore, true).as_bool();
+            let ok = SetForegroundWindow(hwnd).as_bool();
+            if attached {
+                let _ = AttachThreadInput(me, fore, false);
+            }
+            if ok { Ok(()) } else { Err("Windows did not let Aisana switch to the window".into()) }
         }
     }
 

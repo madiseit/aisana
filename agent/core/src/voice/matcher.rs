@@ -1261,6 +1261,15 @@ impl Table {
         if let Some(intent) = super::timephrase::remind_intent(phrase, &self.remind_leads, now).filter(|_| !timer) {
             return Match::Hit(intent);
         }
+        // T72.12: "выключи компьютер через час": the delay is worked out by the shared time parser, whatever its words.
+        if let Some((minutes, rest)) = super::timephrase::relative_minutes(phrase).filter(|(_, rest)| !rest.trim().is_empty()) {
+            if let Match::Hit(i) = self.matches_whole(&rest, now, loose) {
+                if i.tool == "system" && i.args.get("op").and_then(|o| o.as_str()) == Some("shutdown") {
+                    let args = Map::from_iter([("op".to_string(), json!("shutdown_in")), ("minutes".to_string(), json!(minutes))]);
+                    return Match::Hit(Intent { tool: "system".into(), args });
+                }
+            }
+        }
         // Arithmetic first: its phrase has digits and signs, nothing else in the table looks like it.
         if let Some(expr) = super::calc::extract(phrase, &self.calc_leads) {
             return Match::Hit(Intent { tool: "calc".into(), args: Map::from_iter([("expr".to_string(), json!(expr))]) });
