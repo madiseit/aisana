@@ -19,6 +19,8 @@ import Switch from "../ui/Switch";
 import VoiceComposer from "../ui/VoiceComposer";
 import CommandsTab from "./CommandsTab";
 import ScreenHelpTab from "./ScreenHelpTab";
+import SmartTaskCard from "./SmartTaskCard";
+import type { SmartTaskCardData } from "./smartModeSample";
 import { greetingKeyForHour } from "./HomeTab";
 import { VOICE_COMMAND_GROUPS } from "./voiceCommandsData";
 
@@ -36,6 +38,8 @@ export interface TalkTabProps {
   initialShowOnly?: boolean;
   /** Optional override for tests verifying closed vs open steps panel. */
   initialStepsDismissedId?: string | null;
+  /** T73.2 Stage A: optional sample smart task cards (hidden when omitted). */
+  smartCards?: SmartTaskCardData[];
 }
 
 const MAX_FEED_CARDS = 30;
@@ -151,6 +155,7 @@ export default function TalkTab({
   initialModal = null,
   initialShowOnly,
   initialStepsDismissedId = null,
+  smartCards,
 }: TalkTabProps) {
   const [status, setStatus] = useState<AgentStatus | null>(initialStatus ?? null);
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
@@ -273,7 +278,8 @@ export default function TalkTab({
 
   const typing = draft.trim().length > 0;
   const needsFirstPhone = devices !== null ? devices.length === 0 : status !== null && status.clients.length === 0;
-  const quiet = cards.length === 0;
+  const hasSmartCards = Boolean(smartCards && smartCards.length > 0);
+  const quiet = cards.length === 0 && !hasSmartCards;
 
   const triggerSpeak = async () => {
     setDraft("");
@@ -430,8 +436,9 @@ export default function TalkTab({
           </header>
         )}
 
-        {cards.length > 0 && (
+        {(cards.length > 0 || hasSmartCards) && (
           <div className="talk-feed" role="list">
+            {smartCards && smartCards.map((card) => <SmartTaskCard key={card.id} card={card} />)}
             {activeCards.map((card) => {
               const hasSteps = card.steps.length > 0;
               const panelOpenForThis = activeStepsCard?.id === card.id;

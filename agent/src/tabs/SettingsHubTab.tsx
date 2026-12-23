@@ -14,10 +14,12 @@ export interface SettingsHubTabProps {
   initialSub?: SettingsSubTab;
   updates: ReturnType<typeof useUpdates>;
   onNavigate?: (target: string) => void;
+  mcpConfig?: string;
+  mcpDefaultOpen?: boolean;
 }
 
 /** T71.3 / T71.3a / T71.4c / DESIGN §14.16: "Settings" hub — title scrolls away, 48 px tab bar sticks. */
-export default function SettingsHubTab({ initialSub = "general", updates, onNavigate }: SettingsHubTabProps) {
+export default function SettingsHubTab({ initialSub = "general", updates, onNavigate, mcpConfig, mcpDefaultOpen }: SettingsHubTabProps) {
   const [sub, setSub] = useState<SettingsSubTab>(initialSub);
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export default function SettingsHubTab({ initialSub = "general", updates, onNavi
       </HubHeader>
       <div className="hub-body">
         {sub === "voice" && <VoiceSection />}
-        {sub === "links" && <IntegrationsTab />}
+        {sub === "links" && <IntegrationsTab mcpConfig={mcpConfig} mcpDefaultOpen={mcpDefaultOpen} />}
         {sub === "general" && <SettingsTab embedded />}
         {sub === "about" && <About updates={updates} onNavigate={onNavigate} />}
       </div>

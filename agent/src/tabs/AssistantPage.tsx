@@ -11,6 +11,8 @@ import Switch from "../ui/Switch";
 import { useScrolled } from "../ui/useScrolled";
 import VoiceComposer from "../ui/VoiceComposer";
 import ScreenHelpTab from "./ScreenHelpTab";
+import SmartModeSection from "./SmartModeSection";
+import type { SmartSettingsData } from "./smartModeSample";
 
 interface NamedApp {
   exe: string;
@@ -71,7 +73,7 @@ function displayNameFor(exe: string, namedMap: Map<string, string>): string {
  * T71.5 (D-62): Fifth top-level section "Assistant" — examples, multi-step task cards,
  * "Don't click on my behalf", collapsible "Don't touch", "Explain screen", and shared capsule composer.
  */
-export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
+export default function AssistantPage({ theme, smart }: { theme: "light" | "dark"; smart?: SmartSettingsData }) {
   const [cards, setCards] = useState<TaskCard[]>([]);
   const [info, setInfo] = useState<AssistInfo | null>(null);
   const [running, setRunning] = useState<NamedApp[]>([]);
@@ -330,6 +332,7 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                 label={t("talk.dont_press")}
               />
             </Row>
+            {smart && <SmartModeSection data={smart} />}
             <div className="assistant-dont-touch-wrap">
               <Disclosure
                 title={t("assistant.dont_touch_summary", { count: blockedApps.length })}

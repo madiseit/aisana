@@ -4484,6 +4484,220 @@ button.commands-row:hover {
   padding: 0;
   pointer-events: auto;
 }
+/* T73.2 Stage A: Smart mode (quiet, monochrome + single accent, keyboard-accessible focus) */
+.smart-mode-wrap {
+  border-top: 1px solid var(--line);
+}
+.smart-mode-body {
+  padding: 2px 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.smart-searching {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.smart-block-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.smart-agents-list,
+.smart-when-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.smart-agent-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.smart-agent-row {
+  border-radius: 8px;
+  transition: background-color 150ms var(--ease);
+}
+.smart-agent-row.is-selected {
+  background: var(--hover);
+}
+.smart-agent-btn,
+.smart-agent-static,
+.smart-when-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  text-align: start;
+  box-sizing: border-box;
+}
+.smart-agent-btn,
+.smart-when-btn {
+  cursor: pointer;
+  transition: background-color 150ms var(--ease);
+}
+.smart-agent-btn:hover,
+.smart-when-btn:hover {
+  background: var(--hover);
+}
+.smart-when-btn.is-active {
+  background: var(--hover);
+}
+.smart-agent-btn:focus-visible,
+.smart-when-btn:focus-visible,
+.smart-install-link:focus-visible,
+.smart-mcp-code:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--text) 38%, transparent);
+  outline-offset: 2px;
+}
+.smart-agent-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+}
+.smart-agent-name.is-muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+.smart-agent-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+.smart-agent-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+  flex: none;
+}
+.smart-agent-dot.is-ready {
+  background: var(--accent);
+}
+.smart-agent-check {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
+.smart-install-link {
+  flex: none;
+  font-size: 13px;
+  min-height: 32px;
+  padding: 4px 6px;
+}
+.smart-install-hint {
+  margin: 0 10px 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.smart-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.smart-none-note {
+  color: var(--text);
+}
+.smart-privacy-note {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.smart-when-block {
+  margin-top: 2px;
+}
+.smart-when-btn > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.smart-via-text {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.smart-history-static {
+  cursor: default;
+}
+.smart-history-static:hover {
+  background: transparent;
+}
+.smart-card-steps {
+  margin-top: 10px;
+}
+.smart-card-footer {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.smart-card-msg {
+  margin: 0;
+}
+.smart-mcp-wrap {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.smart-mcp-disclosure .disclosure-trigger {
+  min-height: 36px;
+  padding: 6px 0;
+}
+.smart-mcp-body {
+  padding: 8px 0 8px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.smart-mcp-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.smart-mcp-code {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--keycap-bg);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-x: auto;
+  box-sizing: border-box;
+}
+.smart-mcp-actions {
+  display: flex;
+  justify-content: flex-start;
+}
 .theme-card-meta {
   display: flex;
   align-items: flex-start;

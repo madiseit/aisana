@@ -15,6 +15,10 @@ import FirstRun, { wizardDone } from "./tabs/FirstRun";
 import { isMoreSection } from "./tabs/moreSections";
 import Sidebar from "./ui/Sidebar";
 import type { SearchTargetPage } from "./ui/searchRegistry";
+import type { SmartSettingsData, SmartTaskCardData } from "./tabs/smartModeSample";
+
+// T73.2 Stage A: smart mode preview is completely off in normal builds (compiled away by Vite).
+const SMART_DEMO = import.meta.env.VITE_SMART_DEMO === "1";
 
 // T31.5 / T71.3 (D-61) / T71.5 (D-62): 5 top-level sections — Talk, Assistant, Deck, Tasks, Settings.
 const TalkTab = lazy(() => import("./tabs/TalkTab"));
@@ -101,23 +105,31 @@ function TabBody({
   updates,
   onNavigate,
   windowTheme,
+  smart,
+  smartCards,
+  mcpConfig,
+  mcpDefaultOpen,
 }: {
   route: RouteTarget;
   updates: ReturnType<typeof useUpdates>;
   onNavigate: (target: string) => void;
   windowTheme: "light" | "dark";
+  smart?: SmartSettingsData;
+  smartCards?: SmartTaskCardData[];
+  mcpConfig?: string;
+  mcpDefaultOpen?: boolean;
 }) {
   switch (route.tab) {
     case "talk":
-      return <TalkTab onNavigate={onNavigate} theme={windowTheme} initialModal={route.modal ?? null} />;
+      return <TalkTab onNavigate={onNavigate} theme={windowTheme} initialModal={route.modal ?? null} smartCards={smartCards} />;
     case "assistant":
-      return <AssistantPage theme={windowTheme} />;
+      return <AssistantPage theme={windowTheme} smart={smart} />;
     case "deck":
       return <DeckHubTab initialSub={route.sub ?? "buttons"} />;
     case "tasks":
       return <TasksTab initialFilter={route.filter ?? "all"} />;
     case "settings":
-      return <SettingsHubTab initialSub={route.sub ?? "general"} updates={updates} onNavigate={onNavigate} />;
+      return <SettingsHubTab initialSub={route.sub ?? "general"} updates={updates} onNavigate={onNavigate} mcpConfig={mcpConfig} mcpDefaultOpen={mcpDefaultOpen} />;
   }
 }
 
@@ -125,6 +137,28 @@ export default function App() {
   const [route, setRoute] = useState<RouteTarget>({ tab: "talk" });
   const tab = route.tab;
   const updates = useUpdates();
+  const [smartDemo, setSmartDemo] = useState<{
+    smart?: SmartSettingsData;
+    smartCards?: SmartTaskCardData[];
+    mcpConfig?: string;
+    mcpDefaultOpen?: boolean;
+  }>({});
+  useEffect(() => {
+    if (!SMART_DEMO) return;
+    const params = new URLSearchParams(window.location.search);
+    const smartParam = params.get("smart");
+    const cardsParam = params.get("smart_cards");
+    const mcpParam = params.get("smart_mcp");
+    if (!smartParam && !cardsParam && !mcpParam) return;
+    const langParam = params.get("lang") === "en" ? "en" : "ru";
+    void import("./tabs/smartModeSample").then((m) => {
+      setSmartDemo({
+        ...(smartParam ? { smart: m.getSmartSettingsSample(smartParam) } : {}),
+        ...(cardsParam ? { smartCards: m.getSmartTaskSamples(langParam) } : {}),
+        ...(mcpParam ? { mcpConfig: m.SMART_MCP_CONFIG_EXAMPLE, mcpDefaultOpen: mcpParam === "open" } : {}),
+      });
+    });
+  }, []);
   const open = useCallback((target: string) => {
     const r = resolveTarget(target);
     if (!r) return;
@@ -268,7 +302,16 @@ export default function App() {
       <main className="content">
         <UpdateBanner status={updates.status} />
         <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
-          <TabBody route={route} updates={updates} onNavigate={open} windowTheme={resolvedTheme} />
+          <TabBody
+            route={route}
+            updates={updates}
+            onNavigate={open}
+            windowTheme={resolvedTheme}
+            smart={smartDemo.smart}
+            smartCards={smartDemo.smartCards}
+            mcpConfig={smartDemo.mcpConfig}
+            mcpDefaultOpen={smartDemo.mcpDefaultOpen}
+          />
         </Suspense>
       </main>
       <ToastContainer />

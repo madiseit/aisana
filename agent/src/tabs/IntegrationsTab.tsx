@@ -22,6 +22,7 @@ import { lyricsGet, lyricsOverlaySet, lyricsSet } from "./lyricsIpc";
 import Switch from "../ui/Switch";
 import Disclosure from "../ui/Disclosure";
 import Modal from "../ui/Modal";
+import McpConnectRow from "./McpConnectRow";
 import {
   buildIntegrationsList,
   filterIntegrations,
@@ -63,7 +64,7 @@ const newCheck = (n: number): HttpCheck => ({ id: `check-${n}`, label: "", url: 
 /** The ID of a check is made from its name and never typed. */
 const checkId = (label: string, existing: HttpCheck[]): string => makeActionId(label || "check", Object.fromEntries(existing.map((c) => [c.id, 1])));
 
-export default function IntegrationsTab() {
+export default function IntegrationsTab({ mcpConfig, mcpDefaultOpen = false }: { mcpConfig?: string; mcpDefaultOpen?: boolean } = {}) {
   const [config, setConfig] = useState<ConfigFile | null>(null);
   const [port, setPort] = useState(9247);
   const [showToken, setShowToken] = useState(false);
@@ -482,6 +483,7 @@ export default function IntegrationsTab() {
             {t("integ.show_examples")}
           </Button>
         </Row>
+        {mcpConfig && <McpConnectRow configExample={mcpConfig} defaultOpen={mcpDefaultOpen} />}
       </Group>
     </div>
   );
