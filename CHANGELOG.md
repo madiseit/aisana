@@ -7,7 +7,7 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 ## 0.95.0 — 2026-12-21
 
 ### Added
-- A new window with four sections: Talk, Remote, Things and Settings. Talk shows every request as a card (in progress, waiting for a yes, done); type a request in the field or say it.
+- A new window with five sections: Talk, Assistant, Remote, Things and Settings. Talk shows every request as a card (in progress, waiting for a yes, done); type a request in the field or say it.
 - The screen helper works for you: say "open Chrome and find tickets" and Aisana clicks and types in the front window, step by step, with the steps shown beside the card. Moving the mouse pauses it, pressing Esc twice stops it; sending, deleting, paying and passwords always ask first.
 - "Only show" mode: Aisana outlines where she would press and says where it is, but presses nothing.
 - A "Do not touch" list: programs the helper never works in (password managers, terminals and the registry by default).
@@ -17,6 +17,11 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ### Fixed
 - Kazakh: the answer about switching dictation translation off addresses you informally, like the rest of the program.
+
+### Known issues
+- The helper may not find buttons that have only an icon (for example Send in WhatsApp Web and Telegram).
+- Folder search understands only some phrasings.
+- Excel cells are not supported yet.
 
 ## 0.94.1 — 2026-12-20
 
