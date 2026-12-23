@@ -156,7 +156,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::FindOnScreen { .. } | ToolCall::UiAct { .. } | ToolCall::ReadAloud => plain("voice.did.screen"),
         ToolCall::ReplyVoice(_) | ToolCall::StopReading => plain("voice.did.speech"),
         ToolCall::Guide { .. } | ToolCall::GuideRecord { .. } | ToolCall::GuideControl { .. } => plain("voice.did.guide"),
-        ToolCall::ScreenTask { .. } => plain("voice.did.task"),
+        ToolCall::ScreenTask { .. } | ToolCall::FolderSearch(_) => plain("voice.did.task"),
         ToolCall::ScreenNumbers | ToolCall::ScreenMode { .. } => plain("voice.did.screen"),
         ToolCall::Ask { .. } => plain("voice.did.question"),
         // T68.3: a state command is named by what it tells.
@@ -527,6 +527,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::NoSpeech => "NoSpeech",
         Event::Watchdog => "Watchdog",
         Event::LlmAnswer(_) => "LlmAnswer",
+        Event::Wished(_) => "Wished",
         Event::Confirm { .. } => "Confirm",
         Event::Tick { .. } => "Tick",
         Event::Executed(_) => "Executed",
@@ -587,6 +588,8 @@ pub enum Event {
     Watchdog,
     /// The model's answer: a tool call (with its short text) or nothing usable.
     LlmAnswer(Option<(RawCall, Option<String>)>),
+    /// T73.4: what the phrase said over an open folder wants; `None`: the model did not say.
+    Wished(Option<super::screensearch::Wish>),
     /// The model cannot answer at all (T28.2): the fixed text that says why.
     ModelFailed(&'static str),
     Confirm { id: String, yes: bool },
@@ -615,6 +618,8 @@ pub enum Effect {
     /// T72.7: the words of a `draft` listening (empty when nothing was said): the window puts them in its field.
     Draft { id: String, text: String },
     AskLlm(String),
+    /// T73.4: a folder is in front: does the phrase look for files of it, for something on the web, or neither?
+    AskWish(String),
     /// T35.10: the model chose what the phrase has no word for: asked once more without that tool (or that action).
     AskAgain { text: String, tool: String, action: Option<String> },
     Execute(ToolCall),
@@ -1019,8 +1024,54 @@ fn hearing(mut s: State, ear: Ear) -> State {
     s
 }
 
-/// One command: what the words mean, by the tables, by a name, by sound, or else by the model.
-fn understand(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+/// T73.4: whether a phrase said over an open folder may be a search there: what no fast command reads, and what the tables take
+/// for a search. Everything the tables know is done at once as before.
+fn may_search_folder(text: &str, env: &Env) -> bool {
+    if !env.ctx.folder_front || env.dictate {
+        return false;
+    }
+    let search = |raw: &RawCall| raw.tool == "find_on_screen" || raw.tool == "web_search" && raw.args.get("site").and_then(|v| v.as_str()).is_none_or(|site| site == "web");
+    let polite = super::safety::request_rest(text, env.table);
+    let said = polite.as_deref().unwrap_or(text);
+    match env.table.matches(said) {
+        Match::Hit(i) => {
+            let raw = RawCall { tool: i.tool, args: serde_json::Value::Object(i.args) };
+            search(&raw) || matches!(validate(&raw, env.ctx), Resolved::Reject(_)) && super::guard::named(text, env.ctx, env.table).is_none()
+        }
+        Match::Ambiguous(_) => false,
+        Match::None => {
+            if super::guard::named(text, env.ctx, env.table).is_some() {
+                return false;
+            }
+            if let Some((raw, _)) = repaired(text, env) {
+                return search(&raw);
+            }
+            // A word that only hints at a command ("photo", "song") says nothing over a folder, except of what steers the PC itself.
+            !env.table.cue(text).is_some_and(|i| matches!(i.tool.as_str(), "volume" | "brightness" | "mic" | "status" | "timer" | "remind" | "system"))
+        }
+    }
+}
+
+fn ask_wish(mut s: State, text: String) -> (State, Vec<Effect>) {
+    s.phase = Phase::Thinking;
+    (s, vec![Effect::AskWish(text)])
+}
+
+fn screen_task(s: State, text: &str, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    let goal: String = text.chars().take(300).collect();
+    resolve(s, &RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, now_ms, env, false)
+}
+
+/// One command: over an open folder the model first says whether it is a search there, else `command`.
+fn understand(s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    if may_search_folder(&text, env) {
+        return ask_wish(s, text);
+    }
+    command(s, text, now_ms, env)
+}
+
+/// What the words mean, by the tables, by a name, by sound, or else by the model.
+fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
     // T67.1c: the tables read a polite request without its polite words: "could you open calculator".
     if !env.dictate && super::safety::asking(&text, env.table) != super::safety::Asking::World && !env.table.negated(&text, &[]) {
         if let Some(Match::Hit(intent)) = super::safety::request_rest(&text, env.table).map(|rest| env.table.matches(&rest)) {
@@ -1329,9 +1380,12 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             // T72.12: a task over the screen or the files goes to the screen helper before the model of commands,
             // which would take it for an ordinary command ("open Windows settings").
             if !env.dictate && super::screentask::is_task_phrase(&text) {
-                let goal: String = text.chars().take(300).collect();
                 s.heard = Some(text.clone());
-                return resolve(s, &RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, now_ms, env, false);
+                // T73.4: what to look for in the open folder is understood, not cut out of the words.
+                if env.ctx.folder_front && super::screentask::finds(&text) && super::screentask::folder_of(&text).is_none() {
+                    return ask_wish(s, text);
+                }
+                return screen_task(s, &text, now_ms, env);
             }
             // T43.1: several commands in one phrase are done one after another.
             match super::chain::split(&text, env.table, env.ctx) {
@@ -1343,11 +1397,34 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     understand(s, first, now_ms, env)
                 }
                 super::chain::Split::Task => {
-                    let goal: String = text.chars().take(300).collect();
                     s.heard = Some(text.clone());
-                    resolve(s, &RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, now_ms, env, false)
+                    screen_task(s, &text, now_ms, env)
                 }
                 super::chain::Split::TooMany => finish_key(s, Phase::Failed(msg::TOO_MANY.into()), ReplyKey::plain(key::TOO_MANY)),
+            }
+        }
+        (Phase::Thinking | Phase::Loading, Event::Wished(wish)) => {
+            use super::screensearch::Wish;
+            let text = s.heard.clone().unwrap_or_default();
+            if matches!(wish, Some(Wish::Files(_) | Wish::Web(_))) && env.table.negated(&text, &[]) {
+                return finish_key(s, Phase::Done(msg::WONT.into()), ReplyKey::plain(key::WONT));
+            }
+            match wish {
+                Some(Wish::Files(mut search)) => {
+                    // A literal filename from the request takes precedence over plural stemming.
+                    if search.kind.is_none() && text.to_lowercase().contains(&search.said.to_lowercase())
+                        && search.said.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | ' '))
+                    {
+                        search.typed = search.said.clone();
+                    }
+                    let summary = format!("Find {} in the folder", search.said);
+                    executing(s, &Validated { call: ToolCall::FolderSearch(search), confirm: false, summary, key: None, args: Default::default() })
+                }
+                Some(Wish::Web(query)) => resolve(s, &RawCall { tool: "web_search".into(), args: serde_json::json!({ "query": query, "site": "web" }) }, now_ms, env, true),
+                // A missing classifier result must never leak a possible local filename to the web.
+                None => finish_key(s, Phase::Failed(msg::DIDNT_GET.into()), ReplyKey::plain(key::DIDNT_GET)),
+                Some(Wish::Other) if super::screentask::is_task_phrase(&text) => screen_task(s, &text, now_ms, env),
+                Some(Wish::Other) => command(s, text, now_ms, env),
             }
         }
         (Phase::Thinking | Phase::Loading | Phase::Transcribing, Event::LlmAnswer(answer)) => match answer {
@@ -1568,6 +1645,10 @@ pub trait Ports: Send + Sync + 'static {
     }
     /// The AI path; `None` = no usable answer.
     fn ask_llm(&self, text: String, ctx: Context) -> BoxFut<Option<(RawCall, Option<String>)>>;
+    /// T73.4: what a phrase said over an open folder wants (default: the model does not say).
+    fn ask_wish(&self, _text: String) -> BoxFut<Option<super::screensearch::Wish>> {
+        Box::pin(async { None })
+    }
     /// Why the model cannot answer at all, after `ask_llm` gave nothing (default: it can).
     fn model_failure(&self) -> Option<&'static str> {
         None
@@ -1900,18 +1981,27 @@ impl Driver {
 
     /// Feeds one event; effects run in the background and answer with further events.
     pub fn handle_event(&self, event: Event) {
+        // T72.12: the window in front is taken before the island or the window of Aisana can take the focus. (T73.4: also of a
+        // continuation, and before the context is made: it tells whether a folder is in front.)
+        if !cfg!(test) && matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. } | Event::FollowUp { .. }) {
+            super::winops::remember_front();
+        }
         let (table, ctx) = self.ports.env();
         let env = Env { table: &table, ctx: &ctx, confirm_ms: self.confirm_ms, dictate: self.ports.dictating() };
         let now_ms = self.t0.elapsed().as_millis() as u64;
         let name = event_name(&event);
-        // T72.12: the window in front is taken before the island or the window of Aisana can take the focus.
-        if !cfg!(test) && matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. }) {
-            super::winops::remember_front();
-        }
         if !cfg!(test) {
             match &event {
                 Event::LlmAnswer(Some((call, _))) => super::mic::log_line(&format!("model chose tool {}", call.tool)),
                 Event::LlmAnswer(None) => super::mic::log_line("model gave no usable answer"),
+                // The choice only, never the words.
+                Event::Wished(w) => super::mic::log_line(match w {
+                    Some(super::screensearch::Wish::Files(s)) if s.kind.is_some() => "over a folder: files by type",
+                    Some(super::screensearch::Wish::Files(_)) => "over a folder: files by name",
+                    Some(super::screensearch::Wish::Web(_)) => "over a folder: web",
+                    Some(super::screensearch::Wish::Other) => "over a folder: no search",
+                    None => "over a folder: no answer",
+                }),
                 // The outcome only: the text of a result can be a translation, a screen answer or a remembered fact.
                 Event::Executed(r) => super::mic::log_line(executed_line(r)),
                 _ => {}
@@ -1987,6 +2077,7 @@ impl Driver {
             match &effect {
                 Effect::Transcribe => super::mic::log_line(&format!("recognise{who}: {} ms of sound", pcm.len() * 1000 / super::BYTES_PER_SECOND)),
                 Effect::AskLlm(_) => super::mic::log_line(&format!("ask the model{who}")),
+                Effect::AskWish(_) => super::mic::log_line(&format!("ask the model{who}: a search in the folder?")),
                 Effect::AskAgain { tool, .. } => super::mic::log_line(&format!("ask the model again{who}, without {tool}")),
                 Effect::Execute(call) => super::mic::log_line(&format!("run{who}: {}", format!("{call:?}").split([' ', '(', '{']).next().unwrap_or_default())),
                 _ => {}
@@ -2009,6 +2100,12 @@ impl Driver {
                 });
             }
             Effect::AskLlm(text) => self.ask(text, ctx.clone()),
+            Effect::AskWish(text) => {
+                self.handle.spawn(async move {
+                    let wish = me.ports.ask_wish(text).await;
+                    me.handle_event(Event::Wished(wish));
+                });
+            }
             // T35.10: an action that was refused leaves the lists; any other tool leaves the schema.
             Effect::AskAgain { text, tool, action } => self.ask(text, second_try(ctx, tool, action)),
             Effect::Execute(call) => {
@@ -2080,6 +2177,36 @@ mod tests {
         let apps = ["Discord", "Firefox", "Google Chrome", "Spotify", "Steam", "Telegram", "Visual Studio Code", "WhatsApp"];
         let program = |n: &str| if matches!(n, "Spotify" | "WhatsApp") { format!(r"shell:AppsFolder\{n}_x!App") } else { format!(r"C:\p\{n}.exe") };
         Context { lang: lang.into(), apps: apps.iter().map(|n| AppRef { name: n.to_string(), program: program(n) }).collect(), ..Context::default() }
+    }
+
+    /// T73.4: over an open folder the model says what a phrase looks for; fast commands do not wait for it, and without a
+    /// folder nothing changes.
+    #[test]
+    fn t734_over_a_folder_a_search_is_understood_and_fast_commands_stay_fast() {
+        use crate::voice::screensearch::{Kind, Search, Wish};
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = Context { folder_front: true, ..pc("ru") };
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str, env: &Env| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, env);
+        for say in ["сделай громче", "который час", "открой Telegram", "следующий трек", "поставь таймер на 5 минут"] {
+            assert!(!typed(say, &env).1.iter().any(|e| matches!(e, Effect::AskWish(_))), "{say}");
+        }
+        let (asked, effects) = typed("найди ключи", &env);
+        assert_eq!(effects, [Effect::AskWish("найди ключи".into())]);
+        let wished = |w| step(&asked, Event::Wished(w), 1, &env).1;
+        let search = Search::new("ключи", Some(Kind::Document)).unwrap();
+        assert_eq!(wished(Some(Wish::Files(search.clone()))), [Effect::Execute(ToolCall::FolderSearch(search.clone()))]);
+        assert!(matches!(wished(Some(Wish::Web("ключи от машины".into()))).as_slice(), [Effect::Execute(ToolCall::OpenUrl { url })] if url.contains("google")));
+        assert!(!wished(None).iter().any(|e| matches!(e, Effect::Execute(_))));
+        let other = wished(Some(Wish::Other));
+        let plain = pc("ru");
+        let env = Env { ctx: &plain, ..env };
+        assert_eq!(other, typed("найди ключи", &env).1, "non-search falls back to normal command handling");
+        assert!(!other.iter().any(|e| matches!(e, Effect::AskWish(_))));
+        let ctx = Context { folder_front: true, ..pc("ru") };
+        let env = Env { ctx: &ctx, ..env };
+        let (asked, _) = typed("не ищи ключи", &env);
+        assert!(!step(&asked, Event::Wished(Some(Wish::Files(search))), 1, &env).1.iter().any(|e| matches!(e, Effect::Execute(_))), "a negation finds nothing");
     }
 
     /// The call a recognised phrase leads to without the model.

@@ -74,7 +74,7 @@ pub fn is_task_phrase(text: &str) -> bool {
     if ["создай", "создать", "create"].contains(&first) || (first == "make" && any(&["a", "new"])) {
         return any(&things);
     }
-    if ["найди", "найти", "find", "search", "ищи"].contains(&first) {
+    if finds(text) {
         let place = words.windows(2).any(|w| ["в", "во", "из", "in", "from"].contains(&w[0]) && (["папке", "окне", "проводнике", "folder", "window", "explorer"].contains(&w[1]) || ["загрузк", "документ", "download", "document", "изображен", "picture"].iter().any(|r| w[1].starts_with(r))));
         return here_wanted(text) || place;
     }
@@ -87,6 +87,12 @@ pub fn is_task_phrase(text: &str) -> bool {
     // "open … and do …" is not decided here: the chain cuts a part that is a fast command ("open Discord and make it louder")
     // and makes a task of a part that is none (`chain::split`, T72.R).
     false
+}
+
+/// Whether the phrase begins with an order to find. In an open folder the model decides what is looked for (T73.4).
+pub fn finds(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).is_some_and(|w| ["найди", "найти", "find", "search", "ищи"].contains(&w))
 }
 
 /// T72.10: the folder a task begins with when it says so ("open Downloads and show the last file", "create a folder on the
@@ -259,6 +265,8 @@ pub struct TaskData {
     process: String,
     /// T72.12: the window in front when the phrase began (handle, whether it is a File Explorer folder): what "here" means.
     front: Option<(u64, bool)>,
+    /// T73.4: the task is this search in the folder in front, understood by the model already.
+    search: Option<super::screensearch::Search>,
 }
 
 /// T72.12: the answer when "here" was said and the window in front was no folder.
@@ -766,12 +774,18 @@ impl ScreenRun {
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
-        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), front: None }
+        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), front: None, search: None }
     }
 
     /// T72.12: the window that was in front when the phrase began.
     pub fn with_front(mut data: TaskData, front: Option<(u64, bool)>) -> TaskData {
         data.front = front;
+        data
+    }
+
+    /// T73.4: a search in the open folder.
+    pub fn with_search(mut data: TaskData, search: super::screensearch::Search) -> TaskData {
+        data.search = Some(search);
         data
     }
 
@@ -817,7 +831,7 @@ impl ScreenRun {
             }
         }
         // T72.10: a goal that starts at a known folder opens it as a window of File Explorer first: no model, no program search.
-        if data.done.is_empty() && !self.show_only() {
+        if data.done.is_empty() && data.search.is_none() && !self.show_only() {
             if let Some(folder) = folder_of(&data.goal) {
                 // "The last file": the PC finds it by the date of change and File Explorer shows it selected.
                 let first = if latest_wanted(&data.goal) && folder != "videos" && folder != "music" { Planned::ShowLatest { folder: folder.into() } } else { Planned::OpenFolder { folder: folder.into() } };
@@ -830,7 +844,7 @@ impl ScreenRun {
         }
         // T72.12: "in the folder", "here": the open File Explorer window, taken back to the front before the first step
         // (the island and the window of Aisana may have the focus by now).
-        if data.done.is_empty() && here_wanted(&data.goal) {
+        if data.done.is_empty() && (data.search.is_some() || here_wanted(&data.goal)) {
             match data.front {
                 // The window of File Explorer that was in front when the phrase began; never the highest one by the order of windows.
                 Some((handle, true)) => {
@@ -845,9 +859,9 @@ impl ScreenRun {
                 _ => return Outcome::Failed(OPEN_FOLDER_FIRST.into()),
             }
         }
-        // T72.13: "find in this folder X" needs no model.
+        // T72.13: the search itself needs no model.
         if data.done.is_empty() {
-            if let (Some(search), Some((handle, true))) = (super::screensearch::search_of(&data.goal), data.front) {
+            if let (Some(search), Some((handle, true))) = (data.search.clone(), data.front) {
                 if let Some(what) = blocked(&self.screen.process(), &self.screen.title(), &self.blocked_apps()) {
                     return Outcome::Blocked(what);
                 }

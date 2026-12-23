@@ -98,6 +98,8 @@ pub struct Context {
     pub weather_place: Option<String>,
     /// A guide or a recording is running: "next", "back", "stop", "done" mean its controls (T27.5).
     pub guide_running: bool,
+    /// T73.4: a folder of File Explorer was in front when the phrase began.
+    pub folder_front: bool,
     /// M63: "show me once" records now.
     pub show_recording: bool,
     /// T43.4: the island shows the words of a song: "hide" said alone folds them.
@@ -199,6 +201,8 @@ pub enum ToolCall {
     GuideControl { kind: GuideCtl },
     /// T72.5: a whole task; `None` does what waits for the yes (T72.3).
     ScreenTask { goal: Option<String>, press_only: bool },
+    /// T73.4: a search in the folder in front; only `screensearch::parse_wish` makes it.
+    FolderSearch(super::screensearch::Search),
     /// T72.2: numbers over what can be pressed.
     ScreenNumbers,
     /// T72.4: only show, never press.
@@ -1519,6 +1523,7 @@ mod tests {
             memory: vec![],
         weather_place: None,
         guide_running: false,
+        folder_front: false,
         show_recording: false,
         lyrics_open: false,
         speech_interrupted: false,

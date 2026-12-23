@@ -1016,6 +1016,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
+        folder_front: false,
         show_recording: false,
         speech_interrupted: false,
         lyrics_open: false,
@@ -3091,6 +3092,7 @@ impl Ports for Inner {
         ctx.no_reply = self.answers.lock().unwrap().fresh(Instant::now()).is_none();
         ctx.weather_place = self.agent.store().get("weather").get("place").and_then(|p| p.as_str()).map(str::to_string);
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
+        ctx.folder_front = super::winops::remembered_front().is_some_and(|(_, folder)| folder);
         // T29.P: the page a phone shows; without a phone, the page the voice went to last.
         ctx.current_page = self.agent.voice().shown_page().or_else(|| self.current_page.lock().unwrap().clone());
         ctx.speech_interrupted = self.interrupted.load(Ordering::SeqCst);
@@ -3410,6 +3412,20 @@ impl Ports for Inner {
         })
     }
 
+    fn ask_wish(&self, text: String) -> BoxFut<Option<super::screensearch::Wish>> {
+        let sup = self.service.supervisor().clone();
+        self.phrases.asked_model();
+        let driver = self.driver().clone();
+        Box::pin(async move {
+            if sup.commands_only() {
+                return None;
+            }
+            await_model(&sup, &driver).await;
+            let folder = super::winops::remembered_front().map(|(handle, _)| super::winops::window_title(handle)).unwrap_or_default();
+            super::llm::ask_wish(&sup, &text, &folder).await
+        })
+    }
+
     fn model_failure(&self) -> Option<&'static str> {
         let sup = self.service.supervisor();
         if sup.commands_only() {
@@ -3509,6 +3525,17 @@ impl Ports for Inner {
                     };
                     let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
                     if start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle).is_err() {
+                        return said("voice.reply.task_busy", "A task is already running");
+                    }
+                    return said("voice.reply.task_started", "Working on it");
+                }
+                ToolCall::FolderSearch(search) => {
+                    use super::screenrun::ScreenRun;
+                    let said = |key: &'static str, text: &str| Ok(super::status::encode(&answer(key, None, text)));
+                    let Some(screen) = screen else { return said("voice.reply.task_not_ready", "The screen help is not ready") };
+                    let task = ScreenRun::with_front(ScreenRun::new_task(&search.said, super::llm::language_name(lang)), super::winops::remembered_front());
+                    let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
+                    if start_task(screen, ScreenRun::with_search(task, search.clone()), apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle).is_err() {
                         return said("voice.reply.task_busy", "A task is already running");
                     }
                     return said("voice.reply.task_started", "Working on it");

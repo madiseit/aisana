@@ -616,6 +616,32 @@ pub async fn ask(sup: &Supervisor, lang: &str, text: &str, ctx: &Context) -> Opt
     answer
 }
 
+/// T73.4: what a phrase said over an open folder wants (`screensearch::Wish`); any failure is `None`.
+pub async fn ask_wish(sup: &Supervisor, phrase: &str, folder: &str) -> Option<super::screensearch::Wish> {
+    let (port, key) = sup.ensure_llm().await.map_err(|f| tracing::warn!("voice model: {}", f.detail)).ok()?;
+    let client = reqwest::Client::builder().timeout(ask_limit(sup.llm_answered())).build().ok()?;
+    let answer = client
+        .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+        .bearer_auth(&key)
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_vec(&super::screensearch::wish_request(phrase, folder)).ok()?)
+        .send()
+        .await
+        .map_err(|e| tracing::warn!("voice model: {}", e.without_url()))
+        .ok()?;
+    if !answer.status().is_success() {
+        tracing::warn!("voice model: HTTP {}", answer.status().as_u16());
+        return None;
+    }
+    let v: Value = serde_json::from_str(&answer.text().await.ok()?).ok()?;
+    let wish = super::screensearch::parse_wish(v.pointer("/choices/0/message/content")?.as_str()?);
+    if wish.is_some() {
+        sup.note_llm_answer();
+    }
+    sup.touch_llm();
+    wish
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -639,6 +665,7 @@ mod tests {
             memory: vec![],
         weather_place: None,
         guide_running: false,
+        folder_front: false,
         show_recording: false,
         lyrics_open: false,
         speech_interrupted: false,

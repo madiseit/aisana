@@ -225,7 +225,11 @@ pub fn remembered_front() -> Option<(u64, bool)> {
 }
 
 #[cfg(windows)]
-pub use win::{focus_window, is_explorer_folder};
+pub use win::{focus_window, is_explorer_folder, window_title};
+#[cfg(not(windows))]
+pub fn window_title(_: u64) -> String {
+    String::new()
+}
 #[cfg(not(windows))]
 pub fn is_explorer_folder(_: u64) -> bool {
     false
@@ -382,6 +386,14 @@ mod win {
             }
             if ok { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
         }
+    }
+
+    /// The title of the window with this handle; empty when it is gone.
+    pub fn window_title(handle: u64) -> String {
+        let mut title = [0u16; 256];
+        // SAFETY: the buffer lives for the call; a stale handle only gives an empty title.
+        let n = unsafe { GetWindowTextW(HWND(handle as usize as *mut core::ffi::c_void), &mut title) };
+        String::from_utf16_lossy(&title[..n.max(0) as usize])
     }
 
     /// T72.12: whether the window is a folder window of File Explorer (not the desktop, not the taskbar).

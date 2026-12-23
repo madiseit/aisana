@@ -489,7 +489,8 @@ async fn t7213_a_search_of_the_open_folder_is_a_recipe_without_the_model() {
     let (run, w, _d) = up(&["Name"], "explorer.exe");
     w.focused.lock().unwrap().name = "Поиск в: M72-test".into();
     let m = model(&[]);
-    let search = |front| ScreenRun::with_front(ScreenRun::new_task("Найди в папке все сметы", "Russian"), front);
+    let wish = crate::voice::screensearch::Search::new("сметы", None).unwrap();
+    let search = |front| ScreenRun::with_search(ScreenRun::with_front(ScreenRun::new_task("сметы", "Russian"), front), wish.clone());
     assert!(run.claim_task());
     let found = run.run_task(search(Some((1, true))), &[], &m).await;
     assert_eq!(found, Outcome::Found { count: 4, names: vec!["a.xlsx".into(), "b.txt".into(), "c.txt".into()], query: "сметы".into() });
