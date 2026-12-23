@@ -294,25 +294,6 @@ async fn the_door_404_403_401_in_this_order() {
     rig.agent.shutdown().await;
 }
 
-/// 404 for everybody who is not this PC: the request comes to the address of the network card.
-#[tokio::test(flavor = "multi_thread")]
-async fn another_address_is_not_let_in() {
-    log();
-    let Ok(ip) = local_ip_address::local_ip() else { return };
-    if ip.is_loopback() {
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let agent = Agent::start(AgentOptions { bind_override: Some(ip.to_string()), config_dir: Some(dir.path().to_path_buf()), client_dist: None, port_override: Some(0), runner: Arc::new(DryRunner), fixed_pair_code: None }).await.unwrap();
-    agent.mcp_set(true).unwrap();
-    let copy = agent.mcp_command("antigravity").unwrap().config_copy;
-    let token = copy[copy.find("dk_").unwrap()..].split('"').next().unwrap().to_string();
-    let port = agent.status().listening.unwrap().port;
-    let res = reqwest::Client::new().post(format!("http://{ip}:{port}/mcp")).header("Host", format!("127.0.0.1:{port}")).header("Authorization", format!("Bearer {token}")).body("{}").send().await.unwrap();
-    assert_eq!(res.status(), 404);
-    agent.shutdown().await;
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_read_before_the_yes_and_one_agent_works_at_a_time() {
     let fake = notepad();

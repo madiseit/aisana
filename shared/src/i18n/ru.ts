@@ -1268,7 +1268,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.step.agent_scroll": "Прокручивает",
   "voice.step.agent_open": "Открывает {name}",
   "voice.step.agent_wait": "Ждёт",
-  "voice.step.agent_ask": "Спрашивает вас",
+  "voice.step.agent_ask": "Спрашивает тебя",
   "voice.did.task": "задача на экране",
   "voice.reply.show_only_on": "Буду только показывать, ничего не нажимаю",
   "voice.reply.show_only_off": "Снова нажимаю сама",

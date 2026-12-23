@@ -1231,7 +1231,7 @@ export const fr: Dictionary = {
   "voice.step.agent_scroll": "Fait défiler",
   "voice.step.agent_open": "Ouvre {name}",
   "voice.step.agent_wait": "Attend",
-  "voice.step.agent_ask": "Vous demande",
+  "voice.step.agent_ask": "Te demande",
   "voice.did.task": "a task on the screen",
   "voice.reply.show_only_on": "I will only show and press nothing",
   "voice.reply.show_only_off": "I may press again",
