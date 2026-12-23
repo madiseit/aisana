@@ -22,7 +22,8 @@ import { lyricsGet, lyricsOverlaySet, lyricsSet } from "./lyricsIpc";
 import Switch from "../ui/Switch";
 import Disclosure from "../ui/Disclosure";
 import Modal from "../ui/Modal";
-import McpConnectRow from "./McpConnectRow";
+import ConnectAgentSection from "./ConnectAgentSection";
+import type { ConnectAgentData } from "./smartModeSample";
 import {
   buildIntegrationsList,
   filterIntegrations,
@@ -64,7 +65,7 @@ const newCheck = (n: number): HttpCheck => ({ id: `check-${n}`, label: "", url: 
 /** The ID of a check is made from its name and never typed. */
 const checkId = (label: string, existing: HttpCheck[]): string => makeActionId(label || "check", Object.fromEntries(existing.map((c) => [c.id, 1])));
 
-export default function IntegrationsTab({ mcpConfig, mcpDefaultOpen = false }: { mcpConfig?: string; mcpDefaultOpen?: boolean } = {}) {
+export default function IntegrationsTab({ connectAgent }: { connectAgent?: ConnectAgentData } = {}) {
   const [config, setConfig] = useState<ConfigFile | null>(null);
   const [port, setPort] = useState(9247);
   const [showToken, setShowToken] = useState(false);
@@ -475,6 +476,9 @@ export default function IntegrationsTab({ mcpConfig, mcpDefaultOpen = false }: {
         })}
       </div>
 
+      {/* T73.2 Stage A v2: standalone "Connect your agent" section above Local API */}
+      {connectAgent && <ConnectAgentSection data={connectAgent} />}
+
       {/* Local API kept separate from connected external accounts (T70.6b, item 13) */}
       <SectionHeader title={t("integ.local_api_section")} />
       <Group>
@@ -483,7 +487,6 @@ export default function IntegrationsTab({ mcpConfig, mcpDefaultOpen = false }: {
             {t("integ.show_examples")}
           </Button>
         </Row>
-        {mcpConfig && <McpConnectRow configExample={mcpConfig} defaultOpen={mcpDefaultOpen} />}
       </Group>
     </div>
   );

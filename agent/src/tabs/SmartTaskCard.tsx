@@ -35,7 +35,7 @@ function stepIcon(state: SmartTaskStep["state"]): string {
 }
 
 /**
- * T73.2 Stage A: Talk card with quiet gray agent attribution (`через Claude Code`),
+ * T73.2 Stage A v2: Talk card with quiet gray agent attribution (`через Claude Code`),
  * no pill/badge/colored borders, obeying DESIGN §14.
  */
 export default function SmartTaskCard({ card }: { card: SmartTaskCardData }) {
@@ -54,7 +54,7 @@ export default function SmartTaskCard({ card }: { card: SmartTaskCardData }) {
           <span aria-hidden="true">·</span>
           <span className="talk-history-outcome">{statusWord(card.state)}</span>
         </div>
-        {card.resultText && <div className="talk-history-detail">{card.resultText}</div>}
+        {card.resultText && <div className="talk-history-detail smart-history-detail">{card.resultText}</div>}
       </div>
     );
   }
@@ -102,7 +102,7 @@ export default function SmartTaskCard({ card }: { card: SmartTaskCardData }) {
 
       {card.state === "confirm" && (
         <div className="talk-confirm-block">
-          {card.confirmPrompt && <div className="talk-meta-text">{card.confirmPrompt}</div>}
+          {card.confirmPrompt && <div className="smart-confirm-prompt">{card.confirmPrompt}</div>}
           <div className="talk-confirm-actions">
             <button type="button" className="talk-btn-primary" onClick={card.onAction}>
               {card.confirmActionLabel ?? t("talk.btn_send")}
@@ -118,7 +118,7 @@ export default function SmartTaskCard({ card }: { card: SmartTaskCardData }) {
         <div className="smart-card-footer">
           <p className="talk-meta-text smart-card-msg">{t("smart.limit_body")}</p>
           <div className="talk-confirm-actions">
-            <button type="button" className="talk-btn-text" onClick={card.onAction}>
+            <button type="button" className="talk-btn-text smart-left-action" onClick={card.onAction}>
               {t("smart.limit_action")}
             </button>
           </div>
@@ -129,7 +129,7 @@ export default function SmartTaskCard({ card }: { card: SmartTaskCardData }) {
         <div className="smart-card-footer">
           <p className="talk-meta-text smart-card-msg">{t("smart.timeout_body")}</p>
           <div className="talk-confirm-actions">
-            <button type="button" className="talk-btn-text" onClick={card.onAction}>
+            <button type="button" className="talk-btn-text smart-left-action" onClick={card.onAction}>
               {t("smart.timeout_action")}
             </button>
           </div>

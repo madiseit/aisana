@@ -27,7 +27,7 @@ function statusText(status: SmartAgentEntry["status"]): string {
 }
 
 /**
- * T73.2 Stage A: quiet "Smart mode" section inside Assistant -> "How to work".
+ * T73.2 Stage A v2: quiet "Smart mode" section inside Assistant -> "How to work".
  * Controlled/uncontrolled on sample data only; no IPC calls in Stage A.
  */
 export default function SmartModeSection({ data, onChange }: SmartModeSectionProps) {
@@ -116,7 +116,17 @@ export default function SmartModeSection({ data, onChange }: SmartModeSectionPro
                         )}
                       </div>
                       {installOpen && agent.status === "not_found" && (
-                        <p className="smart-install-hint">{t(agent.installHintKey)}</p>
+                        <div className="smart-install-hint">
+                          <a
+                            href={agent.installUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="talk-btn-text smart-install-page-link"
+                          >
+                            <span>{t("smart.open_install_page")}</span>
+                            <PhIcon name="arrow-square-out" size={15} />
+                          </a>
+                        </div>
                       )}
                     </div>
                   );
@@ -155,7 +165,9 @@ export default function SmartModeSection({ data, onChange }: SmartModeSectionPro
                 </div>
               )}
 
-              <p className="smart-privacy-note">{t("smart.privacy_note")}</p>
+              {state.status !== "none" && (
+                <p className="smart-privacy-note">{t("smart.privacy_note")}</p>
+              )}
             </>
           )}
         </div>
