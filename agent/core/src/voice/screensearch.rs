@@ -59,6 +59,27 @@ impl Search {
     }
 }
 
+/// The phrase names a sort of file and nothing about particular ones: only the request, the place and the sort are in it.
+/// The model sometimes marks such a request as one for particular files, and then some of them were left out.
+fn asks_every_file(phrase: &str) -> bool {
+    // Whole words: the request and the place.
+    const PLAIN: [&str; 37] = [
+        "а", "в", "ф", "все", "фсе", "всё", "из", "мне", "на", "нам", "тут", "здесь", "отсюда", "только", "пожалуйста", "этой", "этом",
+        "это", "эти", "папке", "папки", "папку", "паке", "окне", "окно", "список", "списке", "одном", "show", "me", "all", "the", "only",
+        "here", "in", "this", "folder",
+    ];
+    // Beginnings of words: verbs of the request and the names of the sorts.
+    const STEMS: [&str; 25] = [
+        "покаж", "найд", "поищ", "отыщ", "собер", "нужн", "котор", "лежат", "фот", "снимк", "картин", "изображ", "видео", "видио",
+        "ролик", "фильм", "песн", "музык", "трек", "документ", "picture", "photo", "video", "song", "document",
+    ];
+    phrase
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .all(|w| PLAIN.contains(&w) || STEMS.iter().any(|s| w.starts_with(s)))
+}
+
 /// What the model made of a phrase said while a folder was in front.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wish {
@@ -420,9 +441,10 @@ impl ScreenRun {
         // T73.7: particular files of a kind, or files of a kind and a time: chosen among the names, the filter of Windows
         // would show every file of the kind and call it found.
         let mut inexact = false;
-        if let Some(kind) = search.kind.filter(|_| (!search.whole || !when.is_empty()) && !files.is_empty()) {
+        let whole = search.whole || asks_every_file(phrase);
+        if let Some(kind) = search.kind.filter(|_| (!whole || !when.is_empty()) && !files.is_empty()) {
             let of_kind: Vec<String> = files.iter().filter(|f| kind.has(f) && agrees(f)).cloned().collect();
-            let chosen = if search.whole {
+            let chosen = if whole {
                 of_kind.clone()
             } else if of_kind.is_empty() {
                 Vec::new()
@@ -505,6 +527,16 @@ impl ScreenRun {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t737_a_request_for_the_sort_alone_is_for_every_file() {
+        for all in ["покажи только снимки, которые тут лежат", "поищи ф паке фотачки", "мне нужны все ролики отсюда", "собери в одном списке песни из этой папки"] {
+            assert!(asks_every_file(all), "{all}");
+        }
+        for some in ["найди здесь фотографию с котиком", "найди здесь фильм про зиму", "найди здесь снимок экрана", "где у меня лежит договор аренды"] {
+            assert!(!asks_every_file(some), "{some}");
+        }
+    }
 
     #[test]
     fn t735_only_files_of_the_folder_can_be_picked() {

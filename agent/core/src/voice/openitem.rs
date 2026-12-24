@@ -243,9 +243,35 @@ pub fn open_path(path: &Path) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let dir: Vec<u16> = path.parent().unwrap_or(path).as_os_str().encode_wide().chain([0]).collect();
+    let before = super::winops::titled_windows();
     // SAFETY: both strings are ended by a zero and live through the call.
     let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), PCWSTR::null(), PCWSTR(dir.as_ptr()), SW_SHOWNORMAL) };
-    if done.0 as usize > 32 { Ok(()) } else { Err("Windows did not open it".into()) }
+    if done.0 as usize <= 32 {
+        return Err("Windows did not open it".into());
+    }
+    bring_up(path, &before);
+    Ok(())
+}
+
+/// A program that is not in front may open its window behind the active one, and the owner sees nothing. The window that
+/// appeared, or took the name, is brought forward; one that was open already counts after a moment without a new one.
+#[cfg(windows)]
+fn bring_up(path: &Path, before: &[(isize, String, String)]) {
+    let name = if path.is_dir() { path.file_name() } else { path.file_stem() };
+    let Some(name) = name.map(|n| n.to_string_lossy().to_lowercase()) else { return };
+    for turn in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let now = super::winops::titled_windows();
+        let found = now.iter().find(|(handle, title, _)| {
+            title.to_lowercase().contains(&name) && !before.iter().any(|(h, t, _)| h == handle && t == title)
+        });
+        let found = found.or_else(|| (turn >= 12).then(|| now.iter().find(|(_, title, _)| title.to_lowercase().starts_with(&name))).flatten());
+        if let Some((handle, _, _)) = found {
+            // Refused by Windows: the window stays where it is, the item is open all the same.
+            let _ = super::winops::focus_window(*handle as u64);
+            return;
+        }
+    }
 }
 
 #[cfg(not(windows))]
