@@ -275,6 +275,29 @@ mod tests {
         assert!((0..12).filter(|i| !black.contains(i)).all(|i| px[i * 4..i * 4 + 4] == [9; 4]));
     }
 
+    /// What `capture_for_model` does with the windows that lie over the one in a copy of the screen.
+    #[cfg(windows)]
+    #[test]
+    fn t7312_a_protected_window_over_the_picture_is_painted_and_an_allowed_one_is_not() {
+        use crate::voice::winops::Rect;
+        let at = |left: i32| Rect { left, top: 0, right: left + 1, bottom: 1 };
+        let over = |exe: &str, title: &str, left: i32| (exe.to_string(), title.to_string(), at(left));
+        let windows = vec![
+            over("keepass.exe", "Vault", 0),
+            over("notepad.exe", "Notes", 1),
+            over("bankclient.exe", "Client", 2),
+            // A window whose program cannot be told.
+            over("", "Something", 3),
+            over("aisana-agent.exe", "Aisana", 4),
+            over("chrome.exe", "Kaspi Bank - Google Chrome", 5),
+        ];
+        let mut px = vec![9u8; 7 * 4];
+        paint_over(&mut px, 7, 1, (0, 0), &covers(windows, &["BankClient.exe".to_string()]));
+        let black: Vec<usize> = (0..7).filter(|i| px[i * 4..i * 4 + 4] == [0, 0, 0, 255]).collect();
+        assert_eq!(black, [0, 2, 3, 4, 5]);
+        assert!([1, 6].iter().all(|i| px[i * 4..i * 4 + 4] == [9; 4]));
+    }
+
     #[test]
     fn a_reduction_averages_the_pixels_it_covers() {
         // 4x2 -> 2x1: each target pixel is the mean of a 2x2 block.

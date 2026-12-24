@@ -146,44 +146,70 @@ pub fn stem_of(path: &str) -> String {
 /// executable its package names for that app. `None`: it cannot be told.
 pub fn exe_of(target: &str) -> Option<String> {
     let path = match target.strip_prefix(STORE_PREFIX) {
-        Some(id) => store_executable(target, id)?,
+        Some(id) => store_executable(id)?,
         None => target.to_string(),
     };
     let file = path.rsplit(['\\', '/']).next().unwrap_or_default();
     file.to_ascii_lowercase().ends_with(".exe").then(|| file.to_string())
 }
 
+/// The package is found by the family name of its AUMID, not by the shell item: for a second app of a package and for a
+/// package with an outside folder the shell names no folder, or the outside one, which holds no manifest.
 #[cfg(windows)]
-fn store_executable(target: &str, id: &str) -> Option<String> {
-    use windows::core::{w, HSTRING};
-    use windows::Win32::Foundation::PROPERTYKEY;
-    use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
-    use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
-    use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName};
-
-    let (target, app) = (target.to_string(), id.split_once('!')?.1.to_string());
-    let folder = crate::sta::run(move || {
-        // SAFETY: the string Windows allocates is read and then freed.
-        unsafe {
-            let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(target), None::<&IBindCtx>).ok()?;
-            let mut key = PROPERTYKEY::default();
-            PSGetPropertyKeyFromName(w!("System.AppUserModel.PackageInstallPath"), &mut key).ok()?;
-            let value = item.GetString(&key).ok()?;
-            let folder = value.to_string().ok();
-            CoTaskMemFree(Some(value.0 as *const core::ffi::c_void));
-            folder
-        }
-    })
-    .ok()??;
-    let manifest = std::fs::read_to_string(std::path::Path::new(&folder).join("AppxManifest.xml")).ok()?;
-    manifest_executable(&manifest, &app)
+fn store_executable(id: &str) -> Option<String> {
+    let (family, app) = id.split_once('!')?;
+    one_exe(package_folders(family).iter().filter_map(|folder| {
+        let manifest = std::fs::read_to_string(std::path::Path::new(folder).join("AppxManifest.xml")).ok()?;
+        manifest_executable(&manifest, app)
+    }))
 }
 
 #[cfg(not(windows))]
-fn store_executable(_: &str, _: &str) -> Option<String> {
+fn store_executable(_: &str) -> Option<String> {
     None
 }
 
+/// The install folders of the packages of a family that this user has.
+#[cfg(windows)]
+fn package_folders(family: &str) -> Vec<String> {
+    use windows::core::{HSTRING, PWSTR};
+    use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+    use windows::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
+
+    let family = HSTRING::from(family);
+    let (mut count, mut length) = (0u32, 0u32);
+    // SAFETY: the first call only asks for the sizes; the buffers of the second have them and outlive the reading of the names.
+    unsafe {
+        if GetPackagesByPackageFamily(&family, &mut count, None, &mut length, None) != ERROR_INSUFFICIENT_BUFFER {
+            return Vec::new();
+        }
+        let mut names = vec![PWSTR::null(); count as usize];
+        let mut buffer = vec![0u16; length as usize];
+        if GetPackagesByPackageFamily(&family, &mut count, Some(names.as_mut_ptr()), &mut length, Some(PWSTR(buffer.as_mut_ptr()))) != ERROR_SUCCESS {
+            return Vec::new();
+        }
+        names
+            .into_iter()
+            .take(count as usize)
+            .filter_map(|name| {
+                let mut size = 0u32;
+                if GetPackagePathByFullName(name, &mut size, None) != ERROR_INSUFFICIENT_BUFFER {
+                    return None;
+                }
+                let mut path = vec![0u16; size as usize];
+                (GetPackagePathByFullName(name, &mut size, Some(PWSTR(path.as_mut_ptr()))) == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&path[..(size as usize).saturating_sub(1)]))
+            })
+            .collect()
+    }
+}
+
+/// The one executable the manifests name. `None` when there is none, or when they name different files.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn one_exe(mut named: impl Iterator<Item = String>) -> Option<String> {
+    let file = |path: &str| path.rsplit(['\\', '/']).next().unwrap_or_default().to_ascii_lowercase();
+    let first = named.next()?;
+    named.all(|other| file(&other) == file(&first)).then_some(first)
+}
 /// `Executable` of the `Application` with this id in the manifest of a package.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn manifest_executable(manifest: &str, app: &str) -> Option<String> {
@@ -606,6 +632,25 @@ mod t7310 {
         assert_eq!(manifest_executable(manifest, "Missing"), None);
         assert_eq!(exe_of(r"C:\Program Files\KeePass\KeePass.exe").as_deref(), Some("KeePass.exe"));
         assert_eq!(exe_of(r"C:\x\link.url"), None);
+    }
+
+    #[test]
+    fn t7312_manifests_that_disagree_name_no_program() {
+        let one = |names: &[&str]| one_exe(names.iter().map(|n| n.to_string()));
+        assert_eq!(one(&["bin/Tool.exe", r"x\TOOL.exe"]).as_deref(), Some("bin/Tool.exe"));
+        assert_eq!(one(&["a.exe", "b.exe"]), None);
+        assert_eq!(one(&[]), None);
+    }
+
+    /// The Settings app is a package every Windows has; what cannot be told stays refused.
+    #[cfg(windows)]
+    #[test]
+    fn t7312_a_package_is_found_by_its_family_and_an_unknown_one_is_not() {
+        let settings = r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+        assert_eq!(exe_of(settings).as_deref(), Some("SystemSettings.exe"));
+        assert_eq!(exe_of(r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!NoSuchApp"), None);
+        assert_eq!(exe_of(r"shell:AppsFolder\No.Such_0000000000000!App"), None);
+        assert_eq!(exe_of("shell:AppsFolder\\,6.u@rf3a=D6`_vJfA6?>47Nb'h4(,ANaB`sh_U!$"), None);
     }
 
     /// Which programs of this PC would be refused: run by hand.

@@ -15,6 +15,7 @@ use aisana_core::voice::screenagent::{Patience, Seen, Shot};
 use aisana_core::voice::screenhelp::UiAction;
 use aisana_core::voice::screenrun::{NoGuideSink, Screen, ScreenRun};
 use aisana_core::voice::screentask::Focused;
+use aisana_core::voice::shellguard::ShellView;
 use aisana_core::voice::tasks::{TaskCard, Tasks};
 use aisana_core::voice::ui_snapshot::{Element, Rect, Snapshot};
 use aisana_core::{Agent, AgentOptions};
@@ -38,6 +39,9 @@ struct Fake {
     input: AtomicU64,
     esc: AtomicBool,
     log: Mutex<Vec<String>>,
+    /// What a folder window has selected, and what happens after the next text is typed.
+    selected: Mutex<Vec<std::path::PathBuf>>,
+    after_type: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 impl Fake {
@@ -54,6 +58,8 @@ impl Fake {
             input: AtomicU64::new(1),
             esc: AtomicBool::new(false),
             log: Mutex::default(),
+            selected: Mutex::default(),
+            after_type: Mutex::default(),
         })
     }
     fn did(&self) -> Vec<String> {
@@ -110,7 +116,14 @@ impl Screen for Fake {
         self.focused.lock().unwrap().clone()
     }
     fn type_text(&self, text: &str) -> Result<(), String> {
-        self.note(format!("type {text}"))
+        let done = self.note(format!("type {text}"));
+        if let Some(then) = self.after_type.lock().unwrap().as_ref() {
+            then();
+        }
+        done
+    }
+    fn shell_view(&self, _: u64) -> Option<ShellView> {
+        Some(ShellView { folders: Vec::new(), selected: self.selected.lock().unwrap().clone() })
     }
     fn key(&self, key: &str) -> Result<(), String> {
         self.note(format!("key {key}"))
@@ -628,4 +641,53 @@ async fn t736_no_command_line_through_the_address_bar_and_a_program_only_by_hand
     assert_eq!((q.key, q.args["what"].as_str(), q.physical_only), (Some("voice.confirm.screen_open"), "setup.exe", true));
     assert!(fake.did().is_empty());
     rig.agent.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn t7312_a_file_replaced_between_the_question_and_the_yes_is_not_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("setup.exe");
+    std::fs::write(&file, b"the file that was asked about").unwrap();
+    let fake = Fake::new("explorer.exe", "Folder", &[("listitem", "setup.exe")]);
+    *fake.selected.lock().unwrap() = vec![file.clone()];
+    *fake.focused.lock().unwrap() = Focused::default();
+    let rig = rig(fake.clone()).await;
+    rig.agent.mcp_set(true).unwrap();
+    let c = rig.client("Agent").await;
+    let snapshot = c.allowed().await["snapshot"].clone();
+    let press = json!({ "snapshot": snapshot, "id": 1 });
+    let (swapped, _) = tokio::join!(c.tool("click", press.clone()), async {
+        rig.question().await;
+        std::fs::write(&file, b"another file under the same name").unwrap();
+        rig.answer(true).await;
+    });
+    assert_eq!(swapped.unwrap_err(), "stale");
+    assert!(fake.did().is_empty(), "{:?}", fake.did());
+    // The same file as asked about: the "yes" opens it.
+    let (same, _) = tokio::join!(c.tool("click", press), rig.answer(true));
+    same.unwrap();
+    assert_eq!(fake.did().len(), 1, "{:?}", fake.did());
+    rig.agent.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn t7312_stop_between_two_parts_of_a_text_ends_the_typing() {
+    for by_esc in [false, true] {
+        let fake = notepad();
+        let rig = rig(fake.clone()).await;
+        rig.agent.mcp_set(true).unwrap();
+        let c = rig.client("Agent").await;
+        c.allowed().await;
+        let (screen, person) = (rig.screen.clone(), Arc::downgrade(&fake));
+        *fake.after_type.lock().unwrap() = Some(Box::new(move || match person.upgrade() {
+            Some(fake) if by_esc => fake.esc.store(true, Ordering::SeqCst),
+            _ => {
+                screen.stop_task();
+            }
+        }));
+        let long = "abcdefghij".repeat(9);
+        assert_eq!(c.tool("type_text", json!({ "text": long })).await.unwrap_err(), "stopped", "esc: {by_esc}");
+        assert_eq!(fake.did(), [format!("type {}", &long[..40])], "esc: {by_esc}");
+        rig.agent.shutdown().await;
+    }
 }
