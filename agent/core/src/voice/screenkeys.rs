@@ -25,11 +25,21 @@ pub fn focused() -> Focused {
             let out = (|| -> Option<Focused> {
                 let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
                 let element = automation.GetFocusedElement().ok()?;
+                let password = element.CurrentIsPassword().ok()?.as_bool();
+                let kind = element.CurrentControlType().map(|t| t.0).unwrap_or(0);
+                let role = super::ui_snapshot::role_of(kind);
+                // T73.6: an item of a list says it has a value one may change (its name). It is no text: Delete there
+                // removes the file, Enter opens it.
+                let item = matches!(role, "listitem" | "treeitem" | "button" | "splitbutton" | "menuitem" | "tab" | "checkbox" | "radiobutton" | "link");
                 Some(Focused {
                     name: format!("{} {}", element.CurrentName().map(|s| s.to_string()).unwrap_or_default(), element.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default()),
-                    password: element.CurrentIsPassword().ok()?.as_bool(),
+                    password,
+                    label: element.CurrentName().map(|s| s.to_string()).unwrap_or_default(),
+                    role: role.into(),
+                    class: element.CurrentClassName().map(|s| s.to_string()).unwrap_or_default(),
+                    value: (!password).then(|| value_of(&element)).flatten(),
                     // The rule of the dictation (`target`); a document that does not say whether it is read-only is a text (Word).
-                    editable: match super::target::editable(&element) {
+                    editable: !item && match super::target::editable(&element) {
                         super::target::Edit::Yes => true,
                         super::target::Edit::No => false,
                         super::target::Edit::Unknown => element.CurrentControlType().is_ok_and(|t| t.0 == 50030),
@@ -46,7 +56,18 @@ pub fn focused() -> Focused {
     std::thread::spawn(move || {
         let _ = tx.send(read());
     });
-    rx.recv_timeout(std::time::Duration::from_millis(500)).ok().flatten().unwrap_or(Focused { name: String::new(), password: true, editable: false })
+    rx.recv_timeout(std::time::Duration::from_millis(500)).ok().flatten().unwrap_or(Focused { password: true, ..Focused::default() })
+}
+
+/// The text of a field: its value, else the text of its document (the first part).
+#[cfg(windows)]
+unsafe fn value_of(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Option<String> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId};
+    if let Ok(p) = element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+        return p.CurrentValue().ok().map(|v| v.to_string());
+    }
+    let p = element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?;
+    p.DocumentRange().ok()?.GetText(20_000).ok().map(|v| v.to_string())
 }
 
 /// The keys of a chord like "ctrl+l" as virtual codes.
@@ -199,7 +220,7 @@ mod other {
         String::new()
     }
     pub fn focused() -> Focused {
-        Focused { name: String::new(), password: true, editable: false }
+        Focused { password: true, ..Focused::default() }
     }
     pub fn press(_: &str) -> Result<(), String> {
         Err("unsupported platform".into())

@@ -1930,10 +1930,6 @@ impl Host {
         if text.is_empty() || text.chars().count() > 500 {
             return Err("invalid_args: the text is 1 to 500 characters".into());
         }
-        // T73.1: an agent asked something: the words are the answer to it.
-        if let Some(card) = self.inner.agent.mcp().typed(text) {
-            return Ok(card);
-        }
         if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !matches!(self.inner.driver().state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
             return Err("busy".into());
         }
@@ -1941,6 +1937,15 @@ impl Host {
         self.inner.tasks.typed(&id, text);
         self.inner.driver().handle_event(Event::Typed { id: id.clone(), text: text.to_string() });
         Ok(id)
+    }
+
+    /// T73.6: the answer to a question of an agent, written in its card. Errors: `invalid_args: ...`, `not_found: ...`.
+    pub fn task_answer(&self, id: &str, text: &str) -> Result<(), String> {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 500 {
+            return Err("invalid_args: the text is 1 to 500 characters".into());
+        }
+        self.inner.agent.mcp().answer(id, text).then_some(()).ok_or_else(|| "not_found: nothing is asked there".into())
     }
 
     /// T72.7: the orb of the field of the Talk screen listens. `send` is done like a spoken request, `draft` only gives its

@@ -16,6 +16,9 @@ const MCP_AGENTS: { id: McpAgentId; name: string }[] = [
   { id: "antigravity", name: "Antigravity CLI" },
 ];
 
+/** Official global MCP config path from https://antigravity.google/docs/mcp/ */
+const ANTIGRAVITY_MCP_CONFIG_PATH = "~/.gemini/config/mcp_config.json";
+
 function hintKeyForAgent(id: McpAgentId) {
   switch (id) {
     case "claude":
@@ -32,6 +35,8 @@ export interface ConnectAgentSectionProps {
   initialInfo?: McpInfo;
   /** Optional initial command snippet for unit tests. */
   initialCommand?: McpCommand;
+  /** Optional initial selected agent for unit tests. */
+  initialAgent?: McpAgentId;
 }
 
 /**
@@ -40,9 +45,9 @@ export interface ConnectAgentSectionProps {
  * Tokens are always masked in the UI (`shown`/`configShown`); real secrets (`copy`/`configCopy`)
  * never enter DOM text, aria-label, title, or logs.
  */
-export default function ConnectAgentSection({ initialInfo, initialCommand }: ConnectAgentSectionProps = {}) {
+export default function ConnectAgentSection({ initialInfo, initialCommand, initialAgent }: ConnectAgentSectionProps = {}) {
   const [info, setInfo] = useState<McpInfo | null>(initialInfo ?? null);
-  const [selectedAgent, setSelectedAgent] = useState<McpAgentId>("claude");
+  const [selectedAgent, setSelectedAgent] = useState<McpAgentId>(initialAgent ?? "claude");
   const [command, setCommand] = useState<McpCommand | null>(initialCommand ?? null);
   const [loadingCmd, setLoadingCmd] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -238,6 +243,12 @@ export default function ConnectAgentSection({ initialInfo, initialCommand }: Con
             </>
           ) : (
             <>
+              {selectedAgent === "antigravity" && (
+                <div className="smart-config-path">
+                  <span className="smart-note">{t("smart.connect_config_path_label")}</span>
+                  <code className="smart-config-path-code">{ANTIGRAVITY_MCP_CONFIG_PATH}</code>
+                </div>
+              )}
               <pre className="smart-mcp-code" tabIndex={0}>
                 <code>{command.configShown}</code>
               </pre>

@@ -19,6 +19,8 @@ import Switch from "../ui/Switch";
 import VoiceComposer from "../ui/VoiceComposer";
 import CommandsTab from "./CommandsTab";
 import ScreenHelpTab from "./ScreenHelpTab";
+import { AgentAnswer } from "./AgentAnswer";
+import { formatTaskCardTitle, formatTaskStepLabel } from "./agentCardText";
 import SmartTaskCard from "./SmartTaskCard";
 import type { SmartTaskCardData } from "./smartModeSample";
 import { greetingKeyForHour } from "./HomeTab";
@@ -348,6 +350,15 @@ export default function TalkTab({
     const actionLabel = confirmActionLabel(card, confirmText);
     const destructive = isDestructiveConfirm(actionLabel, confirmText);
     const physicalOnly = Boolean(card.confirm?.physicalOnly);
+    // T73.6: a question of an agent takes words, not a "yes".
+    if (card.confirm?.answer) {
+      return (
+        <div className="talk-confirm-block">
+          {confirmText && <div className="smart-confirm-prompt">{confirmText}</div>}
+          <AgentAnswer id={card.id} />
+        </div>
+      );
+    }
     return (
       <div className="talk-confirm-block">
         {!inPanel && confirmText && (
@@ -485,7 +496,7 @@ export default function TalkTab({
                       </div>
                     )}
                   </div>
-                  <div className="talk-card-req">{card.heard}</div>
+                  <div className="talk-card-req">{formatTaskCardTitle(card)}</div>
                   {replyText && card.state !== "confirm" && <div className="talk-meta-text">{replyText}</div>}
                   {card.state === "confirm" && !panelOpenForThis && (
                     <div onClick={(e) => e.stopPropagation()}>{renderConfirmBlock(card, false)}</div>
@@ -518,7 +529,7 @@ export default function TalkTab({
                       >
                         <span className="talk-history-time">{time}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="talk-history-heard">{card.heard}</span>
+                        <span className="talk-history-heard">{formatTaskCardTitle(card)}</span>
                         {card.source === "agent" && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -576,7 +587,7 @@ export default function TalkTab({
               </button>
             </div>
           </div>
-          <div className="talk-meta-text">{activeStepsCard.heard}</div>
+          <div className="talk-meta-text">{formatTaskCardTitle(activeStepsCard)}</div>
           <ul className="talk-steps-list">
             {activeStepsCard.steps.map((step, i) => (
               <li key={i} className={`talk-step-item is-${step.state}`}>
@@ -585,7 +596,7 @@ export default function TalkTab({
                   size={16}
                   className={step.state === "running" ? "talk-spin" : undefined}
                 />
-                <span>{tVoice(step.key, step.args, step.label) ?? ""}</span>
+                <span>{formatTaskStepLabel(step)}</span>
               </li>
             ))}
           </ul>

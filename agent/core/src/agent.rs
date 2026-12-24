@@ -1621,17 +1621,25 @@ impl Agent {
         if known && self.inner.mcp.is_on() == on {
             return Ok(());
         }
+        let old = self.mcp_token();
         self.save_mcp(|m| {
             m.on = on;
             if on && !known {
                 m.token = Some(config::generate_api_token());
             }
-        })
+        })?;
+        if !on {
+            crate::mcp::forget_user_variable(old.as_deref());
+        }
+        Ok(())
     }
 
     /// `mcp_reset`: a new token, the session is closed, the old command does not work any more.
     pub fn mcp_reset(&self) -> Result<(), String> {
-        self.save_mcp(|m| m.token = Some(config::generate_api_token()))
+        let old = self.mcp_token();
+        self.save_mcp(|m| m.token = Some(config::generate_api_token()))?;
+        crate::mcp::forget_user_variable(old.as_deref());
+        Ok(())
     }
 
     /// `mcp_command`: how `agent` is connected by hand.

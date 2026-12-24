@@ -4724,6 +4724,18 @@ button.commands-row:hover {
   display: flex;
   justify-content: flex-start;
 }
+.smart-config-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.smart-config-path-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 .smart-connect-section {
   margin-top: 24px;
 }
@@ -5419,6 +5431,37 @@ button.commands-row:hover {
   flex-direction: column;
   gap: 10px;
   padding-top: 6px;
+}
+.talk-answer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.talk-answer-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 54px;
+  max-height: 160px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--keycap-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.talk-answer-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.talk-answer-error {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 .talk-confirm-actions {
   display: flex;

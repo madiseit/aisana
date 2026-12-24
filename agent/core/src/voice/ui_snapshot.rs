@@ -162,6 +162,12 @@ fn role(control_type: i32) -> (&'static str, bool) {
     }
 }
 
+/// The name of a control type alone.
+#[cfg(windows)]
+pub(super) fn role_of(control_type: i32) -> &'static str {
+    role(control_type).0
+}
+
 /// The control types `role` calls interactive.
 #[cfg(windows)]
 const PRESSABLE: &[i32] = &[50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50016, 50019, 50024, 50031];

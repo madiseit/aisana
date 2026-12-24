@@ -819,6 +819,12 @@ pub fn voice_text(app: AppHandle, text: String) -> Result<TextStarted, String> {
     voice_host(&app)?.voice_text(&text).map(|id| TextStarted { id })
 }
 
+/// T73.6: the answer to a question of an agent, written in the card itself (PROTOCOL 11).
+#[tauri::command]
+pub fn task_answer(app: AppHandle, id: String, text: String) -> Result<(), String> {
+    voice_host(&app)?.task_answer(&id, &text)
+}
+
 #[tauri::command]
 pub fn voice_listen_stop(app: AppHandle, id: String) -> Result<(), String> {
     voice_host(&app)?.voice_listen_stop(&id);

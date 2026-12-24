@@ -46,7 +46,7 @@ impl Fake {
             names: Mutex::new(names.to_vec()),
             process: Mutex::new(process),
             title: Mutex::new(title),
-            focused: Mutex::new(Focused { name: "Text".into(), password: false, editable: true }),
+            focused: Mutex::new(Focused { name: "Text".into(), editable: true, ..Focused::default() }),
             chat: Mutex::new(None),
             window: AtomicU64::new(7),
             reads: AtomicU64::new(0),
@@ -394,14 +394,14 @@ async fn a_password_is_neither_read_nor_typed() {
     let seen = c.allowed().await;
     assert_eq!(seen["elements"][2]["name"], "Password");
     assert!(seen["elements"][2].get("value").is_none() && !seen.to_string().contains(SECRET));
-    *fake.focused.lock().unwrap() = Focused { name: "Password".into(), password: true, editable: true };
+    *fake.focused.lock().unwrap() = Focused { name: "Password".into(), password: true, editable: true, ..Focused::default() };
     assert_eq!(c.tool("type_text", json!({ "text": "guess" })).await.unwrap_err(), "protected");
     assert!(fake.did().is_empty());
     // A space would press a focused button: outside a field nothing is typed.
-    *fake.focused.lock().unwrap() = Focused { name: "Delete all".into(), password: false, editable: false };
+    *fake.focused.lock().unwrap() = Focused { name: "Delete all".into(), ..Focused::default() };
     assert_eq!(c.tool("type_text", json!({ "text": " " })).await.unwrap_err(), "not_found");
     assert!(fake.did().is_empty());
-    *fake.focused.lock().unwrap() = Focused { name: "Password".into(), password: true, editable: true };
+    *fake.focused.lock().unwrap() = Focused { name: "Password".into(), password: true, editable: true, ..Focused::default() };
     // Enter in it is only for the hand of the person.
     let (no, _) = tokio::join!(c.tool("press_key", json!({ "key": "Enter" })), rig.answer(false));
     assert_eq!(no.unwrap_err(), "denied");
@@ -478,14 +478,20 @@ async fn typing_asking_the_user_the_limits_and_esc_twice() {
     c.tool("type_text", json!({ "text": long })).await.unwrap();
     assert_eq!(fake.did().iter().map(|t| t.strip_prefix("type ").unwrap()).collect::<String>(), long);
 
-    // The words of the person in the Talk screen are the answer.
-    let (said, _) = tokio::join!(c.tool("ask_user", json!({ "question": "Which file?" })), async {
+    // T73.6: the words written in the card are the answer; a "yes" is none.
+    let (said, card) = tokio::join!(c.tool("ask_user", json!({ "question": "Which file?" })), async {
         let card = rig.question().await;
-        assert_eq!(card.confirm.unwrap().args["text"], "Which file?");
-        assert_eq!(rig.agent.mcp().typed("the second"), Some(card.id));
+        let confirm = card.confirm.unwrap();
+        assert_eq!((confirm.args["text"].as_str(), confirm.answer), ("Which file?", true));
+        assert!(rig.agent.mcp().confirm(&card.id, true), "the card is the agent's");
+        assert!(!rig.agent.mcp().answer("another", "x"));
+        assert!(rig.agent.mcp().answer(&card.id, "the second"));
+        card.id
     });
     assert_eq!(said.unwrap()["answer"], "the second");
-    assert_eq!(rig.agent.mcp().typed("hello"), None, "with no question the words are a request of their own");
+    assert!(!rig.agent.mcp().answer(&card, "hello"), "with no question there is nothing to answer");
+    let (no, _) = tokio::join!(c.tool("ask_user", json!({ "question": "Sure?" })), rig.answer(false));
+    assert_eq!(no.unwrap_err(), "denied");
 
     // Esc twice while a call runs: it is cut off and the consent is over.
     let (cut, _) = tokio::join!(c.tool("wait", json!({ "ms": 5000 })), async {
@@ -590,5 +596,26 @@ async fn the_token_dies_with_a_reset_and_never_leaves_this_pc() {
     for secret in [old.as_str(), new.as_str(), "dk_", SECRET, DRAFT, "Notes - Notepad", "typed before", "abcdefghij", "Which file?"] {
         assert!(!text.contains(secret), "{secret}");
     }
+    rig.agent.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn t736_no_command_line_through_the_address_bar_and_a_program_only_by_hand() {
+    let fake = Fake::new("explorer.exe", "Folder", &[("listitem", "setup.exe"), ("menuitem", "Open in Terminal")]);
+    *fake.focused.lock().unwrap() = Focused { name: "Address bar TextBox".into(), label: "Address bar".into(), role: "edit".into(), editable: true, value: Some("powershell -c calc".into()), ..Focused::default() };
+    let rig = rig(fake.clone()).await;
+    rig.agent.mcp_set(true).unwrap();
+    let c = rig.client("Agent").await;
+    let snapshot = c.allowed().await["snapshot"].clone();
+    assert_eq!(c.tool("press_key", json!({ "key": "Enter" })).await.unwrap_err(), "protected");
+    assert_eq!(c.tool("click", json!({ "snapshot": snapshot, "id": 2 })).await.unwrap_err(), "protected");
+    assert!(fake.did().is_empty(), "{:?}", fake.did());
+    // A program: asked with its name, by hand.
+    *fake.focused.lock().unwrap() = Focused::default();
+    let (no, card) = tokio::join!(c.tool("click", json!({ "snapshot": snapshot, "id": 1 })), rig.answer(false));
+    assert_eq!(no.unwrap_err(), "denied");
+    let q = card.confirm.unwrap();
+    assert_eq!((q.key, q.args["what"].as_str(), q.physical_only), (Some("voice.confirm.screen_open"), "setup.exe", true));
+    assert!(fake.did().is_empty());
     rig.agent.shutdown().await;
 }

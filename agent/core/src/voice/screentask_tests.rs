@@ -9,6 +9,7 @@ use super::*;
 use crate::voice::guides::Guides;
 use crate::voice::highlight::{Highlighter, Recorder};
 use crate::voice::screenrun::{BoxFut, NoGuideSink, Screen};
+use crate::voice::shellguard::ShellView;
 
 #[derive(Default)]
 struct World {
@@ -25,9 +26,28 @@ struct World {
     deep: Mutex<Vec<&'static str>>,
     folder: Vec<&'static str>,
     empty: bool,
+    /// T73.6: the class of the window, the Run dialog, what File Explorer shows, a password field in the window.
+    class: Mutex<String>,
+    run_box: Mutex<bool>,
+    shell: Mutex<Option<ShellView>>,
+    has_password: Mutex<bool>,
+    /// The role of the elements; a button when empty.
+    role: Mutex<String>,
 }
 
 impl Screen for World {
+    fn window_class(&self) -> String {
+        self.class.lock().unwrap().clone()
+    }
+    fn has_run_box(&self) -> bool {
+        *self.run_box.lock().unwrap()
+    }
+    fn shell_view(&self, _handle: u64) -> Option<ShellView> {
+        self.shell.lock().unwrap().clone()
+    }
+    fn has_password(&self) -> bool {
+        *self.has_password.lock().unwrap()
+    }
     fn snapshot(&self) -> Option<Snapshot> {
         let elements = self
             .names
@@ -35,7 +55,7 @@ impl Screen for World {
             .unwrap()
             .iter()
             .enumerate()
-            .map(|(i, n)| Element { id: i as u32 + 1, role: "button".into(), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() })
+            .map(|(i, n)| Element { id: i as u32 + 1, role: Some(self.role.lock().unwrap().clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| "button".into()), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() })
             .collect();
         Some(Snapshot { elements, truncated: false, text: false })
     }
@@ -173,6 +193,7 @@ fn type_(t: &str) -> String {
 async fn t7211_the_same_words_typed_twice_in_a_row_become_enter() {
     let (run, w, _d) = up(&["Address and search bar"], "chrome.exe");
     w.focused.lock().unwrap().name = "Address and search bar".into();
+    w.focused.lock().unwrap().editable = true;
     let m = model(&[&type_("weather"), &type_("weather")]);
     // Enter in the address bar of a browser sends the search and ends the task.
     assert!(matches!(go(&run, "find weather", &m, &[]).await, Outcome::Done(_)));
@@ -256,6 +277,7 @@ async fn t7212_here_is_the_window_in_front_when_the_phrase_began_and_nothing_els
 async fn t7210_a_folder_is_opened_in_explorer_without_the_model_and_the_enter_there_asks_nothing() {
     let (run, w, _d) = up(&["Date modified", "Search Downloads"], "notepad.exe");
     w.focused.lock().unwrap().name = "Item name".into();
+    w.focused.lock().unwrap().editable = true;
     // The model is asked only after the folder is open; it makes a folder with the keys of File Explorer.
     let m = model(&[r#"{"action":"key","key":"ctrl+shift+n","say":"new folder"}"#, &type_("Reports"), ENTER, DONE]);
     assert_eq!(go(&run, "Создай папку Reports на рабочем столе", &m, &["Notepad"]).await, Outcome::Done("ready".into()));
@@ -289,6 +311,7 @@ fn t7210_the_model_may_choose_a_folder_and_the_keys_of_explorer() {
 async fn task_1_search_in_a_browser_needs_no_yes() {
     let (run, w, _d) = up(&["Address and search bar", "Go"], "chrome.exe");
     w.focused.lock().unwrap().name = "Address and search bar".into();
+    w.focused.lock().unwrap().editable = true;
     let m = model(&[&click(1), &type_("tickets to Almaty"), ENTER, DONE]);
     // T72.10: the search sent from the address bar ends the task, the model is not asked again.
     assert_eq!(go(&run, "find tickets", &m, &[]).await, Outcome::Done("enter".into()));
@@ -299,6 +322,7 @@ async fn task_1_search_in_a_browser_needs_no_yes() {
 async fn task_2_a_message_is_sent_only_after_the_yes() {
     let (run, w, _d) = up(&["Aset", "Write a message"], "telegram.exe");
     w.focused.lock().unwrap().name = "Write a message".into();
+    w.focused.lock().unwrap().editable = true;
     *w.chat.lock().unwrap() = Some(("Aset", "I am late"));
     let m = model(&[&click(1), &type_("I am late"), ENTER]);
     let Outcome::Confirm(ask) = go(&run, "tell Aset I am late", &m, &[]).await else { panic!("no question") };
@@ -589,6 +613,7 @@ async fn t735_a_task_does_not_send_to_another_chat_either() {
         let (run, w, _d) = up(&["Aset"], "telegram.exe");
         w.deep.lock().unwrap().push("Send");
         w.focused.lock().unwrap().name = "Write a message".into();
+        w.focused.lock().unwrap().editable = true;
         *w.chat.lock().unwrap() = Some(("Aset", "I am late"));
         assert!(matches!(go(&run, "tell Aset I am late", &model(&[&type_("I am late"), &last]), &[]).await, Outcome::Confirm(_)));
         *w.chat.lock().unwrap() = Some(("Dana", "I am late"));
@@ -638,3 +663,6 @@ async fn t735_a_search_that_found_nothing_looks_at_the_names_of_the_folder() {
         assert!(!log(&world).iter().any(|l| l.starts_with("open")), "nothing goes to the internet");
     }
 }
+
+#[path = "screentask_shell_tests.rs"]
+mod shell;
