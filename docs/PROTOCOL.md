@@ -605,6 +605,7 @@ curl.exe -s -X POST http://127.0.0.1:9247/api/notify -H "Authorization: Bearer $
 - `mcp_command({ agent: "claude" | "codex" | "antigravity" }): { shown: string; copy: string; configShown: string; configCopy: string }` — в `shown`/`configShown` токен закрыт точками.
 - `mcp_reset(): void` — «Отключить»: новый токен, сеанс закрыт, старая команда больше не действует. `mcp_reset` и `mcp_set({ on: false })` удаляют переменную среды пользователя `AISANA_MCP_TOKEN`, только если в ней наш прежний токен.
 - `task_answer({ id: string; text: string }): void` — ответ на `ask_user` из поля в самой карточке, 1–500 символов. Кнопки «Да» у такого вопроса нет, «Отказаться» — `voice_confirm(id, false)` → `denied`. Обычное поле «Разговора» (`voice_text`) ответом агенту не считается: просьба к Aisana не должна уйти агенту. В `TaskCard.confirm` у такого вопроса `answer: true`.
+- **Ответ на вопрос (решение 2026-12-24, T73.10; действует для всех карточек).** У каждого вопроса свой одноразовый номер: `TaskCard.confirm.ask: string`, тот же `ask` в `confirm` секции `voice`. Окно ПК всегда передаёт его: `voice_confirm({ id, yes, ask })`, `task_answer({ id, text, ask })`; у сообщения телефона `voice_confirm` поле `ask?: string`. Номер не совпал или уже использован → ответ молча игнорируется. Старое приложение телефона номера не шлёт: такой «да» принимается только для первого вопроса карточки и никогда для `physicalOnly` и вопросов агента; «нет» принимается всегда.
 
 ## 8. Формат QR и ручного сопряжения
 
