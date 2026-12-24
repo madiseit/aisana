@@ -33,6 +33,32 @@ pub fn sync_autostart(app: &AppHandle, wanted: bool) {
     }
 }
 
+fn keep_wallpaper(app: &tauri::AppHandle, agent: &Agent) {
+    let config = agent.config_dir().to_path_buf();
+    let client = app.path().resolve("client", BaseDirectory::Resource).ok().filter(|p| p.exists());
+    let bundled = aisana_core::wallpapers::bundled(client.as_deref());
+    let chosen = serde_json::to_value(agent.layout().display).ok().and_then(|v| v.get("wallpaper")?.as_str().map(str::to_string));
+    tauri::async_runtime::spawn(async move {
+        let mut old = vec![aisana_core::wallpapers::store(&config).join("old")];
+        old.extend(client.map(|c| c.join("assets")));
+        let (dir, inside) = (config.clone(), bundled.clone());
+        let _ = tauri::async_runtime::spawn_blocking(move || aisana_core::wallpapers::adopt(&dir, inside.as_deref(), &old)).await;
+        // The old names of the gradients are shown as the photographs that replaced them.
+        let id = chosen.map(|c| match c.as_str() {
+            "aurora" => "interior".to_string(),
+            "sunset" => "morning".to_string(),
+            "ocean" => "water".to_string(),
+            "graphite" => "linen".to_string(),
+            _ => c,
+        });
+        if let Some(id) = id.filter(|id| !aisana_core::wallpapers::ready(&config, bundled.as_deref(), id)) {
+            if let Err(e) = aisana_core::wallpapers::fetch(&config, bundled.as_deref(), &id).await {
+                tracing::warn!("the wallpaper {id} is not here yet: {e}");
+            }
+        }
+    });
+}
+
 pub fn run() {
     // T70.0a: before anything reads a variable.
     let old_env = aisana_core::paths::adopt_old_env();
@@ -163,6 +189,8 @@ pub fn run() {
             commands::describe_program,
             commands::refresh_program_icons,
             commands::count_lowres_icons,
+            commands::wallpaper_get,
+            commands::wallpaper_fetch,
             commands::list_window_apps,
             commands::list_window_apps_named,
             commands::get_templates,
@@ -372,6 +400,9 @@ pub fn run() {
                     agent.mcp().on_change(std::sync::Arc::new(move |info| {
                         let _ = tauri::Emitter::emit(&window, "mcp_changed", info);
                     }));
+
+                    // T74.1: the wallpaper chosen before the update stays: from the old files, else downloaded.
+                    keep_wallpaper(app.handle(), &agent);
 
                     app.manage(agent);
                 }

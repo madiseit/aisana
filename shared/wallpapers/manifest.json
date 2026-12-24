@@ -1,0 +1,10 @@
+[
+  { "file": "interior-landscape.webp", "sha256": "377b0aaffe004c25796a515342b139143ebf229ebee3857f68177baf3a3f4a5c", "size": 416066 },
+  { "file": "interior-portrait.webp", "sha256": "08a6cabfaee6fefeaf4a73a78716d8a4b43044cb34402e1bf354a48ea13e63ee", "size": 461920 },
+  { "file": "linen-landscape.webp", "sha256": "942779f931548448cd253324a09165bca80750169e4bfee73394d811ca993fa5", "size": 399288 },
+  { "file": "linen-portrait.webp", "sha256": "814c756dcbae5ba48b1f0ecc9ae557e8ebf0e6a92d833cc7d168b765e515b70b", "size": 462792 },
+  { "file": "morning-landscape.webp", "sha256": "fff5fcd27419af75006cf920cf760beb91178463d08e1841d8bf05e7fe8ce232", "size": 333142 },
+  { "file": "morning-portrait.webp", "sha256": "49759f3fa37c8ed2f9110cff4afa7cb08052626ef5e84ec6f2908a905bfa3688", "size": 363282 },
+  { "file": "water-landscape.webp", "sha256": "890013c9c0cd0d1cdfee8c3238900b44275eaa59a45bc141adff6c077bae4344", "size": 331772 },
+  { "file": "water-portrait.webp", "sha256": "a3f58c5de08707553f3619a1de396ce712580af518b2c81d6afb3d85363c3f98", "size": 303920 }
+]

@@ -1,12 +1,4 @@
 import type { WallpaperId } from "@aisana/shared";
-import interiorPortrait from "./theme/wallpapers/interior-portrait.webp";
-import interiorLandscape from "./theme/wallpapers/interior-landscape.webp";
-import morningPortrait from "./theme/wallpapers/morning-portrait.webp";
-import morningLandscape from "./theme/wallpapers/morning-landscape.webp";
-import waterPortrait from "./theme/wallpapers/water-portrait.webp";
-import waterLandscape from "./theme/wallpapers/water-landscape.webp";
-import linenPortrait from "./theme/wallpapers/linen-portrait.webp";
-import linenLandscape from "./theme/wallpapers/linen-landscape.webp";
 
 /**
  * The wallpaper of the Glass theme, drawn once into a canvas of a quarter of the screen with the blur already applied
@@ -27,12 +19,34 @@ export interface GradientLayer {
 
 export type GradientWallpaper = "interior" | "morning" | "water" | "linen";
 
-export const WALLPAPER_URLS: Record<GradientWallpaper, { portrait: string; landscape: string }> = {
-  interior: { portrait: interiorPortrait, landscape: interiorLandscape },
-  morning: { portrait: morningPortrait, landscape: morningLandscape },
-  water: { portrait: waterPortrait, landscape: waterLandscape },
-  linen: { portrait: linenPortrait, landscape: linenLandscape },
+const files = (id: GradientWallpaper) => ({ portrait: `${id}-portrait.webp`, landscape: `${id}-landscape.webp` });
+
+/** The files of each wallpaper (T74.1): `shared/wallpapers`, served under `/wallpapers/`. */
+export const WALLPAPER_FILES: Record<GradientWallpaper, { portrait: string; landscape: string }> = {
+  interior: files("interior"),
+  morning: files("morning"),
+  water: files("water"),
+  linen: files("linen"),
 };
+
+// The window of the PC has no web server behind it: it hands the pictures over itself.
+const given = new Map<string, string>();
+const listeners = new Set<() => void>();
+let version = 0;
+
+export function setWallpaperData(file: string, url: string): void {
+  if (given.get(file) === url) return;
+  given.set(file, url);
+  version += 1;
+  listeners.forEach((l) => l());
+}
+
+export function subscribeWallpapers(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+export const wallpaperVersion = (): number => version;
 
 const LEGACY_TO_V3: Record<string, GradientWallpaper> = {
   aurora: "interior",
@@ -48,7 +62,8 @@ export function normalizeGlassWallpaper(id: WallpaperId): GradientWallpaper {
 
 export function wallpaperUrl(id: WallpaperId, width: number, height: number): string {
   const key = normalizeGlassWallpaper(id);
-  return height > width ? WALLPAPER_URLS[key].portrait : WALLPAPER_URLS[key].landscape;
+  const file = height > width ? WALLPAPER_FILES[key].portrait : WALLPAPER_FILES[key].landscape;
+  return given.get(file) ?? `/wallpapers/${file}`;
 }
 
 /** Colour under the gradients (the CSS `background-color` of the default interior wallpaper). */

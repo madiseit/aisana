@@ -51,6 +51,8 @@
     ],
     "resources": {
       "../../client/dist": "client",
+      "../../shared/wallpapers/interior-landscape.webp": "wallpapers/interior-landscape.webp",
+      "../../shared/wallpapers/interior-portrait.webp": "wallpapers/interior-portrait.webp",
       "../../shared/ai/manifest.json": "ai/manifest.json"
     },
     "windows": {

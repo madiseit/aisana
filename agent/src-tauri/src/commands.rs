@@ -567,6 +567,24 @@ pub async fn refresh_program_icons(app: AppHandle) -> Result<aisana_core::agent:
     tauri::async_runtime::spawn_blocking(move || agent.refresh_program_icons()).await.map_err(|e| e.to_string())
 }
 
+fn bundled_wallpapers(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let client = app.path().resolve("client", tauri::path::BaseDirectory::Resource).ok().filter(|p| p.exists());
+    aisana_core::wallpapers::bundled(client.as_deref())
+}
+
+/// T74.1: a wallpaper file as a data URL for the window; `null` while it is not on this PC.
+#[tauri::command]
+pub fn wallpaper_get(app: AppHandle, file: String) -> Result<Option<String>, String> {
+    Ok(aisana_core::wallpapers::data_url(agent(&app)?.config_dir(), bundled_wallpapers(&app).as_deref(), &file))
+}
+
+/// T74.1: downloads a chosen wallpaper; an error leaves everything as it was.
+#[tauri::command]
+pub async fn wallpaper_fetch(app: AppHandle, id: String) -> Result<(), String> {
+    let config = agent(&app)?.config_dir().to_path_buf();
+    aisana_core::wallpapers::fetch(&config, bundled_wallpapers(&app).as_deref(), &id).await
+}
+
 /// How many program buttons have a low-resolution icon (M14).
 #[tauri::command]
 pub fn count_lowres_icons(app: AppHandle) -> Result<usize, String> {

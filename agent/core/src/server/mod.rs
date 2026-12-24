@@ -58,7 +58,17 @@ async fn host_policy(State(agent): State<Agent>, req: Request, next: Next) -> Re
 pub fn router(agent: Agent, client_dist: Option<PathBuf>) -> Router {
     let policy_state = agent.clone();
     let host_state = agent.clone();
+    // T74.1: the wallpapers of the web client: the one that came with the program and those downloaded since.
+    let bundled = crate::wallpapers::bundled(client_dist.as_deref());
+    let config_dir = agent.config_dir().to_path_buf();
+    let wallpaper = move |axum::extract::Path(file): axum::extract::Path<String>| async move {
+        match crate::wallpapers::find(&config_dir, bundled.as_deref(), &file).map(std::fs::read) {
+            Some(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/webp")], bytes).into_response(),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        }
+    };
     let router = Router::new()
+        .route("/wallpapers/{file}", get(wallpaper))
         .route("/ws", get(ws::handler))
         .route("/api/health", get(http::health))
         .route("/api/notify", post(http::notify))

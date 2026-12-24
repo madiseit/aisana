@@ -801,6 +801,8 @@ export const en = {
   "look.custom": "Custom",
   "look.wallpaper": "Wallpaper",
   "look.wallpaper_hint": "Behind the glass. “Album” shows the cover of the current track.",
+  "look.wallpaper_loading": "Downloading the wallpaper…",
+  "look.wallpaper_offline": "The wallpaper did not download: no network. The current one stays.",
   "look.pages": "Pages",
   "look.context_pages": "Switch to app pages automatically",
   "look.context_hint": "The phone opens the page of the program that is in front on your PC and returns when you leave it.",

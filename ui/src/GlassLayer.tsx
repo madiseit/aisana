@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { WallpaperId } from "@aisana/shared";
-import { bitmapSize, canvasToObjectUrl, normalizeGlassWallpaper, renderFrozenWallpaper, renderWallpaper, wallpaperUrl } from "./wallpaper";
+import { bitmapSize, canvasToObjectUrl, normalizeGlassWallpaper, renderFrozenWallpaper, renderWallpaper, subscribeWallpapers, wallpaperUrl, wallpaperVersion } from "./wallpaper";
 
 /** Custom property on the root that holds the frosted picture for the keys in `reduced` (glass.css). */
 export const FROST_IMAGE_VAR = "--frost-image";
@@ -80,6 +80,8 @@ export default function GlassLayer({
     height: typeof window !== "undefined" ? window.innerHeight : 360,
     dpr: typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
   }));
+  // T74.1: a picture that arrives later is drawn then.
+  const pictures = useSyncExternalStore(subscribeWallpapers, wallpaperVersion, wallpaperVersion);
   const fallbackUrl = !album ? wallpaperUrl(id, viewport.width, viewport.height) : undefined;
   const layer = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("pending");
@@ -174,7 +176,7 @@ export default function GlassLayer({
     return () => {
       cancelled = true;
     };
-  }, [id, album, art, frost, viewport.width, viewport.height, viewport.dpr]);
+  }, [id, album, art, frost, viewport.width, viewport.height, viewport.dpr, pictures]);
 
   // Unmount: free the pictures and the property.
   useEffect(

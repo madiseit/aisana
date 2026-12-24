@@ -19,6 +19,11 @@
 ; started by hand, and the template only looks for the new name.
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro CheckIfAppIsRunning "$INSTDIR\decka-agent.exe" "${PRODUCTNAME}"
+  ; T74.1: up to 0.95.0 every wallpaper was inside; the files are set aside, the program keeps those it knows by hash.
+  ${If} ${FileExists} "$INSTDIR\client\assets\*.webp"
+    CreateDirectory "$APPDATA\Aisana\wallpapers\old"
+    CopyFiles /SILENT "$INSTDIR\client\assets\*.webp" "$APPDATA\Aisana\wallpapers\old"
+  ${EndIf}
 !macroend
 
 ; T59.3a: shortcuts only on a first install. An update passes `/NS` (Aisana-Setup in update mode, and the built-in

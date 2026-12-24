@@ -823,6 +823,8 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "look.custom": "Свой",
   "look.wallpaper": "Обои",
   "look.wallpaper_hint": "Позади стекла. «Альбом» показывает обложку текущего трека.",
+  "look.wallpaper_loading": "Скачиваю обои…",
+  "look.wallpaper_offline": "Обои не скачались: нет сети. Остались прежние.",
   "look.pages": "Страницы",
   "look.context_pages": "Переключаться на страницы программ автоматически",
   "look.context_hint": "Телефон открывает страницу программы, которая сейчас на переднем плане на ПК, и возвращается, когда ты её покидаешь.",

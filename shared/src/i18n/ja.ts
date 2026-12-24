@@ -799,6 +799,8 @@ export const ja: Dictionary = {
   "look.custom": "カスタム",
   "look.wallpaper": "壁紙",
   "look.wallpaper_hint": "ガラスの背面に表示されます。「アルバム」は再生中のトラックのジャケットを表示します。",
+  "look.wallpaper_loading": "壁紙をダウンロードしています…",
+  "look.wallpaper_offline": "ネットワークがないため壁紙をダウンロードできませんでした。今の壁紙のままです。",
   "look.pages": "ページ",
   "look.context_pages": "アプリのページに自動で切り替える",
   "look.context_hint": "スマートフォンは PC の前面にあるプログラムのページを開き、そのプログラムを離れると元に戻ります。",

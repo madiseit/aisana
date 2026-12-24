@@ -799,6 +799,8 @@ export const pt: Dictionary = {
   "look.custom": "Personalizada",
   "look.wallpaper": "Papel de parede",
   "look.wallpaper_hint": "Atrás do vidro. “Álbum” mostra a capa da faixa atual.",
+  "look.wallpaper_loading": "Baixando o papel de parede…",
+  "look.wallpaper_offline": "O papel de parede não foi baixado: sem rede. O atual continua.",
   "look.pages": "Páginas",
   "look.context_pages": "Trocar para as páginas dos programas automaticamente",
   "look.context_hint": "O telefone abre a página do programa em primeiro plano no seu PC e volta quando você o deixa.",

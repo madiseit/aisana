@@ -839,6 +839,8 @@ export const ar: Dictionary = {
   "look.custom": "مخصص",
   "look.wallpaper": "الخلفية",
   "look.wallpaper_hint": "خلف الزجاج. «الألبوم» يعرض غلاف المقطع الحالي.",
+  "look.wallpaper_loading": "جارٍ تنزيل الخلفية…",
+  "look.wallpaper_offline": "لم تُنزَّل الخلفية: لا توجد شبكة. تبقى الخلفية الحالية.",
   "look.pages": "الصفحات",
   "look.context_pages": "التبديل إلى صفحات البرامج تلقائيًا",
   "look.context_hint": "يفتح الهاتف صفحة البرنامج المعروض في مقدمة حاسوبك ويعود عندما تغادره.",

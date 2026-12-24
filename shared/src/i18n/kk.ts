@@ -799,6 +799,8 @@ export const kk: Dictionary = {
   "look.custom": "Өзім",
   "look.wallpaper": "Тұсқағаз",
   "look.wallpaper_hint": "Әйнектің артында. «Альбом» ағымдағы трек мұқабасын көрсетеді.",
+  "look.wallpaper_loading": "Тұсқағаз жүктелуде…",
+  "look.wallpaper_offline": "Тұсқағаз жүктелмеді: желі жоқ. Бұрынғысы қалды.",
   "look.pages": "Беттер",
   "look.context_pages": "Бағдарлама беттеріне автоматты түрде ауысу",
   "look.context_hint": "Телефон ДК-де алдыңғы қатардағы бағдарлама бетін ашады және одан шыққанда қайтады.",

@@ -799,6 +799,8 @@ export const es: Dictionary = {
   "look.custom": "Personalizado",
   "look.wallpaper": "Fondo",
   "look.wallpaper_hint": "Detrás del cristal. «Álbum» muestra la portada de la pista actual.",
+  "look.wallpaper_loading": "Descargando el fondo…",
+  "look.wallpaper_offline": "El fondo no se descargó: no hay red. Se mantiene el actual.",
   "look.pages": "Páginas",
   "look.context_pages": "Cambiar automáticamente a las páginas de los programas",
   "look.context_hint": "El teléfono abre la página del programa que está en primer plano en tu PC y vuelve cuando lo dejas.",

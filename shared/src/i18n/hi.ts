@@ -799,6 +799,8 @@ export const hi: Dictionary = {
   "look.custom": "कस्टम",
   "look.wallpaper": "वॉलपेपर",
   "look.wallpaper_hint": "काँच के पीछे। “एल्बम” मौजूदा ट्रैक का कवर दिखाता है।",
+  "look.wallpaper_loading": "वॉलपेपर डाउनलोड हो रहा है…",
+  "look.wallpaper_offline": "वॉलपेपर डाउनलोड नहीं हुआ: नेटवर्क नहीं है। मौजूदा वाला बना रहेगा।",
   "look.pages": "पेज",
   "look.context_pages": "ऐप के पेजों पर अपने आप जाएँ",
   "look.context_hint": "फ़ोन आपके पीसी पर सामने वाले प्रोग्राम का पेज खोलता है और उसे छोड़ने पर लौट आता है।",

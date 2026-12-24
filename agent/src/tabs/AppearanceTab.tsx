@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { resolveFaceGlow, t, tn, type DisplaySettings, type FaceGlow, type LayoutFile, type ValidationIssue, type WindowTheme } from "@aisana/shared";
+import { useEffect, useRef, useState } from "react";
+import { resolveFaceGlow, t, tn, type DisplaySettings, type FaceGlow, type LayoutFile, type ValidationIssue, type WallpaperId, type WindowTheme } from "@aisana/shared";
 import { RingFace } from "@aisana/ui";
 import { call } from "../ipc";
+import { ensureWallpaper } from "../wallpapers";
 import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
@@ -33,6 +34,8 @@ export default function AppearanceTab() {
   const [lowres, setLowres] = useState(0);
   const [custom, setCustom] = useState(false);
   const [removePrompt, setRemovePrompt] = useState<number | null>(null);
+  const [wallpaperNote, setWallpaperNote] = useState<string | null>(null);
+  const wanted = useRef<WallpaperId | null>(null);
 
   useEffect(() => {
     call("count_lowres_icons").then(setLowres, () => {});
@@ -72,8 +75,20 @@ export default function AppearanceTab() {
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!display) return <p>{t("common.loading")}</p>;
 
+  // T74.1: chosen only once its picture is on the PC; without a network the current one stays.
+  const chooseWallpaper = async (wallpaper: WallpaperId) => {
+    wanted.current = wallpaper;
+    setWallpaperNote(null);
+    const ready = await ensureWallpaper(wallpaper, () => setWallpaperNote(t("look.wallpaper_loading")));
+    // A later choice wins.
+    if (wanted.current !== wallpaper) return;
+    setWallpaperNote(ready ? null : t("look.wallpaper_offline"));
+    if (ready) set({ wallpaper });
+  };
+
   const set = (patch: Partial<DisplaySettings>) => {
-    setDisplay({ ...display, ...patch });
+    // From the settings of now: a wallpaper is set after its download.
+    setDisplay((now) => now && { ...now, ...patch });
     setMessage(null);
     setIssues([]);
   };
@@ -226,8 +241,9 @@ export default function AppearanceTab() {
                 aria-label={t("look.wallpaper")}
                 value={display.wallpaper ?? "interior"}
                 options={WALLPAPERS.map((w) => ({ value: w, label: t(`wallpaper.${w}`) }))}
-                onChange={(w) => set({ wallpaper: w })}
+                onChange={(w) => void chooseWallpaper(w)}
               />
+              {wallpaperNote && <p className="hint" role="status">{wallpaperNote}</p>}
             </div>
           </Group>
         </>

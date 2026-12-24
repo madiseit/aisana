@@ -498,6 +498,8 @@ export interface IpcCommands {
   open_sound_settings(): void;                                 // M49: opens ms-settings:sound (a quiet microphone)
   list_installed_apps(): InstalledApp[];                       // M12: Start menu shortcuts, DATA_MODEL.md 8
   refresh_program_icons(): { updated: number; failed: number };  // M14: DATA_MODEL.md 8.1; saves the layout when updated > 0
+  wallpaper_get(args: { file: string }): string | null;          // T74.1: data URL; null while not on this PC
+  wallpaper_fetch(args: { id: string }): void;                     // T74.1: downloads a chosen wallpaper (SHA-256 checked)
   count_lowres_icons(): number;                                  // M14: program buttons with a PNG icon < 256 px (the Sharpen line of Look)
   describe_program(args: { path: string }): InstalledApp | { error: string };  // M14: .exe / .lnk -> program (name, target, arguments, icon)
   icon_from_program(args: { path: string }): { icon: string } | { error: string };  // M12: icon of an exe -> "img:<hash16>"

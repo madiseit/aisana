@@ -8,7 +8,7 @@
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --passWithNoTests",
-    "android:sync": "npm run build && cap sync android",
+    "android:sync": "tsc --noEmit -p . && vite build --mode apk && cap sync android",
     "android:apk": "cd android && .\\gradlew.bat assembleDebug"
   },
   "dependencies": {

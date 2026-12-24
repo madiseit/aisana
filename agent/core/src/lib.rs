@@ -64,6 +64,7 @@ pub mod usb;
 pub mod validate;
 pub mod voice;
 pub mod watch;
+pub mod wallpapers;
 pub mod weather;
 pub mod wintheme;
 pub mod webhook;

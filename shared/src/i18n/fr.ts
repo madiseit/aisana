@@ -799,6 +799,8 @@ export const fr: Dictionary = {
   "look.custom": "Personnalisée",
   "look.wallpaper": "Fond d'écran",
   "look.wallpaper_hint": "Derrière le verre. « Album » affiche la pochette du morceau en cours.",
+  "look.wallpaper_loading": "Téléchargement du fond d’écran…",
+  "look.wallpaper_offline": "Le fond d’écran n’a pas été téléchargé : pas de réseau. L’actuel reste.",
   "look.pages": "Pages",
   "look.context_pages": "Passer automatiquement aux pages des programmes",
   "look.context_hint": "Le téléphone ouvre la page du programme au premier plan sur ton PC et revient quand tu le quittes.",

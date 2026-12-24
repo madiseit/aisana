@@ -799,6 +799,8 @@ export const de: Dictionary = {
   "look.custom": "Eigene",
   "look.wallpaper": "Hintergrundbild",
   "look.wallpaper_hint": "Hinter dem Glas. „Album“ zeigt das Cover des aktuellen Titels.",
+  "look.wallpaper_loading": "Hintergrundbild wird geladen…",
+  "look.wallpaper_offline": "Das Hintergrundbild wurde nicht geladen: kein Netz. Das bisherige bleibt.",
   "look.pages": "Seiten",
   "look.context_pages": "Automatisch zu Programmseiten wechseln",
   "look.context_hint": "Das Telefon öffnet die Seite des Programms im Vordergrund deines PCs und kehrt zurück, wenn du es verlässt.",

@@ -31,6 +31,7 @@ export {
 export { cellRect, deckGeometry, gridMetrics, spanSize, turnedMisfits, type GridMetrics } from "./gridMetrics";
 export { DeckMetricsContext, useDeckMetrics } from "./metricsContext";
 export { pressErrorTitle, resolveLook } from "./look";
+export { setWallpaperData, WALLPAPER_FILES, normalizeGlassWallpaper, type GradientWallpaper } from "./wallpaper";
 export { applyTheme, resolveTheme, THEMES, WALLPAPERS, DEFAULT_ACCENT, type ResolvedTheme } from "./theme/theme";
 export { colorVars, parseHex, shade, luminance } from "./theme/colors";
 export { ICONS, FALLBACK_ICON } from "./icons";

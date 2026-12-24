@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { t, type LanguageSetting, type WindowTheme } from "@aisana/shared";
 import { useApplyLanguage } from "@aisana/ui";
 import { applyAccent } from "./accent";
+import { loadWallpapers } from "./wallpapers";
 import { call, onNavigate } from "./ipc";
 import { requestCatalogItem } from "./editor/pendingCatalog";
 import { LANGUAGE_EVENT } from "./language";
@@ -192,6 +193,7 @@ export default function App() {
   // The language comes from the same layout (`display.language`; `auto` = the system language of this window).
   const [languageSetting, setLanguageSetting] = useState<LanguageSetting | undefined>(undefined);
   useApplyLanguage(languageSetting, navigator.language);
+  useEffect(loadWallpapers, []);
   const [windowTheme, setWindowTheme] = useState<WindowTheme | undefined>(undefined);
   useApplyWindowTheme(windowTheme);
   const [windowStyle, setWindowStyle] = useState<import("@aisana/shared").WindowStyle | undefined>(undefined);

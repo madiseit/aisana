@@ -799,6 +799,8 @@ export const zh: Dictionary = {
   "look.custom": "自定义",
   "look.wallpaper": "壁纸",
   "look.wallpaper_hint": "在玻璃后面。“专辑”会显示当前曲目的封面。",
+  "look.wallpaper_loading": "正在下载壁纸…",
+  "look.wallpaper_offline": "壁纸下载失败：没有网络。保留当前壁纸。",
   "look.pages": "页面",
   "look.context_pages": "自动切换到程序页面",
   "look.context_hint": "手机会打开电脑前台程序的页面，离开该程序后再返回。",
