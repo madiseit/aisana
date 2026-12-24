@@ -71,7 +71,13 @@ pub enum ClientMsg {
     VoiceChunk { id: String, seq: u64, data: String },
     VoiceEnd { id: String },
     VoiceCancel { id: String },
-    VoiceConfirm { id: String, yes: bool },
+    VoiceConfirm {
+        id: String,
+        yes: bool,
+        /// The number of the question (PROTOCOL 11); an app from before it sends none.
+        #[serde(default)]
+        ask: Option<String>,
+    },
     /// M16: the answer of the phone to a permission question (DATA_MODEL.md 6.8).
     PermAnswer {
         req_id: String,

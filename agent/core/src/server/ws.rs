@@ -496,8 +496,8 @@ async fn handle_text(
                     voice.cancel(device, &id);
                     Ok(())
                 },
-                ClientMsg::VoiceConfirm { id, yes } => {
-                    voice.confirm(device, &id, yes);
+                ClientMsg::VoiceConfirm { id, yes, ask } => {
+                    voice.confirm(device, &id, yes, ask.as_deref());
                     Ok(())
                 },
                 _ => Ok(()),

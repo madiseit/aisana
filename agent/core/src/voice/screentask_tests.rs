@@ -452,7 +452,7 @@ fn numbers_are_said_as_digits_or_words_and_go_when_the_window_changes() {
 
 #[test]
 fn a_question_survives_the_way_to_the_pipeline() {
-    let a = Ask { kind: "enter", what: "hi".into(), place: "Telegram".into(), press_only: false };
+    let a = Ask { kind: "enter", what: "hi".into(), place: "Telegram".into(), press_only: false, slot: 0 };
     assert_eq!(Ask::decode(&a.encode()), Some(a));
     assert_eq!(Ask::decode("Pressed"), None);
 }
@@ -494,7 +494,7 @@ fn the_question_is_to_whom_where_what() {
     assert_eq!(place_line("New Tab - Google Chrome", "chrome.exe"), "New Tab · Chrome");
     assert_eq!(place_line("Chat | Aset — Telegram", "telegram.exe"), "Chat - Aset · Telegram");
     assert!(place_line(&"x".repeat(200), "a.exe").chars().count() <= 60);
-    let ask = Ask { kind: "press", what: "Send".into(), place: place_line("Aset - Telegram", "telegram.exe"), press_only: false };
+    let ask = Ask { kind: "press", what: "Send".into(), place: place_line("Aset - Telegram", "telegram.exe"), press_only: false, slot: 0 };
     let v = crate::voice::pipeline::screen_question(&ask);
     assert_eq!(v.summary, "Aset · Telegram · Press “Send”");
     assert_eq!(v.key, Some("voice.confirm.screen_press"));
@@ -803,4 +803,17 @@ fn t7310_a_protected_window_is_not_read() {
     run.set_blocked_apps(vec!["notes.exe".into()]);
     *w.process.lock().unwrap() = "notes.exe".into();
     assert!(run.numbers().is_err());
+}
+
+/// T73.10: two questions wait; each "yes" does the action of its own question, once.
+#[test]
+fn t7310_every_question_keeps_its_own_action() {
+    let (run, w, _d) = up(&["Удалить", "Отправить"], "notes.exe");
+    let first = Ask::decode(&run.act(Some("Удалить"), UiAction::Click).unwrap()).unwrap();
+    let second = Ask::decode(&run.act(Some("Отправить"), UiAction::Click).unwrap()).unwrap();
+    assert_ne!(first.slot, second.slot);
+    assert!(run.take_slot(first.slot).is_some_and(|p| matches!(p, Pending::Act { step, .. } if step.name == "Удалить")));
+    assert!(run.take_slot(first.slot).is_none(), "used once");
+    assert!(run.take_slot(second.slot).is_some_and(|p| matches!(p, Pending::Act { step, .. } if step.name == "Отправить")));
+    assert!(log(&w).is_empty());
 }

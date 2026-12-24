@@ -25,7 +25,7 @@ fn info(state: &'static str, id: &str, heard: Option<&str>) -> VoiceInfo {
 }
 
 fn did(text: &str) -> ConfirmInfo {
-    ConfirmInfo { text: text.into(), key: None, args: BTreeMap::new() }
+    ConfirmInfo { ask: String::new(), text: text.into(), key: None, args: BTreeMap::new() }
 }
 
 fn watched() -> (Tasks, Arc<Mutex<Vec<TaskCard>>>) {
@@ -58,10 +58,10 @@ fn a_card_begins_with_the_words_and_ends_with_the_answer() {
 fn a_question_is_a_confirm_and_a_payment_is_physical_only() {
     let (tasks, _) = watched();
     for (press_only, expected) in [(false, false), (true, true)] {
-        let call = crate::voice::pipeline::screen_question(&Ask { kind: "press", what: "Pay".into(), place: "Shop".into(), press_only });
+        let call = crate::voice::pipeline::screen_question(&Ask { kind: "press", what: "Pay".into(), place: "Shop".into(), press_only, slot: 0 });
         let state = State { phase: Phase::Confirming { call: call.clone(), deadline_ms: 1, ear: crate::voice::pipeline::Ear::Off }, ..State::idle() };
         let mut i = info("confirm", if press_only { "p" } else { "q" }, Some("buy it"));
-        i.confirm = Some(ConfirmInfo { text: call.summary.clone(), key: call.key, args: call.args.clone() });
+        i.confirm = Some(ConfirmInfo { ask: String::new(), text: call.summary.clone(), key: call.key, args: call.args.clone() });
         tasks.update(&i, &state);
         let c = tasks.recent().into_iter().find(|c| c.id == if press_only { "p" } else { "q" }).unwrap();
         assert_eq!(c.state, "confirm");

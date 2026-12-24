@@ -1630,9 +1630,10 @@ impl Host {
     }
 
     /// `voice_confirm` of the pill (IPC).
-    pub fn confirm(&self, id: &str, yes: bool) {
+    /// `ask`: the number of the question that was answered (PROTOCOL 11).
+    pub fn confirm(&self, id: &str, yes: bool, ask: Option<&str>) {
         // T73.1: a question on the card of an agent of the user.
-        if self.inner.agent.mcp().confirm(id, yes) {
+        if self.inner.agent.mcp().confirm_asked(id, yes, ask) {
             return;
         }
         // A card on pause (PROTOCOL 9): "yes" goes on with the task, "no" is the same as "stop".
@@ -1647,7 +1648,7 @@ impl Host {
             ConfirmRoute::StopTask => {
                 let _ = self.task_stop(id);
             }
-            ConfirmRoute::Pipeline => self.inner.driver().handle_event(Event::Confirm { id: id.to_string(), yes }),
+            ConfirmRoute::Pipeline => self.inner.driver().handle_event(Event::Answer { id: id.to_string(), yes, ask: ask.map(str::to_string) }),
         }
     }
 
@@ -1949,12 +1950,12 @@ impl Host {
     }
 
     /// T73.6: the answer to a question of an agent, written in its card. Errors: `invalid_args: ...`, `not_found: ...`.
-    pub fn task_answer(&self, id: &str, text: &str) -> Result<(), String> {
+    pub fn task_answer(&self, id: &str, text: &str, ask: Option<&str>) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() || text.chars().count() > 500 {
             return Err("invalid_args: the text is 1 to 500 characters".into());
         }
-        self.inner.agent.mcp().answer(id, text).then_some(()).ok_or_else(|| "not_found: nothing is asked there".into())
+        self.inner.agent.mcp().answer_asked(id, text, ask).then_some(()).ok_or_else(|| "not_found: nothing is asked there".into())
     }
 
     /// T72.7: the orb of the field of the Talk screen listens. `send` is done like a spoken request, `draft` only gives its
@@ -3573,14 +3574,15 @@ impl Ports for Inner {
                     let said = if *show_only { answer("voice.reply.show_only_on", None, "I will only show and press nothing") } else { answer("voice.reply.show_only_off", None, "I may press again") };
                     return Ok(super::status::encode(&said));
                 }
-                ToolCall::ScreenTask { goal, .. } => {
+                ToolCall::ScreenTask { goal, slot, .. } => {
                     let said = |key: &'static str, text: &str| Ok(super::status::encode(&answer(key, None, text)));
                     let Some(screen) = screen else { return said("voice.reply.task_not_ready", "The screen help is not ready") };
                     let data = match goal {
                         Some(goal) => super::screenrun::ScreenRun::with_front(super::screenrun::ScreenRun::new_task(goal, super::llm::language_name(lang)), super::winops::remembered_front()),
                         None => {
                             use super::screentask::Pending;
-                            let Some(pending) = screen.take_pending() else { return said("voice.reply.task_nothing", "Nothing is waiting") };
+                            // T73.10: exactly the action this question was about.
+                            let Some(pending) = screen.take_slot(*slot) else { return said("voice.reply.task_nothing", "Nothing is waiting") };
                             match pending {
                                 Pending::Task(data) => data,
                                 one => return tokio::task::spawn_blocking(move || screen.confirmed(one)).await.map_err(|e| format!("The action did not finish: {e}"))?,
@@ -3708,7 +3710,7 @@ impl Ports for Inner {
                             }
                             // "Next" or "continue" goes on with a task that the person paused.
                             if kind == GuideCtl::Next && screen.has_paused_task() {
-                                if let Some(super::screentask::Pending::Task(data)) = screen.take_pending() {
+                                if let Some(super::screentask::Pending::Task(data)) = screen.take_paused() {
                                     let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
                                     start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle)?;
                                     return Ok(String::new());

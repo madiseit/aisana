@@ -839,8 +839,8 @@ pub fn voice_text(app: AppHandle, text: String) -> Result<TextStarted, String> {
 
 /// T73.6: the answer to a question of an agent, written in the card itself (PROTOCOL 11).
 #[tauri::command]
-pub fn task_answer(app: AppHandle, id: String, text: String) -> Result<(), String> {
-    voice_host(&app)?.task_answer(&id, &text)
+pub fn task_answer(app: AppHandle, id: String, text: String, ask: Option<String>) -> Result<(), String> {
+    voice_host(&app)?.task_answer(&id, &text, ask.as_deref())
 }
 
 #[tauri::command]
@@ -1209,9 +1209,9 @@ pub fn voice_set(
 
 /// The Yes/No of the voice pill (oice_confirm of shared/src/ipc.ts); an unknown id is ignored by the pipeline.
 #[tauri::command]
-pub async fn voice_confirm(app: AppHandle, id: String, yes: bool) -> Result<(), String> {
+pub async fn voice_confirm(app: AppHandle, id: String, yes: bool, ask: Option<String>) -> Result<(), String> {
     let host = app.try_state::<aisana_core::voice::host::Host>().ok_or_else(|| "voice control did not start".to_string())?;
-    host.confirm(&id, yes);
+    host.confirm(&id, yes, ask.as_deref());
     Ok(())
 }
 

@@ -96,6 +96,8 @@ enum Answer {
 }
 
 struct Question {
+    /// The number of this question, used once.
+    ask: String,
     /// A question of the agent: words are the answer.
     text: bool,
     reply: oneshot::Sender<Answer>,
@@ -261,7 +263,49 @@ impl Hub {
         self.state.lock().unwrap().consent.as_ref().is_some_and(|c| c.card == id)
     }
 
-    /// The press of "Yes" or "No" on the card `id`; `false`: not a card of an agent.
+    /// T73.10: an answer from the window names its question; a number that is not the waiting one is ignored. The check
+    /// and the taking of the question happen under one lock.
+    fn give(&self, id: &str, ask: Option<&str>, answer: Answer) -> bool {
+        let question = {
+            let mut st = self.state.lock().unwrap();
+            let Some(c) = st.consent.as_mut().filter(|c| c.card == id) else { return false };
+            // A question of the agent has no "yes": only words answer it, and only it takes words.
+            let fits = c.question.as_ref().is_some_and(|q| {
+                ask.map_or(matches!(answer, Answer::No), |a| a == q.ask)
+                    && match answer {
+                        Answer::Yes => !q.text,
+                        Answer::Text(_) => q.text,
+                        Answer::No => true,
+                    }
+            });
+            if !fits {
+                return false;
+            }
+            c.question.take()
+        };
+        question.is_some_and(|q| q.reply.send(answer).is_ok())
+    }
+
+    /// "Yes" or "No" on the card `id` for the question `ask`; `false`: not a card of an agent.
+    pub fn confirm_asked(&self, id: &str, yes: bool, ask: Option<&str>) -> bool {
+        let mine = self.owns(id);
+        if mine {
+            self.give(id, ask, if yes { Answer::Yes } else { Answer::No });
+        }
+        mine
+    }
+
+    /// `task_answer` for the question `ask`.
+    pub fn answer_asked(&self, id: &str, text: &str, ask: Option<&str>) -> bool {
+        self.give(id, ask, Answer::Text(text.to_string()))
+    }
+
+    /// The number of the question that waits on the card `id`.
+    pub fn waiting(&self, id: &str) -> Option<String> {
+        self.state.lock().unwrap().consent.as_ref().filter(|c| c.card == id).and_then(|c| c.question.as_ref()).map(|q| q.ask.clone())
+    }
+
+    /// The answer to whatever waits now (no window in between: tests).
     pub fn confirm(&self, id: &str, yes: bool) -> bool {
         if !self.owns(id) {
             return false;
@@ -298,10 +342,12 @@ impl Hub {
     /// Puts a question on the card and waits for the answer; dropped or not answered in time, the question goes away.
     async fn put(&self, desk: &Desk, card: &str, confirm: Confirm, text: bool) -> Option<Answer> {
         let (reply, wait) = oneshot::channel();
+        let ask = format!("{:016x}", rand::random::<u64>());
+        let confirm = Confirm { ask: ask.clone(), ..confirm };
         {
             let mut st = self.state.lock().unwrap();
             let c = st.consent.as_mut().filter(|c| c.card == card)?;
-            c.question = Some(Question { text, reply });
+            c.question = Some(Question { ask, text, reply });
         }
         struct Asked<'a>(&'a Hub, &'a Desk, &'a str);
         impl Drop for Asked<'_> {
@@ -517,6 +563,7 @@ impl Hub {
         desk.tasks.agent_begin(&card, &client);
         let front = desk.screen.front_window();
         let question = Confirm {
+            ask: String::new(),
             text: Some(format!("Allow {client} to work with the screen?")),
             key: Some("voice.confirm.agent_screen"),
             args: [("agent".to_string(), client)].into(),
@@ -590,7 +637,7 @@ impl Person for Asker {
         Box::pin(async move {
             let Some(hub) = hub.upgrade() else { return false };
             // The questions of an agent are answered by hand only, also those a spoken "yes" would do for in a task of Aisana.
-            let confirm = Confirm { text: Some(q.summary), key: q.key, args: q.args, physical_only: true, answer: false };
+            let confirm = Confirm { ask: String::new(), text: Some(q.summary), key: q.key, args: q.args, physical_only: true, answer: false };
             matches!(hub.put(&desk, &card, confirm, false).await, Some(Answer::Yes))
         })
     }
@@ -599,7 +646,7 @@ impl Person for Asker {
         let (hub, desk, card) = (self.hub.clone(), self.desk.clone(), self.card.clone());
         Box::pin(async move {
             let hub = hub.upgrade()?;
-            let confirm = Confirm { text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only: true, answer: true };
+            let confirm = Confirm { ask: String::new(), text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only: true, answer: true };
             match hub.put(&desk, &card, confirm, true).await? {
                 Answer::Text(text) => Some(text),
                 Answer::Yes | Answer::No => None,

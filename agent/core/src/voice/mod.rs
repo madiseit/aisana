@@ -149,7 +149,7 @@ pub trait PhoneSink: Send + Sync {
     fn audio(&self, pcm: &[u8]);
     fn end(&self, id: &str);
     fn cancel(&self, id: &str);
-    fn confirm(&self, id: &str, yes: bool);
+    fn confirm(&self, id: &str, yes: bool, ask: Option<&str>);
     /// Whether the sound of the request `id` is still waited for. The PC ends a request by itself too (the watchdog, a
     /// key, the PC's own request), and the hub learns it only here.
     fn recording(&self, id: &str) -> bool;
@@ -181,8 +181,8 @@ impl PhoneSink for pipeline::Driver {
             self.handle_event(pipeline::Event::Cancel);
         }
     }
-    fn confirm(&self, id: &str, yes: bool) {
-        self.handle_event(pipeline::Event::Confirm { id: id.to_string(), yes });
+    fn confirm(&self, id: &str, yes: bool, ask: Option<&str>) {
+        self.handle_event(pipeline::Event::Answer { id: id.to_string(), yes, ask: ask.map(str::to_string) });
     }
 }
 
@@ -427,11 +427,11 @@ impl VoiceHub {
     }
 
     /// `voice_confirm`: only the phone that started the request may answer; anything else is ignored.
-    pub fn confirm(&self, device: &str, id: &str, yes: bool) {
+    pub fn confirm(&self, device: &str, id: &str, yes: bool, ask: Option<&str>) {
         let hub = self.inner.lock().unwrap();
         if hub.owner.as_ref().is_some_and(|o| o.0 == device && o.1 == id) {
             if let Some(sink) = hub.sink.clone() {
-                sink.confirm(id, yes);
+                sink.confirm(id, yes, ask);
             }
         }
     }
@@ -495,7 +495,7 @@ mod tests {
         fn cancel(&self, id: &str) {
             self.log.lock().unwrap().push(format!("cancel {id}"));
         }
-        fn confirm(&self, id: &str, yes: bool) {
+        fn confirm(&self, id: &str, yes: bool, _: Option<&str>) {
             self.log.lock().unwrap().push(format!("confirm {id} {yes}"));
         }
         fn recording(&self, _: &str) -> bool {
@@ -581,7 +581,7 @@ mod tests {
                 self.0.shown_page();
                 true
             }
-            fn confirm(&self, _: &str, _: bool) {
+            fn confirm(&self, _: &str, _: bool, _: Option<&str>) {
                 self.0.shown_page();
             }
         }
@@ -593,7 +593,7 @@ mod tests {
             h.start("d1", ID).unwrap();
             h.chunk("d1", ID, 0, &chunk_data(3200), Instant::now()).unwrap();
             h.end("d1", ID);
-            h.confirm("d1", ID, true);
+            h.confirm("d1", ID, true, None);
             h.cancel("d1", ID);
             h.start("d1", ID).unwrap();
             h.device_gone("d1");
@@ -797,12 +797,12 @@ mod tests {
     fn end_cancel_and_confirm_reach_the_pipeline_only_from_their_owner() {
         let (h, r) = hub();
         h.start("d1", ID).unwrap();
-        h.confirm("d2", ID, true); // another phone
-        h.confirm("d1", "ffffffffffffffff", true); // another request
+        h.confirm("d2", ID, true, None); // another phone
+        h.confirm("d1", "ffffffffffffffff", true, None); // another request
         assert!(!r.log.lock().unwrap().iter().any(|l| l.starts_with("confirm")));
         h.end("d1", ID);
         h.end("d1", ID); // a repeated end is ignored
-        h.confirm("d1", ID, false); // the recording has ended, the request lives on
+        h.confirm("d1", ID, false, None); // the recording has ended, the request lives on
         let log = r.log.lock().unwrap().clone();
         assert_eq!(log, [format!("start {ID}"), format!("end {ID}"), format!("confirm {ID} false")]);
         h.cancel("d2", ID);

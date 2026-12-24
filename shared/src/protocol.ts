@@ -48,11 +48,11 @@ export interface VoiceStartMsg { t: "voice_start"; id: string; hold?: boolean; }
 export interface VoiceChunkMsg { t: "voice_chunk"; id: string; seq: number; data: string; }         // base64 PCM16 16 kHz mono, <= 3200 bytes (100 ms), bucket of 60, 15 more per second
 export interface VoiceEndMsg { t: "voice_end"; id: string; }
 export interface VoiceCancelMsg { t: "voice_cancel"; id: string; }
-export interface VoiceConfirmMsg { t: "voice_confirm"; id: string; yes: boolean; }
+export interface VoiceConfirmMsg { t: "voice_confirm"; id: string; yes: boolean; ask?: string; }
 /** The `voice` section: the state of the current voice request; null before the first one. */
 export interface VoiceInfo {
   state: "idle" | "listening" | "loading" | "recognizing" | "thinking" | "confirm" | "done" | "error";
-  id?: string; source?: "pc" | "phone"; heard?: string; reply?: string; confirm?: { text: string; key?: string; args?: Record<string, string> };
+  id?: string; source?: "pc" | "phone"; heard?: string; reply?: string; confirm?: { text: string; key?: string; args?: Record<string, string>; ask?: string };
   /** i18n key (`voice.reply.*`) of a fixed agent phrase; `reply` is the free text or the fallback. */
   replyKey?: string; replyArgs?: Record<string, string>;
   /** The language of the request: `replyKey` and `confirm.key` are translated into it. */

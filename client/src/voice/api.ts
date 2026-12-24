@@ -94,7 +94,7 @@ export function followPcState(v: VoiceInfo | null): void {
 /** Yes or No to the question of the PC; only the request of this phone can be answered. */
 export function confirmVoice(yes: boolean): void {
   const v = getState().state?.voice;
-  if (v?.state === "confirm" && v.id) session.confirm(v.id, yes);
+  if (v?.state === "confirm" && v.id) session.confirm(v.id, yes, v.confirm?.ask);
 }
 
 export function useVoiceState(): VoiceInfo | null {

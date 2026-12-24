@@ -485,12 +485,22 @@ async fn typing_asking_the_user_the_limits_and_esc_twice() {
         assert_eq!((confirm.args["text"].as_str(), confirm.answer), ("Which file?", true));
         assert!(rig.agent.mcp().confirm(&card.id, true), "the card is the agent's");
         assert!(!rig.agent.mcp().answer("another", "x"));
-        assert!(rig.agent.mcp().answer(&card.id, "the second"));
+        assert!(rig.agent.mcp().answer_asked(&card.id, "the second", Some(&confirm.ask)));
         card.id
     });
     assert_eq!(said.unwrap()["answer"], "the second");
     assert!(!rig.agent.mcp().answer(&card, "hello"), "with no question there is nothing to answer");
-    let (no, _) = tokio::join!(c.tool("ask_user", json!({ "question": "Sure?" })), rig.answer(false));
+    // T73.10: every question has a number of its own; an answer to an earlier one is ignored.
+    let (no, _) = tokio::join!(c.tool("ask_user", json!({ "question": "Sure?" })), async {
+        let first = rig.question().await;
+        let ask = first.confirm.unwrap().ask;
+        assert!(!rig.agent.mcp().answer_asked(&first.id, "late", Some("0000000000000000")));
+        assert!(rig.agent.mcp().confirm_asked(&first.id, false, Some("0000000000000000")));
+        assert!(rig.agent.mcp().confirm_asked(&first.id, true, None));
+        assert_eq!(rig.agent.mcp().waiting(&first.id), Some(ask.clone()), "still waiting");
+        assert!(rig.agent.mcp().confirm_asked(&first.id, false, Some(&ask)));
+        assert_eq!(rig.agent.mcp().waiting(&first.id), None, "used once");
+    });
     assert_eq!(no.unwrap_err(), "denied");
 
     // Esc twice while a call runs: it is cut off and the consent is over.

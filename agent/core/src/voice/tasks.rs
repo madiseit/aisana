@@ -30,6 +30,9 @@ pub struct Step {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Confirm {
+    /// The number of this question: the answer names it (PROTOCOL 11).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ask: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -386,7 +389,7 @@ impl Inner {
                     Phase::Confirming { call, .. } => super::pipeline::press_only(&call.call),
                     _ => false,
                 };
-                card.confirm = info.confirm.as_ref().map(|c| Confirm { text: Some(c.text.clone()), key: c.key, args: c.args.clone(), physical_only: physical, answer: false });
+                card.confirm = info.confirm.as_ref().map(|c| Confirm { ask: c.ask.clone(), text: Some(c.text.clone()), key: c.key, args: c.args.clone(), physical_only: physical, answer: false });
                 "confirm"
             }
             "done" if held => "working",

@@ -200,7 +200,7 @@ pub enum ToolCall {
     /// "Next", "back", "stop", "done" during a guide or a recording.
     GuideControl { kind: GuideCtl },
     /// T72.5: a whole task; `None` does what waits for the yes (T72.3).
-    ScreenTask { goal: Option<String>, press_only: bool },
+    ScreenTask { goal: Option<String>, press_only: bool, slot: u64 },
     /// T73.4: a search in the folder in front; only `screensearch::parse_wish` makes it.
     FolderSearch(super::screensearch::Search),
     /// T72.2: numbers over what can be pressed.
@@ -688,7 +688,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
         "screen_task" => {
             only(args, &["goal"])?;
             let goal = text(args, "goal", 300)?.to_string();
-            ready(ToolCall::ScreenTask { goal: Some(goal.clone()), press_only: false }, false, format!("Task: {goal}"))
+            ready(ToolCall::ScreenTask { goal: Some(goal.clone()), press_only: false, slot: 0 }, false, format!("Task: {goal}"))
         }
         "screen_numbers" => {
             only(args, &[])?;

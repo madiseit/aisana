@@ -33,7 +33,7 @@ export function replyOf(voice: IslandVoiceState | null | undefined) {
   // 0.81.0: the PC sends a finished answer and an error with `active: false`; going by `active` the field stayed empty.
   if (!voice.active && phase !== "done" && phase !== "error") return null;
   if (phase === "confirm") {
-    return { mode: "confirm" as const, text: tVoice(voice.confirm?.key, voice.confirm?.args, voice.confirm?.text, voice.lang) ?? "", id: voice.confirmId ?? "" };
+    return { mode: "confirm" as const, text: tVoice(voice.confirm?.key, voice.confirm?.args, voice.confirm?.text, voice.lang) ?? "", id: voice.confirmId ?? "", ask: voice.confirm?.ask };
   }
   const heard = phase === "listening" || phase === "recognizing" || phase === "thinking";
   const text = heard ? voice.heard : (tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang) ?? voice.reply);
@@ -207,7 +207,7 @@ export default function TrayApp() {
             failed,
           );
         }}
-        onConfirm={(yes) => run(call("voice_confirm", { id: reply?.id ?? "", yes }))}
+        onConfirm={(yes) => run(call("voice_confirm", { id: reply?.id ?? "", yes, ask: reply && "ask" in reply ? reply.ask : undefined }))}
         onMedia={(kind) => run(call("media_control", { kind }))}
         onVolumeChange={(percent) => {
           setState((s) => (s ? { ...s, volume: percent } : s));

@@ -7,7 +7,7 @@ import { call } from "../ipc";
  * Enter sends, Shift+Enter inserts a new line. Never auto-focuses.
  * There is no "yes": words (1-500 chars) or a refusal.
  */
-export function AgentAnswer({ id }: { id: string }) {
+export function AgentAnswer({ id, ask }: { id: string; ask?: string }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +17,7 @@ export function AgentAnswer({ id }: { id: string }) {
     if (!answer || answer.length > 500 || sending) return;
     setSending(true);
     setError(null);
-    void call("task_answer", { id, text: answer }).then(
+    void call("task_answer", { id, text: answer, ask }).then(
       () => {
         setText("");
       },
@@ -43,7 +43,7 @@ export function AgentAnswer({ id }: { id: string }) {
 
   const decline = () => {
     setError(null);
-    void call("voice_confirm", { id, yes: false }).catch((err) => {
+    void call("voice_confirm", { id, yes: false, ask }).catch((err) => {
       setError(err instanceof Error ? err.message : String(err));
     });
   };

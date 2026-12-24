@@ -207,7 +207,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         }
         _ => (None, BTreeMap::new()),
     };
-    ConfirmInfo { text: cut(&v.summary), key, args }
+    ConfirmInfo { ask: String::new(), text: cut(&v.summary), key, args }
 }
 
 /// The i18n key of a fixed text of an executor (the English text is its fallback).
@@ -325,6 +325,9 @@ pub enum Phase {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
+    /// T73.10: the number of the question that waits, and whether it is the first one of its card.
+    pub ask: String,
+    pub first_ask: bool,
     pub phase: Phase,
     pub id: Option<String>,
     pub source: Option<Source>,
@@ -387,7 +390,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None }
+        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -439,6 +442,9 @@ pub struct VoiceInfo {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ConfirmInfo {
+    /// The number of this question (PROTOCOL 11); empty in what is not one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ask: String,
     /// The English text: free text or the fallback of `key`.
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -461,7 +467,7 @@ impl State {
             Phase::Thinking | Phase::Executing => ("thinking", None, None),
             Phase::Loading => ("loading", None, None),
             Phase::Confirming { call, .. } => {
-                ("confirm", None, Some(ConfirmInfo { text: cut(&call.summary), key: call.key, args: call.args.clone() }))
+                ("confirm", None, Some(ConfirmInfo { ask: self.ask.clone(), text: cut(&call.summary), key: call.key, args: call.args.clone() }))
             }
             Phase::Done(r) => ("done", Some(cut(r)), None),
             Phase::Failed(r) => ("error", Some(cut(r)), None),
@@ -529,6 +535,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::LlmAnswer(_) => "LlmAnswer",
         Event::Wished(_) => "Wished",
         Event::Confirm { .. } => "Confirm",
+        Event::Answer { .. } => "Answer",
         Event::Tick { .. } => "Tick",
         Event::Executed(_) => "Executed",
         Event::Settled(_) => "Settled",
@@ -593,6 +600,8 @@ pub enum Event {
     /// The model cannot answer at all (T28.2): the fixed text that says why.
     ModelFailed(&'static str),
     Confirm { id: String, yes: bool },
+    /// An answer that names its question; `ask: None` is an app of a phone from before the numbers.
+    Answer { id: String, yes: bool, ask: Option<String> },
     Tick { now_ms: u64 },
     Executed(Result<String, String>),
     /// T43.1: what a command of a chain started is there (or did not come): the next command may begin.
@@ -705,6 +714,7 @@ fn guess_or(s: State, env: &Env, now_ms: u64, otherwise: (State, Vec<Effect>)) -
             s.guessing = true;
             s.say = None;
             let pc = s.source == Some(Source::Pc);
+            number_question(&mut s);
             s.phase = Phase::Confirming { call: v, deadline_ms: now_ms + GUESS_WAIT_MS, ear: if pc { Ear::Open } else { Ear::Off } };
             let mut effects = vec![Effect::ScheduleTick(GUESS_WAIT_MS)];
             if pc {
@@ -961,7 +971,7 @@ const PRESS_WAIT_MS: u64 = 30_000;
 /// M72: what a spoken "yes" cannot allow: paying and passwords.
 pub(crate) fn press_only(call: &ToolCall) -> bool {
     match call {
-        ToolCall::ScreenTask { goal: None, press_only } => *press_only,
+        ToolCall::ScreenTask { goal: None, press_only, .. } => *press_only,
         ToolCall::UiAct { target: Some(target), action, .. } => action.presses() && super::screentask::pays(target),
         _ => false,
     }
@@ -979,11 +989,26 @@ pub fn screen_question(ask: &super::screentask::Ask) -> Validated {
         _ => ("voice.confirm.screen_press", format!("{} · Press “{}”", ask.place, ask.what)),
     };
     Validated {
-        call: ToolCall::ScreenTask { goal: None, press_only: ask.press_only },
+        call: ToolCall::ScreenTask { goal: None, press_only: ask.press_only, slot: ask.slot },
         confirm: true,
         summary,
         key: Some(key),
         args: [("what".to_string(), ask.what.clone()), ("place".to_string(), ask.place.clone())].into_iter().collect(),
+    }
+}
+
+/// A number of its own for a new question; remembers which cards were asked about already.
+fn number_question(s: &mut State) {
+    static ASKED: std::sync::Mutex<std::collections::VecDeque<String>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+    s.ask = format!("{:016x}", rand::random::<u64>());
+    let id = s.id.clone().unwrap_or_default();
+    let mut asked = ASKED.lock().unwrap();
+    s.first_ask = !asked.contains(&id);
+    if s.first_ask {
+        asked.push_back(id);
+        if asked.len() > 64 {
+            asked.pop_front();
+        }
     }
 }
 
@@ -995,6 +1020,7 @@ fn confirming(mut s: State, call: Validated, now_ms: u64, env: &Env) -> (State, 
     let window = if super::safety::dangerous(&call.call, env.ctx) { window.min(super::safety::confirm_ms()) } else { window };
     // M72: a press by hand needs the time to reach the PC.
     let window = if press_only(&call.call) { window.max(PRESS_WAIT_MS) } else { window };
+    number_question(&mut s);
     s.phase = Phase::Confirming { call, deadline_ms: now_ms + window, ear: if pc { Ear::Open } else { Ear::Off } };
     let mut effects = vec![Effect::ScheduleTick(window)];
     if pc {
@@ -1505,6 +1531,13 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             None => (s, Vec::new()),
         },
         (Phase::Confirming { call, .. }, Event::Confirm { id, yes }) if state.id.as_deref() == Some(id.as_str()) => answered(s, call, yes),
+        // T73.10: an answer to an earlier question of the card says nothing about this one. Without a number (an older
+        // phone) "no" counts, "yes" only for the first question of a card and never where a press by hand is needed.
+        (Phase::Confirming { call, .. }, Event::Answer { id, yes, ask })
+            if state.id.as_deref() == Some(id.as_str()) && ask.as_ref().map_or(!yes || state.first_ask && !press_only(&call.call), |a| *a == state.ask) =>
+        {
+            answered(s, call, yes)
+        }
         (Phase::Confirming { call, deadline_ms, .. }, Event::Tick { now_ms }) if now_ms >= *deadline_ms => answered(s, call, false),
         // M72: what was about to be pressed or typed cannot be taken back: the question comes first.
         (Phase::Executing, Event::Executed(Ok(reply))) if super::screentask::Ask::decode(&reply).is_some() => {
@@ -2533,6 +2566,29 @@ mod tests {
         assert_eq!(key(&ask(&ctx, "сделай кнопку").0), Some("voice.reply.cant_save"));
     }
 
+    /// T73.10: a late "yes" for an earlier question of the card runs nothing; a phone without numbers answers the first one only.
+    #[test]
+    fn t7310_an_answer_belongs_to_one_question() {
+        let ru = table();
+        let ctx = Context::default();
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let ask = |press_only| super::screen_question(&crate::voice::screentask::Ask { kind: "press", what: "Send".into(), place: "Chat".into(), press_only, slot: 7 });
+        let id = "7310000000000001".to_string();
+        let answer = |yes, ask: Option<&str>| Event::Answer { id: id.clone(), yes, ask: ask.map(str::to_string) };
+        let (first, _) = step(&State::idle(), Event::Propose { id: id.clone(), call: ask(false) }, 0, &env);
+        let waits = |s: &State| matches!(s.phase, Phase::Confirming { .. });
+        assert!(waits(&first) && !first.ask.is_empty(), "{:?}", first.phase);
+        assert!(!waits(&step(&first, answer(true, None), 1, &env).0), "an old phone, the first question");
+        let (second, _) = step(&State::idle(), Event::Propose { id: id.clone(), call: ask(false) }, 2, &env);
+        assert_ne!(first.ask, second.ask);
+        assert!(waits(&step(&second, answer(true, Some(&first.ask)), 3, &env).0), "the answer to the earlier question");
+        assert!(waits(&step(&second, answer(false, Some(&first.ask)), 3, &env).0));
+        assert!(waits(&step(&second, answer(true, None), 3, &env).0), "an old phone, not the first question");
+        assert!(!waits(&step(&second, answer(false, None), 3, &env).0), "no always counts");
+        assert!(!waits(&step(&second, answer(true, Some(&second.ask)), 3, &env).0));
+        let (hand, _) = step(&State::idle(), Event::Propose { id: "7310000000000002".into(), call: ask(true) }, 4, &env);
+        assert!(waits(&step(&hand, Event::Answer { id: "7310000000000002".into(), yes: true, ask: None }, 5, &env).0), "by hand only");
+    }
     /// T44.2: the phrase of every language; a command that failed is not remembered.
     #[test]
     fn save_as_a_button_is_heard_in_all_11_languages() {

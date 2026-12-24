@@ -197,8 +197,8 @@ export class VoiceSession {
   }
 
   /** The answer to the question of the PC about a risky call. */
-  confirm(id: string, yes: boolean): void {
-    this.safeSend({ t: "voice_confirm", id, yes });
+  confirm(id: string, yes: boolean, ask?: string): void {
+    this.safeSend({ t: "voice_confirm", id, yes, ...(ask ? { ask } : {}) });
   }
 
   /** One message of sound; a channel that is gone ends the request. */

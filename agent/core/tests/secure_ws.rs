@@ -473,7 +473,7 @@ async fn voice_messages_are_checked_and_answered_with_protocol_errors() {
         fn audio(&self, _: &[u8]) {}
         fn end(&self, _: &str) {}
         fn cancel(&self, _: &str) {}
-        fn confirm(&self, _: &str, _: bool) {}
+        fn confirm(&self, _: &str, _: bool, _: Option<&str>) {}
         fn recording(&self, _: &str) -> bool {
             true
         }
@@ -507,7 +507,7 @@ async fn assistant_off_hides_voice_and_face_and_refuses_voice_start() {
         fn audio(&self, _: &[u8]) {}
         fn end(&self, _: &str) {}
         fn cancel(&self, _: &str) {}
-        fn confirm(&self, _: &str, _: bool) {}
+        fn confirm(&self, _: &str, _: bool, _: Option<&str>) {}
         fn recording(&self, _: &str) -> bool {
             true
         }

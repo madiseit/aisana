@@ -200,7 +200,7 @@ pub struct ScreenRun {
     pub(super) show_only: AtomicBool,
     pub(super) blocked_apps: Mutex<Vec<String>>,
     pub(super) assist_notify: Mutex<Option<Arc<dyn Fn(screentask::AssistInfo) + Send + Sync>>>,
-    pub(super) pending: Mutex<Option<(std::time::Instant, Pending)>>,
+    pub(super) pending: Mutex<Vec<(std::time::Instant, u64, Pending)>>,
     pub(super) numbers: Mutex<Option<(u64, Vec<Element>)>>,
     pub(super) settle: Duration,
     pub(super) tick: Duration,
@@ -241,7 +241,7 @@ impl ScreenRun {
             show_only: AtomicBool::new(false),
             blocked_apps: Mutex::new(Vec::new()),
             assist_notify: Mutex::new(None),
-            pending: Mutex::new(None),
+            pending: Mutex::new(Vec::new()),
             numbers: Mutex::new(None),
             tick: screentask::TICK,
             before_click: screentask::STILL,
@@ -423,8 +423,8 @@ impl ScreenRun {
         let place = screentask::place_line(&title, &process);
         let mark = Some(Mark::of(window, &[&what]));
         self.show(e, &e.name, None);
-        self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
-        Ok(Some(screentask::Ask { kind: "open", what, place, press_only: true }.encode()))
+        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
+        Ok(Some(screentask::Ask { kind: "open", what, place, press_only: true, slot }.encode()))
     }
 
     /// Nothing is pressed yet: the press is kept and the question goes back. `pays`: the words of the user speak of paying.
@@ -438,8 +438,8 @@ impl ScreenRun {
             None => title.chars().take(60).collect(),
         };
         let mark = chat.map(|c| Mark::of_chat(window, &c, ""));
-        self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
-        screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: pays || screentask::pays(&e.name) }.encode()
+        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
+        screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: pays || screentask::pays(&e.name), slot }.encode()
     }
 
     // ---- T27.5 --------------------------------------------------------------------------------------------------

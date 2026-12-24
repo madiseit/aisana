@@ -245,13 +245,15 @@ pub struct Ask {
     pub place: String,
     /// Only a press of a button or a key answers it, never a spoken "yes".
     pub press_only: bool,
+    /// T73.10: which kept action this question is about.
+    pub slot: u64,
 }
 
 const ASK_MARK: &str = "\u{1}screen-ask\u{1}";
 
 impl Ask {
     pub fn encode(&self) -> String {
-        format!("{ASK_MARK}{}", json!({ "kind": self.kind, "what": self.what, "place": self.place, "pressOnly": self.press_only }))
+        format!("{ASK_MARK}{}", json!({ "kind": self.kind, "what": self.what, "place": self.place, "pressOnly": self.press_only, "slot": self.slot }))
     }
 
     pub fn decode(reply: &str) -> Option<Ask> {
@@ -265,7 +267,7 @@ impl Ask {
             "form" => "form",
             _ => "press",
         };
-        Some(Ask { kind, what: s("what"), place: s("place"), press_only: v.get("pressOnly").and_then(Value::as_bool).unwrap_or(true) })
+        Some(Ask { kind, what: s("what"), place: s("place"), press_only: v.get("pressOnly").and_then(Value::as_bool).unwrap_or(true), slot: v.get("slot").and_then(Value::as_u64).unwrap_or(0) })
     }
 }
 
@@ -307,6 +309,8 @@ pub struct TaskData {
 
 /// T72.12: the answer when "here" was said and the window in front was no folder.
 /// T73.10: a program that is in "Do not touch", or whose exe cannot be told.
+/// Questions that wait at the same time; the oldest goes.
+pub const MAX_PENDING: usize = 4;
 pub const PROTECTED_PROGRAM: &str = "This program is protected";
 pub const OPEN_FOLDER_FIRST: &str = "Open the folder and say it again";
 
@@ -725,22 +729,52 @@ impl ScreenRun {
         }
     }
 
-    pub(super) fn keep(&self, pending: Pending) {
-        *self.pending.lock().unwrap() = Some((Instant::now(), pending));
+    /// Keeps what waits for the person, each question in a record of its own; the number of the record.
+    pub(super) fn keep(&self, pending: Pending) -> u64 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let slot = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut all = self.pending.lock().unwrap();
+        all.retain(|p| p.0.elapsed() < PENDING_FOR);
+        if all.len() >= MAX_PENDING {
+            all.remove(0);
+        }
+        all.push((Instant::now(), slot, pending));
+        slot
+    }
+
+    fn keep_asked(&self, pending: Pending, mut ask: Ask) -> Ask {
+        ask.slot = self.keep(pending);
+        ask
     }
 
     pub(super) fn has_paused_task(&self) -> bool {
-        matches!(&*self.pending.lock().unwrap(), Some((at, Pending::Task(t))) if t.planned.is_none() && at.elapsed() < PENDING_FOR)
+        self.pending.lock().unwrap().iter().any(|(at, _, p)| matches!(p, Pending::Task(t) if t.planned.is_none()) && at.elapsed() < PENDING_FOR)
     }
 
-    /// What waits for a yes or for "continue"; taken once.
+    fn take_where(&self, wanted: impl Fn(u64, &Pending) -> bool) -> Option<Pending> {
+        let mut all = self.pending.lock().unwrap();
+        let at = all.iter().rposition(|(at, slot, p)| at.elapsed() < PENDING_FOR && wanted(*slot, p))?;
+        Some(all.remove(at).2)
+    }
+
+    /// The action the question `slot` was about; taken once.
+    pub fn take_slot(&self, slot: u64) -> Option<Pending> {
+        self.take_where(|s, _| s == slot)
+    }
+
+    /// The task on pause, for "continue".
+    pub fn take_paused(&self) -> Option<Pending> {
+        self.take_where(|_, p| matches!(p, Pending::Task(t) if t.planned.is_none()))
+    }
+
+    /// The newest of what waits for a yes or for "continue"; taken once.
     pub fn take_pending(&self) -> Option<Pending> {
-        self.pending.lock().unwrap().take().filter(|(at, _)| at.elapsed() < PENDING_FOR).map(|(_, p)| p)
+        self.take_where(|_, _| true)
     }
 
     /// "Stop": the running task ends, what was waiting is forgotten.
     pub fn stop_task(&self) -> bool {
-        let waited = self.pending.lock().unwrap().take().is_some();
+        let waited = !std::mem::take(&mut *self.pending.lock().unwrap()).is_empty();
         let running = self.task_running.load(Ordering::SeqCst);
         if running {
             self.stop.store(true, Ordering::SeqCst);
@@ -797,9 +831,9 @@ impl ScreenRun {
             // T73.6: letters are commands outside a text, and a space presses the focused button.
             return (!focused.editable).then(|| Err(super::shellguard::NO_FIELD.into()));
         }
-        self.keep(Pending::Type { text: text.to_string(), process: self.screen.process() });
         // The password itself is not put on the card.
-        Some(Ok(Ask { kind: "type", what: "••••".into(), place: self.place(), press_only: true }.encode()))
+        let ask = Ask { kind: "type", what: "••••".into(), place: self.place(), press_only: true, slot: 0 };
+        Some(Ok(self.keep_asked(Pending::Type { text: text.to_string(), process: self.screen.process() }, ask).encode()))
     }
 
     /// The yes to a single press or a single typing: the target is looked for again.
@@ -936,8 +970,7 @@ impl ScreenRun {
                 };
                 data.mark = now;
                 data.planned = Some(planned);
-                self.keep(Pending::Task(data));
-                return Outcome::Confirm(ask);
+                return Outcome::Confirm(self.keep_asked(Pending::Task(data), ask));
             }
             match self.carry_out(&planned, &mut data).await {
                 Ok(true) => mark = self.screen.input_mark(),
@@ -1120,8 +1153,7 @@ impl ScreenRun {
                 (data.window, data.mark) = (front, mark);
                 data.process = self.screen.process();
                 data.planned = Some(planned);
-                self.keep(Pending::Task(data));
-                return Outcome::Confirm(ask);
+                return Outcome::Confirm(self.keep_asked(Pending::Task(data), ask));
             }
             if self.stopped(&mut esc) {
                 return Outcome::Stopped;
@@ -1178,8 +1210,7 @@ impl ScreenRun {
             (data.window, data.mark) = (front, mark);
             data.process = self.screen.process();
             data.planned = Some(planned);
-            self.keep(Pending::Task(data.clone()));
-            return Some(Outcome::Confirm(ask));
+            return Some(Outcome::Confirm(self.keep_asked(Pending::Task(data.clone()), ask)));
         }
         Some(match self.carry_out(&planned, data).await {
             Ok(true) => Outcome::Opened { name },
@@ -1223,7 +1254,7 @@ impl ScreenRun {
     /// of paying; `chat`: where a message goes, when it is known.
     pub(super) fn must_ask(&self, planned: &Planned, typed: &str, pays_goal: bool, chat: Option<&Chat>) -> Option<Ask> {
         let place = || chat.map_or_else(|| self.place(), |c| place_of(&c.to, &self.screen.process()));
-        let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: place(), press_only });
+        let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: place(), press_only, slot: 0 });
         if let Some(what) = self.opens(planned) {
             return ask(if super::shellguard::is_editor(&self.screen.process()) { "run" } else { "open" }, &what, true);
         }

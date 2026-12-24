@@ -331,8 +331,8 @@ export default function TalkTab({
     }
   };
 
-  const confirmTask = (id: string, yes: boolean) => {
-    void call("voice_confirm", { id, yes }).catch(() => {});
+  const confirmTask = (id: string, yes: boolean, ask?: string) => {
+    void call("voice_confirm", { id, yes, ask }).catch(() => {});
   };
 
   const stopTask = (id: string) => {
@@ -355,7 +355,7 @@ export default function TalkTab({
       return (
         <div className="talk-confirm-block">
           {confirmText && <div className="smart-confirm-prompt">{confirmText}</div>}
-          <AgentAnswer id={card.id} />
+          <AgentAnswer id={card.id} ask={card.confirm.ask} />
         </div>
       );
     }
@@ -369,11 +369,11 @@ export default function TalkTab({
           <button
             type="button"
             className={`talk-btn-primary${destructive ? " is-destructive" : ""}`}
-            onClick={() => confirmTask(card.id, true)}
+            onClick={() => confirmTask(card.id, true, card.confirm?.ask)}
           >
             {actionLabel}
           </button>
-          <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, false)}>
+          <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, false, card.confirm?.ask)}>
             {t("common.cancel")}
           </button>
         </div>
@@ -481,7 +481,7 @@ export default function TalkTab({
                           <button
                             type="button"
                             className="talk-btn-stop"
-                            onClick={() => confirmTask(card.id, true)}
+                            onClick={() => confirmTask(card.id, true, card.confirm?.ask)}
                           >
                             {t("talk.btn_resume")}
                           </button>

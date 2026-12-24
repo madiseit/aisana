@@ -212,8 +212,8 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
     void saveBlocked(blockedApps.filter((item) => item !== exe));
   };
 
-  const confirmTask = (id: string, yes: boolean) => {
-    void call("voice_confirm", { id, yes }).catch(() => {});
+  const confirmTask = (id: string, yes: boolean, ask?: string) => {
+    void call("voice_confirm", { id, yes, ask }).catch(() => {});
   };
 
   const stopTask = (id: string) => {
@@ -303,7 +303,7 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
                     {card.state === "confirm" && card.confirm?.answer && (
                       <div className="talk-confirm-block">
                         <div className="smart-confirm-prompt">{tVoice(card.confirm.key, card.confirm.args, card.confirm.text)}</div>
-                        <AgentAnswer id={card.id} />
+                        <AgentAnswer id={card.id} ask={card.confirm.ask} />
                       </div>
                     )}
                     {card.state === "confirm" && card.confirm && !card.confirm.answer && (
@@ -317,12 +317,12 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
                           <div className="talk-meta-text">{t("talk.confirm_physical_only")}</div>
                         )}
                         <div className="talk-confirm-actions">
-                          <button type="button" className="talk-btn-primary" onClick={() => confirmTask(card.id, true)}>
+                          <button type="button" className="talk-btn-primary" onClick={() => confirmTask(card.id, true, card.confirm?.ask)}>
                             {card.confirm.key === "voice.confirm.agent_screen"
                               ? t("perm.allow")
                               : tVoice(card.confirm.key, card.confirm.args, card.confirm.text) ?? t("talk.btn_send")}
                           </button>
-                          <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, false)}>
+                          <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, false, card.confirm?.ask)}>
                             {t("common.cancel")}
                           </button>
                         </div>
@@ -330,7 +330,7 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
                     )}
                     {card.state === "paused" && (
                       <div className="talk-confirm-actions">
-                        <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, true)}>
+                        <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, true, card.confirm?.ask)}>
                           {t("talk.btn_resume")}
                         </button>
                       </div>

@@ -227,7 +227,7 @@ export default function IslandApp() {
         onChipClick={(command) => void call("voice_chip", { command: command as never }).catch(() => {})}
         onStopSlow={() => void call("voice_cancel").catch(() => {})}
         onConfirm={(id, yes) => {
-          if (id) void call("voice_confirm", { id, yes }).catch(() => {});
+          if (id) void call("voice_confirm", { id, yes, ask: shown.voice?.confirm?.ask }).catch(() => {});
         }}
         recording={event.recording}
         showState={showState}
