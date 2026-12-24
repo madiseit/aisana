@@ -612,17 +612,12 @@ export const RING_SMALL_PC = {
   loudBrightnessLift: 12,
 } as const;
 
-export interface SmallRingPreset {
-  litWidthRatio: number;
-  innerGlowAlpha: number;
-}
-
 export interface SmallRingBlend {
   /** `0` at D <= 56 px (full small profile), `1` at D >= 96 px / phone / preserveFullGlow. */
   fullT: number;
   /** Logical CSS diameter used to determine the blend. */
   diameterCss: number;
-  /** Lit crescent line width in device px (Variant B default or comparison preset). */
+  /** Lit crescent line width in device px (Variant B). */
   litLineWidthPx: number;
   /** Opposite (shadow) side line width in device px. */
   shadowLineWidthPx: number;
@@ -642,16 +637,14 @@ export function computeSmallRingBlend(
   variant: RingVariant,
   dpr: number,
   preserveFullGlow = false,
-  preset?: SmallRingPreset,
 ): SmallRingBlend {
   const safeD = Math.max(1, diameterCss);
   const fullT =
     variant === "phone" || preserveFullGlow
       ? 1
       : clamp((safeD - RING_SMALL_PC.fullBelowPx) / (RING_SMALL_PC.fullFromPx - RING_SMALL_PC.fullBelowPx), 0, 1);
-  const litRatio = preset?.litWidthRatio ?? RING_SMALL_PC.litWidthRatio;
   const shadowCss = Math.max(RING_SMALL_PC.minShadowWidthPx, RING_SMALL_PC.shadowWidthRatio * safeD);
-  const litCss = Math.max(shadowCss * RING_SMALL_PC.minLitToShadowRatio, litRatio * safeD);
+  const litCss = Math.max(shadowCss * RING_SMALL_PC.minLitToShadowRatio, RING_SMALL_PC.litWidthRatio * safeD);
   const thick = RING_CONFIG.defaults.ringThickness;
   return {
     fullT,
@@ -659,7 +652,7 @@ export function computeSmallRingBlend(
     litLineWidthPx: litCss * dpr * thick,
     shadowLineWidthPx: shadowCss * dpr * thick,
     smallLineWidthPx: lerp(shadowCss, litCss, 0.52) * dpr * thick,
-    innerGlowAlpha: preset?.innerGlowAlpha ?? RING_SMALL_PC.innerGlowAlpha,
+    innerGlowAlpha: RING_SMALL_PC.innerGlowAlpha,
     innerGlowDepthPx: RING_SMALL_PC.innerGlowDepthRatio * safeD * dpr,
     drawDisk: fullT > 0.001,
     drawHalo: fullT > 0.001,
@@ -703,8 +696,6 @@ export interface RenderRingOptions {
   reducedMotion?: boolean;
   /** Keeps the full phone/widget glow profile regardless of diameter (used by phone AssistantWidget). */
   preserveFullGlow?: boolean;
-  /** Optional small-ring comparison preset (used only by visual choice sheets). */
-  smallPreset?: SmallRingPreset;
 }
 
 /** CSS size of a canvas already sized in device pixels: what `renderRingFrame` takes as `width` / `height`. */
@@ -728,7 +719,6 @@ export function renderRingFrame(
     ringDiameterPx,
     reducedMotion = false,
     preserveFullGlow = false,
-    smallPreset,
   } = opts;
   const light = theme === "light";
   const isPhone = variant === "phone";
@@ -817,7 +807,7 @@ export function renderRingFrame(
     isWidget && ringDiameterPx !== undefined && ringDiameterPx > 0
       ? ringDiameterPx
       : Math.min(width, height);
-  const smallBlend = computeSmallRingBlend(displayDiameterCss, variant, dpr, preserveFullGlow, smallPreset);
+  const smallBlend = computeSmallRingBlend(displayDiameterCss, variant, dpr, preserveFullGlow);
   const fullT = smallBlend.fullT;
   const smallW = 1 - fullT;
 
@@ -899,15 +889,23 @@ export function renderRingFrame(
   }
 
   // B. Entry flash-wave (listen) & ripple waves (happy)
+  // On small PC rings (< 96 px), keep waves strictly inside the canvas bounds (skip if they do not fit).
+  const waveEdgeDist = Math.min(cx, pxW - cx, cy, pxH - cy);
   if (rt.target === "listen" && stateAge < 0.75 && !isTray) {
     const p = stateAge / 0.75;
-    const waveR = R * (1 + easeOutCubic(p) * 0.48);
-    const waveA = (1 - p) * (light ? 0.35 : 0.48);
-    ctx.beginPath();
-    ctx.arc(cx, cy, waveR, 0, TAU);
-    ctx.strokeStyle = hslStr(h, s, l + 8, waveA);
-    ctx.lineWidth = baseLineWidth * (1.2 - p * 0.7);
-    ctx.stroke();
+    const waveLw = baseLineWidth * (1.2 - p * 0.7);
+    const maxFitR = waveEdgeDist - waveLw * 0.5 - 0.5 * dpr;
+    const rawWaveR = R * (1 + easeOutCubic(p) * 0.48);
+    const waveR = fullT < 1 ? lerp(Math.min(rawWaveR, maxFitR), rawWaveR, fullT) : rawWaveR;
+    const fits = fullT >= 1 || (maxFitR > R + 0.25 * dpr && waveR <= maxFitR + 0.01);
+    if (fits) {
+      const waveA = (1 - p) * (light ? 0.35 : 0.48);
+      ctx.beginPath();
+      ctx.arc(cx, cy, waveR, 0, TAU);
+      ctx.strokeStyle = hslStr(h, s, l + 8, waveA);
+      ctx.lineWidth = waveLw;
+      ctx.stroke();
+    }
   }
 
   if (rt.target === "happy" && !isTray) {
@@ -915,13 +913,19 @@ export function renderRingFrame(
       const age = stateAge - w * 0.22;
       if (age > 0 && age < 1.15) {
         const p = age / 1.15;
-        const waveR = R * (1 + easeOutCubic(p) * 0.58);
-        const waveA = (1 - p) * (light ? 0.3 : 0.42);
-        ctx.beginPath();
-        ctx.arc(cx, cy, waveR, 0, TAU);
-        ctx.strokeStyle = hslStr(h, s, l + 6, waveA);
-        ctx.lineWidth = Math.max(1 * dpr, baseLineWidth * (1 - p * 0.6));
-        ctx.stroke();
+        const waveLw = Math.max(1 * dpr, baseLineWidth * (1 - p * 0.6));
+        const maxFitR = waveEdgeDist - waveLw * 0.5 - 0.5 * dpr;
+        const rawWaveR = R * (1 + easeOutCubic(p) * 0.58);
+        const waveR = fullT < 1 ? lerp(Math.min(rawWaveR, maxFitR), rawWaveR, fullT) : rawWaveR;
+        const fits = fullT >= 1 || (maxFitR > R + 0.25 * dpr && waveR <= maxFitR + 0.01);
+        if (fits) {
+          const waveA = (1 - p) * (light ? 0.3 : 0.42);
+          ctx.beginPath();
+          ctx.arc(cx, cy, waveR, 0, TAU);
+          ctx.strokeStyle = hslStr(h, s, l + 6, waveA);
+          ctx.lineWidth = waveLw;
+          ctx.stroke();
+        }
       }
     }
   }
@@ -1034,6 +1038,14 @@ export function renderRingFrame(
   const drawRing = (key: RingState, weight: number) => {
     const cfgK = RING_STATES[key];
     if (key === "think") {
+      // Quiet full contour on small PC rings so comets never look like disconnected floating arcs.
+      if (smallW > 0.001) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, TAU);
+        ctx.strokeStyle = hslStr(h, s * 0.8, light ? l : l + 4, 0.2 * smallW * weight);
+        ctx.lineWidth = Math.max(0.8 * dpr, smallBlend.shadowLineWidthPx);
+        ctx.stroke();
+      }
       const comets = [
         { dir: 1, speed: 1.9, offset: 0, len: 1.15 },
         { dir: -1, speed: 1.5, offset: 2.1, len: 1.05 },
