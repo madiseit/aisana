@@ -77,10 +77,10 @@ export interface VoiceStartMsg  { t: "voice_start"; id: string; }               
 export interface VoiceChunkMsg  { t: "voice_chunk"; id: string; seq: number; data: string; } // base64 PCM16 16 кГц моно, ≤ 3200 байт (100 мс)
 export interface VoiceEndMsg    { t: "voice_end"; id: string; }
 export interface VoiceCancelMsg { t: "voice_cancel"; id: string; }
-export interface VoiceConfirmMsg { t: "voice_confirm"; id: string; yes: boolean; }
+export interface VoiceConfirmMsg { t: "voice_confirm"; id: string; yes: boolean; ask?: string; } // ask: номер вопроса, §11 «Ответ на вопрос»
 // Секция FullState.voice?: VoiceInfo | null:
 // { state: "idle"|"listening"|"loading"|"thinking"|"confirm"|"done"|"error"; id?: string; source?: "pc"|"phone";
-//   heard?: string (≤ 300); reply?: string (≤ 300); confirm?: { text: string; key?: string; args?: Record<string,string> };
+//   heard?: string (≤ 300); reply?: string (≤ 300); confirm?: { text: string; key?: string; args?: Record<string,string>; ask?: string };
 //   replyKey?: string; replyArgs?: Record<string,string>; lang?: string }   // lang (0.94.0, T70.5) — язык фразы: replyKey и confirm.key переводятся на него; неизвестный язык → язык интерфейса
 // Тексты: постоянные фразы агента ("Didn't catch that", "Cancelled", вопросы подтверждения) идут ключом i18n
 // (replyKey / confirm.key + args, ключи voice.reply.* и voice.confirm.* в shared/src/i18n), интерфейс показывает t(key, args).
@@ -605,6 +605,7 @@ curl.exe -s -X POST http://127.0.0.1:9247/api/notify -H "Authorization: Bearer $
 - `mcp_command({ agent: "claude" | "codex" | "antigravity" }): { shown: string; copy: string; configShown: string; configCopy: string }` — в `shown`/`configShown` токен закрыт точками.
 - `mcp_reset(): void` — «Отключить»: новый токен, сеанс закрыт, старая команда больше не действует. `mcp_reset` и `mcp_set({ on: false })` удаляют переменную среды пользователя `AISANA_MCP_TOKEN`, только если в ней наш прежний токен.
 - `task_answer({ id: string; text: string }): void` — ответ на `ask_user` из поля в самой карточке, 1–500 символов. Кнопки «Да» у такого вопроса нет, «Отказаться» — `voice_confirm(id, false)` → `denied`. Обычное поле «Разговора» (`voice_text`) ответом агенту не считается: просьба к Aisana не должна уйти агенту. В `TaskCard.confirm` у такого вопроса `answer: true`.
+- **Обои (T74.1).** `wallpaper_get({ file: string }): string | null` — data URL файла, `null` — его ещё нет на ПК; `wallpaper_fetch({ id: string }): void` — скачать обе ориентации с проверкой SHA-256. `GET /wallpapers/{file}` отдаёт их телефону. Имена только из `shared/wallpapers/manifest.json`. Источник — выпуск GitHub с тегом `wallpapers`; он всегда pre-release, чтобы не стать Latest: по Latest программа ищет обновления.
 - **Ответ на вопрос (решение 2026-12-24, T73.10; действует для всех карточек).** У каждого вопроса свой одноразовый номер: `TaskCard.confirm.ask: string`, тот же `ask` в `confirm` секции `voice`. Окно ПК всегда передаёт его: `voice_confirm({ id, yes, ask })`, `task_answer({ id, text, ask })`; у сообщения телефона `voice_confirm` поле `ask?: string`. Номер не совпал или уже использован → ответ молча игнорируется. Старое приложение телефона номера не шлёт: такой «да» принимается только для первого вопроса карточки и никогда для `physicalOnly` и вопросов агента; «нет» принимается всегда.
 
 ## 8. Формат QR и ручного сопряжения
