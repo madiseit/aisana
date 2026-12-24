@@ -36,6 +36,10 @@ struct World {
 }
 
 impl Screen for World {
+    fn open_path(&self, path: &std::path::Path) -> Result<(), String> {
+        self.log.lock().unwrap().push(format!("path {}", path.file_name().unwrap().to_string_lossy()));
+        Ok(())
+    }
     fn window_class(&self) -> String {
         self.class.lock().unwrap().clone()
     }
@@ -666,3 +670,97 @@ async fn t735_a_search_that_found_nothing_looks_at_the_names_of_the_folder() {
 
 #[path = "screentask_shell_tests.rs"]
 mod shell;
+
+/// A File Explorer window on a folder of the disk with these folders and files.
+fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {
+    let here = tempfile::tempdir().unwrap();
+    for d in folders {
+        std::fs::create_dir(here.path().join(d)).unwrap();
+    }
+    for f in files {
+        std::fs::write(here.path().join(f), b"x").unwrap();
+    }
+    let (run, w, dir) = up(&["Name"], "explorer.exe");
+    *w.class.lock().unwrap() = "CabinetWClass".into();
+    *w.shell.lock().unwrap() = Some(ShellView { folders: vec![here.path().into()], selected: vec![] });
+    (run, w, dir, here)
+}
+
+async fn open(run: &ScreenRun, goal: &str) -> Outcome {
+    assert!(run.claim_task());
+    run.run_task(ScreenRun::with_front(ScreenRun::new_task(goal, "Russian"), Some((1, true))), &[], &model(&[])).await
+}
+
+#[tokio::test]
+async fn t737_open_a_folder_or_a_file_by_its_name_without_the_model() {
+    let (run, w, _d, _h) = folder_window(&["Отчёты", "Проект 1", "Проект 2"], &["Заметки.txt", "setup.exe"]);
+    assert_eq!(open(&run, "открой папку отчеты").await, Outcome::Opened { name: "Отчёты".into() });
+    assert_eq!(open(&run, "открой файл заметки").await, Outcome::Opened { name: "Заметки.txt".into() });
+    assert_eq!(open(&run, "открой папку проект").await, Outcome::Which { names: vec!["Проект 1".into(), "Проект 2".into()] });
+    assert_eq!(open(&run, "открой папку cmd").await, Outcome::NotThere { folder: true, name: "cmd".into() });
+    assert_eq!(log(&w), ["path Отчёты", "path Заметки.txt"]);
+    // What runs is asked about by its full name, only by a press; the yes opens exactly that file.
+    let Outcome::Confirm(ask) = open(&run, "открой файл setup").await else { panic!("no question") };
+    assert_eq!((ask.kind, ask.what.as_str(), ask.press_only), ("open", "setup.exe", true));
+    assert_eq!(log(&w).len(), 2);
+    let Some(Pending::Task(data)) = run.take_pending() else { panic!("nothing kept") };
+    assert!(run.claim_task());
+    assert_eq!(run.run_task(data, &[], &model(&[])).await, Outcome::Opened { name: "setup.exe".into() });
+    assert_eq!(log(&w).last().unwrap(), "path setup.exe");
+}
+
+#[tokio::test]
+async fn t737_a_name_alone_becomes_a_full_path_in_the_address_bar() {
+    let (run, w, _d, here) = folder_window(&["Отчёты"], &[]);
+    *w.focused.lock().unwrap() = Focused { name: "Адресная строка TextBox".into(), editable: true, ..Focused::default() };
+    let full = here.path().join("Отчёты").to_string_lossy().into_owned();
+    let _ = go(&run, "go there", &model(&[&type_("отчеты"), DONE]), &[]).await;
+    assert_eq!(log(&w), [format!("type {full}")]);
+    for name in ["cmd", "notepad", "Нет такой"] {
+        let out = go(&run, "go there", &model(&[&type_(name), DONE]), &[]).await;
+        assert!(matches!(&out, Outcome::Failed(why) if why.starts_with(crate::voice::shellguard::NO_SUCH_FOLDER)), "{out:?}");
+    }
+    assert_eq!(log(&w).len(), 1);
+}
+
+#[tokio::test]
+async fn t737_running_code_in_an_editor_is_asked_only_by_hand() {
+    for step in [r#"{"action":"key","key":"f5","say":"run"}"#.to_string(), click(1)] {
+        let (run, w, _d) = up(&["Run Python File"], "code.exe");
+        let Outcome::Confirm(ask) = go(&run, "go on", &model(&[&step]), &[]).await else { panic!("no question for {step}") };
+        assert_eq!((ask.kind, ask.press_only), ("run", true));
+        assert!(log(&w).is_empty());
+    }
+    let (run, w, _d) = up(&["Text"], "code.exe");
+    *w.focused.lock().unwrap() = Focused { name: "Type the name of a command".into(), editable: true, value: Some(">Run Task".into()), ..Focused::default() };
+    assert!(matches!(go(&run, "go on", &model(&[ENTER]), &[]).await, Outcome::Confirm(a) if a.press_only));
+}
+
+#[test]
+fn t737_a_new_line_of_a_dictation_sends_and_runs_nothing() {
+    use crate::voice::shellguard::{new_line_for, NewLine};
+    let plain = Focused::default();
+    let of = |process: &str, class: &str, title: &str| new_line_for(process, class, title, &plain);
+    assert_eq!(of("telegram.exe", "", ""), NewLine::ShiftEnter);
+    assert_eq!(of("chrome.exe", "", "WhatsApp"), NewLine::ShiftEnter);
+    assert_eq!(of("python.exe", "ConsoleWindowClass", ""), NewLine::Space);
+    assert_eq!(of("windowsterminal.exe", "CASCADIA_HOSTING_WINDOW_CLASS", ""), NewLine::Space);
+    assert_eq!(new_line_for("code.exe", "", "", &Focused { class: "xterm-helper-textarea".into(), ..Focused::default() }), NewLine::Space);
+    assert_eq!(of("notepad.exe", "Notepad", ""), NewLine::Enter);
+}
+
+#[tokio::test]
+async fn t737_another_month_is_no_result_and_particular_files_are_chosen_by_name() {
+    use crate::voice::screensearch::{Kind, Search};
+    let find = |run: &ScreenRun, goal: &str, search| {
+        assert!(run.claim_task());
+        ScreenRun::with_search(ScreenRun::with_front(ScreenRun::new_task(goal, "Russian"), Some((1, true))), search)
+    };
+    // The names of the folder; the search of the window finds four files that say nothing about October.
+    let (run, w, _d) = up(&["Name"], "explorer.exe");
+    w.focused.lock().unwrap().name = "Search box".into();
+    let data = find(&run, "отыщи тут накладную за октябрь", Search::new("накладную", None).unwrap());
+    let out = run.run_task(data, &[], &model(&[])).await;
+    assert!(matches!(out, Outcome::Found { count: 0, .. }), "{out:?}");
+    assert!(matches!(crate::voice::screentask::reply_of(Outcome::AllOfKind { kind: Kind::Picture, count: 4 }).key, "voice.reply.task_all_picture"));
+}

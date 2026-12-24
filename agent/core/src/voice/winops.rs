@@ -337,7 +337,29 @@ pub fn type_text(text: &str) -> Result<(), String> {
     let mut typed: Vec<char> = Vec::new();
     let mut one = [0u8; 4];
     let mut out = Ok(());
-    for c in text.chars() {
+    // T73.7: in a chat or a browser a new line is Shift+Enter, in a terminal a space: dictation sends and runs nothing.
+    let new_line = if text.contains(['\n', '\r']) { crate::voice::shellguard::new_line() } else { crate::voice::shellguard::NewLine::Enter };
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    for mut c in text.chars() {
+        if c == '\n' {
+            match new_line {
+                crate::voice::shellguard::NewLine::Space => c = ' ',
+                crate::voice::shellguard::NewLine::ShiftEnter => {
+                    use enigo::{Direction, Key};
+                    let sent = enigo.key(Key::Shift, Direction::Press).and_then(|()| enigo.key(Key::Return, Direction::Click));
+                    // Shift is let go whatever happened.
+                    let up = enigo.key(Key::Shift, Direction::Release);
+                    if let Err(e) = sent.and(up) {
+                        out = Err(e.to_string());
+                        break;
+                    }
+                    caret = None;
+                    std::thread::sleep(TYPE_GAP);
+                    continue;
+                }
+                crate::voice::shellguard::NewLine::Enter => {}
+            }
+        }
         typed.push(c);
         // The Notepad of Windows 11 sometimes drops a character altogether: it is sent once more.
         for again in [false, true] {

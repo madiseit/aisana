@@ -17,7 +17,7 @@ const MCP_AGENTS: { id: McpAgentId; name: string }[] = [
 ];
 
 /** Official global MCP config path from https://antigravity.google/docs/mcp/ */
-const ANTIGRAVITY_MCP_CONFIG_PATH = "~/.gemini/config/mcp_config.json";
+const ANTIGRAVITY_MCP_CONFIG_PATH = "%USERPROFILE%\\.gemini\\config\\mcp_config.json";
 
 function hintKeyForAgent(id: McpAgentId) {
   switch (id) {

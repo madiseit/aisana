@@ -88,6 +88,13 @@ pub trait Screen: Send + Sync {
     fn kind_filter(&self, _kind: super::screensearch::Kind) -> Option<String> {
         None
     }
+    /// T73.7: the known folders of the user, and opening a folder or a file by its full path.
+    fn known_folders(&self) -> Vec<super::openitem::Known> {
+        Vec::new()
+    }
+    fn open_path(&self, _path: &std::path::Path) -> Result<(), String> {
+        Err("unsupported".into())
+    }
     /// T73.6: the window class of the active window ("#32770", "ConsoleWindowClass").
     fn window_class(&self) -> String {
         String::new()
@@ -684,6 +691,12 @@ impl Screen for WinScreen {
     }
     fn title(&self) -> String {
         super::screenkeys::title()
+    }
+    fn known_folders(&self) -> Vec<super::openitem::Known> {
+        super::openitem::known_folders()
+    }
+    fn open_path(&self, path: &std::path::Path) -> Result<(), String> {
+        super::openitem::open_path(path)
     }
     fn window_class(&self) -> String {
         super::shellguard::window_class()

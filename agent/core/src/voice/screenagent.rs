@@ -387,7 +387,9 @@ impl ScreenRun {
                 if !field.editable {
                     return fail("not_found", "no text field has the focus; click one first");
                 }
-                let chars: Vec<char> = text.chars().collect();
+                // T73.7: a name alone never goes into an address bar: the full path of that folder does.
+                let words = self.address_words(text).map_err(|why| Fail("not_found", why))?.unwrap_or_else(|| text.clone());
+                let chars: Vec<char> = words.chars().collect();
                 for (n, part) in chars.chunks(CHUNK).enumerate() {
                     // The words go only where they were meant to: another window or another field ends the typing.
                     if self.screen.foreground() != front.window || self.screen.focused() != field && n > 0 || self.screen.focused().password {

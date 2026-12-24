@@ -3624,7 +3624,9 @@ impl Agent {
         for task in self.inner.background.lock().unwrap().drain(..) {
             task.abort();
         }
+        tracing::info!("stopping: collectors and tasks done");
         self.stop_server().await;
+        tracing::info!("stopping: server done");
     }
 
     pub async fn restart_server(&self) -> AgentStatus {

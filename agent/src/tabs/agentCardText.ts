@@ -67,11 +67,14 @@ export function translateToolText(raw: string | undefined): string | undefined {
  */
 export function formatTaskCardTitle(card: TaskCard): string {
   if (card.source === "agent") {
+    // T73.7: the title never repeats the name of the agent, "via ..." says it already.
+    if (card.confirm?.answer) return t("talk.agent_question_title");
     if (card.confirm?.key === "voice.confirm.agent_screen") {
       return t("talk.agent_screen_access_title");
     }
     const translated = translateToolText(card.heard);
     if (translated) return translated;
+    return t("talk.agent_work_title");
   }
   return card.heard;
 }

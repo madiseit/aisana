@@ -118,7 +118,7 @@ impl Zone for PcZone {
     }
 }
 
-fn civil_from_days(days: i64) -> (i32, u32, u32) {
+pub(crate) fn civil_from_days(days: i64) -> (i32, u32, u32) {
     let l = Local::from_minutes(days * 1440);
     (l.year, l.month, l.day)
 }

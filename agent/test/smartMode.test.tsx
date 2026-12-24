@@ -78,7 +78,7 @@ describe("T73.2 Stage B ConnectAgentSection + Smart Mode UI", () => {
       />,
     );
     expect(cfgOnlyHtml).toContain("2. Добавь конфиг");
-    expect(cfgOnlyHtml).toContain("~/.gemini/config/mcp_config.json");
+    expect(cfgOnlyHtml).toContain("%USERPROFILE%\\.gemini\\config\\mcp_config.json");
     expect(cfgOnlyHtml).toContain("serverUrl");
     expect(cfgOnlyHtml).not.toContain("SECRET_TOKEN_123");
     expect(cfgOnlyHtml).not.toContain("Показать конфиг");

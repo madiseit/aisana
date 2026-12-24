@@ -560,6 +560,15 @@ fn paste_system(text: &str) -> Result<String, String> {
     paste_text(&SystemClipboard, &SystemKeys, text, None, dictation::CLIPBOARD_RESTORE, &std::thread::sleep).map(|_| String::new())
 }
 
+/// T73.7: a new line pasted into a terminal would run what is before it.
+fn for_paste(text: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(windows)]
+    if text.contains(['\n', '\r']) && super::shellguard::new_line() == super::shellguard::NewLine::Space {
+        return text.replace("\r\n", " ").replace(['\n', '\r'], " ").into();
+    }
+    text.into()
+}
+
 #[cfg(not(windows))]
 fn paste_system(_: &str) -> Result<String, String> {
     Err("unsupported platform".into())
@@ -580,7 +589,7 @@ fn deliver(focus: &FocusMemory, text: &str, paste: bool) -> Result<String, Strin
     ));
     match route {
         Route::Clipboard => copy_to_clipboard(text).map(|_| super::pipeline::msg::COPIED_PASTE.to_string()),
-        Route::Field if paste || now.is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window))) => paste_system(text),
+        Route::Field if paste || now.is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window))) => paste_system(&for_paste(text)),
         Route::Field => winops::type_text(text).map(|_| String::new()),
     }
 }
@@ -2199,10 +2208,15 @@ impl Host {
 
     /// "Quit": the helpers are asked to end (T32.H.4); what does not is taken by the job objects when the process is gone.
     pub async fn stop_helpers(&self) {
+        // T73.7: one line per part, so that a stop that hangs can be told from the log.
+        let began = std::time::Instant::now();
         super::speak::stop();
         self.inner.piper.unload();
+        tracing::info!("stopping: speech done after {} ms", began.elapsed().as_millis());
         self.inner.wake.stop();
+        tracing::info!("stopping: wake word done after {} ms", began.elapsed().as_millis());
         self.inner.service.supervisor().stop_for_exit();
+        tracing::info!("stopping: model servers done after {} ms", began.elapsed().as_millis());
     }
 
     /// The program is ending: the volumes that were turned down come back first.
@@ -3524,10 +3538,21 @@ impl Ports for Inner {
                 answers.lock().unwrap().clear();
             }
             // M72: typing waits in "only show", and a password field is asked about.
-            if let (ToolCall::TypeText { text } | ToolCall::PasteText { text }, Some(screen)) = (&call, &screen) {
-                let (screen, text) = (screen.clone(), text.clone());
-                if let Some(held) = tokio::task::spawn_blocking(move || screen.guard_typing(&text)).await.map_err(|e| format!("The action did not finish: {e}"))? {
+            let mut call = call;
+            if let (ToolCall::TypeText { text } | ToolCall::PasteText { text }, Some(screen)) = (&mut call, &screen) {
+                let (screen, said) = (screen.clone(), text.clone());
+                // T73.7: in an address bar a name alone becomes the full path of that folder, or nothing is typed.
+                let (held, words) = tokio::task::spawn_blocking(move || match screen.guard_typing(&said) {
+                    Some(held) => (Some(held), Ok(None)),
+                    None => (None, screen.address_words(&said)),
+                })
+                .await
+                .map_err(|e| format!("The action did not finish: {e}"))?;
+                if let Some(held) = held {
                     return held;
+                }
+                if let Some(path) = words? {
+                    *text = path;
                 }
             }
             match &call {

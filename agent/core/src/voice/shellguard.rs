@@ -3,11 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
+use super::openitem;
 use super::screenrun::ScreenRun;
 use super::screentask::{blocked, Focused, Planned};
 
 /// Why a step is not done: it would give a command line.
 pub const NO_COMMAND_LINE: &str = "That would start a command, so it is not done";
+/// T73.7: the words for an address bar name no folder, or more than one. The names follow.
+pub const NO_SUCH_FOLDER: &str = "No folder called ";
+pub const WHICH_FOLDER: &str = "Several folders are called so: ";
 /// Why nothing is typed.
 pub const NO_FIELD: &str = "No text field has the focus";
 
@@ -19,6 +23,8 @@ const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.ex
 const MESSENGERS: &[&str] = &["telegram.exe", "whatsapp.exe", "whatsapp.root.exe", "discord.exe", "slack.exe", "signal.exe", "ms-teams.exe", "teams.exe", "viber.exe", "skype.exe", "weixin.exe", "wechat.exe"];
 const MESSENGER_TITLES: &[&str] = &["whatsapp", "telegram", "discord", "slack", "messenger", "instagram", "microsoft teams", "signal", "viber"];
 
+/// The first words of a button or a menu item of an editor that runs the code (T73.7).
+const RUNS: &[&str] = &["run", "debug", "start debugging", "start without", "restart debugging", "запуск", "запустить", "отладка", "отладить", "начать отладку", "перезапустить отладку"];
 /// What File Explorer opens without a question: a folder, or a file of one of these kinds. Everything else is asked
 /// about, so a kind nobody thought of is not started by itself.
 const PLAIN: &[&str] = &[
@@ -93,7 +99,38 @@ fn plain_to_open(path: &Path) -> bool {
     !path.as_os_str().is_empty() && (path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| has(PLAIN, e)))
 }
 
-fn file_name(path: &Path) -> String {
+pub(super) fn is_editor(process: &str) -> bool {
+    has(EDITORS, process)
+}
+
+/// How a new line of a dictated text is typed (T73.7): it must never send or run anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewLine {
+    Enter,
+    ShiftEnter,
+    Space,
+}
+
+pub(super) fn new_line_for(process: &str, class: &str, title: &str, field: &Focused) -> NewLine {
+    let title = title.to_lowercase();
+    let label = field.label.to_lowercase();
+    if has(CONSOLES, class) || terminal_field(process, field) {
+        NewLine::Space
+    } else if has(BROWSERS, process) || has(MESSENGERS, process) || MESSENGER_TITLES.iter().any(|t| title.contains(t)) || is_editor(process) && ["chat", "чат"].iter().any(|w| label.contains(w)) {
+        NewLine::ShiftEnter
+    } else {
+        NewLine::Enter
+    }
+}
+
+/// The same for the window in front.
+#[cfg(windows)]
+pub fn new_line() -> NewLine {
+    let process = crate::collectors::focus::foreground_app().unwrap_or_default().to_lowercase();
+    new_line_for(&process, &window_class(), &super::screenkeys::title(), &super::screenkeys::focused())
+}
+
+pub(super) fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| "?".into(), |n| n.to_string_lossy().into_owned())
 }
 
@@ -148,10 +185,52 @@ impl ScreenRun {
         bad.then_some(NO_COMMAND_LINE)
     }
 
+    /// T73.7: what goes into an address bar instead of these words: the full path of the folder they name. `None`: it is
+    /// no address bar, or the words are a place already.
+    pub(super) fn address_words(&self, text: &str) -> Result<Option<String>, String> {
+        let (process, class) = (self.screen.process(), self.screen.window_class());
+        if !address_bar(&process, &class, &self.screen.focused()) || is_place(text) {
+            return Ok(None);
+        }
+        let here = self.screen.shell_view(self.screen.foreground()).and_then(|v| v.folders.first().cloned());
+        let wanted = openitem::Wanted { folder: true, name: text.trim().to_string() };
+        match openitem::resolve(&wanted, here.as_deref(), &self.screen.known_folders()).as_slice() {
+            [path] => Ok(Some(path.to_string_lossy().into_owned())),
+            [] => Err(format!("{NO_SUCH_FOLDER}{}", wanted.name)),
+            many => Err(format!("{WHICH_FOLDER}{}", many.iter().take(4).map(|p| file_name(p)).collect::<Vec<_>>().join(", "))),
+        }
+    }
+
+    /// T73.7: what an editor would run by this step: asked about like a program.
+    fn runs_code(&self, planned: &Planned) -> Option<String> {
+        match planned {
+            Planned::Key { key } if ["f5", "ctrl+f5", "shift+f10"].contains(&key.as_str()) => Some(key.to_uppercase()),
+            Planned::Key { key } if key == "enter" => {
+                let f = self.screen.focused();
+                let label = f.name.to_lowercase();
+                let value = f.value.as_deref().unwrap_or_default().trim().to_string();
+                let palette = value.starts_with('>') || ["command", "palette", "палитр", "команд"].iter().any(|w| label.contains(w));
+                palette.then(|| if value.is_empty() { f.label.clone() } else { value })
+            }
+            Planned::Click { step, .. } if matches!(step.role.as_str(), "button" | "menuitem" | "splitbutton" | "link" | "hyperlink") => {
+                let name = step.name.to_lowercase();
+                RUNS.iter().any(|w| name.strip_prefix(w).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))).then(|| step.name.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// The full name of what an Enter or a press would start and that must be asked about first; `None`: nothing that
     /// runs. What cannot be told is asked about too.
     pub(super) fn opens(&self, planned: &Planned) -> Option<String> {
+        // T73.7: a file the task opens by its path.
+        if let Planned::OpenItem { path } = planned {
+            return (!plain_to_open(path)).then(|| file_name(path));
+        }
         let process = self.screen.process();
+        if is_editor(&process) {
+            return self.runs_code(planned);
+        }
         if has(BROWSERS, &process) {
             let Planned::Click { step, .. } = planned else { return None };
             let name = step.name.to_lowercase();

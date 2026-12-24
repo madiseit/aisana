@@ -77,6 +77,10 @@ pub fn is_task_phrase(text: &str) -> bool {
     if ["создай", "создать", "create"].contains(&first) || (first == "make" && any(&["a", "new"])) {
         return any(&things);
     }
+    // T73.7: "open the folder X", "open the file X" are done by the PC itself.
+    if super::openitem::wanted(text).is_some() {
+        return true;
+    }
     if finds(text) {
         let place = words.windows(2).any(|w| ["в", "во", "из", "in", "from"].contains(&w[0]) && (["папке", "окне", "проводнике", "folder", "window", "explorer"].contains(&w[1]) || ["загрузк", "документ", "download", "document", "изображен", "picture"].iter().any(|r| w[1].starts_with(r))));
         return here_wanted(text) || place;
@@ -257,6 +261,7 @@ impl Ask {
             "type" => "type",
             "enter" => "enter",
             "open" => "open",
+            "run" => "run",
             "form" => "form",
             _ => "press",
         };
@@ -278,6 +283,8 @@ pub enum Planned {
     OpenFolder { folder: String },
     /// T72.10: File Explorer with the newest file of a known folder selected. Only the task makes it (the PC finds the file).
     ShowLatest { folder: String },
+    /// T73.7: a folder or a file found by its name, opened by its full path. Only the task makes it.
+    OpenItem { path: std::path::PathBuf },
     Wait,
 }
 
@@ -329,6 +336,12 @@ pub enum Outcome {
     Shown(String),
     /// T72.13: how many items a search of a folder found, the first names, and what was searched for.
     Found { count: usize, names: Vec<String>, query: String },
+    /// T73.7: nothing is exactly what was described: every file of the sort is shown, and that is said.
+    AllOfKind { kind: super::screensearch::Kind, count: usize },
+    /// T73.7: "open X": opened, several are called so, or none.
+    Opened { name: String },
+    Which { names: Vec<String> },
+    NotThere { folder: bool, name: String },
 }
 
 /// The reply of a task for the island and the card: the key of `shared/src/i18n`, its arguments and the English text.
@@ -362,7 +375,29 @@ pub fn reply_of(outcome: Outcome) -> TaskReply {
             }
             of("voice.reply.task_found", vec![("number", count.to_string()), ("names", list.clone())], format!("Found {count}: {list}"))
         }
+        Outcome::AllOfKind { kind, count } => {
+            let (key, what) = match kind {
+                super::screensearch::Kind::Music => ("voice.reply.task_all_music", "music files"),
+                super::screensearch::Kind::Picture => ("voice.reply.task_all_picture", "pictures"),
+                super::screensearch::Kind::Video => ("voice.reply.task_all_video", "videos"),
+                super::screensearch::Kind::Document => ("voice.reply.task_all_document", "documents"),
+            };
+            of(key, vec![("number", count.to_string())], format!("No exact match, showing all {what}: {count}"))
+        }
+        Outcome::Opened { name } => of("voice.reply.task_opened", vec![("name", name.clone())], format!("Opened: {name}")),
+        Outcome::Which { names } => {
+            let list = names.join(", ");
+            of("voice.reply.task_which", vec![("names", list.clone())], format!("Several are called so: {list}. Which one?"))
+        }
+        Outcome::NotThere { folder: true, name } => of("voice.reply.task_no_folder", vec![("name", name.clone())], format!("No folder called {name}")),
+        Outcome::NotThere { folder: false, name } => of("voice.reply.task_no_file", vec![("name", name.clone())], format!("No file called {name}")),
         Outcome::Failed(why) => {
+            if let Some(name) = why.strip_prefix(super::shellguard::NO_SUCH_FOLDER) {
+                return of("voice.reply.task_no_folder", vec![("name", name.to_string())], why.clone());
+            }
+            if let Some(names) = why.strip_prefix(super::shellguard::WHICH_FOLDER) {
+                return of("voice.reply.task_which", vec![("names", names.to_string())], why.clone());
+            }
             if let Some(name) = why.strip_suffix(" did not open") {
                 return of("voice.reply.task_not_opened", vec![("name", name.to_string())], why.clone());
             }
@@ -906,6 +941,15 @@ impl ScreenRun {
                 Ok(false) => return self.pause(data),
                 Err(e) => return Outcome::Failed(e),
             }
+            if let Planned::OpenItem { path } = &planned {
+                return Outcome::Opened { name: super::shellguard::file_name(path) };
+            }
+        }
+        // T73.7: "open the folder X", "open the file X": found and opened by the PC, no model.
+        if data.done.is_empty() && data.search.is_none() {
+            if let Some(out) = self.open_named(&mut data, &mut esc).await {
+                return out;
+            }
         }
         // T72.10: a goal that starts at a known folder opens it as a window of File Explorer first: no model, no program search.
         if data.done.is_empty() && data.search.is_none() && !self.show_only() {
@@ -1086,6 +1130,53 @@ impl ScreenRun {
         Outcome::Limit
     }
 
+    /// T73.7: `None`: the goal is not "open X", or it says more than a name and the model has to read it.
+    async fn open_named(&self, data: &mut TaskData, esc: &mut EscTwice) -> Option<Outcome> {
+        let wanted = super::openitem::wanted(&data.goal)?;
+        let here = match data.front {
+            Some((handle, true)) => self.screen.shell_view(handle).and_then(|v| v.folders.first().cloned()),
+            _ => None,
+        };
+        let found = super::openitem::resolve(&wanted, here.as_deref(), &self.screen.known_folders());
+        let path = match found.as_slice() {
+            [path] => path.clone(),
+            [] => {
+                let name = format!(" {} ", wanted.name.to_lowercase());
+                if [" и ", " and ", " в ", " in "].iter().any(|w| name.contains(w)) {
+                    return None;
+                }
+                if here.is_none() && !wanted.folder {
+                    return Some(Outcome::Failed(OPEN_FOLDER_FIRST.into()));
+                }
+                return Some(Outcome::NotThere { folder: wanted.folder, name: wanted.name });
+            }
+            many => return Some(Outcome::Which { names: many.iter().take(4).map(|p| super::shellguard::file_name(p)).collect() }),
+        };
+        if self.show_only() {
+            return Some(Outcome::Shown(String::new()));
+        }
+        if self.stopped(esc) {
+            return Some(Outcome::Stopped);
+        }
+        let name = super::shellguard::file_name(&path);
+        let planned = Planned::OpenItem { path };
+        let front = self.screen.foreground();
+        if self.must_ask(&planned, "", false, None).is_some() {
+            let (mark, _) = self.mark_of(&planned);
+            let ask = self.must_ask(&planned, "", false, None)?;
+            (data.window, data.mark) = (front, mark);
+            data.process = self.screen.process();
+            data.planned = Some(planned);
+            self.keep(Pending::Task(data.clone()));
+            return Some(Outcome::Confirm(ask));
+        }
+        Some(match self.carry_out(&planned, data).await {
+            Ok(true) => Outcome::Opened { name },
+            Ok(false) => Outcome::Paused,
+            Err(e) => Outcome::Failed(e),
+        })
+    }
+
     /// T73.5: whether an action sends a message, as far as can be told.
     fn sends(&self, planned: &Planned) -> bool {
         match planned {
@@ -1123,7 +1214,7 @@ impl ScreenRun {
         let place = || chat.map_or_else(|| self.place(), |c| place_of(&c.to, &self.screen.process()));
         let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: place(), press_only });
         if let Some(what) = self.opens(planned) {
-            return ask("open", &what, true);
+            return ask(if super::shellguard::is_editor(&self.screen.process()) { "run" } else { "open" }, &what, true);
         }
         match planned {
             Planned::Click { step, .. } if self.danger_and_submit(&step.name) || pays(&step.name) => ask("press", &step.name, pays(&step.name)),
@@ -1223,10 +1314,19 @@ impl ScreenRun {
                 format!("clicked {name}")
             }
             Planned::Type { text } => {
-                self.screen.type_text(text)?;
+                // T73.7: a name alone never goes into an address bar: the full path of that folder does.
+                let words = self.address_words(text)?.unwrap_or_else(|| text.clone());
+                self.screen.type_text(&words)?;
                 data.typed = text.clone();
                 self.typed_into_address_bar().await?;
-                format!("typed \"{text}\"")
+                format!("typed \"{words}\"")
+            }
+            Planned::OpenItem { path } => {
+                if !path.exists() {
+                    return Err("It is not on the screen any more".into());
+                }
+                self.screen.open_path(path)?;
+                format!("opened {}", super::shellguard::file_name(path))
             }
             Planned::Key { key } => {
                 self.screen.key(key)?;
@@ -1262,7 +1362,7 @@ impl ScreenRun {
         data.done.push(note);
         // The window gets a moment to change; a program that starts gets a longer one.
         tokio::time::sleep(match planned {
-            Planned::OpenApp { .. } | Planned::OpenFolder { .. } | Planned::ShowLatest { .. } => self.settle * 10,
+            Planned::OpenApp { .. } | Planned::OpenFolder { .. } | Planned::ShowLatest { .. } | Planned::OpenItem { .. } => self.settle * 10,
             Planned::Wait => self.settle * 4,
             // A page or a list that an Enter loads is read only when it is there, not before.
             Planned::Key { key } if key == "enter" => self.settle * 8,

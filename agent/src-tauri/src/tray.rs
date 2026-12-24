@@ -1,7 +1,7 @@
 //! System tray icon and its menu.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use aisana_core::tray_text::{agent_language, tray_text, update_available_text, TrayKey};
@@ -136,16 +136,21 @@ fn stop_all(app: &AppHandle) {
     let host = app.try_state::<Host>().map(|h| h.inner().clone());
     let agent = app.try_state::<Agent>().map(|a| a.inner().clone());
     let began = Instant::now();
+    // T73.7: which of the two did not stop is said in the log.
+    let (helpers_done, agent_done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (helpers_flag, agent_flag) = (helpers_done.clone(), agent_done.clone());
     tauri::async_runtime::block_on(async {
         let helpers = tauri::async_runtime::spawn(async move {
             if let Some(host) = host {
                 host.stop_helpers().await;
             }
+            helpers_flag.store(true, Ordering::SeqCst);
         });
         let agent = tauri::async_runtime::spawn(async move {
             if let Some(agent) = agent {
                 agent.shutdown().await;
             }
+            agent_flag.store(true, Ordering::SeqCst);
         });
         let both = async {
             let _ = helpers.await;
@@ -153,7 +158,7 @@ fn stop_all(app: &AppHandle) {
         };
         match tokio::time::timeout(POLITE, both).await {
             Ok(()) => tracing::info!("stopped in {} ms", began.elapsed().as_millis()),
-            Err(_) => tracing::warn!("stopping did not finish in time"),
+            Err(_) => tracing::warn!("stopping did not finish in time: helpers stopped = {}, agent stopped = {}", helpers_done.load(Ordering::SeqCst), agent_done.load(Ordering::SeqCst)),
         }
     });
 }
