@@ -459,7 +459,7 @@ impl ScreenRun {
                     return self.only_shown(None);
                 }
                 self.wait_for_person(view, patience).await?;
-                self.screen.open_app(app).map_err(|why| Fail("not_found", why))?;
+                self.screen.open_app(app).map_err(|why| Fail(if why == super::screentask::PROTECTED_PROGRAM { "protected" } else { "not_found" }, why))?;
                 self.browser_ready(app).await;
                 (view.read, view.shot) = (None, None);
                 Ok(self.after_step(view, self.settle * 10).await)

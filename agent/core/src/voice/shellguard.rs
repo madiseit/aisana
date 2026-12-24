@@ -8,6 +8,7 @@ use super::screenrun::ScreenRun;
 use super::screentask::{blocked, Focused, Planned};
 
 /// Why a step is not done: it would give a command line.
+pub const PROTECTED_WINDOW: &str = "This window is protected, nothing is read";
 pub const NO_COMMAND_LINE: &str = "That would start a command, so it is not done";
 /// T73.7: the words for an address bar name no folder, or more than one. The names follow.
 pub const NO_SUCH_FOLDER: &str = "No folder called ";
@@ -160,6 +161,24 @@ impl ScreenRun {
         has(MESSENGERS, &self.screen.process())
             || MESSENGER_TITLES.iter().any(|t| title.contains(t))
             || self.screen.send_buttons().is_some_and(|s| !s.elements.is_empty())
+    }
+
+    /// T73.10: the one admission to reading the window: tree, numbers, hints, a recording. The window is checked right before
+    /// the reading and again before its result is given out.
+    pub(super) fn guarded_read<T>(&self, read: impl FnOnce() -> T) -> Result<T, &'static str> {
+        let window = self.screen.foreground();
+        let allowed = || self.shielded(&self.screen.process(), &self.screen.title()).is_none();
+        if !allowed() {
+            return Err(PROTECTED_WINDOW);
+        }
+        let value = read();
+        if !allowed() {
+            return Err(PROTECTED_WINDOW);
+        }
+        if self.screen.foreground() != window {
+            return Err("The window changed, nothing was read");
+        }
+        Ok(value)
     }
 
     /// Why a step is not done at all: it would give a command line.

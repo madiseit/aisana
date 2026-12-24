@@ -306,6 +306,8 @@ pub struct TaskData {
 }
 
 /// T72.12: the answer when "here" was said and the window in front was no folder.
+/// T73.10: a program that is in "Do not touch", or whose exe cannot be told.
+pub const PROTECTED_PROGRAM: &str = "This program is protected";
 pub const OPEN_FOLDER_FIRST: &str = "Open the folder and say it again";
 
 #[derive(Debug, Clone)]
@@ -716,6 +718,7 @@ impl ScreenRun {
     }
 
     pub fn set_blocked_apps(&self, apps: Vec<String>) {
+        super::screen::set_blocked(&apps);
         let changed = std::mem::replace(&mut *self.blocked_apps.lock().unwrap(), apps.clone()) != apps;
         if changed {
             self.tell_assist();
@@ -750,7 +753,7 @@ impl ScreenRun {
     /// "Show numbers": a number over everything that can be pressed in the active window.
     pub fn numbers(&self) -> Result<String, String> {
         // T73.5: read as "press ..." reads it, however deep in the tree.
-        let snap = self.screen.targets().ok_or("Cannot read this window")?;
+        let snap = self.guarded_read(|| self.screen.targets())?.ok_or("Cannot read this window")?;
         let shown: Vec<Element> = snap.elements.iter().filter(|e| e.role != "text").take(MAX_NUMBERS).cloned().collect();
         if shown.is_empty() {
             return Err("Cannot see any buttons in this window".into());
@@ -1016,6 +1019,14 @@ impl ScreenRun {
                 None => self.screen.targets().unwrap_or_default(),
             };
             let picture = (snap.elements.is_empty() && refused.is_none()).then(|| self.screen.picture()).flatten();
+            // T73.10: another window came while this one was read: nothing of the reading is given to the model.
+            if refused.is_none() && (self.screen.foreground() != front || self.shielded(&self.screen.process(), &self.screen.title()).is_some()) {
+                bad += 1;
+                if bad > 1 {
+                    return self.pause(data);
+                }
+                continue;
+            }
             let body = match &picture {
                 Some((url, _)) => picture_request(&data, &title, url),
                 None => request(&data, &snap, if refused.is_some() { "" } else { &title }, &process, &apps),
@@ -1224,8 +1235,12 @@ impl ScreenRun {
             Planned::Key { key } if key == "enter" => {
                 let field = self.screen.focused();
                 let lower = field.name.to_lowercase();
+                // T73.10: Enter on a focused button presses it: paying is by hand here too.
+                let button = [&field.label, &field.name].into_iter().find(|n| pays(n)).filter(|_| !field.editable);
                 if field.password {
                     ask("enter", "••••", true)
+                } else if let Some(name) = button {
+                    ask("press", name, true)
                 } else if matches!(self.screen.process().as_str(), "explorer.exe" | "excel.exe" | "notepad.exe") {
                     // T73.1: Enter in Notepad is a new line.
                     // T72.11: Enter in a sheet only moves to a cell or fills one: nothing leaves the PC.

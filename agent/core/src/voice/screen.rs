@@ -96,6 +96,50 @@ pub fn capture_active_window() -> Result<(Vec<u8>, u32, u32), String> {
     capture_active_window_at().map(|(pixels, w, h, _)| (pixels, w, h))
 }
 
+/// T73.10: the programs the owner closed to the helper; a picture for the model is not taken of them.
+static BLOCKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn set_blocked(apps: &[String]) {
+    *BLOCKED.lock().unwrap() = apps.to_vec();
+}
+
+/// The one picture for the model (vision, text recognition, the agent): never of a protected window, and when it is a
+/// copy of the screen the protected windows over it are painted black. The screenshot key of the owner is not this.
+#[cfg(windows)]
+pub fn capture_for_model() -> Result<Picture, String> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let blocked = BLOCKED.lock().unwrap().clone();
+    let allowed = || {
+        // SAFETY: a plain query.
+        let window = unsafe { GetForegroundWindow() }.0 as usize as u64;
+        let (exe, title) = (crate::collectors::focus::foreground_app().unwrap_or_default(), super::winops::window_title(window));
+        super::screentask::blocked(&exe, &title, &blocked).is_none().then_some(window)
+    };
+    let before = allowed().ok_or(super::shellguard::PROTECTED_WINDOW)?;
+    let ((mut px, w, h, corner), copied, window) = capture_active_window_as()?;
+    if window != before || allowed() != Some(window) {
+        return Err(super::shellguard::PROTECTED_WINDOW.into());
+    }
+    if copied {
+        paint_over(&mut px, w, h, corner, &covers(super::winops::windows_over(window), &blocked));
+    }
+    Ok((px, w, h, corner))
+}
+
+#[cfg(not(windows))]
+pub fn capture_for_model() -> Result<Picture, String> {
+    Err("unsupported platform".into())
+}
+
+/// Where the protected windows lie; a window whose program cannot be told is covered too.
+#[cfg(windows)]
+fn covers(over: Vec<(String, String, super::winops::Rect)>, blocked: &[String]) -> Vec<super::ui_snapshot::Rect> {
+    over.into_iter()
+        .filter(|(exe, title, _)| exe.is_empty() || super::screentask::blocked(exe, title, blocked).is_some())
+        .map(|(_, _, r)| super::ui_snapshot::Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
+        .collect()
+}
+
 /// BGRA pixels, width, height and the place of the top-left corner on the screen.
 pub type Picture = (Vec<u8>, u32, u32, (i32, i32));
 
@@ -173,21 +217,12 @@ pub fn paint_over(px: &mut [u8], w: u32, h: u32, corner: (i32, i32), places: &[s
     }
 }
 
-/// T73.1: the active window as a PNG of at most `MAX_SIDE`, for an agent. When the window did not draw itself the picture is a copy of
-/// the screen: the protected windows that lie over it are painted black. Nothing is written to the disk.
+/// T73.1: the active window as a PNG of at most `MAX_SIDE`, for an agent (`capture_for_model`). Nothing is written to the disk.
 #[cfg(windows)]
 pub fn shot(blocked: &[String]) -> Option<super::screenagent::Shot> {
     use super::ui_snapshot::Rect;
-    let ((mut px, w, h, corner), copied, window) = capture_active_window_as().ok()?;
-    if copied {
-        let covers: Vec<Rect> = super::winops::windows_over(window)
-            .into_iter()
-            // A window whose program cannot be told is covered too.
-            .filter(|(exe, title, _)| exe.is_empty() || super::screentask::blocked(exe, title, blocked).is_some())
-            .map(|(_, _, r)| Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
-            .collect();
-        paint_over(&mut px, w, h, corner, &covers);
-    }
+    set_blocked(blocked);
+    let (px, w, h, corner) = capture_for_model().ok()?;
     let (tw, th) = target_size(w, h);
     let small = downscale(&px, w, h, tw, th);
     drop(px);
@@ -202,7 +237,7 @@ pub fn shot(_: &[String]) -> Option<super::screenagent::Shot> {
 /// The active window as a JPEG data URL, scaled to `MAX_SIDE`.
 #[cfg(windows)]
 pub fn capture_data_url() -> Result<String, String> {
-    let (px, w, h) = capture_active_window()?;
+    let (px, w, h, _) = capture_for_model()?;
     let (tw, th) = target_size(w, h);
     let small = downscale(&px, w, h, tw, th);
     drop(px);

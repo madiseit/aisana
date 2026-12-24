@@ -137,7 +137,7 @@ pub fn read_picture(pixels: Vec<u8>, width: u32, height: u32) -> Result<(Vec<Wor
 /// pictured or read.
 #[cfg(windows)]
 pub fn active_window(base: Snapshot) -> Option<Snapshot> {
-    let (pixels, width, height, origin) = super::screen::capture_active_window_at().map_err(|e| tracing::debug!("screen text: {e}")).ok()?;
+    let (pixels, width, height, origin) = super::screen::capture_for_model().map_err(|e| tracing::debug!("screen text: {e}")).ok()?;
     let (blocks, scale) = read_picture(pixels, width, height).map_err(|e| tracing::warn!("screen text: {e}")).ok()?;
     Some(with_text(base, &blocks, origin, scale))
 }

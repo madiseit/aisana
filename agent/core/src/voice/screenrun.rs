@@ -290,7 +290,7 @@ impl ScreenRun {
     pub fn find(&self, query: Option<&str>) -> Result<String, String> {
         let id = match query {
             Some(q) => {
-                let snap = self.screen.targets().ok_or("Cannot read this window")?;
+                let snap = self.guarded_read(|| self.screen.targets())?.ok_or("Cannot read this window")?;
                 let finder = Finder::new(&snap, q);
                 let id = finder.current();
                 *self.snapshot.lock().unwrap() = snap;
@@ -318,13 +318,17 @@ impl ScreenRun {
         if self.shielded(&self.screen.process(), &self.screen.title()).is_some() {
             return Err(super::shellguard::NO_COMMAND_LINE.into());
         }
-        let snap = if scrolls {
-            self.screen.snapshot()
-        } else if target.is_some_and(screenhelp::is_send) {
-            self.screen.send_buttons()
-        } else {
-            self.screen.targets()
-        }.ok_or("Cannot read this window")?;
+        let snap = self
+            .guarded_read(|| {
+                if scrolls {
+                    self.screen.snapshot()
+                } else if target.is_some_and(screenhelp::is_send) {
+                    self.screen.send_buttons()
+                } else {
+                    self.screen.targets()
+                }
+            })?
+            .ok_or("Cannot read this window")?;
         if self.screen.foreground() != window {
             return Err("The window changed, nothing was pressed".into());
         }
@@ -342,13 +346,9 @@ impl ScreenRun {
                 return Ok(format!("Here: {}", e.name));
             }
             if action.presses() {
-                if let Some(asked) = self.guard_press(&e, action)? {
+                if let Some(asked) = self.guard_press(&e, action, false)? {
                     return Ok(asked);
                 }
-            }
-            if action.presses() && screenhelp::is_dangerous(&e.name, &self.danger_words()) {
-                let chat = screenhelp::is_send(&e.name).then(|| self.screen.chat()).flatten();
-                return Ok(self.ask_press(&e, action, false, chat));
             }
             self.highlighter.clear();
             return self.screen.perform(e.rect, action);
@@ -367,7 +367,7 @@ impl ScreenRun {
         if let ActPlan::Do(id) | ActPlan::NeedsConfirm { id, .. } = &plan {
             if action.presses() && !self.show_only() {
                 if let Some(e) = snap.get(*id) {
-                    if let Some(asked) = self.guard_press(e, action)? {
+                    if let Some(asked) = self.guard_press(e, action, target.is_some_and(screentask::pays))? {
                         return Ok(asked);
                     }
                 }
@@ -400,13 +400,25 @@ impl ScreenRun {
         }
     }
 
+    /// T73.10: the one admission to a press by name or by number, with the same questions as a step of a task.
     /// T73.6: a press that would give a command line is refused; one that starts something waits for a press by hand.
-    fn guard_press(&self, e: &Element, action: UiAction) -> Result<Option<String>, String> {
+    fn guard_press(&self, e: &Element, action: UiAction, pays_said: bool) -> Result<Option<String>, String> {
         let planned = screentask::Planned::Click { step: RecipeStep::of(e), id: 0 };
         if let Some(why) = self.refusal(&planned) {
             return Err(why.into());
         }
-        let Some(what) = self.opens(&planned) else { return Ok(None) };
+        let Some(what) = self.opens(&planned) else {
+            // Sending, deleting, submitting, paying.
+            if self.must_ask(&planned, "", false, None).is_none() {
+                return Ok(None);
+            }
+            let (window, chat) = (self.screen.foreground(), screenhelp::is_send(&e.name).then(|| self.screen.chat()).flatten());
+            if self.screen.foreground() != window {
+                return Err("The window changed, nothing was pressed".into());
+            }
+            self.show(e, &e.name, None);
+            return Ok(Some(self.ask_press(e, action, pays_said, chat)));
+        };
         let (process, title, window) = (self.screen.process(), self.screen.title(), self.screen.foreground());
         let place = screentask::place_line(&title, &process);
         let mark = Some(Mark::of(window, &[&what]));
@@ -471,7 +483,7 @@ impl ScreenRun {
         let recipe: Option<Recipe> = self.guides.find(goal, &process);
         let mut from_recipe = recipe.as_ref().map(|r| (r.id.clone(), r.steps.clone(), 0usize));
         while !guide.finished() {
-            let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
+            let snap = self.guarded_read(|| self.screen.snapshot())?.ok_or("Cannot read this window")?;
             if snap.elements.is_empty() {
                 return Err("Cannot see any buttons in this window".into());
             }
@@ -559,7 +571,7 @@ impl ScreenRun {
                         // a video differs every time. The click on the highlight or "next" ends the step.
                         if !snap.text && (pending || looked.elapsed() >= every) {
                             (pending, looked) = (false, tokio::time::Instant::now());
-                            if self.screen.snapshot().is_some_and(|s| changed(&snap, &s)) {
+                            if self.guarded_read(|| self.screen.snapshot()).ok().flatten().is_some_and(|s| changed(&snap, &s)) {
                                 break;
                             }
                         }
@@ -600,7 +612,8 @@ impl ScreenRun {
                 },
                 _ = tokio::time::sleep(Duration::from_millis(100)) => {
                     if let Some((x, y)) = self.screen.click() {
-                        if let Some(snap) = self.screen.snapshot() {
+                        // The names of a protected window never get into a recipe.
+                        if let Ok(Some(snap)) = self.guarded_read(|| self.screen.snapshot()) {
                             // The smallest element under the click.
                             let hit = snap.elements.iter().filter(|e| x >= e.rect.x && x < e.rect.x + e.rect.width && y >= e.rect.y && y < e.rect.y + e.rect.height).min_by_key(|e| e.rect.width * e.rect.height);
                             if let Some(e) = hit {

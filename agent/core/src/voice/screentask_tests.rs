@@ -764,3 +764,43 @@ async fn t737_another_month_is_no_result_and_particular_files_are_chosen_by_name
     assert!(matches!(out, Outcome::Found { count: 0, .. }), "{out:?}");
     assert!(matches!(crate::voice::screentask::reply_of(Outcome::AllOfKind { kind: Kind::Picture, count: 4 }).key, "voice.reply.task_all_picture"));
 }
+
+// ---- T73.10 ------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn t7310_paying_sending_and_deleting_by_name_or_number_are_asked_about() {
+    for (name, hand) in [("Оплатить", true), ("Buy now", true), ("Отправить", false), ("Удалить", false), ("Share", false)] {
+        for numbered in [false, true] {
+            let (run, w, _d) = up(&[name], "shop.exe");
+            let target = if numbered {
+                run.numbers().unwrap();
+                "1".to_string()
+            } else {
+                name.to_string()
+            };
+            let reply = run.act(Some(&target), UiAction::Click).unwrap();
+            let ask = Ask::decode(&reply);
+assert_eq!(ask.map(|a| a.press_only), Some(hand), "{name} numbered={numbered}: {reply}");
+            assert!(log(&w).is_empty(), "{name}: {:?}", log(&w));
+        }
+    }
+}
+
+#[tokio::test]
+async fn t7310_enter_on_a_focused_pay_button_is_pressed_by_hand() {
+    let (run, w, _d) = up(&["Оплатить"], "chrome.exe");
+    *w.focused.lock().unwrap() = Focused { name: "Оплатить".into(), label: "Оплатить".into(), role: "button".into(), ..Focused::default() };
+    let out = go(&run, "press enter", &model(&[ENTER]), &[]).await;
+    assert!(matches!(&out, Outcome::Confirm(a) if a.press_only), "{out:?}");
+    assert!(log(&w).is_empty());
+}
+
+#[test]
+fn t7310_a_protected_window_is_not_read() {
+    let (run, w, _d) = up(&["Мой пароль от банка"], "keepass.exe");
+    assert_eq!(run.numbers(), Err(crate::voice::shellguard::PROTECTED_WINDOW.to_string()));
+    assert_eq!(run.find(Some("пароль")), Err(crate::voice::shellguard::PROTECTED_WINDOW.to_string()));
+    run.set_blocked_apps(vec!["notes.exe".into()]);
+    *w.process.lock().unwrap() = "notes.exe".into();
+    assert!(run.numbers().is_err());
+}

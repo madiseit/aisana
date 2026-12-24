@@ -2071,7 +2071,8 @@ impl Host {
                 let apps: Vec<(String, String)> = inner.upgrade().map(|i| i.installed.lock().unwrap().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect()).unwrap_or_default();
                 let names = apps.iter().map(|a| a.0.clone()).collect();
                 let runner = inner.upgrade().map(|i| i.agent.runner().clone());
-                (names, opener(apps, runner))
+                let owner = inner.clone();
+                (names, opener(apps, runner, move || owner.upgrade().map(|i| i.agent.assist_blocked_apps()).unwrap_or_default()))
             });
             self.inner.agent.mcp().attach(crate::mcp::Desk { screen: run, tasks: self.inner.tasks.clone(), programs });
         }
@@ -2383,10 +2384,15 @@ impl super::screenrun::GuideSink for TaskSteps {
     }
 }
 
-/// How `open_app` of the screen helper starts one of `apps` (name and target).
-fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::actions::ActionRunner>>) -> super::screenrun::Opener {
+/// How `open_app` of the screen helper and of an agent starts one of `apps` (name and target).
+/// T73.10: the one admission to opening a program: the real exe is compared with "Do not touch"; unknown is refused.
+pub(super) fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::actions::ActionRunner>>, blocked: impl Fn() -> Vec<String> + Send + Sync + 'static) -> super::screenrun::Opener {
     Arc::new(move |name: &str| {
         let (name, program) = apps.iter().find(|a| a.0 == name).cloned().ok_or("That program is not installed")?;
+        let exe = crate::installed::exe_of(&program).ok_or(super::screentask::PROTECTED_PROGRAM)?;
+        if super::screentask::blocked(&exe, "", &blocked()).is_some() {
+            return Err(super::screentask::PROTECTED_PROGRAM.into());
+        }
         let (action, _) = tool_action(&ToolCall::OpenApp { name, program })?;
         runner.as_ref().ok_or("Cannot open programs")?.run("voice", &action)
     })
@@ -2410,7 +2416,8 @@ fn start_task(
     // The card of the request stays in progress until the task ends.
     let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
     tasks.hold(&card, true);
-    screen.set_opener(opener(apps.clone(), Some(runner)));
+    let owner = Arc::downgrade(&screen);
+    screen.set_opener(opener(apps.clone(), Some(runner), move || owner.upgrade().map(|s| s.blocked_apps()).unwrap_or_default()));
     handle.spawn(async move {
         use super::screentask::Outcome;
         let names: Vec<String> = apps.into_iter().map(|a| a.0).collect();
@@ -4965,5 +4972,21 @@ mod silent_tests {
         assert!(!stays_silent(&hush, &at(Phase::Executing), true) && hush.lock().unwrap().is_none());
         *hush.lock().unwrap() = Some("a".into());
         assert!(!stays_silent(&hush, &State::idle(), false), "an older answer is still on show");
+    }
+}
+#[cfg(test)]
+mod t7310 {
+    use super::opener;
+    use crate::voice::screentask::PROTECTED_PROGRAM;
+
+    #[test]
+    fn t7310_a_protected_program_under_another_name_is_not_opened() {
+        let apps = [("Vault", r"C:\p\KeePass.exe"), ("My tool", r"C:\p\mytool.exe"), ("Editor", r"C:\p\editor.exe"), ("Odd", r"C:\p\thing.url")];
+        let open = opener(apps.iter().map(|a| (a.0.to_string(), a.1.to_string())).collect(), None, || vec!["MyTool.exe".into()]);
+        for name in ["Vault", "My tool", "Odd"] {
+            assert_eq!(open(name), Err(PROTECTED_PROGRAM.to_string()), "{name}");
+        }
+        // Admitted: it only lacks a runner here.
+        assert_eq!(open("Editor"), Err("Cannot open programs".to_string()));
     }
 }

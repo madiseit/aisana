@@ -142,6 +142,58 @@ pub fn stem_of(path: &str) -> String {
     }
 }
 
+/// T73.10: the file name of the exe behind a target of the list: the path of a program, or for a Store app the
+/// executable its package names for that app. `None`: it cannot be told.
+pub fn exe_of(target: &str) -> Option<String> {
+    let path = match target.strip_prefix(STORE_PREFIX) {
+        Some(id) => store_executable(target, id)?,
+        None => target.to_string(),
+    };
+    let file = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    file.to_ascii_lowercase().ends_with(".exe").then(|| file.to_string())
+}
+
+#[cfg(windows)]
+fn store_executable(target: &str, id: &str) -> Option<String> {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+    use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
+    use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName};
+
+    let (target, app) = (target.to_string(), id.split_once('!')?.1.to_string());
+    let folder = crate::sta::run(move || {
+        // SAFETY: the string Windows allocates is read and then freed.
+        unsafe {
+            let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(target), None::<&IBindCtx>).ok()?;
+            let mut key = PROPERTYKEY::default();
+            PSGetPropertyKeyFromName(w!("System.AppUserModel.PackageInstallPath"), &mut key).ok()?;
+            let value = item.GetString(&key).ok()?;
+            let folder = value.to_string().ok();
+            CoTaskMemFree(Some(value.0 as *const core::ffi::c_void));
+            folder
+        }
+    })
+    .ok()??;
+    let manifest = std::fs::read_to_string(std::path::Path::new(&folder).join("AppxManifest.xml")).ok()?;
+    manifest_executable(&manifest, &app)
+}
+
+#[cfg(not(windows))]
+fn store_executable(_: &str, _: &str) -> Option<String> {
+    None
+}
+
+/// `Executable` of the `Application` with this id in the manifest of a package.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn manifest_executable(manifest: &str, app: &str) -> Option<String> {
+    let attribute = |tag: &str, name: &str| {
+        let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+        Some(tag[at..].split('"').next()?.to_string())
+    };
+    manifest.split("<Application").skip(1).filter(|t| t.starts_with(char::is_whitespace)).map(|t| format!(" {}", t.split('>').next().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "))).find(|t| attribute(t, "Id").as_deref() == Some(app)).and_then(|t| attribute(&t, "Executable"))
+}
+
 /// What the picker would show for one file dropped or chosen by the user (PROTOCOL.md 9, `describe_program`):
 /// `.exe` -> the file's `FileDescription` (else its name without `.exe`); `.lnk` -> the shortcut's target, arguments and
 /// working folder. Only reads the file; nothing is started.
@@ -541,3 +593,28 @@ mod tests {
         crate::sta::run(move || win::write_lnk(&l, &n, "")).unwrap().unwrap();
         assert!(describe_program(&lnk.to_string_lossy()).is_err());
     }}
+
+#[cfg(test)]
+mod t7310 {
+    use super::*;
+
+    #[test]
+    fn t7310_the_exe_of_a_store_app_is_read_from_its_manifest() {
+        let manifest = r#"<Package><Applications><Application Id="Other" Executable="a.exe"/><Application
+            Id="App" Executable="bin/Tool.exe" EntryPoint="x"><uap:VisualElements/></Application></Applications></Package>"#;
+        assert_eq!(manifest_executable(manifest, "App").as_deref(), Some("bin/Tool.exe"));
+        assert_eq!(manifest_executable(manifest, "Missing"), None);
+        assert_eq!(exe_of(r"C:\Program Files\KeePass\KeePass.exe").as_deref(), Some("KeePass.exe"));
+        assert_eq!(exe_of(r"C:\x\link.url"), None);
+    }
+
+    /// Which programs of this PC would be refused: run by hand.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn t7310_live_every_program_has_an_exe() {
+        let apps = list_installed_apps();
+        let without: Vec<(&str, &str)> = apps.iter().filter(|a| exe_of(a.voice_target()).is_none()).map(|a| (a.name.as_str(), a.voice_target())).collect();
+        println!("{} programs, {} without an exe: {without:?}", apps.len(), without.len());
+    }
+}
