@@ -1595,3 +1595,7 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 - Архитектору, п. 2: в адресной строке проходит только полный путь существующей папки или системное имя; имя вложенной папки без пути получает отказ.
 - Архитектору, п. 3: переименование локальным помощником без выделенного файла не выходит (F2 некуда, ответ «нет поля ввода»).
 - Архитектору, п. 4, не закрыто: задачи и скрипты, набранные и запущенные в редакторе VS Code; просьбы в поле другого ИИ-агента (Enter спрашивается); перевод строки при диктовке в чат отправляет без вопроса (было раньше); терминалы JetBrains и Visual Studio не проверены.
+## redesign: ready for 0.96.0 (2026-12-24)
+- В `redesign` готово: `fb1a204a` (`T73.6: merge main, task_answer textarea, human agent card labels, genderless copy, Antigravity config path`).
+- Проверка Antigravity CLI по https://antigravity.google/docs/mcp/: путь `~/.gemini/config/mcp_config.json`, поля `mcpServers.<name>.serverUrl` и `headers.Authorization` совпадают с тем, что отдаёт `agent/core/src/mcp.rs` (`mcp_command`).
+- Снимки: `Aisana-devlog\2026-12-24\smart\v4\`.

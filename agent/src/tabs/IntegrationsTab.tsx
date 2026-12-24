@@ -22,6 +22,7 @@ import { lyricsGet, lyricsOverlaySet, lyricsSet } from "./lyricsIpc";
 import Switch from "../ui/Switch";
 import Disclosure from "../ui/Disclosure";
 import Modal from "../ui/Modal";
+import ConnectAgentSection from "./ConnectAgentSection";
 import {
   buildIntegrationsList,
   filterIntegrations,
@@ -473,6 +474,9 @@ export default function IntegrationsTab() {
           );
         })}
       </div>
+
+      {/* T73.2 Stage B (D-65, PROTOCOL §11): standalone live "Connect your agent" section above Local API */}
+      <ConnectAgentSection />
 
       {/* Local API kept separate from connected external accounts (T70.6b, item 13) */}
       <SectionHeader title={t("integ.local_api_section")} />

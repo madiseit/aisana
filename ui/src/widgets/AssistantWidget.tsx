@@ -286,6 +286,7 @@ export default function AssistantWidget({ item }: { item: AssistantItem }) {
           level={view.level}
           progress={view.progress}
           glow={faceGlow ?? RING_CONFIG.glow}
+          preserveFullGlow
           freezeAtSec={freezeAtSec}
           interactive={false}
         />

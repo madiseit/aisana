@@ -11,7 +11,10 @@ import Switch from "../ui/Switch";
 import { useScrolled } from "../ui/useScrolled";
 import VoiceComposer from "../ui/VoiceComposer";
 import { AgentAnswer } from "./AgentAnswer";
+import { formatTaskCardTitle, formatTaskStepLabel } from "./agentCardText";
 import ScreenHelpTab from "./ScreenHelpTab";
+import SmartModeSection from "./SmartModeSection";
+import type { SmartSettingsData } from "./smartModeSample";
 
 interface NamedApp {
   exe: string;
@@ -72,7 +75,7 @@ function displayNameFor(exe: string, namedMap: Map<string, string>): string {
  * T71.5 (D-62): Fifth top-level section "Assistant" — examples, multi-step task cards,
  * "Don't click on my behalf", collapsible "Don't touch", "Explain screen", and shared capsule composer.
  */
-export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
+export default function AssistantPage({ theme, smart }: { theme: "light" | "dark"; smart?: SmartSettingsData }) {
   const [cards, setCards] = useState<TaskCard[]>([]);
   const [info, setInfo] = useState<AssistInfo | null>(null);
   const [running, setRunning] = useState<NamedApp[]>([]);
@@ -281,7 +284,7 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                         </button>
                       )}
                     </div>
-                    <div className="talk-card-req">{card.heard}</div>
+                    <div className="talk-card-req">{formatTaskCardTitle(card)}</div>
                     {card.state === "paused" && (
                       <div className="talk-paused-note">{t("talk.status_paused")}</div>
                     )}
@@ -293,24 +296,36 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                             size={15}
                             className={step.state === "running" ? "talk-spin" : undefined}
                           />
-                          <span>{tVoice(step.key, step.args, step.label) ?? ""}</span>
+                          <span>{formatTaskStepLabel(step)}</span>
                         </li>
                       ))}
                     </ul>
                     {card.state === "confirm" && card.confirm?.answer && (
-                      <>
-                        <div className="talk-meta-text">{tVoice(card.confirm.key, card.confirm.args, card.confirm.text)}</div>
+                      <div className="talk-confirm-block">
+                        <div className="smart-confirm-prompt">{tVoice(card.confirm.key, card.confirm.args, card.confirm.text)}</div>
                         <AgentAnswer id={card.id} />
-                      </>
+                      </div>
                     )}
                     {card.state === "confirm" && card.confirm && !card.confirm.answer && (
-                      <div className="talk-confirm-actions">
-                        <button type="button" className="talk-btn-primary" onClick={() => confirmTask(card.id, true)}>
-                          {tVoice(card.confirm.key, card.confirm.args, card.confirm.text) ?? t("talk.btn_send")}
-                        </button>
-                        <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, false)}>
-                          {t("common.cancel")}
-                        </button>
+                      <div className="talk-confirm-block">
+                        {card.confirm.key === "voice.confirm.agent_screen" && (
+                          <div className="smart-confirm-prompt">
+                            {tVoice(card.confirm.key, card.confirm.args, card.confirm.text)}
+                          </div>
+                        )}
+                        {card.confirm.physicalOnly && (
+                          <div className="talk-meta-text">{t("talk.confirm_physical_only")}</div>
+                        )}
+                        <div className="talk-confirm-actions">
+                          <button type="button" className="talk-btn-primary" onClick={() => confirmTask(card.id, true)}>
+                            {card.confirm.key === "voice.confirm.agent_screen"
+                              ? t("perm.allow")
+                              : tVoice(card.confirm.key, card.confirm.args, card.confirm.text) ?? t("talk.btn_send")}
+                          </button>
+                          <button type="button" className="talk-btn-text" onClick={() => confirmTask(card.id, false)}>
+                            {t("common.cancel")}
+                          </button>
+                        </div>
                       </div>
                     )}
                     {card.state === "paused" && (
@@ -337,6 +352,7 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                 label={t("talk.dont_press")}
               />
             </Row>
+            {smart && <SmartModeSection data={smart} />}
             <div className="assistant-dont-touch-wrap">
               <Disclosure
                 title={t("assistant.dont_touch_summary", { count: blockedApps.length })}

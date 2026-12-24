@@ -211,6 +211,7 @@ describe("T48.5 RingFace component and island/tray integration", () => {
       // Sized the way RingFace sizes it: device pixels.
       const canvas = { width: Math.round(css * dpr), height: Math.round(css * dpr) };
       const arcs: { x: number; y: number; r: number; lw: number }[] = [];
+      const pts: { x: number; y: number; lw: number }[] = [];
       let lineWidth = 1;
       // Eyes are drawn in local coordinates after translate(): follow the offset (rotation is around their own centre).
       let off = { x: 0, y: 0 };
@@ -223,6 +224,8 @@ describe("T48.5 RingFace component and island/tray integration", () => {
           restore: () => { off = stack.pop() ?? { x: 0, y: 0 }; },
           translate: (x: number, y: number) => { off = { x: off.x + x, y: off.y + y }; },
           arc: (x: number, y: number, r: number) => { arcs.push({ x: x + off.x, y: y + off.y, r, lw: lineWidth }); },
+          moveTo: (x: number, y: number) => { pts.push({ x: x + off.x, y: y + off.y, lw: lineWidth }); },
+          lineTo: (x: number, y: number) => { pts.push({ x: x + off.x, y: y + off.y, lw: lineWidth }); },
           createRadialGradient: () => ({ addColorStop: () => {} }),
           createLinearGradient: () => ({ addColorStop: () => {} }),
           measureText: () => ({ width: 0 }),
@@ -232,9 +235,28 @@ describe("T48.5 RingFace component and island/tray integration", () => {
       const rt = createRingRuntime(state);
       snapRingRuntime(rt, state, 3, 0);
       renderRingFrame(ctx, rt, { variant: "mini", ...ringFrameSize(canvas, dpr), dpr, level: state === "listen" ? 0.65 : 0 });
-      const ring = arcs.reduce((a, b) => (b.r > a.r ? b : a));
-      expect(Math.abs(ring.x - canvas.width / 2), `${state} ${css}px x`).toBeLessThan(0.5);
-      expect(Math.abs(ring.y - canvas.height / 2), `${state} ${css}px y`).toBeLessThan(0.5);
+      const ringArcs = arcs.filter((a) => a.r > canvas.width * 0.2);
+      if (ringArcs.length > 0) {
+        const ring = ringArcs.reduce((a, b) => (b.r > a.r ? b : a));
+        expect(Math.abs(ring.x - canvas.width / 2), `${state} ${css}px x`).toBeLessThan(0.5);
+        expect(Math.abs(ring.y - canvas.height / 2), `${state} ${css}px y`).toBeLessThan(0.5);
+      } else {
+        expect(pts.length, `${state} ${css}px segments`).toBeGreaterThan(0);
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+        // Every ring segment (excluding eyes drawn near the centre) stays centred around (cx, cy) within the canvas.
+        const dists = pts.map((p) => Math.hypot(p.x - cx, p.y - cy)).filter((d) => d > canvas.width * 0.22);
+        expect(dists.length, `${state} ${css}px ring segments`).toBeGreaterThan(0);
+        const maxD = Math.max(...dists);
+        const minD = Math.min(...dists);
+        expect(maxD - minD, `${state} ${css}px concentric`).toBeLessThan(state === "error" ? maxD * 0.35 : Math.max(2, maxD * 0.25));
+        for (const p of pts) {
+          expect(p.x - p.lw / 2, `${state} ${css}px pt left`).toBeGreaterThanOrEqual(-0.5);
+          expect(p.y - p.lw / 2, `${state} ${css}px pt top`).toBeGreaterThanOrEqual(-0.5);
+          expect(p.x + p.lw / 2, `${state} ${css}px pt right`).toBeLessThanOrEqual(canvas.width + 0.5);
+          expect(p.y + p.lw / 2, `${state} ${css}px pt bottom`).toBeLessThanOrEqual(canvas.height + 0.5);
+        }
+      }
       for (const a of arcs) {
         const reach = a.r + a.lw / 2;
         expect(a.x - reach, `${state} ${css}px left`).toBeGreaterThanOrEqual(-0.5);
@@ -242,6 +264,165 @@ describe("T48.5 RingFace component and island/tray integration", () => {
         expect(a.x + reach, `${state} ${css}px right`).toBeLessThanOrEqual(canvas.width + 0.5);
         expect(a.y + reach, `${state} ${css}px bottom`).toBeLessThanOrEqual(canvas.height + 0.5);
       }
+    }
+  });
+  it("keeps young-moon crescent (>=2x lit/shadow) and inward-only glow clear of eyes on 20, 28, 40, 44 px, while 96, 160 px and phone are unchanged", () => {
+    const capture = (
+      size: number,
+      variant: "mini" | "widget" | "phone",
+      state: "idle" | "listen" | "happy" = "idle",
+      level = 0,
+      preserveFullGlow = false,
+    ) => {
+      let gradients = 0;
+      let clipDepth = 0;
+      let maxInwardLw = 0;
+      const strokes: { lw: number; alpha: number; clipped: boolean }[] = [];
+      let lineWidth = 1;
+      let strokeStyle = "";
+      const ctx = new Proxy(
+        {
+          get lineWidth() { return lineWidth; },
+          set lineWidth(v: number) { lineWidth = v; },
+          get strokeStyle() { return strokeStyle; },
+          set strokeStyle(v: string) { strokeStyle = v; },
+          save: () => {},
+          restore: () => { if (clipDepth > 0) clipDepth--; },
+          clip: () => { clipDepth++; },
+          stroke: () => {
+            const m = /hsla\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/.exec(strokeStyle);
+            if (clipDepth > 0 && lineWidth > maxInwardLw) maxInwardLw = lineWidth;
+            strokes.push({ lw: lineWidth, alpha: m ? Number(m[1]) : 1, clipped: clipDepth > 0 });
+          },
+          createRadialGradient: () => { gradients++; return { addColorStop: () => {} }; },
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          measureText: () => ({ width: 0 }),
+        } as Record<string, unknown>,
+        { get: (o, k) => (k in o ? o[k as string] : () => {}), set: (o, k, v) => { o[k as string] = v; return true; } },
+      ) as unknown as CanvasRenderingContext2D;
+      const rt = createRingRuntime(state);
+      snapRingRuntime(rt, state, 1.5, 0, level);
+      renderRingFrame(ctx, rt, {
+        variant,
+        width: size,
+        height: size,
+        dpr: 1,
+        level,
+        ringDiameterPx: variant === "widget" ? size : undefined,
+        preserveFullGlow,
+      });
+      const ringStrokes = strokes.filter((s) => !s.clipped);
+      return {
+        gradients,
+        maxInwardLw,
+        maxRingLw: Math.max(...ringStrokes.map((s) => s.lw)),
+        minRingLw: Math.min(...ringStrokes.map((s) => s.lw)),
+        minRingAlpha: Math.min(...ringStrokes.map((s) => s.alpha)),
+      };
+    };
+
+    for (const d of [20, 28, 40, 44]) {
+      const res = capture(d, "mini", "idle", 0);
+      expect(res.gradients, `${d}px has no full-ring disk/halo gradients`).toBe(0);
+      // Lit crescent is >= 2x thicker than opposite side
+      expect(res.maxRingLw / res.minRingLw, `${d}px lit/shadow width ratio`).toBeGreaterThanOrEqual(2.0);
+      // Shadow side never drops below 0.8 px and stays around 0.4 opacity
+      expect(res.minRingLw, `${d}px shadow width >= 0.8px`).toBeGreaterThanOrEqual(0.79);
+      expect(res.minRingAlpha, `${d}px shadow alpha <= 0.45`).toBeLessThanOrEqual(0.45);
+      // Inward-only glow is strictly clipped inside R and stops well before the eyes
+      const inwardDepth = res.maxInwardLw / 2;
+      expect(inwardDepth, `${d}px inward glow <= 0.10*D`).toBeLessThanOrEqual(0.10 * d + 0.05);
+      const R = d * 0.36 * RING_CONFIG.defaults.ringSize;
+      const eyeOuter = R * (0.30 * RING_CONFIG.defaults.eyeSpacing + 0.095 * RING_CONFIG.defaults.eyeSize);
+      expect(R - inwardDepth, `${d}px glow clears eyes`).toBeGreaterThan(eyeOuter + 1.5);
+    }
+
+    // Loud voice on small PC ring does NOT widen inward glow depth or ring glow
+    const quiet44 = capture(44, "mini", "listen", 0);
+    const loud44 = capture(44, "mini", "listen", 1.0);
+    expect(loud44.maxInwardLw).toBeCloseTo(quiet44.maxInwardLw, 3);
+
+    // 96 px, 160 px, phone, and preserveFullGlow widget keep original disk + halo gradients and wide glow
+    for (const [d, variant, preserve] of [
+      [96, "mini", false],
+      [160, "mini", false],
+      [340, "phone", false],
+      [40, "widget", true],
+    ] as const) {
+      const res = capture(d, variant, "idle", 0, preserve);
+      expect(res.gradients, `${variant} ${d}px keeps disk + halo`).toBe(2);
+      expect(res.maxRingLw, `${variant} ${d}px keeps wide outer glow`).toBeGreaterThan(d === 40 ? 4 : 5);
+    }
+  });
+
+  it("keeps canvas edges clear in all states including first 1.2 s of happy and listen, and draws quiet think contour", () => {
+    const checkBounds = (size: number, state: typeof RING_STATE_KEYS[number], ageSec: number, dpr = 1.5) => {
+      const px = Math.round(size * dpr);
+      const strokes: { x: number; y: number; r?: number; lw: number; alpha: number }[] = [];
+      let lineWidth = 1;
+      let strokeStyle = "";
+      let clipDepth = 0;
+      let off = { x: 0, y: 0 };
+      const stack: { x: number; y: number; c: number }[] = [];
+      const ctx = new Proxy(
+        {
+          get lineWidth() { return lineWidth; },
+          set lineWidth(v: number) { lineWidth = v; },
+          get strokeStyle() { return strokeStyle; },
+          set strokeStyle(v: string) { strokeStyle = v; },
+          save: () => { stack.push({ ...off, c: clipDepth }); },
+          restore: () => {
+            const prev = stack.pop();
+            if (prev) { off = { x: prev.x, y: prev.y }; clipDepth = prev.c; }
+          },
+          translate: (x: number, y: number) => { off = { x: off.x + x, y: off.y + y }; },
+          clip: () => { clipDepth++; },
+          arc: (x: number, y: number, r: number) => {
+            if (clipDepth > 0) return;
+            const m = /hsla\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/.exec(strokeStyle);
+            strokes.push({ x: x + off.x, y: y + off.y, r, lw: lineWidth, alpha: m ? Number(m[1]) : 1 });
+          },
+          moveTo: (x: number, y: number) => {
+            if (clipDepth > 0) return;
+            strokes.push({ x: x + off.x, y: y + off.y, lw: lineWidth, alpha: 1 });
+          },
+          lineTo: (x: number, y: number) => {
+            if (clipDepth > 0) return;
+            strokes.push({ x: x + off.x, y: y + off.y, lw: lineWidth, alpha: 1 });
+          },
+          createRadialGradient: () => ({ addColorStop: () => {} }),
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          measureText: () => ({ width: 0 }),
+        } as Record<string, unknown>,
+        { get: (o, k) => (k in o ? o[k as string] : () => {}), set: (o, k, v) => { o[k as string] = v; return true; } },
+      ) as unknown as CanvasRenderingContext2D;
+
+      const rt = createRingRuntime(state, 0.62);
+      snapRingRuntime(rt, state, ageSec + 0.01, 0.62, state === "listen" ? 0.9 : 0);
+      rt.stateEnteredAtSec = 0.01;
+      rt.clock = ageSec + 0.01;
+      renderRingFrame(ctx, rt, { variant: "mini", width: size, height: size, dpr, level: state === "listen" ? 0.9 : 0 });
+
+      for (const s of strokes) {
+        const reach = (s.r ?? 0) + s.lw / 2;
+        if (s.r !== undefined && s.r < px * 0.2) continue;
+        expect(s.x - reach, `${state} ${size}px t=${ageSec} left`).toBeGreaterThanOrEqual(0);
+        expect(s.y - reach, `${state} ${size}px t=${ageSec} top`).toBeGreaterThanOrEqual(0);
+        expect(s.x + reach, `${state} ${size}px t=${ageSec} right`).toBeLessThanOrEqual(px);
+        expect(s.y + reach, `${state} ${size}px t=${ageSec} bottom`).toBeLessThanOrEqual(px);
+      }
+      return strokes;
+    };
+
+    for (const size of [20, 28, 40, 44]) {
+      for (const state of RING_STATE_KEYS) {
+        const ages = state === "happy" || state === "listen" ? [0.05, 0.2, 0.4, 0.65, 0.9, 1.1] : [1.0];
+        for (const age of ages) {
+          checkBounds(size, state, age, 1.5);
+        }
+      }
+      const thinkStrokes = checkBounds(size, "think", 1.0, 1.0);
+      expect(thinkStrokes.some((s) => s.r !== undefined && s.r > size * 0.3), `${size}px think has quiet full contour`).toBe(true);
     }
   });
 });
