@@ -110,6 +110,9 @@ function errorMessageForText(err: unknown): string {
  * primary button names the action, never "Yes").
  */
 function confirmActionLabel(card: TaskCard, resolvedText?: string): string {
+  if (card.confirm?.key === "voice.confirm.agent_screen") {
+    return t("perm.allow");
+  }
   if (card.confirm?.key === "voice.confirm.screen_enter") {
     return t("talk.btn_send");
   }
@@ -273,8 +276,8 @@ export default function TalkTab({
   const manualStepsCard = activeStepsCardId ? cards.find((c) => c.id === activeStepsCardId && c.steps.length > 0) ?? null : null;
   const activeStepsCard = manualStepsCard ?? autoStepsCard;
 
-  const activeCards = cards.filter(isActiveCard);
-  const historyCards = cards.filter((c) => !isActiveCard(c));
+  const activeCards = cards.filter((c) => isActiveCard(c) || (c.source === "agent" && c.state === "failed"));
+  const historyCards = cards.filter((c) => !isActiveCard(c) && !(c.source === "agent" && c.state === "failed"));
 
   const typing = draft.trim().length > 0;
   const needsFirstPhone = devices !== null ? devices.length === 0 : status !== null && status.clients.length === 0;
@@ -347,7 +350,9 @@ export default function TalkTab({
     const physicalOnly = Boolean(card.confirm?.physicalOnly);
     return (
       <div className="talk-confirm-block">
-        {!inPanel && confirmText && <div className="talk-meta-text">{confirmText}</div>}
+        {!inPanel && confirmText && (
+          <div className={card.source === "agent" ? "smart-confirm-prompt" : "talk-meta-text"}>{confirmText}</div>
+        )}
         {physicalOnly && <div className="talk-meta-text">{t("talk.confirm_physical_only")}</div>}
         <div className="talk-confirm-actions">
           <button
@@ -371,12 +376,19 @@ export default function TalkTab({
         ? t("talk.status_now")
         : formatDateTime(card.startedAt);
     const waiting = isWaitingOnUser(card.state);
+    const agentLabel = card.source === "agent" ? (card.agent?.trim() || t("smart.agent_default_name")) : null;
     return (
       <div className="talk-card-meta">
         {waiting && <span className="talk-status-dot" aria-hidden="true" />}
         <span>{time}</span>
         <span aria-hidden="true">·</span>
         <span>{statusWord(card.state, activeLang)}</span>
+        {agentLabel && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="smart-via-text talk-agent-name">{t("smart.via_agent", { agent: agentLabel })}</span>
+          </>
+        )}
       </div>
     );
   };
@@ -507,6 +519,14 @@ export default function TalkTab({
                         <span className="talk-history-time">{time}</span>
                         <span aria-hidden="true">·</span>
                         <span className="talk-history-heard">{card.heard}</span>
+                        {card.source === "agent" && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="smart-via-text talk-agent-name">
+                              {t("smart.via_agent", { agent: card.agent?.trim() || t("smart.agent_default_name") })}
+                            </span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span className="talk-history-outcome">{statusWord(card.state, activeLang)}</span>
                       </button>

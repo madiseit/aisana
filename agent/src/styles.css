@@ -4735,10 +4735,60 @@ button.commands-row:hover {
   color: var(--muted);
 }
 .smart-connect-body {
-  padding: 16px 0 4px;
+  border-top: 1px solid var(--line);
+  padding: 16px 0 6px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.smart-connect-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.smart-connect-collapsed-steps {
+  padding: 12px 0 4px;
+}
+.smart-connect-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+.smart-connect-summary-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.smart-connect-client-name {
+  color: var(--text);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.smart-connect-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.smart-connect-confirm-text {
+  color: var(--text);
+}
+.smart-connect-error {
+  margin: 4px 0 12px;
+}
+.talk-agent-name {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 .smart-connect-step {
   display: flex;

@@ -1,13 +1,13 @@
 /**
- * T73.2 Stage A v2: isolated sample data and types for Smart Mode & Connect Agent UI preview.
- * Stage B replaces this single file with real IPC data; normal builds do not import or show it.
+ * T73.2 Stage A: isolated sample data and types for Assistant Smart Mode UI preview ONLY.
+ * "Connect your agent" now runs on live MCP IPC (`ConnectAgentSection.tsx`).
+ * Assistant Smart Mode remains hidden behind `VITE_SMART_DEMO` until agent launching ships.
  */
 
 export type SmartAgentId = "claude" | "codex" | "antigravity";
 export type SmartAgentStatus = "ready" | "login_needed" | "not_found";
 export type SmartWhenMode = "fallback" | "always";
 export type SmartSectionStatus = "searching" | "none" | "login_needed" | "ready";
-export type ConnectAgentStatus = "waiting" | "connected" | "failed";
 
 export interface SmartAgentEntry {
   id: SmartAgentId;
@@ -22,29 +22,6 @@ export interface SmartSettingsData {
   selectedAgent: SmartAgentId;
   when: SmartWhenMode;
   agents: SmartAgentEntry[];
-}
-
-export interface ConnectAgentCommand {
-  id: SmartAgentId;
-  name: string;
-  /** Shown on screen with token masked by dots. */
-  displayCommand: string;
-  /** Copied verbatim when clicking Copy (explicit placeholders in Stage A). */
-  copyCommand: string;
-  pasteHintKey:
-    | "smart.connect_hint_claude"
-    | "smart.connect_hint_codex"
-    | "smart.connect_hint_antigravity";
-}
-
-export interface ConnectAgentData {
-  status: ConnectAgentStatus;
-  selectedAgent: SmartAgentId;
-  agents: ConnectAgentCommand[];
-  /** Shown inside collapsed "Show config" with token masked by dots. */
-  displayConfig: string;
-  /** Copied verbatim when clicking Copy inside "Show config". */
-  copyConfig: string;
 }
 
 export type SmartTaskState =
@@ -74,10 +51,6 @@ export interface SmartTaskCardData {
   onAction?: () => void;
   onCancel?: () => void;
 }
-
-const TOKEN_MASK = "••••••••••••";
-const TOKEN_PLACEHOLDER = "<YOUR_AISANA_TOKEN>";
-const PORT_PLACEHOLDER = "<PORT>";
 
 const BASE_AGENTS_READY: SmartAgentEntry[] = [
   { id: "claude", name: "Claude Code", status: "ready", installUrl: "https://docs.anthropic.com/en/docs/claude-code" },
@@ -132,84 +105,6 @@ export const SMART_SETTINGS_SAMPLES: Record<"off" | SmartSectionStatus, SmartSet
     selectedAgent: "claude",
     when: "fallback",
     agents: BASE_AGENTS_READY,
-  },
-};
-
-export const SMART_MCP_CONFIG_DISPLAY = JSON.stringify(
-  {
-    mcpServers: {
-      "aisana-screen": {
-        url: `http://127.0.0.1:${PORT_PLACEHOLDER}/mcp`,
-        headers: {
-          Authorization: `Bearer ${TOKEN_MASK}`,
-        },
-      },
-    },
-  },
-  null,
-  2,
-);
-
-export const SMART_MCP_CONFIG_EXAMPLE = JSON.stringify(
-  {
-    mcpServers: {
-      "aisana-screen": {
-        url: `http://127.0.0.1:${PORT_PLACEHOLDER}/mcp`,
-        headers: {
-          Authorization: `Bearer ${TOKEN_PLACEHOLDER}`,
-        },
-      },
-    },
-  },
-  null,
-  2,
-);
-
-const CONNECT_AGENT_COMMANDS: ConnectAgentCommand[] = [
-  {
-    id: "claude",
-    name: "Claude Code",
-    displayCommand: `claude mcp add --transport http aisana-screen http://127.0.0.1:${PORT_PLACEHOLDER}/mcp --header "Authorization: Bearer ${TOKEN_MASK}"`,
-    copyCommand: `claude mcp add --transport http aisana-screen http://127.0.0.1:${PORT_PLACEHOLDER}/mcp --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`,
-    pasteHintKey: "smart.connect_hint_claude",
-  },
-  {
-    id: "codex",
-    name: "Codex",
-    displayCommand: `codex mcp add aisana-screen --url http://127.0.0.1:${PORT_PLACEHOLDER}/mcp --header "Authorization: Bearer ${TOKEN_MASK}"`,
-    copyCommand: `codex mcp add aisana-screen --url http://127.0.0.1:${PORT_PLACEHOLDER}/mcp --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`,
-    pasteHintKey: "smart.connect_hint_codex",
-  },
-  {
-    id: "antigravity",
-    name: "Antigravity CLI",
-    displayCommand: `agy mcp add aisana-screen --url http://127.0.0.1:${PORT_PLACEHOLDER}/mcp --header "Authorization: Bearer ${TOKEN_MASK}"`,
-    copyCommand: `agy mcp add aisana-screen --url http://127.0.0.1:${PORT_PLACEHOLDER}/mcp --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`,
-    pasteHintKey: "smart.connect_hint_antigravity",
-  },
-];
-
-export const CONNECT_AGENT_SAMPLES: Record<ConnectAgentStatus, ConnectAgentData> = {
-  waiting: {
-    status: "waiting",
-    selectedAgent: "claude",
-    agents: CONNECT_AGENT_COMMANDS,
-    displayConfig: SMART_MCP_CONFIG_DISPLAY,
-    copyConfig: SMART_MCP_CONFIG_EXAMPLE,
-  },
-  connected: {
-    status: "connected",
-    selectedAgent: "claude",
-    agents: CONNECT_AGENT_COMMANDS,
-    displayConfig: SMART_MCP_CONFIG_DISPLAY,
-    copyConfig: SMART_MCP_CONFIG_EXAMPLE,
-  },
-  failed: {
-    status: "failed",
-    selectedAgent: "claude",
-    agents: CONNECT_AGENT_COMMANDS,
-    displayConfig: SMART_MCP_CONFIG_DISPLAY,
-    copyConfig: SMART_MCP_CONFIG_EXAMPLE,
   },
 };
 
@@ -349,14 +244,6 @@ export function getSmartSettingsSample(key: string | null): SmartSettingsData | 
     return SMART_SETTINGS_SAMPLES[key as keyof typeof SMART_SETTINGS_SAMPLES];
   }
   return SMART_SETTINGS_SAMPLES.ready;
-}
-
-export function getConnectAgentSample(key: string | null): ConnectAgentData | undefined {
-  if (!key) return undefined;
-  if (key in CONNECT_AGENT_SAMPLES) {
-    return CONNECT_AGENT_SAMPLES[key as ConnectAgentStatus];
-  }
-  return CONNECT_AGENT_SAMPLES.waiting;
 }
 
 export function getSmartTaskSamples(lang: string): SmartTaskCardData[] {

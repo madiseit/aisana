@@ -15,7 +15,7 @@ import FirstRun, { wizardDone } from "./tabs/FirstRun";
 import { isMoreSection } from "./tabs/moreSections";
 import Sidebar from "./ui/Sidebar";
 import type { SearchTargetPage } from "./ui/searchRegistry";
-import type { ConnectAgentData, SmartSettingsData, SmartTaskCardData } from "./tabs/smartModeSample";
+import type { SmartSettingsData, SmartTaskCardData } from "./tabs/smartModeSample";
 
 // T73.2 Stage A: smart mode preview is completely off in normal builds (compiled away by Vite).
 const SMART_DEMO = import.meta.env.VITE_SMART_DEMO === "1";
@@ -107,7 +107,6 @@ function TabBody({
   windowTheme,
   smart,
   smartCards,
-  connectAgent,
 }: {
   route: RouteTarget;
   updates: ReturnType<typeof useUpdates>;
@@ -115,7 +114,6 @@ function TabBody({
   windowTheme: "light" | "dark";
   smart?: SmartSettingsData;
   smartCards?: SmartTaskCardData[];
-  connectAgent?: ConnectAgentData;
 }) {
   switch (route.tab) {
     case "talk":
@@ -127,7 +125,7 @@ function TabBody({
     case "tasks":
       return <TasksTab initialFilter={route.filter ?? "all"} />;
     case "settings":
-      return <SettingsHubTab initialSub={route.sub ?? "general"} updates={updates} onNavigate={onNavigate} connectAgent={connectAgent} />;
+      return <SettingsHubTab initialSub={route.sub ?? "general"} updates={updates} onNavigate={onNavigate} />;
   }
 }
 
@@ -138,21 +136,18 @@ export default function App() {
   const [smartDemo, setSmartDemo] = useState<{
     smart?: SmartSettingsData;
     smartCards?: SmartTaskCardData[];
-    connectAgent?: ConnectAgentData;
   }>({});
   useEffect(() => {
     if (!SMART_DEMO) return;
     const params = new URLSearchParams(window.location.search);
     const smartParam = params.get("smart");
     const cardsParam = params.get("smart_cards");
-    const connectParam = params.get("smart_connect");
-    if (!smartParam && !cardsParam && !connectParam) return;
+    if (!smartParam && !cardsParam) return;
     const langParam = params.get("lang") === "en" ? "en" : "ru";
     void import("./tabs/smartModeSample").then((m) => {
       setSmartDemo({
         ...(smartParam ? { smart: m.getSmartSettingsSample(smartParam) } : {}),
         ...(cardsParam ? { smartCards: m.getSmartTaskSamples(langParam) } : {}),
-        ...(connectParam ? { connectAgent: m.getConnectAgentSample(connectParam) } : {}),
       });
     });
   }, []);
@@ -306,7 +301,6 @@ export default function App() {
             windowTheme={resolvedTheme}
             smart={smartDemo.smart}
             smartCards={smartDemo.smartCards}
-            connectAgent={smartDemo.connectAgent}
           />
         </Suspense>
       </main>

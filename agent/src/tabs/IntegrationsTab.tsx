@@ -23,7 +23,6 @@ import Switch from "../ui/Switch";
 import Disclosure from "../ui/Disclosure";
 import Modal from "../ui/Modal";
 import ConnectAgentSection from "./ConnectAgentSection";
-import type { ConnectAgentData } from "./smartModeSample";
 import {
   buildIntegrationsList,
   filterIntegrations,
@@ -65,7 +64,7 @@ const newCheck = (n: number): HttpCheck => ({ id: `check-${n}`, label: "", url: 
 /** The ID of a check is made from its name and never typed. */
 const checkId = (label: string, existing: HttpCheck[]): string => makeActionId(label || "check", Object.fromEntries(existing.map((c) => [c.id, 1])));
 
-export default function IntegrationsTab({ connectAgent }: { connectAgent?: ConnectAgentData } = {}) {
+export default function IntegrationsTab() {
   const [config, setConfig] = useState<ConfigFile | null>(null);
   const [port, setPort] = useState(9247);
   const [showToken, setShowToken] = useState(false);
@@ -476,8 +475,8 @@ export default function IntegrationsTab({ connectAgent }: { connectAgent?: Conne
         })}
       </div>
 
-      {/* T73.2 Stage A v2: standalone "Connect your agent" section above Local API */}
-      {connectAgent && <ConnectAgentSection data={connectAgent} />}
+      {/* T73.2 Stage B (D-65, PROTOCOL §11): standalone live "Connect your agent" section above Local API */}
+      <ConnectAgentSection />
 
       {/* Local API kept separate from connected external accounts (T70.6b, item 13) */}
       <SectionHeader title={t("integ.local_api_section")} />

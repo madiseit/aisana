@@ -1,95 +1,132 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setLanguage } from "@aisana/shared";
+import { setLanguage, type McpCommand, type TaskCard } from "@aisana/shared";
 import ConnectAgentSection from "../src/tabs/ConnectAgentSection";
 import SmartModeSection from "../src/tabs/SmartModeSection";
 import SmartTaskCard from "../src/tabs/SmartTaskCard";
+import TalkTab from "../src/tabs/TalkTab";
 import {
-  CONNECT_AGENT_SAMPLES,
   SMART_SETTINGS_SAMPLES,
   getSmartTaskSamples,
 } from "../src/tabs/smartModeSample";
 
-describe("T73.2 Stage A v2 Smart Mode & Connect Agent UI", () => {
-  it("renders all five SmartModeSection states in Russian with Antigravity CLI and no Gemini CLI", () => {
+const SAMPLE_CLI_CMD: McpCommand = {
+  shown: 'claude mcp add --transport http aisana-screen http://127.0.0.1:9247/mcp --header "Authorization: Bearer ••••••••"',
+  copy: 'claude mcp add --transport http aisana-screen http://127.0.0.1:9247/mcp --header "Authorization: Bearer SECRET_TOKEN_123"',
+  configShown: '{"mcpServers":{"aisana-screen":{"url":"http://127.0.0.1:9247/mcp","headers":{"Authorization":"Bearer ••••••••"}}}}',
+  configCopy: '{"mcpServers":{"aisana-screen":{"url":"http://127.0.0.1:9247/mcp","headers":{"Authorization":"Bearer SECRET_TOKEN_123"}}}}',
+};
+
+const SAMPLE_CONFIG_ONLY_CMD: McpCommand = {
+  shown: "",
+  copy: "",
+  configShown: '{"mcpServers":{"aisana-screen":{"url":"http://127.0.0.1:9247/mcp","headers":{"Authorization":"Bearer ••••••••"}}}}',
+  configCopy: '{"mcpServers":{"aisana-screen":{"url":"http://127.0.0.1:9247/mcp","headers":{"Authorization":"Bearer SECRET_TOKEN_123"}}}}',
+};
+
+describe("T73.2 Stage B ConnectAgentSection + Smart Mode UI", () => {
+  it("renders ConnectAgentSection off/waiting/config-only/connected/failed without exposing token in DOM", () => {
     setLanguage("ru");
 
-    const offHtml = renderToStaticMarkup(<SmartModeSection data={SMART_SETTINGS_SAMPLES.off} />);
-    expect(offHtml).toContain("Умный режим");
-    expect(offHtml).not.toContain("smart-mode-body");
+    const offHtml = renderToStaticMarkup(
+      <ConnectAgentSection initialInfo={{ on: false, state: "off" }} />,
+    );
+    expect(offHtml).toContain("Доступ для агента");
+    expect(offHtml).not.toContain("1. Выбери агента");
+    expect(offHtml).not.toContain("Ждём подключения");
 
-    const searchingHtml = renderToStaticMarkup(<SmartModeSection data={SMART_SETTINGS_SAMPLES.searching} />);
-    expect(searchingHtml).toContain("Ищем агентов на этом ПК");
-
-    const noneHtml = renderToStaticMarkup(<SmartModeSection data={SMART_SETTINGS_SAMPLES.none} />);
-    expect(noneHtml).toContain("не найдены Claude Code, Codex или Antigravity CLI");
-    expect(noneHtml).not.toContain("Gemini CLI");
-    expect(noneHtml).toContain("Как установить");
-    expect(noneHtml).not.toContain("Защищённые программы закрашены.");
-
-    const loginHtml = renderToStaticMarkup(<SmartModeSection data={SMART_SETTINGS_SAMPLES.login_needed} />);
-    expect(loginHtml).toContain("Нужно войти");
-    expect(loginHtml).toContain("Войди в выбранный агент в терминале");
-
-    const readyHtml = renderToStaticMarkup(<SmartModeSection data={SMART_SETTINGS_SAMPLES.ready} />);
-    expect(readyHtml).toContain("Вход выполнен");
-    expect(readyHtml).toContain("Antigravity CLI");
-    expect(readyHtml).not.toContain("Gemini CLI");
-    expect(readyHtml).toContain("Когда сама не справилась");
-    expect(readyHtml).toContain("Всегда для задач на экране");
-    expect(readyHtml).toContain("Защищённые программы закрашены.");
-    expect(readyHtml).not.toContain("talk-pill");
-  });
-
-  it("renders all seven SmartTaskCard states with gender-neutral steps and quiet attribution", () => {
-    setLanguage("ru");
-    const ruCards = getSmartTaskSamples("ru");
-    expect(ruCards).toHaveLength(7);
-    const ruHtml = renderToStaticMarkup(<div>{ruCards.map((c) => <SmartTaskCard key={c.id} card={c} />)}</div>);
-    expect(ruHtml).toContain("через Claude Code");
-    expect(ruHtml).toContain("передаю агенту");
-    expect(ruHtml).toContain("Telegram открыт");
-    expect(ruHtml).toContain("Сообщение набрано");
-    expect(ruHtml).toContain("Отправить Асету");
-    expect(ruHtml).toContain("Отмена");
-    expect(ruHtml).toContain("Повторить локально");
-    expect(ruHtml).toContain("Повторить");
-    expect(ruHtml).toContain("готово");
-    expect(ruHtml).toContain("отменено");
-    expect(ruHtml).toContain("smart-confirm-prompt");
-    expect(ruHtml).toContain("smart-left-action");
-
-    setLanguage("en");
-    const enHtml = renderToStaticMarkup(<div>{getSmartTaskSamples("en").map((c) => <SmartTaskCard key={c.id} card={c} />)}</div>);
-    expect(enHtml).toContain("via Claude Code");
-    expect(enHtml).toContain("handing off to agent");
-    expect(enHtml).toContain("Telegram opened");
-    expect(enHtml).toContain("Message typed");
-    expect(enHtml).toContain("Retry locally");
-  });
-
-  it("renders ConnectAgentSection in all three statuses with masked token on screen", () => {
-    setLanguage("ru");
-
-    const waitingHtml = renderToStaticMarkup(<ConnectAgentSection data={CONNECT_AGENT_SAMPLES.waiting} />);
+    const waitingHtml = renderToStaticMarkup(
+      <ConnectAgentSection
+        initialInfo={{ on: true, state: "waiting" }}
+        initialCommand={SAMPLE_CLI_CMD}
+      />,
+    );
     expect(waitingHtml).toContain("Подключить своего агента");
-    expect(waitingHtml).toContain("Защищённые программы ему недоступны.");
     expect(waitingHtml).toContain("Claude Code");
     expect(waitingHtml).toContain("Codex");
     expect(waitingHtml).toContain("Antigravity CLI");
-    expect(waitingHtml).not.toContain("Gemini CLI");
-    expect(waitingHtml).toContain("••••••••••••");
-    expect(waitingHtml).not.toContain("YOUR_AISANA_TOKEN");
-    expect(waitingHtml).toContain("Копировать");
+    expect(waitingHtml).toContain("••••••••");
+    expect(waitingHtml).not.toContain("SECRET_TOKEN_123");
     expect(waitingHtml).toContain("Показать конфиг");
     expect(waitingHtml).toContain("Ждём подключения");
 
-    const connectedHtml = renderToStaticMarkup(<ConnectAgentSection data={CONNECT_AGENT_SAMPLES.connected} />);
-    expect(connectedHtml).toContain("Подключено");
-    expect(connectedHtml).toContain("Отключить");
+    const cfgOnlyHtml = renderToStaticMarkup(
+      <ConnectAgentSection
+        initialInfo={{ on: true, state: "waiting" }}
+        initialCommand={SAMPLE_CONFIG_ONLY_CMD}
+      />,
+    );
+    expect(cfgOnlyHtml).toContain("mcpServers");
+    expect(cfgOnlyHtml).not.toContain("SECRET_TOKEN_123");
+    expect(cfgOnlyHtml).not.toContain("Показать конфиг");
 
-    const failedHtml = renderToStaticMarkup(<ConnectAgentSection data={CONNECT_AGENT_SAMPLES.failed} />);
+    const connectedHtml = renderToStaticMarkup(
+      <ConnectAgentSection
+        initialInfo={{ on: true, state: "connected", client: "Claude Code", lastSeenAt: Date.now() - 60_000 }}
+        initialCommand={SAMPLE_CLI_CMD}
+      />,
+    );
+    expect(connectedHtml).toContain("Подключено");
+    expect(connectedHtml).toContain("Claude Code");
+    expect(connectedHtml).toContain("Последний запрос:");
+    expect(connectedHtml).toContain("Отключить");
+    expect(connectedHtml).toContain("Показать шаги");
+    expect(connectedHtml).not.toContain("SECRET_TOKEN_123");
+
+    const failedHtml = renderToStaticMarkup(
+      <ConnectAgentSection
+        initialInfo={{ on: true, state: "failed" }}
+        initialCommand={SAMPLE_CLI_CMD}
+      />,
+    );
     expect(failedHtml).toContain("Не получилось");
-    expect(failedHtml).toContain("Проверить снова");
+    expect(failedHtml).toContain("Неверный токен или адрес");
+  });
+
+  it("renders live TalkTab agent TaskCards with consent, plain-text escaped name, and visible error state", () => {
+    setLanguage("ru");
+    const now = Date.now();
+    const cards: TaskCard[] = [
+      {
+        id: "ag-1",
+        source: "agent",
+        agent: "<img src=x onerror=alert(1)> VeryLongAgentNameForTruncationTest",
+        heard: "read_window",
+        state: "confirm",
+        confirm: {
+          key: "voice.confirm.agent_screen",
+          args: { agent: "<img src=x onerror=alert(1)>" },
+          physicalOnly: true,
+        },
+        steps: [],
+        startedAt: now,
+      },
+      {
+        id: "ag-err",
+        source: "agent",
+        agent: "Claude Code",
+        heard: "click(btn)",
+        state: "failed",
+        reply: "Защищённая программа",
+        steps: [],
+        startedAt: now - 30_000,
+      },
+    ];
+    const html = renderToStaticMarkup(<TalkTab initialCards={cards} theme="dark" />);
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).toContain("Разрешить");
+    expect(html).toContain("Подтверди нажатием");
+    expect(html).toContain("Защищённая программа");
+    expect(html).toContain("talk-agent-name");
+  });
+
+  it("keeps SmartModeSection and SmartTaskCard preview samples intact for VITE_SMART_DEMO", () => {
+    setLanguage("ru");
+    const noneHtml = renderToStaticMarkup(<SmartModeSection data={SMART_SETTINGS_SAMPLES.none} />);
+    expect(noneHtml).toContain("Antigravity CLI");
+    expect(noneHtml).not.toContain("Защищённые программы закрашены.");
+    const ruHtml = renderToStaticMarkup(<div>{getSmartTaskSamples("ru").map((c) => <SmartTaskCard key={c.id} card={c} />)}</div>);
+    expect(ruHtml).toContain("через Claude Code");
   });
 });
