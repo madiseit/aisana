@@ -28,6 +28,8 @@ pub fn focused() -> Focused {
                 Some(Focused {
                     name: format!("{} {}", element.CurrentName().map(|s| s.to_string()).unwrap_or_default(), element.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default()),
                     password: element.CurrentIsPassword().ok()?.as_bool(),
+                    // An edit, a combo box or a document.
+                    editable: element.CurrentControlType().is_ok_and(|t| matches!(t.0, 50004 | 50003 | 50030)),
                 })
             })();
             if initialised {
@@ -40,7 +42,7 @@ pub fn focused() -> Focused {
     std::thread::spawn(move || {
         let _ = tx.send(read());
     });
-    rx.recv_timeout(std::time::Duration::from_millis(500)).ok().flatten().unwrap_or(Focused { name: String::new(), password: true })
+    rx.recv_timeout(std::time::Duration::from_millis(500)).ok().flatten().unwrap_or(Focused { name: String::new(), password: true, editable: false })
 }
 
 /// The keys of a chord like "ctrl+l" as virtual codes.
@@ -56,6 +58,9 @@ fn codes(chord: &str) -> Option<Vec<u8>> {
                 "f2" => 0x71,
                 "f3" => 0x72,
                 "f5" => 0x74,
+                "f11" => 0x7A,
+                "home" => 0x24,
+                "end" => 0x23,
                 "enter" => 0x0D,
                 "tab" => 0x09,
                 "escape" => 0x1B,
@@ -190,7 +195,7 @@ mod other {
         String::new()
     }
     pub fn focused() -> Focused {
-        Focused { name: String::new(), password: true }
+        Focused { name: String::new(), password: true, editable: false }
     }
     pub fn press(_: &str) -> Result<(), String> {
         Err("unsupported platform".into())

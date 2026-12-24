@@ -138,34 +138,318 @@ pub fn window(handle: Option<isize>) -> Option<Snapshot> {
     rx.recv_timeout(TIMEOUT + Duration::from_millis(200)).ok().flatten()
 }
 
+/// The name of a control type and whether a person can press it, type into it or choose it.
+#[cfg(windows)]
+fn role(control_type: i32) -> (&'static str, bool) {
+    // UIA_*ControlTypeId: Button 50000, CheckBox 50002, ComboBox 50003, Edit 50004, Hyperlink 50005, ListItem 50007, MenuItem 50011,
+    // RadioButton 50013, Slider 50015, Spinner 50016, SplitButton 50031, Tab 50018, TabItem 50019, TreeItem 50024, Document 50030.
+    match control_type {
+        50000 => ("button", true),
+        50002 => ("checkbox", true),
+        50003 => ("combobox", true),
+        50004 => ("edit", true),
+        50005 => ("link", true),
+        50007 => ("listitem", true),
+        50011 => ("menuitem", true),
+        50013 => ("radiobutton", true),
+        50015 => ("slider", true),
+        50016 => ("spinner", true),
+        50019 => ("tab", true),
+        50024 => ("treeitem", true),
+        50031 => ("splitbutton", true),
+        50030 => ("document", false),
+        _ => ("other", false),
+    }
+}
+
+/// The control types `role` calls interactive.
+#[cfg(windows)]
+const PRESSABLE: &[i32] = &[50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50016, 50019, 50024, 50031];
+
+/// How long one request for everything that can be pressed may take.
+const PRESSABLE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// A provider-side filter avoids the depth and time limits of a full tree walk.
+pub fn pressable() -> Option<Snapshot> {
+    filtered(false)
+}
+
+pub(super) fn send_buttons() -> Option<Snapshot> {
+    filtered(true)
+}
+
+fn filtered(send_only: bool) -> Option<Snapshot> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_pressable(send_only));
+    });
+    rx.recv_timeout(PRESSABLE_TIMEOUT).ok().flatten()
+}
+
+#[cfg(not(windows))]
+fn read_pressable(_: bool) -> Option<Snapshot> {
+    None
+}
+
+#[cfg(windows)]
+fn read_pressable(send_only: bool) -> Option<Snapshot> {
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationCondition, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId,
+        UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `read` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let read = || -> Option<Snapshot> {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_invalid() {
+                return None;
+            }
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let root = automation.ElementFromHandle(hwnd).ok()?;
+            let mut kinds: Option<IUIAutomationCondition> = None;
+            for kind in if send_only { &[50000][..] } else { PRESSABLE } {
+                let one = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(*kind)).ok()?;
+                kinds = Some(match kinds {
+                    None => one,
+                    Some(others) => automation.CreateOrCondition(&others, &one).ok()?,
+                });
+            }
+            let seen = automation.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false)).ok()?;
+            let enabled = automation.CreatePropertyCondition(UIA_IsEnabledPropertyId, &VARIANT::from(true)).ok()?;
+            let wanted = automation.CreateAndCondition(&automation.CreateAndCondition(&kinds?, &seen).ok()?, &enabled).ok()?;
+            // Filter before retrieving properties. Chat text and unrelated button labels stay in the provider.
+            let wanted = if send_only {
+                let mut labels: Option<IUIAutomationCondition> = None;
+                for label in super::screenhelp::SEND_LABELS {
+                    let value = VARIANT::from(windows::core::BSTR::from(*label));
+                    let name = automation.CreatePropertyCondition(UIA_NamePropertyId, &value).ok()?;
+                    labels = Some(match labels {
+                        None => name,
+                        Some(other) => automation.CreateOrCondition(&other, &name).ok()?,
+                    });
+                }
+                automation.CreateAndCondition(&wanted, &labels?).ok()?
+            } else {
+                wanted
+            };
+            let cache = automation.CreateCacheRequest().ok()?;
+            for property in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId] {
+                cache.AddProperty(property).ok()?;
+            }
+            let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
+            let mut out = Snapshot::default();
+            for i in 0..found.Length().ok()? {
+                let Ok(e) = found.GetElement(i) else { continue };
+                let r = e.CachedBoundingRectangle().unwrap_or_default();
+                let rect = Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
+                if rect.width <= 0 || rect.height <= 0 {
+                    continue;
+                }
+                out.elements.push(Element {
+                    id: out.elements.len() as u32 + 1,
+                    role: role(e.CachedControlType().map(|t| t.0).unwrap_or(0)).0.to_string(),
+                    name: cut(&e.CachedName().map(|s| s.to_string()).unwrap_or_default()),
+                    // Not cut: the ids of Telegram are long paths that differ only at the end.
+                    automation_id: e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default(),
+                    rect,
+                    parent_name: String::new(),
+                });
+            }
+            Some(out)
+        };
+        let out = read();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
+/// How long the reading for an agent may take (T73.1): it also asks for texts and values.
+const EVERYTHING_TIMEOUT: Duration = Duration::from_millis(3000);
+/// A value longer than this is cut.
+#[cfg(windows)]
+const MAX_VALUE: usize = 1000;
+
+/// T73.1: what an agent is told of the active window: what can be pressed, texts and documents, in the order of the window, with the
+/// values of the fields. The value of a password field is never asked for. One more than `MAX_READ` says that there was more.
+pub fn everything() -> Option<Vec<super::screenagent::Seen>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_everything());
+    });
+    rx.recv_timeout(EVERYTHING_TIMEOUT).ok().flatten().filter(|s| !s.is_empty())
+}
+
+#[cfg(not(windows))]
+fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
+    None
+}
+
+#[cfg(windows)]
+fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
+    use super::screenagent::{Seen, MAX_READ};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationCondition, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationValuePattern, TreeScope_Descendants,
+        UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId,
+        UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    const TEXT: i32 = 50020;
+    const DOCUMENT: i32 = 50030;
+
+    /// The text of a field or a document that holds no password.
+    fn value(e: &IUIAutomationElement) -> Option<String> {
+        // SAFETY: COM calls on the thread that initialised COM; the objects are local.
+        unsafe {
+            let of_value = || e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|v| v.to_string());
+            let of_text = || e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?.GetText(MAX_VALUE as i32).ok().map(|v| v.to_string());
+            Some(of_value().filter(|v| !v.is_empty()).or_else(of_text)?.chars().take(MAX_VALUE).collect())
+        }
+    }
+
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `read` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let read = || -> Option<Vec<Seen>> {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_invalid() {
+                return None;
+            }
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let root = automation.ElementFromHandle(hwnd).ok()?;
+            let mut kinds: Option<IUIAutomationCondition> = None;
+            for kind in PRESSABLE.iter().chain(&[TEXT, DOCUMENT]) {
+                let one = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(*kind)).ok()?;
+                kinds = Some(match kinds {
+                    None => one,
+                    Some(others) => automation.CreateOrCondition(&others, &one).ok()?,
+                });
+            }
+            let seen = automation.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false)).ok()?;
+            let wanted = automation.CreateAndCondition(&kinds?, &seen).ok()?;
+            let cache = automation.CreateCacheRequest().ok()?;
+            for property in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId] {
+                cache.AddProperty(property).ok()?;
+            }
+            let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
+            let count = found.Length().ok()?;
+            let kind_of = |i: i32| found.GetElement(i).ok().and_then(|e| e.CachedControlType().ok()).map_or(0, |t| t.0);
+            // What can be used goes first when there is too much; the texts fill what is left.
+            let usable = (0..count).filter(|i| kind_of(*i) != TEXT).count();
+            let mut texts = (MAX_READ + 1).saturating_sub(usable);
+            let mut out: Vec<Seen> = Vec::new();
+            for i in 0..count {
+                if out.len() > MAX_READ {
+                    break;
+                }
+                let Ok(e) = found.GetElement(i) else { continue };
+                let kind = e.CachedControlType().map_or(0, |t| t.0);
+                let name = cut(&e.CachedName().map(|s| s.to_string()).unwrap_or_default());
+                let r = e.CachedBoundingRectangle().unwrap_or_default();
+                let rect = Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
+                if rect.width <= 0 || rect.height <= 0 {
+                    continue;
+                }
+                if kind == TEXT {
+                    if name.is_empty() || texts == 0 {
+                        continue;
+                    }
+                    texts -= 1;
+                }
+                // Not told: it counts as a password.
+                let password = e.CachedIsPassword().map_or(true, |p| p.as_bool());
+                out.push(Seen {
+                    element: Element {
+                        id: out.len() as u32 + 1,
+                        role: if kind == TEXT { "text" } else { role(kind).0 }.to_string(),
+                        name,
+                        automation_id: e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default(),
+                        rect,
+                        parent_name: String::new(),
+                    },
+                    // An edit, a combo box or a document.
+                    value: if !password && matches!(kind, 50004 | 50003 | DOCUMENT) { value(&e) } else { None },
+                    enabled: e.CachedIsEnabled().is_ok_and(|b| b.as_bool()),
+                    password,
+                });
+            }
+            Some(out)
+        };
+        let out = read();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
+/// T73.1: what a press at this point of the screen lands on: the nearest thing around it that can be pressed, else what is there.
+pub fn element_at(x: i32, y: i32) -> Option<Element> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_element_at(x, y));
+    });
+    rx.recv_timeout(Duration::from_millis(1000)).ok().flatten()
+}
+
+#[cfg(not(windows))]
+fn read_element_at(_: i32, _: i32) -> Option<Element> {
+    None
+}
+
+#[cfg(windows)]
+fn read_element_at(x: i32, y: i32) -> Option<Element> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement};
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `read` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let read = || -> Option<Element> {
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let walker = automation.ControlViewWalker().ok()?;
+            let there = automation.ElementFromPoint(POINT { x, y }).ok()?;
+            let kind = |e: &IUIAutomationElement| role(e.CurrentControlType().map_or(0, |t| t.0));
+            let mut at = there.clone();
+            for _ in 0..6 {
+                if kind(&at).1 {
+                    break;
+                }
+                let Ok(parent) = walker.GetParentElement(&at) else { break };
+                at = parent;
+            }
+            let e = if kind(&at).1 { at } else { there };
+            let r = e.CurrentBoundingRectangle().unwrap_or_default();
+            Some(Element {
+                id: 0,
+                role: kind(&e).0.to_string(),
+                name: cut(&e.CurrentName().map(|s| s.to_string()).unwrap_or_default()),
+                automation_id: e.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default(),
+                rect: Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top },
+                parent_name: String::new(),
+            })
+        };
+        let out = read();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
 #[cfg(windows)]
 fn read_window(handle: Option<isize>) -> Option<Snapshot> {
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTreeWalker};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-
-    fn role(control_type: i32) -> (&'static str, bool) {
-        // UIA_*ControlTypeId: Button 50000, CheckBox 50002, ComboBox 50003, Edit 50004, Hyperlink 50005, ListItem 50007, MenuItem 50011,
-        // RadioButton 50013, Slider 50015, Spinner 50016, SplitButton 50031, Tab 50018, TabItem 50019, TreeItem 50024, Document 50030.
-        match control_type {
-            50000 => ("button", true),
-            50002 => ("checkbox", true),
-            50003 => ("combobox", true),
-            50004 => ("edit", true),
-            50005 => ("link", true),
-            50007 => ("listitem", true),
-            50011 => ("menuitem", true),
-            50013 => ("radiobutton", true),
-            50015 => ("slider", true),
-            50016 => ("spinner", true),
-            50019 => ("tab", true),
-            50024 => ("treeitem", true),
-            50031 => ("splitbutton", true),
-            50030 => ("document", false),
-            _ => ("other", false),
-        }
-    }
 
     fn node(walker: &IUIAutomationTreeWalker, el: &IUIAutomationElement, depth: usize, started: Instant, budget: &mut usize) -> RawNode {
         // SAFETY: COM calls on the thread that initialised COM; the objects are local to this walk.

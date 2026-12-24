@@ -196,6 +196,10 @@ pub fn run() {
             commands::task_stop,
             commands::assist_get,
             commands::assist_set,
+            commands::mcp_info,
+            commands::mcp_set,
+            commands::mcp_command,
+            commands::mcp_reset,
             commands::voice_commands,
             commands::voice_unheard,
             commands::voice_teach,
@@ -361,6 +365,12 @@ pub fn run() {
                             let _ = handle.run_on_main_thread(move || tray::show_settings_at(&app, &target));
                         }));
                     }
+
+                    // T73.1: the state of the MCP server.
+                    let window = app.handle().clone();
+                    agent.mcp().on_change(std::sync::Arc::new(move |info| {
+                        let _ = tauri::Emitter::emit(&window, "mcp_changed", info);
+                    }));
 
                     app.manage(agent);
                 }

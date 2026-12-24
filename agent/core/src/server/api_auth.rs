@@ -34,7 +34,12 @@ pub struct ApiGuard {
 
 impl ApiGuard {
     pub fn new() -> ApiGuard {
-        ApiGuard { requests: RateLimiter::new(REQUESTS_PER_MINUTE, WINDOW), failures: Mutex::new(HashMap::new()) }
+        ApiGuard::with_requests(REQUESTS_PER_MINUTE)
+    }
+
+    /// The same rule for wrong tokens with another number of requests a minute (T73.1).
+    pub fn with_requests(per_minute: u32) -> ApiGuard {
+        ApiGuard { requests: RateLimiter::new(per_minute, WINDOW), failures: Mutex::new(HashMap::new()) }
     }
 
     pub fn authorize(&self, ip: &str, token: Option<&str>, expected: &str) -> Result<(), Response> {

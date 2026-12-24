@@ -1016,6 +1016,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
+        folder_front: false,
         show_recording: false,
         speech_interrupted: false,
         lyrics_open: false,
@@ -1621,6 +1622,10 @@ impl Host {
 
     /// `voice_confirm` of the pill (IPC).
     pub fn confirm(&self, id: &str, yes: bool) {
+        // T73.1: a question on the card of an agent of the user.
+        if self.inner.agent.mcp().confirm(id, yes) {
+            return;
+        }
         // A card on pause (PROTOCOL 9): "yes" goes on with the task, "no" is the same as "stop".
         let waits = self.inner.screen.get().is_some_and(|s| s.has_paused_task());
         match confirm_route(self.inner.tasks.is_paused(id), waits, yes) {
@@ -1925,6 +1930,10 @@ impl Host {
         if text.is_empty() || text.chars().count() > 500 {
             return Err("invalid_args: the text is 1 to 500 characters".into());
         }
+        // T73.1: an agent asked something: the words are the answer to it.
+        if let Some(card) = self.inner.agent.mcp().typed(text) {
+            return Ok(card);
+        }
         if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !matches!(self.inner.driver().state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
             return Err("busy".into());
         }
@@ -1959,6 +1968,10 @@ impl Host {
 
     /// T71.3s: "stop" of a card: a task of the screen helper stops, a request that is not over is given up.
     pub fn task_stop(&self, id: &str) -> Result<(), String> {
+        // T73.1: the card of an agent of the user.
+        if self.inner.agent.mcp().stop(id) {
+            return Ok(());
+        }
         if let Some(screen) = self.inner.screen.get() {
             let running = screen.task_running();
             if self.inner.tasks.is_held(id) || screen.has_paused_task() {
@@ -2036,7 +2049,18 @@ impl Host {
         let guides = super::guides::Guides::new(self.inner.agent.config_dir());
         let run = super::screenrun::ScreenRun::new(Arc::new(super::screenrun::WinScreen::new()), highlighter, guides, events, danger);
         run.set_blocked_apps(self.inner.agent.assist_blocked_apps());
-        let _ = self.inner.screen.set(Arc::new(run));
+        let run = Arc::new(run);
+        if self.inner.screen.set(run.clone()).is_ok() {
+            // T73.1: the MCP server works with the same helper, the same cards and the same list of programs.
+            let inner = Arc::downgrade(&self.inner);
+            let programs: crate::mcp::Programs = Arc::new(move || {
+                let apps: Vec<(String, String)> = inner.upgrade().map(|i| i.installed.lock().unwrap().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect()).unwrap_or_default();
+                let names = apps.iter().map(|a| a.0.clone()).collect();
+                let runner = inner.upgrade().map(|i| i.agent.runner().clone());
+                (names, opener(apps, runner))
+            });
+            self.inner.agent.mcp().attach(crate::mcp::Desk { screen: run, tasks: self.inner.tasks.clone(), programs });
+        }
     }
 
     /// T72.6: both switches of the screen helper; before the helper starts, what the config says.
@@ -2340,6 +2364,15 @@ impl super::screenrun::GuideSink for TaskSteps {
     }
 }
 
+/// How `open_app` of the screen helper starts one of `apps` (name and target).
+fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::actions::ActionRunner>>) -> super::screenrun::Opener {
+    Arc::new(move |name: &str| {
+        let (name, program) = apps.iter().find(|a| a.0 == name).cloned().ok_or("That program is not installed")?;
+        let (action, _) = tool_action(&ToolCall::OpenApp { name, program })?;
+        runner.as_ref().ok_or("Cannot open programs")?.run("voice", &action)
+    })
+}
+
 /// M72: runs a task beside the voice requests, so that "stop" can be said meanwhile; how it ends comes back as a question
 /// or as an answer of the island.
 fn start_task(
@@ -2358,12 +2391,7 @@ fn start_task(
     // The card of the request stays in progress until the task ends.
     let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
     tasks.hold(&card, true);
-    let list = apps.clone();
-    screen.set_opener(Arc::new(move |name: &str| {
-        let (name, program) = list.iter().find(|a| a.0 == name).cloned().ok_or("That program is not installed")?;
-        let (action, _) = tool_action(&ToolCall::OpenApp { name, program })?;
-        runner.run("voice", &action)
-    }));
+    screen.set_opener(opener(apps.clone(), Some(runner)));
     handle.spawn(async move {
         use super::screentask::Outcome;
         let names: Vec<String> = apps.into_iter().map(|a| a.0).collect();
@@ -3091,6 +3119,7 @@ impl Ports for Inner {
         ctx.no_reply = self.answers.lock().unwrap().fresh(Instant::now()).is_none();
         ctx.weather_place = self.agent.store().get("weather").get("place").and_then(|p| p.as_str()).map(str::to_string);
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
+        ctx.folder_front = super::winops::remembered_front().is_some_and(|(_, folder)| folder);
         // T29.P: the page a phone shows; without a phone, the page the voice went to last.
         ctx.current_page = self.agent.voice().shown_page().or_else(|| self.current_page.lock().unwrap().clone());
         ctx.speech_interrupted = self.interrupted.load(Ordering::SeqCst);
@@ -3410,6 +3439,20 @@ impl Ports for Inner {
         })
     }
 
+    fn ask_wish(&self, text: String) -> BoxFut<Option<super::screensearch::Wish>> {
+        let sup = self.service.supervisor().clone();
+        self.phrases.asked_model();
+        let driver = self.driver().clone();
+        Box::pin(async move {
+            if sup.commands_only() {
+                return None;
+            }
+            await_model(&sup, &driver).await;
+            let folder = super::winops::remembered_front().map(|(handle, _)| super::winops::window_title(handle)).unwrap_or_default();
+            super::llm::ask_wish(&sup, &text, &folder).await
+        })
+    }
+
     fn model_failure(&self) -> Option<&'static str> {
         let sup = self.service.supervisor();
         if sup.commands_only() {
@@ -3513,6 +3556,17 @@ impl Ports for Inner {
                     }
                     return said("voice.reply.task_started", "Working on it");
                 }
+                ToolCall::FolderSearch(search) => {
+                    use super::screenrun::ScreenRun;
+                    let said = |key: &'static str, text: &str| Ok(super::status::encode(&answer(key, None, text)));
+                    let Some(screen) = screen else { return said("voice.reply.task_not_ready", "The screen help is not ready") };
+                    let task = ScreenRun::with_front(ScreenRun::new_task(driver.state().heard.as_deref().unwrap_or(&search.said), super::llm::language_name(lang)), super::winops::remembered_front());
+                    let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
+                    if start_task(screen, ScreenRun::with_search(task, search.clone()), apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle).is_err() {
+                        return said("voice.reply.task_busy", "A task is already running");
+                    }
+                    return said("voice.reply.task_started", "Working on it");
+                }
                 ToolCall::NotesRecord { start } => {
                     let start = start.unwrap_or(!agent.notes().status().active);
                     let said = tokio::task::spawn_blocking(move || {
@@ -3600,7 +3654,7 @@ impl Ports for Inner {
                     let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
                     return match call.clone() {
                         ToolCall::FindOnScreen { query } => tokio::task::spawn_blocking(move || screen.find(query.as_deref())).await.map_err(|e| format!("The action did not finish: {e}"))?,
-                        ToolCall::UiAct { target, action, confirmed } => tokio::task::spawn_blocking(move || screen.act(target.as_deref(), action, confirmed)).await.map_err(|e| format!("The action did not finish: {e}"))?,
+                        ToolCall::UiAct { target, action } => tokio::task::spawn_blocking(move || screen.act(target.as_deref(), action)).await.map_err(|e| format!("The action did not finish: {e}"))?,
                         ToolCall::Guide { goal } => {
                             // The model reads the window and answers: the island shows "~N s" for as long as it thinks (slow path).
                             let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };

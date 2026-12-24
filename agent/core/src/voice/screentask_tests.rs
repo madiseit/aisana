@@ -20,6 +20,11 @@ struct World {
     /// Set by the script: the person touches the mouse while the model thinks.
     touched: Mutex<u64>,
     cursor: Mutex<(i32, i32)>,
+    /// T73.5: the chat that is open, what only the deep reading of the window finds, the names in the folder, what a search finds.
+    chat: Mutex<Option<(&'static str, &'static str)>>,
+    deep: Mutex<Vec<&'static str>>,
+    folder: Vec<&'static str>,
+    empty: bool,
 }
 
 impl Screen for World {
@@ -34,6 +39,25 @@ impl Screen for World {
             .collect();
         Some(Snapshot { elements, truncated: false, text: false })
     }
+    fn targets(&self) -> Option<Snapshot> {
+        let mut snap = self.snapshot()?;
+        for n in self.deep.lock().unwrap().iter() {
+            let i = snap.elements.len();
+            snap.elements.push(Element { id: i as u32 + 1, role: "button".into(), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() });
+        }
+        Some(snap)
+    }
+    fn send_buttons(&self) -> Option<Snapshot> {
+        let mut snap = self.targets()?;
+        snap.elements.retain(|e| screenhelp::is_send(&e.name));
+        Some(snap)
+    }
+    fn chat(&self) -> Option<Chat> {
+        self.chat.lock().unwrap().map(|(to, draft)| Chat { to: to.into(), draft: draft.into() })
+    }
+    fn folder_names(&self, _handle: u64) -> Option<Vec<String>> {
+        Some(self.folder.iter().map(|n| n.to_string()).collect())
+    }
     fn process(&self) -> String {
         self.process.lock().unwrap().clone()
     }
@@ -41,7 +65,7 @@ impl Screen for World {
         1
     }
     fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
-        let name = self.names.lock().unwrap()[(rect.x / 100) as usize];
+        let name = self.targets().unwrap().elements[(rect.x / 100) as usize].name.clone();
         self.log.lock().unwrap().push(format!("{} {name}", action.name()));
         Ok("Pressed".into())
     }
@@ -75,6 +99,9 @@ impl Screen for World {
         Ok(())
     }
     fn search_results(&self, _handle: u64) -> Option<(usize, Vec<String>)> {
+        if self.empty {
+            return Some((0, Vec::new()));
+        }
         Some((4, ["a.xlsx", "b.txt", "c.txt", "d.txt"].iter().map(|n| n.to_string()).collect()))
     }
     fn open_folder(&self, folder: &str) -> Result<(), String> {
@@ -272,9 +299,10 @@ async fn task_1_search_in_a_browser_needs_no_yes() {
 async fn task_2_a_message_is_sent_only_after_the_yes() {
     let (run, w, _d) = up(&["Aset", "Write a message"], "telegram.exe");
     w.focused.lock().unwrap().name = "Write a message".into();
+    *w.chat.lock().unwrap() = Some(("Aset", "I am late"));
     let m = model(&[&click(1), &type_("I am late"), ENTER]);
     let Outcome::Confirm(ask) = go(&run, "tell Aset I am late", &m, &[]).await else { panic!("no question") };
-    assert_eq!((ask.kind, ask.what.as_str(), ask.press_only), ("enter", "I am late", false));
+    assert_eq!((ask.kind, ask.what.as_str(), ask.place.as_str(), ask.press_only), ("enter", "I am late", "Aset · Telegram", false));
     assert_eq!(log(&w), ["click Aset", "type I am late"], "nothing was sent");
     let Some(Pending::Task(data)) = run.take_pending() else { panic!("nothing kept") };
     assert!(run.claim_task());
@@ -379,7 +407,7 @@ fn numbers_are_said_as_digits_or_words_and_go_when_the_window_changes() {
     assert_eq!(said_number("сохранить"), None);
     let (run, w, _d) = up(&["One", "Two"], "notepad.exe");
     run.numbers().unwrap();
-    assert_eq!(run.act(Some("2"), UiAction::Click, false), Ok("Pressed".into()));
+    assert_eq!(run.act(Some("2"), UiAction::Click), Ok("Pressed".into()));
     assert_eq!(log(&w), ["click Two"]);
 }
 
@@ -489,7 +517,8 @@ async fn t7213_a_search_of_the_open_folder_is_a_recipe_without_the_model() {
     let (run, w, _d) = up(&["Name"], "explorer.exe");
     w.focused.lock().unwrap().name = "Поиск в: M72-test".into();
     let m = model(&[]);
-    let search = |front| ScreenRun::with_front(ScreenRun::new_task("Найди в папке все сметы", "Russian"), front);
+    let wish = crate::voice::screensearch::Search::new("сметы", None).unwrap();
+    let search = |front| ScreenRun::with_search(ScreenRun::with_front(ScreenRun::new_task("сметы", "Russian"), front), wish.clone());
     assert!(run.claim_task());
     let found = run.run_task(search(Some((1, true))), &[], &m).await;
     assert_eq!(found, Outcome::Found { count: 4, names: vec!["a.xlsx".into(), "b.txt".into(), "c.txt".into()], query: "сметы".into() });
@@ -515,4 +544,86 @@ fn t7213_no_english_of_the_code_or_the_model_reaches_another_language() {
     assert_eq!(in_language("Opening the folder", "Russian"), "");
     assert_eq!(in_language("Открываю Chrome", "Russian"), "Открываю Chrome");
     assert_eq!(in_language("Opening the folder", "English"), "Opening the folder");
+}
+
+/// T73.5: between the question and the "yes" the chat (or the text) changed inside the same window with the same title: nothing
+/// is pressed and the question comes again, with the new recipient.
+#[test]
+fn t735_the_chat_changed_after_the_question_nothing_is_pressed() {
+    for changed in [Some(("Dana", "hello")), Some(("Aset", "hello!")), None] {
+        let (run, w, _d) = up(&["Attach"], "chrome.exe");
+        *w.title.lock().unwrap() = "(2) WhatsApp - Google Chrome".into();
+        w.deep.lock().unwrap().push("Send");
+        *w.chat.lock().unwrap() = Some(("Aset", "hello"));
+        let ask = Ask::decode(&run.act(Some("the send button"), UiAction::Click).unwrap()).unwrap();
+        assert_eq!((ask.what.as_str(), ask.place.as_str()), ("Send", "Aset · Chrome"), "the recipient is named");
+        *w.chat.lock().unwrap() = changed;
+        let again = Ask::decode(&run.confirmed(run.take_pending().unwrap()).unwrap()).expect("asked again");
+        assert!(log(&w).is_empty(), "nothing was pressed");
+        if let Some((to, _)) = changed {
+            assert_eq!(again.place, format!("{to} · Chrome"));
+            // The yes to the new question, with nothing changed since, presses.
+            assert_eq!(run.confirmed(run.take_pending().unwrap()), Ok("Pressed".into()));
+            assert_eq!(log(&w), ["click Send"]);
+        } else {
+            assert!(Ask::decode(&run.confirmed(run.take_pending().unwrap()).unwrap()).is_some(), "what cannot be read is never pressed");
+            assert!(log(&w).is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn t735_a_task_does_not_send_to_another_chat_either() {
+    for (last, sent) in [(click(2), "click Send"), (ENTER.to_string(), "key enter")] {
+        let (run, w, _d) = up(&["Aset"], "telegram.exe");
+        w.deep.lock().unwrap().push("Send");
+        w.focused.lock().unwrap().name = "Write a message".into();
+        *w.chat.lock().unwrap() = Some(("Aset", "I am late"));
+        assert!(matches!(go(&run, "tell Aset I am late", &model(&[&type_("I am late"), &last]), &[]).await, Outcome::Confirm(_)));
+        *w.chat.lock().unwrap() = Some(("Dana", "I am late"));
+        let resume = || {
+            let Some(Pending::Task(data)) = run.take_pending() else { panic!("nothing kept") };
+            assert!(run.claim_task());
+            data
+        };
+        let m = model(&[DONE]);
+        let Outcome::Confirm(ask) = run.run_task(resume(), &[], &m).await else { panic!("not asked again") };
+        assert_eq!(ask.place, "Dana · Telegram");
+        assert_eq!(log(&w), ["type I am late"], "nothing was sent");
+        assert_eq!(run.run_task(resume(), &[], &m).await, Outcome::Done("ready".into()));
+        assert_eq!(log(&w).last().unwrap(), sent);
+    }
+}
+
+#[tokio::test]
+async fn t735_a_task_and_the_numbers_see_what_a_press_by_name_sees() {
+    let (run, w, _d) = up(&["Top"], "chrome.exe");
+    w.deep.lock().unwrap().push("Deep");
+    assert_eq!(go(&run, "press deep", &model(&[&click(2), DONE]), &[]).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["click Deep"]);
+    run.numbers().unwrap();
+    assert_eq!(run.act(Some("2"), UiAction::Click), Ok("Pressed".into()));
+    assert_eq!(log(&w).len(), 2);
+}
+
+#[tokio::test]
+async fn t735_a_search_that_found_nothing_looks_at_the_names_of_the_folder() {
+    for (answer, found) in [(r#"{"files":[2]}"#, 1), (r#"{"files":[]}"#, 0)] {
+        let world = World { folder: vec!["one.txt", "two.txt"], empty: true, ..World::default() };
+        *world.process.lock().unwrap() = "explorer.exe".into();
+        world.focused.lock().unwrap().name = "Search".into();
+        let world = Arc::new(world);
+        let dir = tempfile::tempdir().unwrap();
+        let run = ScreenRun::new(world.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), Arc::new(NoGuideSink), vec![]).with_timing(Duration::from_millis(1), Duration::from_millis(1));
+        let m = model(&[answer]);
+        assert!(run.claim_task());
+        let task = ScreenRun::with_front(ScreenRun::new_task("the phrase as said", "English"), Some((1, true)));
+        let out = run.run_task(ScreenRun::with_search(task, crate::voice::screensearch::Search::new("zwei", None).unwrap()), &[], &m).await;
+        let Outcome::Found { count, names, .. } = out else { panic!("{out:?}") };
+        assert_eq!((count, names.len()), (found, found));
+        assert!(m.1.lock().unwrap()[0].contains("the phrase as said"));
+        let shown = log(&world).iter().filter(|l| *l == "type \"two.txt\"").count();
+        assert_eq!(shown, found, "the file is shown in the window");
+        assert!(!log(&world).iter().any(|l| l.starts_with("open")), "nothing goes to the internet");
+    }
 }

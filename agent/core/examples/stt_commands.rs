@@ -361,7 +361,7 @@ fn eval_context() -> aisana_core::voice::tools::Context {
         heavy: vec![],
         memory: vec![],
         weather_place: None,
-        guide_running: false, show_recording: false,
+        guide_running: false, folder_front: false, show_recording: false,
         lyrics_open: false,
         speech_interrupted: false,
         full_pages: vec![],

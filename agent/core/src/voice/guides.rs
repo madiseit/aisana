@@ -44,7 +44,12 @@ impl RecipeStep {
     /// `None` when the window does not have it (then the model takes over).
     pub fn find<'a>(&self, snapshot: &'a Snapshot) -> Option<&'a Element> {
         if !self.automation_id.is_empty() {
-            if let Some(e) = snapshot.elements.iter().find(|e| e.automation_id == self.automation_id && e.role == self.role) {
+            let mut same = snapshot.elements.iter().filter(|e| e.automation_id == self.automation_id && e.role == self.role);
+            // T73.4: Telegram gives one id to all buttons of a kind: the one with the name is meant.
+            if let Some(e) = same.clone().find(|e| !self.name.is_empty() && e.name.eq_ignore_ascii_case(&self.name)) {
+                return Some(e);
+            }
+            if let (Some(e), None) = (same.next(), same.next()) {
                 return Some(e);
             }
         }

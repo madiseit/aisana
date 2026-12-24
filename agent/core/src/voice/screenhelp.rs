@@ -49,6 +49,13 @@ fn bare(query: &str) -> Vec<String> {
     tokens(&rest).into_iter().filter(|t| !ELEMENT_WORDS.contains(&t.as_str())).collect()
 }
 
+pub(super) const SEND_LABELS: &[&str] = &["Отправить", "Отправить сообщение", "Send", "Send message"];
+
+pub(super) fn is_send(query: &str) -> bool {
+    let words = bare(query);
+    SEND_LABELS.iter().any(|label| tokens(label) == words)
+}
+
 /// The ids of the elements that fit `query` (by name or automation id), the best first. No model: the synonyms ("save" and
 /// "сохранить") live in the phrase tables.
 pub fn rank(snapshot: &Snapshot, query: &str) -> Vec<u32> {
@@ -176,15 +183,28 @@ pub enum ActPlan {
     NotFound,
 }
 
-/// `target` is a search text, or `None` for "this" (the element that was highlighted last, `last`).
-pub fn plan_act(snapshot: &Snapshot, target: Option<&str>, last: Option<u32>, confirmed: bool, danger: &[&str]) -> ActPlan {
+/// `target` is a search text, or `None` for "this" (the element that was highlighted last, `last`). What is dangerous by the words
+/// of the user or by its own name is asked about; it is looked for first, so nothing is asked about what is not there.
+pub fn plan_act(snapshot: &Snapshot, target: Option<&str>, last: Option<u32>, danger: &[&str]) -> ActPlan {
+    if target.is_some_and(is_send) {
+        let mut buttons = snapshot.elements.iter().filter(|e| e.role == "button" && is_send(&e.name));
+        return match (buttons.next(), buttons.next()) {
+            (Some(e), None) => ActPlan::NeedsConfirm { id: e.id, name: e.name.clone() },
+            _ => ActPlan::NotFound,
+        };
+    }
+    let risky = target.is_some_and(|q| is_dangerous(q, danger));
+    // T73.4: "send" is a button and not a chat or a file whose text has the word; one that is called exactly so is meant.
+    let fits = |id: &u32, q: &str| {
+        !risky || snapshot.get(*id).is_some_and(|e| !matches!(e.role.as_str(), "listitem" | "treeitem" | "edit") || tokens(&e.name) == bare(q))
+    };
     let id = match target {
         None => last.filter(|i| snapshot.get(*i).is_some()),
-        Some(q) => rank(snapshot, q).first().copied(),
+        Some(q) => rank(snapshot, q).into_iter().find(|id| fits(id, q)),
     };
     let Some(id) = id else { return ActPlan::NotFound };
     let Some(e) = snapshot.get(id) else { return ActPlan::NotFound };
-    if !confirmed && is_dangerous(&e.name, danger) {
+    if risky || is_dangerous(&e.name, danger) {
         return ActPlan::NeedsConfirm { id, name: e.name.clone() };
     }
     ActPlan::Do(id)
@@ -397,20 +417,19 @@ mod tests {
     fn a_dangerous_name_is_not_pressed_without_a_yes() {
         let s = snap(&["Save", "Delete all", "Удалить файл", "Send message"]);
         for (q, id) in [("delete all", 2), ("удалить файл", 3), ("send message", 4)] {
-            assert_eq!(plan_act(&s, Some(q), None, false, DANGER_DEFAULT), ActPlan::NeedsConfirm { id, name: s.get(id).unwrap().name.clone() }, "{q}");
-            assert_eq!(plan_act(&s, Some(q), None, true, DANGER_DEFAULT), ActPlan::Do(id), "after yes: {q}");
+            assert_eq!(plan_act(&s, Some(q), None, DANGER_DEFAULT), ActPlan::NeedsConfirm { id, name: s.get(id).unwrap().name.clone() }, "{q}");
         }
-        assert_eq!(plan_act(&s, Some("save"), None, false, DANGER_DEFAULT), ActPlan::Do(1));
+        assert_eq!(plan_act(&s, Some("save"), None, DANGER_DEFAULT), ActPlan::Do(1));
     }
 
     #[test]
     fn this_means_the_last_highlight_and_only_while_it_is_still_there() {
         let s = snap(&["Delete", "Save"]);
-        assert_eq!(plan_act(&s, None, Some(2), false, DANGER_DEFAULT), ActPlan::Do(2));
-        assert!(matches!(plan_act(&s, None, Some(1), false, DANGER_DEFAULT), ActPlan::NeedsConfirm { .. }), "this is also checked for danger");
-        assert_eq!(plan_act(&s, None, Some(9), false, DANGER_DEFAULT), ActPlan::NotFound);
-        assert_eq!(plan_act(&s, None, None, false, DANGER_DEFAULT), ActPlan::NotFound);
-        assert_eq!(plan_act(&s, Some("zebra"), None, false, DANGER_DEFAULT), ActPlan::NotFound);
+        assert_eq!(plan_act(&s, None, Some(2), DANGER_DEFAULT), ActPlan::Do(2));
+        assert!(matches!(plan_act(&s, None, Some(1), DANGER_DEFAULT), ActPlan::NeedsConfirm { .. }), "this is also checked for danger");
+        assert_eq!(plan_act(&s, None, Some(9), DANGER_DEFAULT), ActPlan::NotFound);
+        assert_eq!(plan_act(&s, None, None, DANGER_DEFAULT), ActPlan::NotFound);
+        assert_eq!(plan_act(&s, Some("zebra"), None, DANGER_DEFAULT), ActPlan::NotFound);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use super::chatmark::{Chat, Mark};
 use super::guides::RecipeStep;
 use super::highlight::Highlight;
 use super::screenhelp::{self, UiAction};
@@ -21,6 +22,8 @@ use super::ui_snapshot::{Element, Rect, Snapshot};
 pub const MAX_STEPS: usize = 8;
 /// Most elements the model sees.
 const MAX_LISTED: usize = 80;
+/// Most numbers over the elements of a window.
+const MAX_NUMBERS: usize = 400;
 const MAX_TYPED: usize = 500;
 /// A pause or an open question is forgotten after this long.
 const PENDING_FOR: Duration = Duration::from_secs(120);
@@ -74,7 +77,7 @@ pub fn is_task_phrase(text: &str) -> bool {
     if ["создай", "создать", "create"].contains(&first) || (first == "make" && any(&["a", "new"])) {
         return any(&things);
     }
-    if ["найди", "найти", "find", "search", "ищи"].contains(&first) {
+    if finds(text) {
         let place = words.windows(2).any(|w| ["в", "во", "из", "in", "from"].contains(&w[0]) && (["папке", "окне", "проводнике", "folder", "window", "explorer"].contains(&w[1]) || ["загрузк", "документ", "download", "document", "изображен", "picture"].iter().any(|r| w[1].starts_with(r))));
         return here_wanted(text) || place;
     }
@@ -87,6 +90,12 @@ pub fn is_task_phrase(text: &str) -> bool {
     // "open … and do …" is not decided here: the chain cuts a part that is a fast command ("open Discord and make it louder")
     // and makes a task of a part that is none (`chain::split`, T72.R).
     false
+}
+
+/// Whether the phrase begins with an order to find. In an open folder the model decides what is looked for (T73.4).
+pub fn finds(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).is_some_and(|w| ["найди", "найти", "find", "search", "ищи"].contains(&w))
 }
 
 /// T72.10: the folder a task begins with when it says so ("open Downloads and show the last file", "create a folder on the
@@ -179,6 +188,8 @@ const SEARCH_WORDS: &[&str] = &["search", "address", "url", "find", "поиск"
 pub struct Focused {
     pub name: String,
     pub password: bool,
+    /// Text is edited here: Delete removes a letter, not a file (T73.1).
+    pub editable: bool,
 }
 
 /// Whether the word of an element or a phrase is about paying.
@@ -194,6 +205,11 @@ pub fn said_number(target: &str) -> Option<usize> {
         [n] => n.parse().ok().filter(|n| (1..=999).contains(n)),
         _ => None,
     }
+}
+
+/// A title without the numbers of unread messages and marks that come and go.
+pub(super) fn same_title(title: &str) -> String {
+    title.chars().filter(|c| c.is_alphabetic()).collect()
 }
 
 /// The reply of a command that must be asked about first; `pipeline` turns it into the question.
@@ -249,11 +265,15 @@ pub struct TaskData {
     lang_name: String,
     done: Vec<String>,
     typed: String,
-    /// The action that waits for the yes.
+    /// The action that waits for the yes, and where it was asked about (T73.5).
     planned: Option<Planned>,
     process: String,
+    window: u64,
+    mark: Option<Mark>,
     /// T72.12: the window in front when the phrase began (handle, whether it is a File Explorer folder): what "here" means.
     front: Option<(u64, bool)>,
+    /// T73.4: the task is this search in the folder in front, understood by the model already.
+    search: Option<super::screensearch::Search>,
 }
 
 /// T72.12: the answer when "here" was said and the window in front was no folder.
@@ -261,7 +281,9 @@ pub const OPEN_FOLDER_FIRST: &str = "Open the folder and say it again";
 
 #[derive(Debug, Clone)]
 pub enum Pending {
-    Act { step: RecipeStep, action: UiAction, process: String },
+    /// `window` and `title`: where the element was when the question was asked.
+    /// `mark`: the recipient and the text of the field, of a press that sends (T73.5).
+    Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String, mark: Option<Mark> },
     Type { text: String, process: String },
     Task(TaskData),
 }
@@ -385,8 +407,24 @@ pub fn protected_apps() -> Vec<ProtectedApp> {
 /// "to whom · where" for the card that asks: `Aset · Telegram` from the window `Aset - Telegram` of `telegram.exe`. The
 /// parts of a title that only name the program are dropped; with nothing else left it is the program alone. At most 60 characters.
 pub fn place_line(title: &str, process: &str) -> String {
+    place_of(&title_without_program(title, process).unwrap_or_default(), process)
+}
+
+/// The same with the recipient known.
+pub fn place_of(to: &str, process: &str) -> String {
     let app = crate::collectors::focus::friendly_name(None, process);
-    let app_lower = app.to_lowercase();
+    let line = match (to.is_empty(), app.is_empty()) {
+        (true, _) => app,
+        (false, true) => to.to_string(),
+        // A long name does not push the program off the card.
+        (false, false) => format!("{} · {app}", to.chars().take(57usize.saturating_sub(app.chars().count())).collect::<String>()),
+    };
+    line.chars().take(60).collect()
+}
+
+/// The parts of a title that do not name the program; `None` when there are none.
+pub fn title_without_program(title: &str, process: &str) -> Option<String> {
+    let app_lower = crate::collectors::focus::friendly_name(None, process).to_lowercase();
     // A title is parts joined by a dash or a bar; a part that holds the name of the program is the program itself.
     let to: Vec<&str> = title
         .split(" - ")
@@ -396,16 +434,10 @@ pub fn place_line(title: &str, process: &str) -> String {
         .map(str::trim)
         .filter(|p| !p.is_empty() && (app_lower.is_empty() || !p.to_lowercase().contains(&app_lower)))
         .collect();
-    let line = match (to.is_empty(), app.is_empty()) {
-        (true, true) => String::new(),
-        (true, false) => app,
-        (false, true) => to.join(" - "),
-        (false, false) => format!("{} · {}", to.join(" - "), app),
-    };
-    line.chars().take(60).collect()
+    (!to.is_empty()).then(|| to.join(" - "))
 }
 
-fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
+pub(super) fn blocked(process: &str, title: &str, list: &[String]) -> Option<String> {
     let p = process.to_lowercase();
     if ALWAYS_BLOCKED.contains(&p.as_str()) || is_protected(&p) || list.iter().any(|a| a.eq_ignore_ascii_case(&p)) {
         return Some(p);
@@ -658,8 +690,9 @@ impl ScreenRun {
 
     /// "Show numbers": a number over everything that can be pressed in the active window.
     pub fn numbers(&self) -> Result<String, String> {
-        let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
-        let shown: Vec<Element> = snap.elements.iter().filter(|e| e.role != "text").cloned().collect();
+        // T73.5: read as "press ..." reads it, however deep in the tree.
+        let snap = self.screen.targets().ok_or("Cannot read this window")?;
+        let shown: Vec<Element> = snap.elements.iter().filter(|e| e.role != "text").take(MAX_NUMBERS).cloned().collect();
         if shown.is_empty() {
             return Err("Cannot see any buttons in this window".into());
         }
@@ -705,12 +738,40 @@ impl ScreenRun {
     /// The yes to a single press or a single typing: the target is looked for again.
     pub fn confirmed(&self, pending: Pending) -> Result<String, String> {
         match pending {
-            Pending::Act { step, action, process } => {
-                if self.screen.process() != process {
-                    return Err("The window changed, nothing was pressed".into());
+            Pending::Act { step, action, process, window, title, mark } => {
+                const CHANGED: &str = "The window changed, nothing was pressed";
+                if self.show_only() {
+                    return Err(CHANGED.into());
                 }
-                let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
-                let e = step.find(&snap).ok_or("It is not on the screen any more")?;
+                // T73.4: the "yes" may have been pressed in the island or in the window of Aisana.
+                if self.screen.foreground() != window {
+                    self.screen.focus_window(window).map_err(|_| CHANGED)?;
+                    std::thread::sleep(self.settle);
+                }
+                let sends = screenhelp::is_send(&step.name);
+                if self.screen.foreground() != window || self.screen.process() != process || !sends && same_title(&self.screen.title()) != same_title(&title) {
+                    return Err(CHANGED.into());
+                }
+                if sends {
+                    let snap = self.screen.send_buttons().ok_or("Cannot read this window")?;
+                    let [e] = snap.elements.as_slice() else { return Err("It is not on the screen any more".into()) };
+                    if RecipeStep::of(e) != step || e.role != "button" {
+                        return Err("It is not on the screen any more".into());
+                    }
+                    // T73.5: another chat, another text, or they cannot be read: nothing is pressed, the question comes again.
+                    let chat = self.screen.chat();
+                    let now = chat.as_ref().map(|c| Mark::of_chat(window, c, ""));
+                    if self.screen.foreground() != window || self.screen.process() != process {
+                        return Err(CHANGED.into());
+                    }
+                    if now.is_none() || now != mark {
+                        return Ok(self.ask_press(e, action, false, chat));
+                    }
+                    self.highlighter.clear();
+                    return self.screen.perform(e.rect, action);
+                }
+                let snap = self.screen.targets().ok_or("Cannot read this window")?;
+                let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
                 self.screen.perform(e.rect, action)
             }
             Pending::Type { text, process } => {
@@ -738,12 +799,18 @@ impl ScreenRun {
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
-        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), front: None }
+        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, search: None }
     }
 
     /// T72.12: the window that was in front when the phrase began.
     pub fn with_front(mut data: TaskData, front: Option<(u64, bool)>) -> TaskData {
         data.front = front;
+        data
+    }
+
+    /// T73.4: a search in the open folder.
+    pub fn with_search(mut data: TaskData, search: super::screensearch::Search) -> TaskData {
+        data.search = Some(search);
         data
     }
 
@@ -779,8 +846,23 @@ impl ScreenRun {
         let mut mark = self.screen.input_mark();
         // A yes was given: the action that waited is done first, after its target was looked for again.
         if let Some(planned) = data.planned.take() {
-            if self.screen.process() != data.process {
+            // The "yes" may have been pressed in the window of Aisana.
+            if self.screen.foreground() != data.window && self.screen.focus_window(data.window).is_ok() {
+                tokio::time::sleep(self.settle).await;
+            }
+            if self.screen.foreground() != data.window || self.screen.process() != data.process {
                 return Outcome::Failed("The window changed, nothing was pressed".into());
+            }
+            let (now, chat) = self.mark_of(&planned);
+            if now.is_none() || now != data.mark {
+                // Not what was asked about: nothing is done, the question comes again with what is there now.
+                let Some(ask) = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()) else {
+                    return Outcome::Failed("The window changed, nothing was pressed".into());
+                };
+                data.mark = now;
+                data.planned = Some(planned);
+                self.keep(Pending::Task(data));
+                return Outcome::Confirm(ask);
             }
             match self.carry_out(&planned, &mut data).await {
                 Ok(true) => mark = self.screen.input_mark(),
@@ -789,7 +871,7 @@ impl ScreenRun {
             }
         }
         // T72.10: a goal that starts at a known folder opens it as a window of File Explorer first: no model, no program search.
-        if data.done.is_empty() && !self.show_only() {
+        if data.done.is_empty() && data.search.is_none() && !self.show_only() {
             if let Some(folder) = folder_of(&data.goal) {
                 // "The last file": the PC finds it by the date of change and File Explorer shows it selected.
                 let first = if latest_wanted(&data.goal) && folder != "videos" && folder != "music" { Planned::ShowLatest { folder: folder.into() } } else { Planned::OpenFolder { folder: folder.into() } };
@@ -802,7 +884,7 @@ impl ScreenRun {
         }
         // T72.12: "in the folder", "here": the open File Explorer window, taken back to the front before the first step
         // (the island and the window of Aisana may have the focus by now).
-        if data.done.is_empty() && here_wanted(&data.goal) {
+        if data.done.is_empty() && (data.search.is_some() || here_wanted(&data.goal)) {
             match data.front {
                 // The window of File Explorer that was in front when the phrase began; never the highest one by the order of windows.
                 Some((handle, true)) => {
@@ -817,9 +899,9 @@ impl ScreenRun {
                 _ => return Outcome::Failed(OPEN_FOLDER_FIRST.into()),
             }
         }
-        // T72.13: "find in this folder X" needs no model.
+        // T72.13: the search itself needs no model.
         if data.done.is_empty() {
-            if let (Some(search), Some((handle, true))) = (super::screensearch::search_of(&data.goal), data.front) {
+            if let (Some(search), Some((handle, true))) = (data.search.clone(), data.front) {
                 if let Some(what) = blocked(&self.screen.process(), &self.screen.title(), &self.blocked_apps()) {
                     return Outcome::Blocked(what);
                 }
@@ -832,7 +914,7 @@ impl ScreenRun {
                 if self.screen.input_mark() != mark {
                     return self.pause(data);
                 }
-                return self.folder_search(&search, handle).await.unwrap_or_else(Outcome::Failed);
+                return self.folder_search(&search, handle, &data.goal, asker).await.unwrap_or_else(Outcome::Failed);
             }
         }
         let mut bad = 0;
@@ -849,7 +931,8 @@ impl ScreenRun {
             let front = self.screen.foreground();
             let snap = match refused {
                 Some(_) => Snapshot::default(),
-                None => self.screen.snapshot().unwrap_or_default(),
+                // T73.5: read as "press ..." reads it.
+                None => self.screen.targets().unwrap_or_default(),
             };
             let picture = (snap.elements.is_empty() && refused.is_none()).then(|| self.screen.picture()).flatten();
             let body = match &picture {
@@ -932,7 +1015,13 @@ impl ScreenRun {
             if matches!(&planned, Planned::Key { key } if key == "enter") && data.done.last().is_some_and(|n| n == "pressed enter") {
                 return Outcome::Done(say);
             }
-            if let Some(ask) = self.must_ask(&planned, &data) {
+            if self.must_ask(&planned, &data.typed, pays(&data.goal), None).is_some() {
+                let (mark, chat) = self.mark_of(&planned);
+                let Some(ask) = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()) else { return self.pause(data) };
+                if self.screen.foreground() != front {
+                    return self.pause(data);
+                }
+                (data.window, data.mark) = (front, mark);
                 data.process = self.screen.process();
                 data.planned = Some(planned);
                 self.keep(Pending::Task(data));
@@ -956,8 +1045,32 @@ impl ScreenRun {
         Outcome::Limit
     }
 
-    fn must_ask(&self, planned: &Planned, data: &TaskData) -> Option<Ask> {
-        let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: self.place(), press_only });
+    /// T73.5: whether an action sends a message, as far as can be told.
+    fn sends(&self, planned: &Planned) -> bool {
+        match planned {
+            Planned::Click { step, .. } => screenhelp::is_send(&step.name),
+            Planned::Key { key } => key == "enter" && !self.screen.focused().password,
+            _ => false,
+        }
+    }
+
+    /// T73.5: what must be the same when the "yes" comes: the recipient and the text of a message, else the window and its
+    /// title. `None`: a message whose place cannot be read.
+    pub(super) fn mark_of(&self, planned: &Planned) -> (Option<Mark>, Option<Chat>) {
+        let window = self.screen.foreground();
+        if !self.sends(planned) {
+            return (Some(Mark::of(window, &[&same_title(&self.screen.title())])), None);
+        }
+        let field = if matches!(planned, Planned::Key { .. }) { self.screen.focused().name } else { String::new() };
+        let chat = self.screen.chat();
+        (chat.as_ref().map(|c| Mark::of_chat(window, c, &field)), chat)
+    }
+
+    /// The question before an action that needs one. `typed`: the text the helper typed last; `pays_goal`: the request speaks
+    /// of paying; `chat`: where a message goes, when it is known.
+    pub(super) fn must_ask(&self, planned: &Planned, typed: &str, pays_goal: bool, chat: Option<&Chat>) -> Option<Ask> {
+        let place = || chat.map_or_else(|| self.place(), |c| place_of(&c.to, &self.screen.process()));
+        let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: place(), press_only });
         match planned {
             Planned::Click { step, .. } if self.danger_and_submit(&step.name) || pays(&step.name) => ask("press", &step.name, pays(&step.name)),
             // A place seen in a picture has no name that can be trusted.
@@ -975,15 +1088,17 @@ impl ScreenRun {
                 } else if SEARCH_WORDS.iter().any(|w| lower.contains(w)) {
                     None
                 } else {
-                    ask("enter", &data.typed, pays(&data.goal))
+                    ask("enter", chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()).unwrap_or(typed), pays_goal)
                 }
             }
+            // T73.1: outside a text Delete removes the chosen things (files, messages).
+            Planned::Key { key } if key == "delete" && !self.screen.focused().editable => ask("press", "Delete", false),
             _ => None,
         }
     }
 
     /// Waits (up to `open_wait`, in steps of a wait) until the browser is the active program and its address bar is in the tree.
-    async fn browser_ready(&self, app: &str) -> bool {
+    pub(super) async fn browser_ready(&self, app: &str) -> bool {
         let Some(exe) = browser_exe(app) else { return true };
         let step = self.settle * 4;
         let until = std::time::Instant::now() + self.open_wait;
@@ -1005,6 +1120,16 @@ impl ScreenRun {
         }
     }
 
+    /// T72.11: the address bar of a browser completes the words from its history after they are typed, and selects the
+    /// completion; Delete removes it, so Enter sends exactly what was typed.
+    pub(super) async fn typed_into_address_bar(&self) -> Result<(), String> {
+        if browser_exe_of_process(&self.screen.process()) && ADDRESS_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w)) {
+            tokio::time::sleep(self.settle * 2).await;
+            self.screen.key("delete")?;
+        }
+        Ok(())
+    }
+
     /// Does one action. `Ok(false)`: the person moved the mouse, nothing was done.
     async fn carry_out(&self, planned: &Planned, data: &mut TaskData) -> Result<bool, String> {
         let still = || async {
@@ -1018,7 +1143,7 @@ impl ScreenRun {
                 if !still().await {
                     return Ok(false);
                 }
-                let snap = self.screen.snapshot().ok_or("Cannot read this window")?;
+                let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).ok_or("It is not on the screen any more")?;
                 self.screen.perform(e.rect, UiAction::Click)?;
                 format!("clicked \"{}\"", step.name)
@@ -1033,12 +1158,7 @@ impl ScreenRun {
             Planned::Type { text } => {
                 self.screen.type_text(text)?;
                 data.typed = text.clone();
-                // T72.11: the address bar of a browser completes the words from its history after they are typed, and
-                // selects the completion; Delete removes it, so Enter sends exactly what was typed.
-                if browser_exe_of_process(&self.screen.process()) && ADDRESS_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w)) {
-                    tokio::time::sleep(self.settle * 2).await;
-                    self.screen.key("delete")?;
-                }
+                self.typed_into_address_bar().await?;
                 format!("typed \"{text}\"")
             }
             Planned::Key { key } => {
@@ -1088,13 +1208,13 @@ impl ScreenRun {
 
 /// Esc pressed twice within a second.
 #[derive(Default)]
-struct EscTwice {
+pub(crate) struct EscTwice {
     was_down: bool,
     last: Option<u64>,
 }
 
 impl EscTwice {
-    fn seen(&mut self, down: bool, now_ms: u64) -> bool {
+    pub(crate) fn seen(&mut self, down: bool, now_ms: u64) -> bool {
         let pressed = down && !self.was_down;
         self.was_down = down;
         if !pressed {

@@ -837,6 +837,18 @@ pub struct AssistConfig {
     /// Names of programs (exe, no path) the owner added; absent = empty. The always protected ones live in code (T72.8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_apps: Option<Vec<String>>,
+    /// T73.1: the MCP server; absent = off. Written by `mcp_set` and `mcp_reset` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<McpConfig>,
+}
+
+/// `config.assist.mcp` (T73.1).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct McpConfig {
+    pub on: bool,
+    /// `dpapi:...`; never given to the window, a backup or a report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 /// `config.tray` (T32.3), written by `tray_favorites_set` only.

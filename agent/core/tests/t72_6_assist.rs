@@ -40,7 +40,7 @@ async fn the_blocked_list_is_checked_and_survives_a_restart() {
 async fn an_old_config_loses_the_protected_names_from_the_owners_list() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = aisana_core::config::default_config();
-    config.assist = Some(aisana_core::model::AssistConfig { blocked_apps: Some(vec!["cmd.exe".into(), "Bank.exe".into(), "KeePass.EXE".into()]) });
+    config.assist = Some(aisana_core::model::AssistConfig { blocked_apps: Some(vec!["cmd.exe".into(), "Bank.exe".into(), "KeePass.EXE".into()]), mcp: None });
     aisana_core::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
     let agent = start(dir.path()).await;
     assert_eq!(agent.assist_blocked_apps(), ["Bank.exe"]);

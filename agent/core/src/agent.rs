@@ -414,6 +414,8 @@ struct Inner {
     /// Network category of the local address a connection arrived on (cached 30 s).
     networks: crate::netpolicy::Networks,
     api_guard: crate::server::api_auth::ApiGuard,
+    /// T73.1: the MCP server "aisana-screen".
+    mcp: Arc<crate::mcp::Hub>,
     conns: Mutex<HashMap<u64, Conn>>,
     conn_counter: AtomicU64,
     listening: Mutex<Option<Listening>>,
@@ -506,6 +508,7 @@ impl Agent {
             return Err(StartError::BadBind(config.bind));
         }
 
+        let mcp_on = config.assist.as_ref().and_then(|a| a.mcp.as_ref()).is_some_and(|m| m.on);
         let layout_value = serde_json::to_value(layout.to_client()).expect("layout serializes");
         let store = Store::new(layout_value);
         store.set("icons", crate::icons::collect_icons(&config_dir, &layout));
@@ -573,6 +576,7 @@ impl Agent {
                 danger_gate: DangerGate::default(),
                 networks: crate::netpolicy::Networks::default(),
                 api_guard: crate::server::api_auth::ApiGuard::new(),
+                mcp: crate::mcp::Hub::new(mcp_on),
                 conns: Mutex::new(HashMap::new()),
                 conn_counter: AtomicU64::new(1),
                 listening: Mutex::new(None),
@@ -1587,6 +1591,53 @@ impl Agent {
             SaveResult::Saved => Ok(clean),
             SaveResult::Rejected(issues) => Err(issues.first().map(|i| i.message.clone()).unwrap_or_default()),
         }
+    }
+
+    pub fn mcp(&self) -> &Arc<crate::mcp::Hub> {
+        &self.inner.mcp
+    }
+
+    /// The token of the MCP server in plain text; `None` when there is none or it cannot be read.
+    pub(crate) fn mcp_token(&self) -> Option<String> {
+        let stored = self.config().assist?.mcp?.token?;
+        crate::dpapi::unprotect(&stored).ok().filter(|t| !t.is_empty())
+    }
+
+    fn save_mcp(&self, change: impl FnOnce(&mut crate::model::McpConfig)) -> Result<(), String> {
+        let mut config = self.config();
+        let mcp = config.assist.get_or_insert_with(Default::default).mcp.get_or_insert_with(Default::default);
+        change(mcp);
+        let on = mcp.on;
+        if let SaveResult::Rejected(issues) = self.write_config(config) {
+            return Err(issues.first().map(|i| i.message.clone()).unwrap_or_default());
+        }
+        self.inner.mcp.reset(on);
+        Ok(())
+    }
+
+    /// `mcp_set`: the first "on" makes the token; "off" ends the session.
+    pub fn mcp_set(&self, on: bool) -> Result<(), String> {
+        let known = self.mcp_token().is_some();
+        if known && self.inner.mcp.is_on() == on {
+            return Ok(());
+        }
+        self.save_mcp(|m| {
+            m.on = on;
+            if on && !known {
+                m.token = Some(config::generate_api_token());
+            }
+        })
+    }
+
+    /// `mcp_reset`: a new token, the session is closed, the old command does not work any more.
+    pub fn mcp_reset(&self) -> Result<(), String> {
+        self.save_mcp(|m| m.token = Some(config::generate_api_token()))
+    }
+
+    /// `mcp_command`: how `agent` is connected by hand.
+    pub fn mcp_command(&self, agent: &str) -> Result<crate::mcp::McpCommand, String> {
+        let port = self.status().listening.map_or(self.config().port, |l| l.port.into());
+        crate::mcp::command(agent, port, &self.mcp_token().ok_or("the server was never switched on")?)
     }
 
     /// `tray_press`: runs a key of the mini panel - one of its favourites or "Join" of an event, nothing else.
@@ -2802,6 +2853,11 @@ impl Agent {
         config.ha = before.ha.clone();
         // The link of the calendar is written by `calendar_set` only.
         config.calendar = before.calendar.clone();
+        // T73.1: the MCP server is written by `mcp_set` and `mcp_reset` only.
+        let mcp = before.assist.as_ref().and_then(|a| a.mcp.clone());
+        if mcp.is_some() || config.assist.is_some() {
+            config.assist.get_or_insert_with(Default::default).mcp = mcp;
+        }
         // The favourites of the tray panel are written by `tray_favorites_set` only.
         config.tray = before.tray.clone();
         // The Twitch sign-in is written by the sign-in only; a new client id is another application, so the old sign-in goes.
@@ -2934,6 +2990,9 @@ impl Agent {
         }
         if let Some(ai) = config.ai.as_mut() {
             ai.hook_token = None;
+        }
+        if let Some(mcp) = config.assist.as_mut().and_then(|a| a.mcp.as_mut()) {
+            mcp.token = None;
         }
         if let Some(tw) = config.twitch.as_mut() {
             tw.tokens_set = Some(tw.tokens.is_some());

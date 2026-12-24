@@ -50,6 +50,8 @@ pub mod wake;
 pub mod wake_engine;
 pub mod wake_host;
 pub mod chain;
+pub mod chatmark;
+pub mod screenagent;
 pub mod savebutton;
 pub mod safety;
 pub mod said;

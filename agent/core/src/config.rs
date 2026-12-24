@@ -215,6 +215,9 @@ pub fn protect_secrets(config: &mut ConfigFile) -> bool {
     if let Some(obs) = config.obs.as_mut() {
         changed |= protect_plain(&mut obs.password);
     }
+    if let Some(mcp) = config.assist.as_mut().and_then(|a| a.mcp.as_mut()) {
+        changed |= protect_plain(&mut mcp.token);
+    }
     if let Some(mail) = config.mail.as_mut() {
         for account in &mut mail.accounts {
             changed |= protect_plain(&mut account.password);

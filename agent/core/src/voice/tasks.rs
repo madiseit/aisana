@@ -44,8 +44,11 @@ pub struct Confirm {
 #[serde(rename_all = "camelCase")]
 pub struct TaskCard {
     pub id: String,
-    /// `voice`, `text` or `phone`.
+    /// `voice`, `text`, `phone` or `agent` (T73.1).
     pub source: &'static str,
+    /// The name an agent gave itself, plain text (T73.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub heard: String,
     /// `working`, `confirm`, `done`, `failed`, `not_understood`, `cancelled` or `paused`.
     pub state: &'static str,
@@ -86,6 +89,16 @@ struct Cards {
     list: Vec<Inner>,
 }
 
+impl Cards {
+    /// The oldest card goes when there are too many; the one of an agent that works stays (T73.1).
+    fn trim(&mut self) {
+        if self.list.len() > MAX_CARDS {
+            let at = self.list.iter().position(|i| i.card.as_ref().is_none_or(|c| c.source != "agent" || c.ended_at.is_some())).unwrap_or(0);
+            self.list.remove(at);
+        }
+    }
+}
+
 type Notify = Arc<dyn Fn(TaskCard) + Send + Sync>;
 
 #[derive(Clone, Default)]
@@ -120,9 +133,7 @@ impl Tasks {
             let mut card = TaskCard::new(id, "text");
             card.heard = cut(text);
             cards.list.push(Inner { typed: true, card: Some(card.clone()), ..Inner::default() });
-            if cards.list.len() > MAX_CARDS {
-                cards.list.remove(0);
-            }
+            cards.trim();
             card
         };
         self.tell(Some(card));
@@ -195,6 +206,68 @@ impl Tasks {
         self.tell(changed);
     }
 
+    // ---- T73.1: the card of an agent, from the question to "Stop" ----
+
+    pub fn agent_begin(&self, id: &str, agent: &str) {
+        let mut card = TaskCard::new(id, "agent");
+        card.heard = agent.to_string();
+        card.agent = Some(agent.to_string());
+        {
+            let mut cards = self.cards.lock().unwrap();
+            cards.list.push(Inner { card: Some(card.clone()), ..Inner::default() });
+            cards.trim();
+        }
+        self.tell(Some(card));
+    }
+
+    fn agent_card(&self, id: &str, change: impl FnOnce(&mut TaskCard)) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(card) = cards.list.iter_mut().filter_map(|i| i.card.as_mut()).find(|c| c.id == id && c.ended_at.is_none()) else { return };
+            change(card);
+            card.clone()
+        };
+        self.tell(Some(changed));
+    }
+
+    /// A question of the agent or about it; `None`: it is answered or gone.
+    pub fn agent_confirm(&self, id: &str, confirm: Option<Confirm>) {
+        self.agent_card(id, |c| {
+            c.state = if confirm.is_some() { "confirm" } else { "working" };
+            c.confirm = confirm;
+        });
+    }
+
+    /// The step that runs now; only the last `MAX_STEPS` are kept.
+    pub fn agent_step(&self, id: &str, step: Step) {
+        self.agent_card(id, |c| {
+            c.steps.push(step);
+            if c.steps.len() > MAX_STEPS {
+                c.steps.remove(0);
+            }
+        });
+    }
+
+    pub fn agent_step_done(&self, id: &str, ok: bool) {
+        self.agent_card(id, |c| {
+            if let Some(s) = c.steps.last_mut().filter(|s| s.state == "running") {
+                s.state = if ok { "done" } else { "failed" };
+            }
+        });
+    }
+
+    /// `done` or `cancelled`.
+    pub fn agent_end(&self, id: &str, state: &'static str) {
+        self.agent_card(id, |c| {
+            c.state = state;
+            c.confirm = None;
+            c.ended_at = Some(now_ms());
+            for s in c.steps.iter_mut().filter(|s| s.state == "running") {
+                s.state = "skipped";
+            }
+        });
+    }
+
     /// The id of the card that waits for a task of the screen helper, or the one in progress.
     pub fn held_id(&self) -> Option<String> {
         self.cards.lock().unwrap().list.iter().rev().find(|i| i.held).and_then(|i| i.card.as_ref().map(|c| c.id.clone()))
@@ -216,7 +289,7 @@ impl Tasks {
             let Some(id) = info.id.clone() else {
                 // Given up before anything was heard: nothing to show. A card in progress ends as cancelled.
                 if info.state == "idle" {
-                    if let Some(i) = cards.list.iter_mut().rev().find(|i| i.card.as_ref().is_some_and(|c| matches!(c.state, "working" | "confirm")) && !i.held) {
+                    if let Some(i) = cards.list.iter_mut().rev().find(|i| i.card.as_ref().is_some_and(|c| matches!(c.state, "working" | "confirm") && c.source != "agent") && !i.held) {
                         if let Some(c) = i.card.as_mut() {
                             c.state = "cancelled";
                             c.ended_at = Some(now_ms());
@@ -242,9 +315,7 @@ impl Tasks {
                         _ => "voice",
                     };
                     cards.list.push(Inner { card: Some(TaskCard::new(&id, source)), ..Inner::default() });
-                    if cards.list.len() > MAX_CARDS {
-                        cards.list.remove(0);
-                    }
+                    cards.trim();
                     cards.list.len() - 1
                 }
             };
@@ -266,6 +337,7 @@ impl TaskCard {
         TaskCard {
             id: id.to_string(),
             source,
+            agent: None,
             heard: String::new(),
             state: "working",
             reply: None,
