@@ -193,16 +193,18 @@ fn load_file<T: Serialize + DeserializeOwned>(
 
 /// Turns a secret that was typed or pasted into the file as plain text into `dpapi:<base64>` (DATA_MODEL.md 11.6). Anything that
 /// is already a blob stays; without DPAPI (not Windows) the text is left alone. Returns whether it changed.
-fn protect_plain(value: &mut Option<String>) -> bool {
-    let Some(plain) = value.as_deref().filter(|v| !v.is_empty() && !v.starts_with(crate::dpapi::PREFIX)) else { return false };
-    match crate::dpapi::protect(plain) {
+/// T73.10: a failure of DPAPI is an error: nothing is written then, so that no secret goes to the file in clear.
+fn protect_plain(value: &mut Option<String>, protect: &impl Fn(&str) -> Result<String, String>) -> Result<bool, String> {
+    let Some(plain) = value.as_deref().filter(|v| !v.is_empty() && !v.starts_with(crate::dpapi::PREFIX)) else { return Ok(false) };
+    match protect(plain) {
         Ok(blob) => {
             *value = Some(blob);
-            true
+            Ok(true)
         }
+        Err(e) if cfg!(windows) => Err(format!("cannot protect a secret of config.json: {e}")),
         Err(e) => {
             tracing::warn!("cannot protect a secret of config.json: {e}");
-            false
+            Ok(false)
         }
     }
 }
@@ -210,27 +212,31 @@ fn protect_plain(value: &mut Option<String>) -> bool {
 /// All passwords and sign-in tokens of config.json (OBS, mail, YouTube, Twitch) are kept only as DPAPI blobs. The setters of the
 /// window already write blobs; this catches a value written by hand. `apiToken` and the hook token stay readable: scripts and the
 /// Claude Code hooks read them from the file (see BLOCKERS.md). Returns whether anything was changed (the file must be rewritten).
-pub fn protect_secrets(config: &mut ConfigFile) -> bool {
+pub fn protect_secrets(config: &mut ConfigFile) -> Result<bool, String> {
+    protect_secrets_with(config, &|plain| crate::dpapi::protect(plain))
+}
+
+fn protect_secrets_with(config: &mut ConfigFile, protect: &impl Fn(&str) -> Result<String, String>) -> Result<bool, String> {
     let mut changed = false;
     if let Some(obs) = config.obs.as_mut() {
-        changed |= protect_plain(&mut obs.password);
+        changed |= protect_plain(&mut obs.password, protect)?;
     }
     if let Some(mcp) = config.assist.as_mut().and_then(|a| a.mcp.as_mut()) {
-        changed |= protect_plain(&mut mcp.token);
+        changed |= protect_plain(&mut mcp.token, protect)?;
     }
     if let Some(mail) = config.mail.as_mut() {
         for account in &mut mail.accounts {
-            changed |= protect_plain(&mut account.password);
+            changed |= protect_plain(&mut account.password, protect)?;
         }
     }
     if let Some(yt) = config.youtube.as_mut() {
-        changed |= protect_plain(&mut yt.secret);
-        changed |= protect_plain(&mut yt.tokens);
+        changed |= protect_plain(&mut yt.secret, protect)?;
+        changed |= protect_plain(&mut yt.tokens, protect)?;
     }
     if let Some(tw) = config.twitch.as_mut() {
-        changed |= protect_plain(&mut tw.tokens);
+        changed |= protect_plain(&mut tw.tokens, protect)?;
     }
-    changed
+    Ok(changed)
 }
 
 /// Written once the layers of versions before 0.71.2 have been looked at.
@@ -297,7 +303,10 @@ pub fn load_or_init(dir: &Path) -> Loaded {
     // Secrets written by hand are encrypted before the file is validated (the validator accepts blobs only), and written back;
     // a config.json that could not be used is never rewritten.
     let protected = std::cell::Cell::new(false);
-    let mut config = load_file(dir, "config.json", default_config, default_config, |c| protected.set(protect_secrets(c)), validate_config, &mut issues);
+    let mut config = load_file(dir, "config.json", default_config, default_config, |c| protected.set(protect_secrets(c).unwrap_or_else(|e| {
+        tracing::warn!("{e}; config.json is left as it is");
+        false
+    })), validate_config, &mut issues);
     if !issues.iter().any(|(file, _)| file == "config.json") {
         if protected.get() {
             if let Err(e) = save_json_atomic(&dir.join("config.json"), &config) {
@@ -406,5 +415,20 @@ mod gpu_layers_tests {
         assert_eq!(start(&dir), Some(18));
         assert!(dir.join(GPU_LAYERS_MARK).exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod t7310 {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn t7310_when_dpapi_fails_nothing_is_to_be_written() {
+        let mut config = default_config();
+        config.assist.get_or_insert_with(Default::default).mcp.get_or_insert_with(Default::default).token = Some("plain-token".into());
+        let failing = |_: &str| Err::<String, String>("DPAPI is not available".into());
+        assert!(protect_secrets_with(&mut config, &failing).is_err(), "the caller does not write the file");
+        assert_eq!(protect_secrets_with(&mut config, &|_| Ok(format!("{}x", crate::dpapi::PREFIX))), Ok(true));
     }
 }

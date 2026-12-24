@@ -2804,8 +2804,11 @@ impl Agent {
     }
 
     fn write_config(&self, mut config: ConfigFile) -> SaveResult {
-        crate::config::protect_secrets(&mut config);
         let rejected = |message: String| SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message }]);
+        // T73.10: DPAPI failed: the old file and the old settings stay.
+        if let Err(e) = crate::config::protect_secrets(&mut config) {
+            return rejected(e);
+        }
         let text = match json_text(&config) {
             Ok(t) => t,
             Err(e) => return rejected(e.to_string()),
