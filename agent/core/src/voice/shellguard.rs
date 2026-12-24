@@ -285,6 +285,28 @@ impl ScreenRun {
         }
     }
 
+    /// T73.10: what a step would open, told apart from another file of the same name: full path, size and time of change.
+    pub(super) fn identity(&self, planned: &Planned) -> String {
+        let view = || self.screen.shell_view(self.screen.foreground()).unwrap_or_default();
+        let paths = match planned {
+            Planned::OpenItem { path } => vec![path.clone()],
+            Planned::Click { step, .. } => {
+                let shown = view();
+                let mut found = named(&shown, &step.name);
+                found.extend(shown.selected.iter().cloned());
+                found
+            }
+            _ => view().selected,
+        };
+        paths
+            .iter()
+            .map(|p| {
+                let about = std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
+                format!("{}|{about:?};", p.display())
+            })
+            .collect()
+    }
+
     /// The same for what is selected.
     fn opens_selected(&self, focused: &Focused) -> Option<String> {
         let view = self.screen.shell_view(self.screen.foreground()).unwrap_or_default();

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::chatmark::{Chat, Mark};
+use super::chatmark::{Chat, Mark, without_counts};
 use super::guides::RecipeStep;
 use super::highlight::Highlight;
 use super::screenhelp::{self, UiAction};
@@ -303,12 +303,16 @@ pub struct TaskData {
     mark: Option<Mark>,
     /// T72.12: the window in front when the phrase began (handle, whether it is a File Explorer folder): what "here" means.
     front: Option<(u64, bool)>,
+    /// T73.10: the mark of the input taken right after our own action: what the person does while we wait is theirs.
+    acted: u64,
     /// T73.4: the task is this search in the folder in front, understood by the model already.
     search: Option<super::screensearch::Search>,
 }
 
 /// T72.12: the answer when "here" was said and the window in front was no folder.
 /// T73.10: a program that is in "Do not touch", or whose exe cannot be told.
+/// Characters typed between two looks at "stop", the window and the mouse.
+const TYPE_CHUNK: usize = 200;
 /// Questions that wait at the same time; the oldest goes.
 pub const MAX_PENDING: usize = 4;
 pub const PROTECTED_PROGRAM: &str = "This program is protected";
@@ -319,7 +323,8 @@ pub enum Pending {
     /// `window` and `title`: where the element was when the question was asked.
     /// `mark`: the recipient and the text of the field, of a press that sends (T73.5).
     Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String, mark: Option<Mark> },
-    Type { text: String, process: String },
+    /// `mark`: the window, its title and the field (T73.10).
+    Type { text: String, process: String, mark: Mark },
     Task(TaskData),
 }
 
@@ -833,7 +838,12 @@ impl ScreenRun {
         }
         // The password itself is not put on the card.
         let ask = Ask { kind: "type", what: "••••".into(), place: self.place(), press_only: true, slot: 0 };
-        Some(Ok(self.keep_asked(Pending::Type { text: text.to_string(), process: self.screen.process() }, ask).encode()))
+        Some(Ok(self.keep_asked(Pending::Type { text: text.to_string(), process: self.screen.process(), mark: self.field_mark() }, ask).encode()))
+    }
+
+    fn field_mark(&self) -> Mark {
+        let f = self.screen.focused();
+        Mark::of(self.screen.foreground(), &[&without_counts(&self.screen.title()), &f.label, &f.role, &f.class])
     }
 
     /// The yes to a single press or a single typing: the target is looked for again.
@@ -854,7 +864,7 @@ impl ScreenRun {
                     return Err(CHANGED.into());
                 }
                 let sends = screenhelp::is_send(&step.name);
-                if self.screen.foreground() != window || self.screen.process() != process || !sends && same_title(&self.screen.title()) != same_title(&title) {
+                if self.screen.foreground() != window || self.screen.process() != process || !sends && without_counts(&self.screen.title()) != without_counts(&title) {
                     return Err(CHANGED.into());
                 }
                 if sends {
@@ -878,13 +888,13 @@ impl ScreenRun {
                 let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
                 // T73.6: the press was asked about for what it opens: another file selected meanwhile is not opened.
-                if action.presses() && self.opens(&again).is_some_and(|what| mark != Some(Mark::of(window, &[&what]))) {
+                if action.presses() && self.opens(&again).is_some_and(|what| mark != Some(Mark::of(window, &[&what, &self.identity(&again)]))) {
                     return Err(CHANGED.into());
                 }
                 self.screen.perform(e.rect, action)
             }
-            Pending::Type { text, process } => {
-                if self.screen.process() != process || !self.screen.focused().password && !self.screen.focused().editable || self.refusal(&Planned::Type { text: String::new() }).is_some() {
+            Pending::Type { text, process, mark } => {
+                if self.field_mark() != mark || self.screen.process() != process || !self.screen.focused().password && !self.screen.focused().editable || self.refusal(&Planned::Type { text: String::new() }).is_some() {
                     return Err("The window changed, nothing was typed".into());
                 }
                 self.screen.type_text(&text).map(|_| String::new())
@@ -908,7 +918,7 @@ impl ScreenRun {
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
-        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, search: None }
+        TaskData { goal: goal.to_string(), lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, acted: 0, search: None }
     }
 
     /// T72.12: the window that was in front when the phrase began.
@@ -1144,9 +1154,12 @@ impl ScreenRun {
             if matches!(&planned, Planned::Key { key } if key == "enter") && data.done.last().is_some_and(|n| n == "pressed enter") {
                 return Outcome::Done(say);
             }
-            if self.must_ask(&planned, &data.typed, pays(&data.goal), None).is_some() {
+            // T73.10: what the screen says may have asked for it, not the owner.
+            let strange = super::asked::unasked(&data.goal, &planned);
+            if strange.is_some() || self.must_ask(&planned, &data.typed, pays(&data.goal), None).is_some() {
                 let (mark, chat) = self.mark_of(&planned);
-                let Some(ask) = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()) else { return self.pause(data) };
+                let ask = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()).or_else(|| strange.map(|what| Ask { kind: "open", what, place: self.place(), press_only: true, slot: 0 }));
+                let Some(ask) = ask else { return self.pause(data) };
                 if self.screen.foreground() != front {
                     return self.pause(data);
                 }
@@ -1165,7 +1178,7 @@ impl ScreenRun {
                 && SEARCH_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w));
             match self.carry_out(&planned, &mut data).await {
                 Ok(true) if sends_search => return Outcome::Done(say),
-                Ok(true) => mark = self.screen.input_mark(),
+                Ok(true) => mark = data.acted,
                 Ok(false) => return self.pause(data),
                 Err(e) => return Outcome::Failed(e),
             }
@@ -1234,17 +1247,17 @@ impl ScreenRun {
         let window = self.screen.foreground();
         // T73.6: what runs is asked about by its name, and that file must still be the one.
         if let Some(what) = self.opens(planned) {
-            return (Some(Mark::of(window, &[&same_title(&self.screen.title()), &what])), None);
+            return (Some(Mark::of(window, &[&without_counts(&self.screen.title()), &what, &self.identity(planned)])), None);
         }
         if !self.sends(planned) {
-            return (Some(Mark::of(window, &[&same_title(&self.screen.title())])), None);
+            return (Some(Mark::of(window, &[&without_counts(&self.screen.title())])), None);
         }
         let focused = if matches!(planned, Planned::Key { .. }) { self.screen.focused() } else { Focused::default() };
         let chat = self.screen.chat();
         let mark = match &chat {
             Some(c) => Some(Mark::of_chat(window, c, &focused.name)),
             // T73.6: a form has no recipient: the window, the field and its text must stay.
-            None if matches!(planned, Planned::Key { .. }) && !self.chat_like() => Some(Mark::of(window, &[&same_title(&self.screen.title()), &focused.name, focused.value.as_deref().unwrap_or_default()])),
+            None if matches!(planned, Planned::Key { .. }) && !self.chat_like() => Some(Mark::of(window, &[&without_counts(&self.screen.title()), &focused.name, focused.value.as_deref().unwrap_or_default()])),
             None => None,
         };
         (mark, chat)
@@ -1342,27 +1355,49 @@ impl ScreenRun {
             let now = self.screen.cursor();
             (now.0 - before.0).abs() <= CURSOR_SLACK && (now.1 - before.1).abs() <= CURSOR_SLACK
         };
+        // T73.10: "stop" and Esc are looked at right before the action, after every wait.
+        let halted = || match self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
+            true => Err("Stopped".to_string()),
+            false => Ok(()),
+        };
+        halted()?;
         let note = match planned {
             Planned::Click { step, .. } => {
                 if !still().await {
                     return Ok(false);
                 }
+                halted()?;
                 let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).ok_or("It is not on the screen any more")?;
+                halted()?;
                 self.screen.perform(e.rect, UiAction::Click)?;
+                data.acted = self.screen.input_mark();
                 format!("clicked \"{}\"", step.name)
             }
             Planned::ClickAt { rect, name } => {
                 if !still().await {
                     return Ok(false);
                 }
+                halted()?;
                 self.screen.perform(*rect, UiAction::Click)?;
+                data.acted = self.screen.input_mark();
                 format!("clicked {name}")
             }
             Planned::Type { text } => {
                 // T73.7: a name alone never goes into an address bar: the full path of that folder does.
                 let words = self.address_words(text)?.unwrap_or_else(|| text.clone());
-                self.screen.type_text(&words)?;
+                let (front, cursor) = (self.screen.foreground(), self.screen.cursor());
+                let chars: Vec<char> = words.chars().collect();
+                for part in chars.chunks(TYPE_CHUNK) {
+                    halted()?;
+                    let now = self.screen.cursor();
+                    if self.screen.foreground() != front || (now.0 - cursor.0).abs() > CURSOR_SLACK || (now.1 - cursor.1).abs() > CURSOR_SLACK {
+                        return Ok(false);
+                    }
+                    self.screen.type_text(&part.iter().collect::<String>())?;
+                    tokio::task::yield_now().await;
+                }
+                data.acted = self.screen.input_mark();
                 data.typed = text.clone();
                 self.typed_into_address_bar().await?;
                 format!("typed \"{words}\"")
@@ -1372,19 +1407,24 @@ impl ScreenRun {
                     return Err("It is not on the screen any more".into());
                 }
                 self.screen.open_path(path)?;
+                data.acted = self.screen.input_mark();
                 format!("opened {}", super::shellguard::file_name(path))
             }
             Planned::Key { key } => {
                 self.screen.key(key)?;
+                data.acted = self.screen.input_mark();
                 format!("pressed {key}")
             }
             Planned::Scroll { down } => {
                 let at = self.screen.snapshot().and_then(|s| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or("Nothing to scroll")?;
+                halted()?;
                 self.screen.perform(at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp })?;
+                data.acted = self.screen.input_mark();
                 "scrolled".into()
             }
             Planned::OpenApp { name } => {
                 self.screen.open_app(name)?;
+                data.acted = self.screen.input_mark();
                 // T72.11: a browser gets typed into only when its window is in front and the address bar is there.
                 if browser_exe(name).is_some() && !self.browser_ready(name).await {
                     // One more try: opening it again brings an existing window to the front.
@@ -1397,13 +1437,18 @@ impl ScreenRun {
             }
             Planned::OpenFolder { folder } => {
                 self.screen.open_folder(folder)?;
+                data.acted = self.screen.input_mark();
                 format!("opened the folder {folder} in File Explorer")
             }
             Planned::ShowLatest { folder } => {
                 self.screen.show_latest(folder)?;
+                data.acted = self.screen.input_mark();
                 format!("opened the folder {folder} in File Explorer with its newest file selected")
             }
-            Planned::Wait => "waited".into(),
+            Planned::Wait => {
+                data.acted = self.screen.input_mark();
+                "waited".into()
+            }
         };
         data.done.push(note);
         // The window gets a moment to change; a program that starts gets a longer one.

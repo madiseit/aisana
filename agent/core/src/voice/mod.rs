@@ -50,6 +50,7 @@ pub mod wake;
 pub mod wake_engine;
 pub mod wake_host;
 pub mod chain;
+mod asked;
 pub mod chatmark;
 pub mod screenagent;
 pub mod savebutton;

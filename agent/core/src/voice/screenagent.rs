@@ -269,8 +269,9 @@ impl ScreenRun {
     }
 
     async fn after_step(&self, view: &mut AgentView, wait: Duration) -> Reply {
-        tokio::time::sleep(wait).await;
+        // T73.10: marked before the wait: what the person does meanwhile is not taken for ours.
         view.own = Some(self.screen.input_mark());
+        tokio::time::sleep(wait).await;
         Reply::Data(json!({ "ok": true }))
     }
 
@@ -337,6 +338,7 @@ impl ScreenRun {
                 if self.under(e.rect, front.window)?.map(|u| (u.role, u.name)) != under.map(|u| (u.role, u.name)) {
                     return fail("stale", STALE);
                 }
+                self.unstopped()?;
                 self.screen.perform(e.rect, UiAction::Click).map_err(|why| Fail("not_found", why))?;
                 Ok(self.after_step(view, self.settle).await)
             }
@@ -367,6 +369,7 @@ impl ScreenRun {
                 if self.under(point, front.window)?.map(|u| (u.role, u.name)) != under.map(|u| (u.role, u.name)) {
                     return fail("stale", STALE);
                 }
+                self.unstopped()?;
                 self.screen.perform(point, UiAction::Click).map_err(|why| Fail("not_found", why))?;
                 Ok(self.after_step(view, self.settle).await)
             }
@@ -395,6 +398,7 @@ impl ScreenRun {
                     if self.screen.foreground() != front.window || self.screen.focused() != field && n > 0 || self.screen.focused().password {
                         return fail("stale", &format!("the field changed after {} characters", n * CHUNK));
                     }
+                    self.unstopped()?;
                     let (screen, part) = (self.screen.clone(), part.iter().collect::<String>());
                     tokio::task::spawn_blocking(move || screen.type_text(&part)).await.map_err(|e| Fail("not_found", e.to_string()))?.map_err(|why| Fail("not_found", why))?;
                 }
@@ -420,6 +424,7 @@ impl ScreenRun {
                 let planned = Planned::Key { key: code.into() };
                 self.permit(&planned, None, &front, view, person, patience).await?;
                 self.meant_for(view)?;
+                self.unstopped()?;
                 self.screen.key(code).map_err(|why| Fail("not_found", why))?;
                 Ok(self.after_step(view, if code == "enter" { self.settle * 8 } else { self.settle }).await)
             }
@@ -435,6 +440,7 @@ impl ScreenRun {
                         return fail("stale", STALE);
                     }
                     self.under(at, front.window)?;
+                    self.unstopped()?;
                     self.screen.perform(at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp }).map_err(|why| Fail("not_found", why))?;
                     tokio::time::sleep(self.settle / 4).await;
                 }
@@ -473,6 +479,14 @@ impl ScreenRun {
                 None => fail("denied", "the user did not answer"),
             },
         }
+    }
+
+    /// T73.10: "stop" and Esc, right before anything is pressed or typed.
+    fn unstopped(&self) -> Result<(), Fail> {
+        if self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
+            return fail("stopped", "the user stopped it");
+        }
+        Ok(())
     }
 
     /// A text, a key or the wheel goes to the window that was read last.
