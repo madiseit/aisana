@@ -479,8 +479,18 @@ pub fn list_window_apps() -> Vec<String> {
 
 /// T72.8: the same programs, each with a readable name from the description of its exe file.
 #[tauri::command]
-pub fn list_window_apps_named() -> Vec<aisana_core::collectors::focus::WindowApp> {
-    aisana_core::collectors::focus::list_window_apps_named()
+pub fn list_window_apps_named(app: AppHandle) -> Vec<aisana_core::collectors::focus::WindowApp> {
+    let mut apps = aisana_core::collectors::focus::list_window_apps_named();
+    // T73.13: an app of Store that is on the list and not open now still needs its name.
+    let listed = voice_host(&app).map(|h| h.assist_get().blocked_apps).unwrap_or_default();
+    for exe in listed {
+        if !apps.iter().any(|a| a.exe.eq_ignore_ascii_case(&exe)) {
+            if let Some(name) = aisana_core::installed::store_name(&exe).filter(|_| exe.to_lowercase().starts_with("shell:")) {
+                apps.push(aisana_core::collectors::focus::WindowApp { exe, name });
+            }
+        }
+    }
+    apps
 }
 
 /// The built-in context page templates (DATA_MODEL.md 7).

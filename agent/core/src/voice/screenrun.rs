@@ -31,8 +31,12 @@ pub trait Screen: Send + Sync {
     fn targets(&self) -> Option<Snapshot> {
         self.snapshot()
     }
-    /// Lower-case exe name of the active program.
+    /// Lower-case exe name of the active program; empty when it cannot be told.
     fn process(&self) -> String;
+    /// T73.13: `shell:AppsFolder\<AUMID>` of the app of Store inside the frame in front; else empty.
+    fn app_id(&self) -> String {
+        String::new()
+    }
     fn foreground(&self) -> u64;
     fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String>;
     /// A click in the middle of a block of text (T30.6): there is no element to invoke.
@@ -421,7 +425,7 @@ impl ScreenRun {
         };
         let (process, title, window) = (self.screen.process(), self.screen.title(), self.screen.foreground());
         let place = screentask::place_line(&title, &process);
-        let mark = Some(Mark::of(window, &[&what]));
+        let mark = Some(self.target_mark(window, &what, &planned));
         self.show(e, &e.name, None);
         let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
         Ok(Some(screentask::Ask { kind: "open", what, place, press_only: true, slot }.encode()))
@@ -683,7 +687,10 @@ impl Screen for WinScreen {
         super::ui_snapshot::click_centre(rect)
     }
     fn process(&self) -> String {
-        crate::collectors::focus::foreground_app().unwrap_or_default().to_lowercase()
+        super::winops::program_of(super::winops::foreground_handle()).exe
+    }
+    fn app_id(&self) -> String {
+        super::winops::program_of(super::winops::foreground_handle()).app
     }
     fn foreground(&self) -> u64 {
         super::winops::foreground_handle()

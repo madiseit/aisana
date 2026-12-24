@@ -42,6 +42,9 @@ struct Fake {
     /// What a folder window has selected, and what happens after the next text is typed.
     selected: Mutex<Vec<std::path::PathBuf>>,
     after_type: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// T73.13: the person touches something right after our typing: the first look at the input mark sees ours.
+    touch_after_type: AtomicBool,
+    looks: Mutex<Option<u32>>,
 }
 
 impl Fake {
@@ -60,6 +63,8 @@ impl Fake {
             log: Mutex::default(),
             selected: Mutex::default(),
             after_type: Mutex::default(),
+            touch_after_type: AtomicBool::new(false),
+            looks: Mutex::default(),
         })
     }
     fn did(&self) -> Vec<String> {
@@ -117,6 +122,9 @@ impl Screen for Fake {
     }
     fn type_text(&self, text: &str) -> Result<(), String> {
         let done = self.note(format!("type {text}"));
+        if self.touch_after_type.load(Ordering::SeqCst) {
+            *self.looks.lock().unwrap() = Some(0);
+        }
         if let Some(then) = self.after_type.lock().unwrap().as_ref() {
             then();
         }
@@ -138,6 +146,10 @@ impl Screen for Fake {
     fn input_mark(&self) -> u64 {
         if self.restless.load(Ordering::SeqCst) {
             self.input.fetch_add(1, Ordering::SeqCst);
+        }
+        if let Some(n) = &mut *self.looks.lock().unwrap() {
+            *n += 1;
+            return self.input.load(Ordering::SeqCst) + u64::from(*n >= 2);
         }
         self.input.load(Ordering::SeqCst)
     }
@@ -690,4 +702,18 @@ async fn t7312_stop_between_two_parts_of_a_text_ends_the_typing() {
         assert_eq!(fake.did(), [format!("type {}", &long[..40])], "esc: {by_esc}");
         rig.agent.shutdown().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn t7313_the_persons_input_between_two_parts_of_a_text_pauses_the_agent() {
+    let fake = notepad();
+    let rig = rig(fake.clone()).await;
+    rig.agent.mcp_set(true).unwrap();
+    let c = rig.client("Agent").await;
+    c.allowed().await;
+    fake.touch_after_type.store(true, Ordering::SeqCst);
+    let long = "abcdefghij".repeat(9);
+    assert_eq!(c.tool("type_text", json!({ "text": long })).await.unwrap_err(), "paused");
+    assert_eq!(fake.did(), [format!("type {}", &long[..40])]);
+    rig.agent.shutdown().await;
 }

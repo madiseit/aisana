@@ -145,12 +145,96 @@ pub fn stem_of(path: &str) -> String {
 /// T73.10: the file name of the exe behind a target of the list: the path of a program, or for a Store app the
 /// executable its package names for that app. `None`: it cannot be told.
 pub fn exe_of(target: &str) -> Option<String> {
-    let path = match target.strip_prefix(STORE_PREFIX) {
-        Some(id) => store_executable(id)?,
-        None => target.to_string(),
+    match final_target(target) {
+        Target::Program(exe) => Some(exe),
+        Target::Other | Target::Unknown => None,
+    }
+}
+
+/// T73.13: where opening a path or a target of the list really ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// The file name of the exe that runs.
+    Program(String),
+    /// A folder or a file that is no program.
+    Other,
+    /// A shortcut or a package that does not say what it runs.
+    Unknown,
+}
+
+/// A shortcut to a shortcut is followed this many times.
+const HOPS: u8 = 4;
+
+pub fn final_target(target: &str) -> Target {
+    follow(target, HOPS)
+}
+
+fn follow(target: &str, hops: u8) -> Target {
+    let name_of = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
+    let prefixed = target.len() >= STORE_PREFIX.len() && target.is_char_boundary(STORE_PREFIX.len()) && target[..STORE_PREFIX.len()].eq_ignore_ascii_case(STORE_PREFIX);
+    let path = if prefixed {
+        match store_executable(&target[STORE_PREFIX.len()..]) {
+            Some(exe) => exe,
+            None => return Target::Unknown,
+        }
+    } else if target.to_ascii_lowercase().ends_with(".lnk") {
+        return match link_of(target) {
+            // A shortcut to an app of Store goes through Explorer and names it in the arguments.
+            Some((_, args)) if args.trim().trim_matches('"').starts_with(STORE_PREFIX) && hops > 0 => follow(args.trim().trim_matches('"'), hops - 1),
+            Some((to, _)) if !to.is_empty() && hops > 0 => follow(&to, hops - 1),
+            _ => Target::Unknown,
+        };
+    } else {
+        if std::path::Path::new(target).is_dir() {
+            return Target::Other;
+        }
+        // A link of the file system is followed; what cannot be resolved (an alias of Store) keeps its own name.
+        std::fs::canonicalize(target).ok().map_or_else(|| target.to_string(), |p| p.to_string_lossy().into_owned())
     };
-    let file = path.rsplit(['\\', '/']).next().unwrap_or_default();
-    file.to_ascii_lowercase().ends_with(".exe").then(|| file.to_string())
+    let file = name_of(&path);
+    let lower = file.to_ascii_lowercase();
+    if [".exe", ".com", ".scr"].iter().any(|x| lower.ends_with(x)) { Target::Program(file) } else { Target::Other }
+}
+
+/// Whether this must not be opened by the helper: its final target is protected, listed by the owner or cannot be told.
+pub fn forbidden(target: &str, blocked: &[String]) -> bool {
+    use crate::voice::screentask::is_protected;
+    let listed = |name: &str| blocked.iter().any(|b| b.eq_ignore_ascii_case(name));
+    match final_target(target) {
+        Target::Program(exe) => is_protected(&exe) || listed(&exe) || listed(target),
+        Target::Other => false,
+        Target::Unknown => true,
+    }
+}
+
+/// Creates a shortcut file (tests).
+#[cfg(all(test, windows))]
+pub fn write_test_lnk(lnk: &std::path::Path, target: &str, args: &str) {
+    let (lnk, target, args) = (lnk.to_string_lossy().into_owned(), target.to_string(), args.to_string());
+    crate::sta::run(move || win::write_lnk(&lnk, &target, &args)).unwrap().unwrap();
+}
+
+#[cfg(windows)]
+fn link_of(path: &str) -> Option<(String, String)> {
+    let path = path.to_string();
+    crate::sta::run(move || win::link_of(&path)).ok().flatten()
+}
+
+#[cfg(not(windows))]
+fn link_of(_: &str) -> Option<(String, String)> {
+    None
+}
+
+/// T73.13: the name Windows shows for an app of Store (`shell:AppsFolder\<AUMID>`).
+#[cfg(windows)]
+pub fn store_name(target: &str) -> Option<String> {
+    let target = target.to_string();
+    crate::sta::run(move || win::shell_name(&target)).ok().flatten()
+}
+
+#[cfg(not(windows))]
+pub fn store_name(_: &str) -> Option<String> {
+    None
 }
 
 /// The package is found by the family name of its AUMID, not by the shell item: for a second app of a package and for a
@@ -323,6 +407,27 @@ mod win {
             let mut cwd = [0u16; MAX_PATH as usize];
             link.GetWorkingDirectory(&mut cwd).ok()?;
             Some((wide_to_string(&target), wide_to_string(&args), wide_to_string(&cwd)))
+        }
+    }
+
+    /// (target, arguments) of a shortcut file; a target that is no path of a file is empty.
+    pub fn link_of(path: &str) -> Option<(String, String)> {
+        // SAFETY: standard in-process COM activation on the apartment thread.
+        let link: IShellLinkW = unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
+        read_link(&link, Path::new(path)).map(|(target, args, _)| (target, args))
+    }
+
+    /// The display name of an item of the shell, by its parsing name.
+    pub fn shell_name(parsing: &str) -> Option<String> {
+        use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+        use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
+        // SAFETY: the item is made and read on this apartment thread; its string is freed after it is copied.
+        unsafe {
+            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(parsing), None::<&IBindCtx>).ok()?;
+            let text = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?;
+            let out = text.to_string().ok();
+            CoTaskMemFree(Some(text.0 as *const _));
+            out.filter(|n| !n.trim().is_empty())
         }
     }
 
@@ -623,6 +728,30 @@ mod tests {
 #[cfg(test)]
 mod t7310 {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn t7313_a_shortcut_is_followed_to_what_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = |name: &str, target: &str| {
+            let path = dir.path().join(name);
+            write_test_lnk(&path, target, "");
+            path.to_string_lossy().into_owned()
+        };
+        let cmd = link("a.lnk", r"C:\Windows\System32\cmd.exe");
+        let notepad = link("b.lnk", r"C:\Windows\System32\notepad.exe");
+        let again = link("c.lnk", &cmd);
+        for shortcut in [&cmd, &again] {
+            assert_eq!(exe_of(shortcut).map(|e| e.to_lowercase()).as_deref(), Some("cmd.exe"), "{shortcut}");
+            assert!(forbidden(shortcut, &[]), "{shortcut}");
+        }
+        assert!(!forbidden(&notepad, &[]));
+        assert!(forbidden(&notepad, &["Notepad.exe".to_string()]));
+        // A shortcut that cannot be read says nothing about what it runs.
+        std::fs::write(dir.path().join("broken.lnk"), b"no").unwrap();
+        assert!(forbidden(&dir.path().join("broken.lnk").to_string_lossy(), &[]));
+        assert!(!forbidden(&dir.path().to_string_lossy(), &[]));
+    }
 
     #[test]
     fn t7310_the_exe_of_a_store_app_is_read_from_its_manifest() {

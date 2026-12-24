@@ -47,3 +47,17 @@ async fn an_old_config_loses_the_protected_names_from_the_owners_list() {
     assert_eq!(agent.set_assist_blocked_apps(vec!["regedit.exe".into(), "A.exe".into()]).unwrap(), ["A.exe"]);
     agent.shutdown().await;
 }
+
+/// T73.13: an app of Store is listed by its id; the frame it is drawn in is no program and is not kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn t7313_an_app_of_store_is_listed_by_its_id_and_the_frame_never() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = start(dir.path()).await;
+    let app = r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+    assert_eq!(agent.set_assist_blocked_apps(vec![app.into(), "ApplicationFrameHost.exe".into()]).unwrap(), [app]);
+    assert_eq!(agent.assist_blocked_apps(), [app]);
+    for bad in [r"shell:AppsFolder\a b", r"shell:AppsFolder\..\x", "shell:Downloads"] {
+        assert!(agent.set_assist_blocked_apps(vec![bad.into()]).is_err(), "{bad}");
+    }
+    agent.shutdown().await;
+}

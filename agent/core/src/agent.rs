@@ -1566,10 +1566,12 @@ impl Agent {
     /// always protected names (they were the default list before) is read without them.
     pub fn assist_blocked_apps(&self) -> Vec<String> {
         let list = self.config().assist.and_then(|a| a.blocked_apps).unwrap_or_default();
-        list.into_iter().filter(|a| !crate::voice::screentask::is_protected(a)).collect()
+        // T73.13: the frame of Store is no program: it is never a line of the list.
+        list.into_iter().filter(|a| !crate::voice::screentask::is_protected(a) && !a.eq_ignore_ascii_case(crate::voice::winops::FRAME_HOST)).collect()
     }
 
-    /// Saves the list: at most 50 names, each 1..=64 characters, without a path; the same name twice (any case) is kept once.
+    /// Saves the list: at most 50 names, each 1..=64 characters, without a path, or an app of Store
+    /// (`shell:AppsFolder\<AUMID>`, T73.13); the same name twice (any case) is kept once.
     pub fn set_assist_blocked_apps(&self, apps: Vec<String>) -> Result<Vec<String>, String> {
         if apps.len() > 50 {
             return Err("invalid_args: at most 50 programs".into());
@@ -1577,11 +1579,13 @@ impl Agent {
         let mut clean: Vec<String> = Vec::new();
         for app in apps {
             let app = app.trim().to_string();
-            if app.is_empty() || app.chars().count() > 64 || app.contains(['\\', '/', ':']) {
+            let prefix = crate::installed::STORE_PREFIX;
+            let store = app.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) && crate::show::valid_aumid(&app[prefix.len()..]);
+            if app.is_empty() || !store && (app.chars().count() > 64 || app.contains(['\\', '/', ':'])) {
                 return Err("invalid_args: a program is a name of an exe file, up to 64 characters, without a path".into());
             }
-            // The always protected ones are not the owner's to keep in the list.
-            if !crate::voice::screentask::is_protected(&app) && !clean.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+            // The always protected ones are not the owner's to keep in the list, nor is the frame of Store.
+            if !crate::voice::screentask::is_protected(&app) && !app.eq_ignore_ascii_case(crate::voice::winops::FRAME_HOST) && !clean.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
                 clean.push(app);
             }
         }

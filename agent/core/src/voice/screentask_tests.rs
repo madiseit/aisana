@@ -37,6 +37,20 @@ struct World {
     esc: Mutex<bool>,
     esc_on_look: bool,
     esc_on_type: bool,
+    /// T73.13: the app of Store inside the frame; the person touches something right after our typing or opening (the
+    /// first look at the input mark sees ours, the next one theirs); opening a program brings nothing to the front.
+    app: Mutex<String>,
+    touch_after_input: bool,
+    looks: Mutex<Option<u32>>,
+    stays: bool,
+}
+
+impl World {
+    fn arm(&self) {
+        if self.touch_after_input {
+            *self.looks.lock().unwrap() = Some(0);
+        }
+    }
 }
 
 impl Screen for World {
@@ -111,6 +125,7 @@ impl Screen for World {
     }
     fn type_text(&self, text: &str) -> Result<(), String> {
         self.log.lock().unwrap().push(format!("type {text}"));
+        self.arm();
         if self.esc_on_type {
             *self.esc.lock().unwrap() = true;
         }
@@ -122,7 +137,10 @@ impl Screen for World {
     }
     fn open_app(&self, name: &str) -> Result<(), String> {
         self.log.lock().unwrap().push(format!("open {name}"));
-        *self.process.lock().unwrap() = "chrome.exe".into();
+        self.arm();
+        if !self.stays {
+            *self.process.lock().unwrap() = "chrome.exe".into();
+        }
         Ok(())
     }
     fn focus_window(&self, handle: u64) -> Result<(), String> {
@@ -146,7 +164,17 @@ impl Screen for World {
         Ok(())
     }
     fn input_mark(&self) -> u64 {
-        *self.touched.lock().unwrap()
+        let base = *self.touched.lock().unwrap();
+        match &mut *self.looks.lock().unwrap() {
+            Some(n) => {
+                *n += 1;
+                base + u64::from(*n >= 2)
+            }
+            None => base,
+        }
+    }
+    fn app_id(&self) -> String {
+        self.app.lock().unwrap().clone()
     }
     fn cursor(&self) -> (i32, i32) {
         if self.esc_on_look {
@@ -683,6 +711,9 @@ async fn t735_a_search_that_found_nothing_looks_at_the_names_of_the_folder() {
 
 #[path = "screentask_shell_tests.rs"]
 mod shell;
+
+#[path = "screentask_t7313_tests.rs"]
+mod t7313;
 
 /// A File Explorer window on a folder of the disk with these folders and files.
 fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {

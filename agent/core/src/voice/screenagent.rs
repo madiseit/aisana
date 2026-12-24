@@ -122,6 +122,7 @@ struct Front {
 }
 
 const STALE: &str = "the window or the element changed, read the window again";
+const PERSON: &str = "the user is using the mouse or the keyboard";
 
 impl ScreenRun {
     /// The window in front, unless the PC is locked or the window belongs to a protected program.
@@ -339,6 +340,7 @@ impl ScreenRun {
                     return fail("stale", STALE);
                 }
                 self.unstopped()?;
+                self.untouched(view)?;
                 self.screen.perform(e.rect, UiAction::Click).map_err(|why| Fail("not_found", why))?;
                 Ok(self.after_step(view, self.settle).await)
             }
@@ -370,6 +372,7 @@ impl ScreenRun {
                     return fail("stale", STALE);
                 }
                 self.unstopped()?;
+                self.untouched(view)?;
                 self.screen.perform(point, UiAction::Click).map_err(|why| Fail("not_found", why))?;
                 Ok(self.after_step(view, self.settle).await)
             }
@@ -399,12 +402,21 @@ impl ScreenRun {
                         return fail("stale", &format!("the field changed after {} characters", n * CHUNK));
                     }
                     self.unstopped()?;
+                    // T73.13: the person's own input between two portions pauses, as with the local helper.
+                    self.untouched(view)?;
                     let (screen, part) = (self.screen.clone(), part.iter().collect::<String>());
                     tokio::task::spawn_blocking(move || screen.type_text(&part)).await.map_err(|e| Fail("not_found", e.to_string()))?.map_err(|why| Fail("not_found", why))?;
+                    view.own = Some(self.screen.input_mark());
+                    // A gap in which what the person does shows.
+                    tokio::time::sleep(self.tick).await;
                 }
-                self.typed_into_address_bar().await.map_err(|why| Fail("not_found", why))?;
+                self.untouched(view)?;
+                let mark = self.typed_into_address_bar(self.screen.input_mark()).await.map_err(|why| Fail("not_found", why))?;
+                let Some(mark) = mark else { return fail("paused", PERSON) };
                 view.typed = text.clone();
-                let done = self.after_step(view, self.settle).await;
+                view.own = Some(mark);
+                tokio::time::sleep(self.settle).await;
+                let done = Reply::Data(json!({ "ok": true }));
                 // Editors put the first words into their title: that change is ours.
                 let title = self.screen.title();
                 if self.screen.foreground() == front.window {
@@ -425,6 +437,7 @@ impl ScreenRun {
                 self.permit(&planned, None, &front, view, person, patience).await?;
                 self.meant_for(view)?;
                 self.unstopped()?;
+                self.untouched(view)?;
                 self.screen.key(code).map_err(|why| Fail("not_found", why))?;
                 Ok(self.after_step(view, if code == "enter" { self.settle * 8 } else { self.settle }).await)
             }
@@ -441,7 +454,9 @@ impl ScreenRun {
                     }
                     self.under(at, front.window)?;
                     self.unstopped()?;
+                    self.untouched(view)?;
                     self.screen.perform(at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp }).map_err(|why| Fail("not_found", why))?;
+                    view.own = Some(self.screen.input_mark());
                     tokio::time::sleep(self.settle / 4).await;
                 }
                 Ok(self.after_step(view, self.settle).await)
@@ -485,6 +500,14 @@ impl ScreenRun {
     fn unstopped(&self) -> Result<(), Fail> {
         if self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
             return fail("stopped", "the user stopped it");
+        }
+        Ok(())
+    }
+
+    /// T73.13: nothing but our own input since the person rested.
+    fn untouched(&self, view: &AgentView) -> Result<(), Fail> {
+        if view.own != Some(self.screen.input_mark()) {
+            return fail("paused", PERSON);
         }
         Ok(())
     }

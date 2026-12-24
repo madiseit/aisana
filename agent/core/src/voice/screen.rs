@@ -112,8 +112,8 @@ pub fn capture_for_model() -> Result<Picture, String> {
     let allowed = || {
         // SAFETY: a plain query.
         let window = unsafe { GetForegroundWindow() }.0 as usize as u64;
-        let (exe, title) = (crate::collectors::focus::foreground_app().unwrap_or_default(), super::winops::window_title(window));
-        super::screentask::blocked(&exe, &title, &blocked).is_none().then_some(window)
+        let (program, title) = (super::winops::program_of(window), super::winops::window_title(window));
+        super::screentask::closed(&program, &title, &blocked).is_none().then_some(window)
     };
     let before = allowed().ok_or(super::shellguard::PROTECTED_WINDOW)?;
     let ((mut px, w, h, corner), copied, window) = capture_active_window_as()?;
@@ -133,9 +133,9 @@ pub fn capture_for_model() -> Result<Picture, String> {
 
 /// Where the protected windows lie; a window whose program cannot be told is covered too.
 #[cfg(windows)]
-fn covers(over: Vec<(String, String, super::winops::Rect)>, blocked: &[String]) -> Vec<super::ui_snapshot::Rect> {
+fn covers(over: Vec<(super::winops::Program, String, super::winops::Rect)>, blocked: &[String]) -> Vec<super::ui_snapshot::Rect> {
     over.into_iter()
-        .filter(|(exe, title, _)| exe.is_empty() || super::screentask::blocked(exe, title, blocked).is_some())
+        .filter(|(program, title, _)| super::screentask::closed(program, title, blocked).is_some())
         .map(|(_, _, r)| super::ui_snapshot::Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
         .collect()
 }
@@ -237,7 +237,12 @@ pub fn shot(_: &[String]) -> Option<super::screenagent::Shot> {
 /// The active window as a JPEG data URL, scaled to `MAX_SIDE`.
 #[cfg(windows)]
 pub fn capture_data_url() -> Result<String, String> {
-    let (px, w, h, _) = capture_for_model()?;
+    data_url_of(capture_for_model()?)
+}
+
+/// The same from a picture already taken: its place and its pixels are of one capture (T73.13).
+#[cfg(windows)]
+pub fn data_url_of((px, w, h, _): Picture) -> Result<String, String> {
     let (tw, th) = target_size(w, h);
     let small = downscale(&px, w, h, tw, th);
     drop(px);
@@ -281,7 +286,7 @@ mod tests {
     fn t7312_a_protected_window_over_the_picture_is_painted_and_an_allowed_one_is_not() {
         use crate::voice::winops::Rect;
         let at = |left: i32| Rect { left, top: 0, right: left + 1, bottom: 1 };
-        let over = |exe: &str, title: &str, left: i32| (exe.to_string(), title.to_string(), at(left));
+        let over = |exe: &str, title: &str, left: i32| (crate::voice::winops::Program { exe: exe.to_string(), app: String::new() }, title.to_string(), at(left));
         let windows = vec![
             over("keepass.exe", "Vault", 0),
             over("notepad.exe", "Notes", 1),

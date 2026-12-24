@@ -32,7 +32,8 @@ pub fn focused() -> Focused {
                 // removes the file, Enter opens it.
                 let item = matches!(role, "listitem" | "treeitem" | "button" | "splitbutton" | "menuitem" | "tab" | "checkbox" | "radiobutton" | "link");
                 Some(Focused {
-                    name: format!("{} {}", element.CurrentName().map(|s| s.to_string()).unwrap_or_default(), element.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default()),
+                    id: super::target::runtime_id(&element).iter().map(|n| format!("{n}.")).collect(),
+                    name:format!("{} {}", element.CurrentName().map(|s| s.to_string()).unwrap_or_default(), element.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default()),
                     password,
                     label: element.CurrentName().map(|s| s.to_string()).unwrap_or_default(),
                     role: role.into(),
@@ -208,8 +209,10 @@ pub fn esc_down() -> bool {
 /// Only with the Screen help package: the model can then look at the picture.
 #[cfg(windows)]
 pub fn picture() -> Option<(String, Rect)> {
-    let (_, w, h, (x, y)) = super::screen::capture_active_window_at().ok()?;
-    let url = super::screen::capture_data_url().ok()?;
+    // T73.13: one capture through the admission of the model: the place is told of the picture that was allowed.
+    let picture = super::screen::capture_for_model().ok()?;
+    let (w, h, (x, y)) = (picture.1, picture.2, picture.3);
+    let url = super::screen::data_url_of(picture).ok()?;
     Some((url, Rect { x, y, width: w as i32, height: h as i32 }))
 }
 

@@ -222,6 +222,17 @@ pub fn list_window_apps_named() -> Vec<WindowApp> {
             (!is_ignored(&exe)).then(|| WindowApp { name: friendly_name(file_description(&path).as_deref(), &exe), exe })
         })
         .collect();
+    // T73.13: the frame of Store is no program: the apps inside the frames are listed, by their id.
+    apps.retain(|a| a.exe != crate::voice::winops::FRAME_HOST);
+    for window in crate::voice::winops::desktop_windows() {
+        if normalize_exe(&window.exe).as_deref() == Some(crate::voice::winops::FRAME_HOST) {
+            let app = crate::voice::winops::program_of(window.handle as usize as u64).app;
+            if !app.is_empty() {
+                let name = crate::installed::store_name(&app).unwrap_or(window.title);
+                apps.push(WindowApp { exe: app, name });
+            }
+        }
+    }
     apps.sort_by(|a, b| a.exe.cmp(&b.exe));
     apps.dedup_by(|a, b| a.exe == b.exe);
     apps

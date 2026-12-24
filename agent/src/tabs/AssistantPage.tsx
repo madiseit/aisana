@@ -201,8 +201,9 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
   );
 
   const addApp = () => {
-    const exe = (selected || candidates[0]?.exe || "").trim().toLowerCase();
-    if (!exe || !info || blockedSet.has(exe) || protectedSet.has(exe)) return;
+    // An app of Store is listed by its id, which keeps its case.
+    const exe = (selected || candidates[0]?.exe || "").trim();
+    if (!exe || !info || blockedSet.has(exe.toLowerCase()) || protectedSet.has(exe.toLowerCase())) return;
     setSelected("");
     void saveBlocked([...blockedApps, exe]);
   };

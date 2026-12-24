@@ -8,7 +8,7 @@ const ALWAYS: &[&str] = &["chrome", "edge", "firefox", "explorer", "провод
 
 /// A word of a request (its beginning) and the program or site it speaks of.
 const MEANS: &[(&str, &str)] = &[
-    ("калькулятор", "calc"), ("калькулятор", "калькулятор"), ("посчита", "calc"), ("посчита", "калькулятор"),
+    ("калькулятор", "calculator"), ("калькулятор", "калькулятор"), ("посчита", "calculator"), ("посчита", "калькулятор"),
     ("блокнот", "notepad"), ("замет", "notepad"), ("замет", "блокнот"), ("запиши", "notepad"), ("запиши", "блокнот"),
     ("параметр", "settings"), ("настрой", "settings"), ("настрой", "параметры"), ("диспетчер", "task manager"), ("пейнт", "paint"),
     ("нарисуй", "paint"), ("ворд", "word"), ("эксель", "excel"), ("таблиц", "excel"), ("телег", "telegram"), ("дискорд", "discord"),
@@ -16,12 +16,22 @@ const MEANS: &[(&str, &str)] = &[
     ("википед", "wikipedia"), ("инстаграм", "instagram"), ("фото", "photos"), ("фото", "фотографии"), ("почт", "mail"), ("почт", "outlook"),
 ];
 
+fn words_of(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// Whether `part` (one word or several) stands in `words` as whole words.
+fn holds(words: &[String], part: &str) -> bool {
+    let part = words_of(part);
+    !part.is_empty() && words.windows(part.len()).any(|w| w == part)
+}
+
 fn said(goal: &str, name: &str) -> bool {
-    let goal = goal.to_lowercase();
-    let words: Vec<&str> = goal.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    let name = name.to_lowercase();
-    name.split(|c: char| !c.is_alphanumeric()).any(|part| part.chars().count() >= 3 && !["microsoft", "google", "windows", "www", "com"].contains(&part) && goal.contains(part))
-        || words.iter().any(|w| MEANS.iter().any(|(word, means)| w.starts_with(word) && name.contains(means)))
+    let words = words_of(goal);
+    let name = words_of(name);
+    // T73.13: whole words: a program called "Art" is not asked for by "start".
+    name.iter().any(|part| part.chars().count() >= 3 && !["microsoft", "google", "windows", "www", "com"].contains(&part.as_str()) && words.contains(part))
+        || words.iter().any(|w| MEANS.iter().any(|(word, means)| w.starts_with(word) && holds(&name, means)))
 }
 
 /// The address of a site in a text that is to be typed: one word with a domain.
@@ -40,8 +50,8 @@ fn site(text: &str) -> Option<&str> {
 pub(super) fn unasked(goal: &str, planned: &Planned) -> Option<String> {
     match planned {
         Planned::OpenApp { name } => {
-            let lower = name.to_lowercase();
-            (!ALWAYS.iter().any(|a| lower.contains(a)) && !said(goal, name)).then(|| name.clone())
+            let words = words_of(name);
+            (!ALWAYS.iter().any(|a| holds(&words, a)) && !said(goal, name)).then(|| name.clone())
         }
         Planned::Type { text } => {
             let host = site(text)?;
@@ -62,6 +72,16 @@ mod tests {
 
     fn typed(goal: &str, text: &str) -> bool {
         unasked(goal, &Planned::Type { text: text.into() }).is_some()
+    }
+
+    #[test]
+    fn t7313_a_part_of_a_word_does_not_name_a_program() {
+        for (goal, name) in [("start the report", "Art"), ("открой заметки", "Knowledge Base"), ("нажми кнопку discovery", "Disco"), ("type a password", "Word"), ("посчитай сумму", "Calc Pro Cleaner")] {
+            assert!(app(goal, name), "{goal} -> {name}");
+        }
+        for (goal, name) in [("посчитай сумму", "Calculator"), ("открой ворд", "Microsoft Word"), ("open the task", "Microsoft Edge"), ("запусти Spotify", "Spotify")] {
+            assert!(!app(goal, name), "{goal} -> {name}");
+        }
     }
 
     #[test]

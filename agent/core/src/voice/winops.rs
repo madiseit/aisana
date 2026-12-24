@@ -29,6 +29,41 @@ pub const NO_WINDOW: &str = "There is no active window";
 pub const NO_SEEK: &str = "The player cannot wind the track";
 pub const NO_PLAYER: &str = "No player to wind";
 
+/// The frame Windows draws around an app of Microsoft Store: never a program of its own (DATA_MODEL.md 4).
+pub const FRAME_HOST: &str = "applicationframehost.exe";
+
+/// T73.13: who a window belongs to, for "Do not touch". `exe`: the lower-case file name, empty when it cannot be told
+/// (such a window counts as protected). `app`: `shell:AppsFolder\<AUMID>` of the app inside a frame, else empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Program {
+    pub exe: String,
+    pub app: String,
+}
+
+/// The program of a window whose process is `owner`. For the frame of Store it is the app inside: by the AUMID of the
+/// window, else by the process of its `CoreWindow` (`child`: exe and AUMID). `manifest`: the exe the package of an
+/// AUMID names, when there is no child to ask.
+pub fn program_behind(owner: &str, window_aumid: Option<String>, child: Option<(String, Option<String>)>, manifest: impl Fn(&str) -> Option<String>) -> Program {
+    let file = |path: &str| path.rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase();
+    let owner = file(owner);
+    if owner != FRAME_HOST {
+        return Program { exe: owner, app: String::new() };
+    }
+    let (child_exe, child_aumid) = child.unwrap_or_default();
+    let aumid = window_aumid.or(child_aumid).filter(|a| crate::show::valid_aumid(a));
+    let app = aumid.map(|a| format!("{}{a}", crate::installed::STORE_PREFIX)).unwrap_or_default();
+    let mut exe = file(&child_exe);
+    if exe.is_empty() && !app.is_empty() {
+        exe = manifest(&app).map(|e| file(&e)).unwrap_or_default();
+    }
+    Program { exe: if exe == FRAME_HOST { String::new() } else { exe }, app }
+}
+
+#[cfg(not(windows))]
+pub fn program_of(_: u64) -> Program {
+    Program::default()
+}
+
 /// A window of a program on the desktop, as it is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopWindow {
@@ -225,7 +260,7 @@ pub fn remembered_front() -> Option<(u64, bool)> {
 }
 
 #[cfg(windows)]
-pub use win::{focus_window, is_explorer_folder, window_title, windows_over};
+pub use win::{focus_window, is_explorer_folder, program_of, window_title, windows_over};
 #[cfg(not(windows))]
 pub fn window_title(_: u64) -> String {
     String::new()
@@ -467,8 +502,49 @@ mod win {
         }
     }
 
-    /// T73.1: the windows that lie over this one: lower-case exe name, title and place.
-    pub fn windows_over(handle: u64) -> Vec<(String, String, Rect)> {
+    /// The `CoreWindow` child of a frame of Store that another process owns: that process is the app.
+    fn core_window_pid(frame: HWND, frame_pid: u32) -> Option<u32> {
+        use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+        let mut child: Option<HWND> = None;
+        for _ in 0..16 {
+            // SAFETY: a plain query of the children of a window; the class name is a constant.
+            let next = unsafe { FindWindowExW(Some(frame), child, windows::core::w!("Windows.UI.Core.CoreWindow"), None) }.ok()?;
+            let mut pid = 0u32;
+            // SAFETY: plain query of a window handle.
+            unsafe { GetWindowThreadProcessId(next, Some(&mut pid)) };
+            if pid != 0 && pid != frame_pid {
+                return Some(pid);
+            }
+            child = Some(next);
+        }
+        None
+    }
+
+    /// T73.13: the program of the window `handle`, looking inside the frame of Store.
+    pub fn program_of(handle: u64) -> super::Program {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+        let hwnd = HWND(handle as usize as *mut core::ffi::c_void);
+        let mut pid = 0u32;
+        // SAFETY: a plain query; a stale handle leaves the pid at 0.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        let owner = exe_path(pid).unwrap_or_default();
+        if !owner.to_ascii_lowercase().ends_with(super::FRAME_HOST) {
+            return super::program_behind(&owner, None, None, |_| None);
+        }
+        // The property store of a window needs COM; an error means this thread is set up otherwise already.
+        // SAFETY: balanced below, only when this call initialized it.
+        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let aumid = window_aumid(hwnd);
+        if com {
+            // SAFETY: pairs the successful `CoInitializeEx` above.
+            unsafe { CoUninitialize() };
+        }
+        let child = core_window_pid(hwnd, pid).map(|p| (exe_path(p).unwrap_or_default(), process_aumid(p)));
+        super::program_behind(&owner, aumid, child, crate::installed::exe_of)
+    }
+
+    /// T73.1: the windows that lie over this one: program, title and place.
+    pub fn windows_over(handle: u64) -> Vec<(super::Program, String, Rect)> {
         use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_HWNDPREV};
         let mut out = Vec::new();
         let mut at = HWND(handle as usize as *mut core::ffi::c_void);
@@ -481,10 +557,8 @@ mod win {
                 if !IsWindowVisible(at).as_bool() || GetWindowRect(at, &mut r).is_err() || r.right <= r.left || r.bottom <= r.top {
                     continue;
                 }
-                let mut pid = 0u32;
-                GetWindowThreadProcessId(at, Some(&mut pid));
-                let exe = exe_path(pid).unwrap_or_default().to_lowercase();
-                out.push((exe.rsplit('\\').next().unwrap_or_default().to_string(), super::window_title(at.0 as usize as u64), rect(r)));
+                let handle = at.0 as usize as u64;
+                out.push((program_of(handle), super::window_title(handle), rect(r)));
             }
         }
         out
@@ -920,6 +994,27 @@ pub fn left_button_and_cursor() -> (bool, (i32, i32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t7313_the_frame_of_store_is_the_app_inside() {
+        let frame = r"C:\Windows\System32\ApplicationFrameHost.exe";
+        let id = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        let app = format!(r"shell:AppsFolder\{id}");
+        let none = |_: &str| None;
+        let child = |exe: &str, aumid: Option<&str>| Some((exe.to_string(), aumid.map(str::to_string)));
+        // The AUMID of the window, else that of the CoreWindow's process; the exe of that process, else of the package.
+        for found in [
+            program_behind(frame, Some(id.into()), child(r"C:\x\CalculatorApp.exe", None), none),
+            program_behind(frame, None, child(r"C:\x\CalculatorApp.exe", Some(id)), none),
+            program_behind(frame, Some(id.into()), None, |_| Some(r"bin\CalculatorApp.exe".into())),
+        ] {
+            assert_eq!(found, Program { exe: "calculatorapp.exe".into(), app: app.clone() });
+        }
+        // Nothing to tell it by: an unknown program, which counts as protected. Never the frame.
+        assert_eq!(program_behind(frame, None, None, none), Program::default());
+        assert_eq!(program_behind(frame, Some(id.into()), None, none).exe, "");
+        assert_eq!(program_behind(r"C:\Windows\notepad.exe", None, None, none), Program { exe: "notepad.exe".into(), app: String::new() });
+    }
 
     #[test]
     fn t731_a_typed_character_counts_only_when_it_stands_before_the_caret() {

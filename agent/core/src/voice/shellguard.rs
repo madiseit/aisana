@@ -149,8 +149,12 @@ fn named(view: &ShellView, name: &str) -> Vec<PathBuf> {
 impl ScreenRun {
     /// Whether nothing at all is touched in the window in front: a protected program, a console, the Run dialog.
     pub(super) fn shielded(&self, process: &str, title: &str) -> Option<String> {
-        if let Some(what) = blocked(process, title, &self.blocked_apps()) {
+        let list = self.blocked_apps();
+        if let Some(what) = blocked(process, title, &list) {
             return Some(what);
+        }
+        if super::screentask::listed(&self.screen.app_id(), &list) {
+            return Some(process.to_string());
         }
         (self.screen.has_run_box() || has(CONSOLES, &self.screen.window_class())).then(|| process.to_string())
     }
@@ -201,7 +205,18 @@ impl ScreenRun {
             Planned::ClickAt { .. } => process == "explorer.exe" && address_bar(&process, &class, &focused),
             _ => false,
         };
-        bad.then_some(NO_COMMAND_LINE)
+        if bad {
+            return Some(NO_COMMAND_LINE);
+        }
+        // T73.13: a shortcut in a folder is judged by what it leads to, with or without a "yes".
+        let opens = matches!(planned, Planned::Key { .. } | Planned::Click { .. }) && process == "explorer.exe" && self.opens(planned).is_some();
+        (opens && self.paths_of(planned).iter().any(|p| self.forbidden_target(p))).then_some(super::screentask::PROTECTED_PROGRAM)
+    }
+
+    /// T73.13: the one check of the final target of a path that is to be opened: a shortcut is followed to its end; a
+    /// program that is protected, listed by the owner or cannot be told is not opened.
+    pub(super) fn forbidden_target(&self, path: &Path) -> bool {
+        crate::installed::forbidden(&path.to_string_lossy(), &self.blocked_apps())
     }
 
     /// T73.7: what goes into an address bar instead of these words: the full path of the folder they name. `None`: it is
@@ -285,10 +300,10 @@ impl ScreenRun {
         }
     }
 
-    /// T73.10: what a step would open, told apart from another file of the same name: full path, size and time of change.
-    pub(super) fn identity(&self, planned: &Planned) -> String {
+    /// The files a step would open.
+    fn paths_of(&self, planned: &Planned) -> Vec<PathBuf> {
         let view = || self.screen.shell_view(self.screen.foreground()).unwrap_or_default();
-        let paths = match planned {
+        match planned {
             Planned::OpenItem { path } => vec![path.clone()],
             Planned::Click { step, .. } => {
                 let shown = view();
@@ -297,12 +312,17 @@ impl ScreenRun {
                 found
             }
             _ => view().selected,
-        };
-        paths
+        }
+    }
+
+    /// T73.10: what a step would open, told apart from another file of the same name: full path, size, time of change and
+    /// (T73.13) the volume and the id of the file.
+    pub(super) fn identity(&self, planned: &Planned) -> String {
+        self.paths_of(planned)
             .iter()
             .map(|p| {
                 let about = std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
-                format!("{}|{about:?};", p.display())
+                format!("{}|{about:?}|{:?};", p.display(), file_id(p))
             })
             .collect()
     }
@@ -321,6 +341,26 @@ impl ScreenRun {
             None => paths.is_empty().then(|| if focused.label.is_empty() { "?".into() } else { focused.label.clone() }),
         }
     }
+}
+
+/// The volume and the number of a file on it: another file put at the same path has another.
+#[cfg(windows)]
+pub(super) fn file_id(path: &Path) -> Option<(u32, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000; // a folder can be opened too
+    let file = std::fs::OpenOptions::new().access_mode(0).custom_flags(BACKUP_SEMANTICS).open(path).ok()?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle lives for the call and the struct is our own.
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.ok()?;
+    Some((info.dwVolumeSerialNumber, u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow)))
+}
+
+#[cfg(not(windows))]
+pub(super) fn file_id(_: &Path) -> Option<(u32, u64)> {
+    None
 }
 
 /// What a File Explorer window (or the desktop) shows.

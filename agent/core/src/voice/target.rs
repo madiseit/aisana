@@ -212,7 +212,7 @@ mod win {
         matches!(window_class(window).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
     }
 
-    fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
+    pub fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
         // SAFETY: the array belongs to us: read within its bounds and destroyed here.
         unsafe {
             let Ok(array) = element.GetRuntimeId() else { return Vec::new() };
@@ -375,7 +375,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub(super) use win::editable;
+pub(super) use win::{editable, runtime_id};
 #[cfg(windows)]
 pub use win::{window_class, FocusMemory};
 

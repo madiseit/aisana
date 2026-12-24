@@ -999,17 +999,11 @@ pub fn screen_question(ask: &super::screentask::Ask) -> Validated {
 
 /// A number of its own for a new question; remembers which cards were asked about already.
 fn number_question(s: &mut State) {
-    static ASKED: std::sync::Mutex<std::collections::VecDeque<String>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+    // T73.13: never forgotten while the program runs: a card pushed out of a short history would count as new, and a
+    // "yes" without a number would be taken for it. A number is kept per card that was ever asked about.
+    static ASKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
     s.ask = format!("{:016x}", rand::random::<u64>());
-    let id = s.id.clone().unwrap_or_default();
-    let mut asked = ASKED.lock().unwrap();
-    s.first_ask = !asked.contains(&id);
-    if s.first_ask {
-        asked.push_back(id);
-        if asked.len() > 64 {
-            asked.pop_front();
-        }
-    }
+    s.first_ask = ASKED.lock().unwrap().insert(s.id.clone().unwrap_or_default());
 }
 
 /// Asks the question. A request of the PC also listens for the spoken answer, and gets half as long again to say it.
@@ -2564,6 +2558,23 @@ mod tests {
         ctx.full_pages.clear();
         ctx.last_done = Some(crate::voice::savebutton::Saved { calls: vec![ToolCall::MediaPlay], said: "включи музыку".into() });
         assert_eq!(key(&ask(&ctx, "сделай кнопку").0), Some("voice.reply.cant_save"));
+    }
+
+    /// T73.13: a card asked about long ago is still not a new one: a "yes" without a number is not taken for it.
+    #[test]
+    fn t7313_an_old_phone_answers_only_the_first_question_however_long_ago() {
+        let ru = table();
+        let ctx = Context::default();
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let ask = || super::screen_question(&crate::voice::screentask::Ask { kind: "press", what: "Send".into(), place: "Chat".into(), press_only: false, slot: 7 });
+        let propose = |id: String| step(&State::idle(), Event::Propose { id, call: ask() }, 0, &env).0;
+        propose("7313000000000000".into());
+        for n in 1..80 {
+            propose(format!("73130000000000{n:02}"));
+        }
+        let again = propose("7313000000000000".into());
+        let (after, _) = step(&again, Event::Answer { id: "7313000000000000".into(), yes: true, ask: None }, 1, &env);
+        assert!(matches!(after.phase, Phase::Confirming { .. }), "{:?}", after.phase);
     }
 
     /// T73.10: a late "yes" for an earlier question of the card runs nothing; a phone without numbers answers the first one only.

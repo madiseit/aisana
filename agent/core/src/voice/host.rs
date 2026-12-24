@@ -1198,6 +1198,8 @@ struct Inner {
     changes: Arc<AtomicU64>,
     /// M27: the screen help (find, press, guide), once the application has given it a window to highlight in.
     screen: OnceLock<Arc<super::screenrun::ScreenRun>>,
+    /// T73.13: the card whose "continue" was pressed, until its task is taken.
+    resume: Arc<Mutex<Option<String>>>,
     /// "Check voice" is running (T28.3).
     checking: AtomicBool,
     /// M47 (T47.2): the voice training that is running.
@@ -1322,6 +1324,7 @@ impl Host {
             follow_turns: Default::default(),
             changes: Arc::new(AtomicU64::new(0)),
             screen: OnceLock::new(),
+            resume: Arc::default(),
             checking: AtomicBool::new(false),
             training: Arc::default(),
             face: Mutex::new(FaceRun::new(Instant::now())),
@@ -1637,10 +1640,11 @@ impl Host {
             return;
         }
         // A card on pause (PROTOCOL 9): "yes" goes on with the task, "no" is the same as "stop".
-        let waits = self.inner.screen.get().is_some_and(|s| s.has_paused_task());
+        let waits = self.inner.screen.get().is_some_and(|s| s.has_paused_task_of(id));
         match confirm_route(self.inner.tasks.is_paused(id), waits, yes) {
             ConfirmRoute::ResumeTask => {
                 let inner = self.inner.clone();
+                *inner.resume.lock().unwrap() = Some(id.to_string());
                 self.inner.handle.spawn(async move {
                     let _ = inner.execute(ToolCall::GuideControl { kind: super::tools::GuideCtl::Next }).await;
                 });
@@ -2391,7 +2395,9 @@ pub(super) fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::
     Arc::new(move |name: &str| {
         let (name, program) = apps.iter().find(|a| a.0 == name).cloned().ok_or("That program is not installed")?;
         let exe = crate::installed::exe_of(&program).ok_or(super::screentask::PROTECTED_PROGRAM)?;
-        if super::screentask::blocked(&exe, "", &blocked()).is_some() {
+        // T73.13: the same list holds exe names and apps of Store.
+        let list = blocked();
+        if super::screentask::blocked(&exe, "", &list).is_some() || super::screentask::listed(&program, &list) {
             return Err(super::screentask::PROTECTED_PROGRAM.into());
         }
         let (action, _) = tool_action(&ToolCall::OpenApp { name, program })?;
@@ -2414,8 +2420,12 @@ fn start_task(
     if !screen.claim_task() {
         return Err("A task is already running".into());
     }
-    // The card of the request stays in progress until the task ends.
-    let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
+    // The card of the request stays in progress until the task ends. T73.13: a task that goes on keeps its own card.
+    let mut data = data;
+    if data.card.is_empty() {
+        data.card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
+    }
+    let card = data.card.clone();
     tasks.hold(&card, true);
     let owner = Arc::downgrade(&screen);
     screen.set_opener(opener(apps.clone(), Some(runner), move || owner.upgrade().map(|s| s.blocked_apps()).unwrap_or_default()));
@@ -3513,6 +3523,7 @@ impl Ports for Inner {
         let download = self.download.clone();
         let (current_page, settings) = (self.current_page.clone(), self.settings.get().cloned());
         let heavy = self.heavy.clone();
+        let resume = self.resume.clone();
         let focus_timer = self.focus_timer.clone();
         let driver = self.driver().clone();
         // T70.9: the answers without a key are written here, in the language of the phrase.
@@ -3709,8 +3720,17 @@ impl Ports for Inner {
                                 }
                             }
                             // "Next" or "continue" goes on with a task that the person paused.
+                            // T73.13: the button of a card names its task; a spoken "continue" takes the newest one.
+                            let wanted = resume.lock().unwrap().take();
                             if kind == GuideCtl::Next && screen.has_paused_task() {
-                                if let Some(super::screentask::Pending::Task(data)) = screen.take_paused() {
+                                if let Some(super::screentask::Pending::Task(mut data)) = screen.take_paused(wanted.as_deref()) {
+                                    if wanted.is_none() {
+                                        // The words "continue" have a card of their own: the task goes on in it.
+                                        let old = std::mem::take(&mut data.card);
+                                        if driver.state().id.as_deref() != Some(old.as_str()) {
+                                            tasks.cancel(&old);
+                                        }
+                                    }
                                     let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
                                     start_task(screen, data, apps, agent.runner().clone(), asker, driver.clone(), tasks.clone(), &handle)?;
                                     return Ok(String::new());

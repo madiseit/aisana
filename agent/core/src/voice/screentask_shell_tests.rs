@@ -107,6 +107,13 @@ async fn t736_what_runs_is_opened_only_by_hand_with_its_full_name() {
     let here = tempfile::tempdir().unwrap();
     let kinds = ["a.exe", "a.bat", "a.cmd", "a.ps1", "a.vbs", "a.js", "a.msi", "a.lnk", "a.reg", "a.scr", "a.unknown", "a"];
     for (name, path) in kinds.iter().zip(files(here.path(), &kinds)) {
+        // T73.13: a shortcut is followed to its target; one that says nothing is not opened at all.
+        let shortcut = |file: &Path| {
+            if file.extension().is_some_and(|e| e == "lnk") {
+                crate::installed::write_test_lnk(file, r"C:\Windows\System32\notepad.exe", "");
+            }
+        };
+        shortcut(&path);
         // Enter on the selected file (Explorer hides the extension: the name on the screen says nothing).
         let (run, w, _d) = explorer(item("a"));
         *w.shell.lock().unwrap() = Some(ShellView { folders: vec![here.path().into()], selected: vec![path.clone()] });
@@ -115,7 +122,7 @@ async fn t736_what_runs_is_opened_only_by_hand_with_its_full_name() {
         assert!(log(&w).is_empty());
         // A press of the item.
         let only = tempfile::tempdir().unwrap();
-        files(only.path(), &[name]);
+        shortcut(&files(only.path(), &[name])[0]);
         let (run, w, _d) = explorer(Focused::default());
         *w.role.lock().unwrap() = "listitem".into();
         *w.names.lock().unwrap() = vec![*name];
