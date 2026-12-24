@@ -266,10 +266,18 @@ describe("T48.5 RingFace component and island/tray integration", () => {
       }
     }
   });
-  it("removes wide glow layer, inner disk and outer halo on small PC rings (20, 28, 40, 44 px) and keeps 96, 160 px and phone unchanged", () => {
-    const capture = (size: number, variant: "mini" | "widget" | "phone", state: "idle" | "listen" = "idle", level = 0, preserveFullGlow = false) => {
+  it("keeps young-moon crescent (>=2x lit/shadow) and inward-only glow clear of eyes on 20, 28, 40, 44 px, while 96, 160 px and phone are unchanged", () => {
+    const capture = (
+      size: number,
+      variant: "mini" | "widget" | "phone",
+      state: "idle" | "listen" | "happy" = "idle",
+      level = 0,
+      preserveFullGlow = false,
+    ) => {
       let gradients = 0;
-      const strokes: { lw: number; alpha: number }[] = [];
+      let clipDepth = 0;
+      let maxInwardLw = 0;
+      const strokes: { lw: number; alpha: number; clipped: boolean }[] = [];
       let lineWidth = 1;
       let strokeStyle = "";
       const ctx = new Proxy(
@@ -278,9 +286,13 @@ describe("T48.5 RingFace component and island/tray integration", () => {
           set lineWidth(v: number) { lineWidth = v; },
           get strokeStyle() { return strokeStyle; },
           set strokeStyle(v: string) { strokeStyle = v; },
+          save: () => {},
+          restore: () => { if (clipDepth > 0) clipDepth--; },
+          clip: () => { clipDepth++; },
           stroke: () => {
             const m = /hsla\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/.exec(strokeStyle);
-            strokes.push({ lw: lineWidth, alpha: m ? Number(m[1]) : 1 });
+            if (clipDepth > 0 && lineWidth > maxInwardLw) maxInwardLw = lineWidth;
+            strokes.push({ lw: lineWidth, alpha: m ? Number(m[1]) : 1, clipped: clipDepth > 0 });
           },
           createRadialGradient: () => { gradients++; return { addColorStop: () => {} }; },
           createLinearGradient: () => ({ addColorStop: () => {} }),
@@ -299,26 +311,38 @@ describe("T48.5 RingFace component and island/tray integration", () => {
         ringDiameterPx: variant === "widget" ? size : undefined,
         preserveFullGlow,
       });
-      return { gradients, maxLw: Math.max(...strokes.map((s) => s.lw)), strokes };
+      const ringStrokes = strokes.filter((s) => !s.clipped);
+      return {
+        gradients,
+        maxInwardLw,
+        maxRingLw: Math.max(...ringStrokes.map((s) => s.lw)),
+        minRingLw: Math.min(...ringStrokes.map((s) => s.lw)),
+        minRingAlpha: Math.min(...ringStrokes.map((s) => s.alpha)),
+      };
     };
 
     for (const d of [20, 28, 40, 44]) {
       const res = capture(d, "mini", "idle", 0);
-      expect(res.gradients, `${d}px should have no inner disk or outer halo gradients`).toBe(0);
-      const expectedBase = Math.max(1.25, 0.045 * d);
-      expect(res.maxLw, `${d}px max halo stroke should be <= 1.8 * base`).toBeLessThanOrEqual(expectedBase * 1.8 + 0.05);
-      // Halo pass alpha at resting default should never exceed ~0.12 (no wide 0.28/0.13 extra passes)
-      const haloStrokes = res.strokes.filter((s) => Math.abs(s.lw - expectedBase * 1.8) < 0.05);
-      expect(haloStrokes.length, `${d}px has second layer`).toBeGreaterThan(0);
-      expect(Math.max(...haloStrokes.map((s) => s.alpha)), `${d}px second layer alpha <= 0.12`).toBeLessThanOrEqual(0.125);
+      expect(res.gradients, `${d}px has no full-ring disk/halo gradients`).toBe(0);
+      // Lit crescent is >= 2x thicker than opposite side
+      expect(res.maxRingLw / res.minRingLw, `${d}px lit/shadow width ratio`).toBeGreaterThanOrEqual(2.0);
+      // Shadow side never drops below 0.8 px and stays around 0.4 opacity
+      expect(res.minRingLw, `${d}px shadow width >= 0.8px`).toBeGreaterThanOrEqual(0.79);
+      expect(res.minRingAlpha, `${d}px shadow alpha <= 0.45`).toBeLessThanOrEqual(0.45);
+      // Inward-only glow is strictly clipped inside R and stops well before the eyes
+      const inwardDepth = res.maxInwardLw / 2;
+      expect(inwardDepth, `${d}px inward glow <= 0.10*D`).toBeLessThanOrEqual(0.10 * d + 0.05);
+      const R = d * 0.36 * RING_CONFIG.defaults.ringSize;
+      const eyeOuter = R * (0.30 * RING_CONFIG.defaults.eyeSpacing + 0.095 * RING_CONFIG.defaults.eyeSize);
+      expect(R - inwardDepth, `${d}px glow clears eyes`).toBeGreaterThan(eyeOuter + 1.5);
     }
 
-    // Loud voice on small PC ring does NOT widen the halo stroke
+    // Loud voice on small PC ring does NOT widen inward glow depth or ring glow
     const quiet44 = capture(44, "mini", "listen", 0);
     const loud44 = capture(44, "mini", "listen", 1.0);
-    expect(loud44.maxLw).toBeCloseTo(quiet44.maxLw, 3);
+    expect(loud44.maxInwardLw).toBeCloseTo(quiet44.maxInwardLw, 3);
 
-    // 96 px, 160 px, phone, and preserveFullGlow widget keep full disk + outer halo gradients and wide glow
+    // 96 px, 160 px, phone, and preserveFullGlow widget keep original disk + halo gradients and wide glow
     for (const [d, variant, preserve] of [
       [96, "mini", false],
       [160, "mini", false],
@@ -327,7 +351,7 @@ describe("T48.5 RingFace component and island/tray integration", () => {
     ] as const) {
       const res = capture(d, variant, "idle", 0, preserve);
       expect(res.gradients, `${variant} ${d}px keeps disk + halo`).toBe(2);
-      expect(res.maxLw, `${variant} ${d}px keeps wide outer glow`).toBeGreaterThan(d === 40 ? 4 : 5);
+      expect(res.maxRingLw, `${variant} ${d}px keeps wide outer glow`).toBeGreaterThan(d === 40 ? 4 : 5);
     }
   });
 });

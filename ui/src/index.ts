@@ -56,6 +56,7 @@ export {
   RING_STATE_KEYS,
   RING_TRAY_STATES,
   computeSmallRingBlend,
+  smallCrescentAtAngle,
   createRingRuntime,
   stepRingRuntime,
   renderRingFrame,
