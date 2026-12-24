@@ -311,6 +311,17 @@ async fn task_2_a_message_is_sent_only_after_the_yes() {
 }
 
 #[tokio::test]
+async fn t731_enter_in_notepad_is_a_new_line_and_a_password_there_still_asks() {
+    let (run, w, _d) = up(&["Text"], "notepad.exe");
+    assert_eq!(go(&run, "a new line", &model(&[ENTER, DONE]), &[]).await, Outcome::Done("ready".into()));
+    assert_eq!(log(&w), ["key enter"]);
+    let (run, w, _d) = up(&["Text"], "notepad.exe");
+    w.focused.lock().unwrap().password = true;
+    assert!(matches!(go(&run, "a new line", &model(&[ENTER, DONE]), &[]).await, Outcome::Confirm(_)));
+    assert!(log(&w).is_empty());
+}
+
+#[tokio::test]
 async fn task_3_delete_waits_for_a_yes_and_payment_for_a_press() {
     let (run, w, _d) = up(&["Delete", "Pay now"], "explorer.exe");
     let Outcome::Confirm(a) = go(&run, "delete it", &model(&[&click(1)]), &[]).await else { panic!() };

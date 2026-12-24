@@ -397,6 +397,11 @@ async fn a_password_is_neither_read_nor_typed() {
     *fake.focused.lock().unwrap() = Focused { name: "Password".into(), password: true, editable: true };
     assert_eq!(c.tool("type_text", json!({ "text": "guess" })).await.unwrap_err(), "protected");
     assert!(fake.did().is_empty());
+    // A space would press a focused button: outside a field nothing is typed.
+    *fake.focused.lock().unwrap() = Focused { name: "Delete all".into(), password: false, editable: false };
+    assert_eq!(c.tool("type_text", json!({ "text": " " })).await.unwrap_err(), "not_found");
+    assert!(fake.did().is_empty());
+    *fake.focused.lock().unwrap() = Focused { name: "Password".into(), password: true, editable: true };
     // Enter in it is only for the hand of the person.
     let (no, _) = tokio::join!(c.tool("press_key", json!({ "key": "Enter" })), rig.answer(false));
     assert_eq!(no.unwrap_err(), "denied");

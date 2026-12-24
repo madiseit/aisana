@@ -1081,7 +1081,8 @@ impl ScreenRun {
                 let lower = field.name.to_lowercase();
                 if field.password {
                     ask("enter", "••••", true)
-                } else if matches!(self.screen.process().as_str(), "explorer.exe" | "excel.exe") {
+                } else if matches!(self.screen.process().as_str(), "explorer.exe" | "excel.exe" | "notepad.exe") {
+                    // T73.1: Enter in Notepad is a new line.
                     // T72.11: Enter in a sheet only moves to a cell or fills one: nothing leaves the PC.
                     // T72.10: nothing is sent from File Explorer: Enter names a folder, runs a search or opens an item.
                     None
