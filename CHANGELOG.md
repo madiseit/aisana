@@ -21,6 +21,12 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - A new line in a dictated text no longer sends a message in a chat or runs a command in a terminal.
 - Nothing typed through the screen can start a program from the address bar, the Run dialog, the Start search or a terminal.
 - Pressing “Send” by voice finds the button in WhatsApp Web and Telegram, and asks again when the chat has changed.
+- A press by name or by number asks before paying, sending or deleting, the same way a task does; paying only by a press.
+- Programs in "Do not touch" are not opened under another name, and protected windows are not read, numbered or photographed.
+- A yes belongs to the one question it was given to, and nothing is done if the window, the field or the file changed meanwhile.
+- "Stop" and Esc are looked at right before every press and between portions of typing.
+- A program or a site you did not ask for is not opened without a question, also when the text of a window asks for it.
+- If Windows cannot encrypt a secret, the settings are not saved and agent access stays off.
 
 ## 0.95.0 — 2026-12-21
 
