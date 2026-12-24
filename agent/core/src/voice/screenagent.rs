@@ -13,7 +13,7 @@ use super::pipeline::screen_question;
 use super::tools::Validated;
 use super::screenhelp::UiAction;
 use super::screenrun::{BoxFut, ScreenRun};
-use super::screentask::{blocked, is_protected, same_title, Planned};
+use super::screentask::{is_protected, same_title, Planned};
 use super::ui_snapshot::{Element, Rect, Snapshot};
 
 /// Most elements `read_window` gives.
@@ -143,7 +143,7 @@ impl ScreenRun {
             return fail("stale", STALE);
         }
         // The name and the title stay here: a protected program tells nothing.
-        if blocked(&process, &title, &self.blocked_apps()).is_some() {
+        if self.shielded(&process, &title).is_some() {
             return fail("protected", "a protected program is in front; open another one or ask the user");
         }
         Ok(Front { window, process, title })
@@ -181,13 +181,18 @@ impl ScreenRun {
             .or_else(|| self.must_ask(&Planned::Click { step: RecipeStep::of(under?), id: 0 }, "", false, chat))
             .or_else(|| {
                 // Enter on a focused button is a press of it.
-                let name = matches!(planned, Planned::Key { key } if key == "enter").then(|| self.screen.focused().name)?;
+                let name = matches!(planned, Planned::Key { key } if key == "enter").then(|| self.screen.focused()).filter(|f| !f.editable)?.name;
                 self.must_ask(&Planned::Click { step: RecipeStep { role: "button".into(), name, automation_id: String::new() }, id: 0 }, "", false, chat)
             })
     }
 
     /// Asks when the step needs it. After the "yes" the window comes back to the front and the place must be the one asked about.
     async fn permit(&self, planned: &Planned, under: Option<&Element>, front: &Front, view: &mut AgentView, person: &dyn Person, patience: Patience) -> Result<(), Fail> {
+        // T73.6: what would give a command line is never done, with or without a "yes".
+        let beneath = under.map(|e| Planned::Click { step: RecipeStep::of(e), id: 0 });
+        if let Some(why) = self.refusal(planned).or_else(|| beneath.as_ref().filter(|_| !matches!(planned, Planned::Key { .. })).and_then(|p| self.refusal(p))) {
+            return fail("protected", why);
+        }
         if self.question(planned, under, view, None).is_none() {
             return Ok(());
         }
@@ -220,6 +225,9 @@ impl ScreenRun {
         }
         if self.screen.foreground() != front.window || self.mark_of(planned).0 != mark {
             return fail("stale", STALE);
+        }
+        if let Some(why) = self.refusal(planned) {
+            return fail("protected", why);
         }
         Ok(())
     }
@@ -371,6 +379,9 @@ impl ScreenRun {
                 let field = self.screen.focused();
                 if field.password {
                     return fail("protected", "the focus is in a password field, or it cannot be told; the user types passwords");
+                }
+                if let Some(why) = self.refusal(&Planned::Type { text: String::new() }) {
+                    return fail("protected", why);
                 }
                 // Letters are commands outside a text, and a space presses the focused button: no question would be asked.
                 if !field.editable {

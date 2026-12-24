@@ -147,6 +147,19 @@ pub const PROTECTED: &[(&str, &str)] = &[
     ("cmd.exe", "Command Prompt"), ("powershell.exe", "Windows PowerShell"), ("pwsh.exe", "PowerShell"),
     ("WindowsTerminal.exe", "Windows Terminal"), ("conhost.exe", "Console Window Host"), ("regedit.exe", "Registry Editor"),
     ("mmc.exe", "Management Console"),
+    // T73.6: more command lines, and launchers that run them.
+    ("OpenConsole.exe", "Console Host"), ("wsl.exe", "Linux (WSL)"), ("bash.exe", "Bash"), ("mintty.exe", "Git Bash"), ("git-bash.exe", "Git Bash"),
+    ("powershell_ise.exe", "PowerShell ISE"), ("alacritty.exe", "Alacritty"), ("wezterm-gui.exe", "WezTerm"), ("ConEmu.exe", "ConEmu"), ("ConEmu64.exe", "ConEmu"),
+    ("Hyper.exe", "Hyper"), ("Tabby.exe", "Tabby"), ("putty.exe", "PuTTY"), ("MobaXterm.exe", "MobaXterm"), ("Taskmgr.exe", "Task Manager"),
+    ("totalcmd.exe", "Total Commander"), ("totalcmd64.exe", "Total Commander"), ("doublecmd.exe", "Double Commander"),
+    ("PowerToys.PowerLauncher.exe", "PowerToys Run"), ("Microsoft.CmdPal.UI.exe", "Command Palette"), ("Flow.Launcher.exe", "Flow Launcher"),
+    ("Wox.exe", "Wox"), ("Listary.exe", "Listary"), ("Raycast.exe", "Raycast"), ("Everything.exe", "Everything"),
+    // T73.6: the Start menu and the search of Windows run what is typed into them.
+    ("SearchHost.exe", "Windows Search"), ("SearchApp.exe", "Windows Search"), ("StartMenuExperienceHost.exe", "Start menu"),
+    // T73.6: the security windows of the system (DATA_MODEL 4). "Windows Security" is shown by PickerHost, which also
+    // shows file pickers; the two cannot be told apart, so the whole program is closed.
+    ("consent.exe", "User Account Control"), ("CredentialUIBroker.exe", "Windows Security"), ("LogonUI.exe", "Windows sign-in"),
+    ("SecHealthUI.exe", "Windows Security"), ("SecurityHealthHost.exe", "Windows Security"), ("PickerHost.exe", "Windows Security"),
 ];
 
 /// Whether an exe name is one of the always protected programs (any case).
@@ -190,6 +203,13 @@ pub struct Focused {
     pub password: bool,
     /// Text is edited here: Delete removes a letter, not a file (T73.1).
     pub editable: bool,
+    /// Its name alone, without the id (T73.6).
+    pub label: String,
+    /// The control type as the elements call it ("edit", "listitem"), and the window class of the element (T73.6).
+    pub role: String,
+    pub class: String,
+    /// What the field says; never of a password.
+    pub value: Option<String>,
 }
 
 /// Whether the word of an element or a phrase is about paying.
@@ -215,7 +235,7 @@ pub(super) fn same_title(title: &str) -> String {
 /// The reply of a command that must be asked about first; `pipeline` turns it into the question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
-    /// `press`, `type` or `enter`.
+    /// `press`, `type`, `enter`, `open` (something that runs) or `form` (Enter outside a chat).
     pub kind: &'static str,
     pub what: String,
     pub place: String,
@@ -236,6 +256,8 @@ impl Ask {
         let kind = match s("kind").as_str() {
             "type" => "type",
             "enter" => "enter",
+            "open" => "open",
+            "form" => "form",
             _ => "press",
         };
         Some(Ask { kind, what: s("what"), place: s("place"), press_only: v.get("pressOnly").and_then(Value::as_bool).unwrap_or(true) })
@@ -352,6 +374,8 @@ pub fn reply_of(outcome: Outcome) -> TaskReply {
                 "Cannot read this window" => "voice.reply.task_unreadable",
                 "It is not on the screen any more" => "voice.reply.task_gone",
                 "Nothing to scroll" => "voice.reply.task_no_scroll",
+                super::shellguard::NO_COMMAND_LINE => "voice.reply.task_no_command",
+                super::shellguard::NO_FIELD => "voice.reply.task_no_field",
                 "The search box did not open" => "voice.reply.task_no_search",
                 // An error of Windows or of a program is in whatever words it has: not for the island.
                 _ => "voice.reply.task_failed",
@@ -727,8 +751,13 @@ impl ScreenRun {
         if self.show_only() {
             return Some(Err("Only showing: say \"you may press\" to let me type".into()));
         }
-        if !self.screen.focused().password {
-            return None;
+        if self.shielded(&self.screen.process(), &self.screen.title()).is_some() || self.refusal(&Planned::Type { text: text.to_string() }).is_some() {
+            return Some(Err(super::shellguard::NO_COMMAND_LINE.into()));
+        }
+        let focused = self.screen.focused();
+        if !focused.password {
+            // T73.6: letters are commands outside a text, and a space presses the focused button.
+            return (!focused.editable).then(|| Err(super::shellguard::NO_FIELD.into()));
         }
         self.keep(Pending::Type { text: text.to_string(), process: self.screen.process() });
         // The password itself is not put on the card.
@@ -747,6 +776,10 @@ impl ScreenRun {
                 if self.screen.foreground() != window {
                     self.screen.focus_window(window).map_err(|_| CHANGED)?;
                     std::thread::sleep(self.settle);
+                }
+                let again = Planned::Click { step: step.clone(), id: 0 };
+                if self.shielded(&process, &title).is_some() || self.refusal(&again).is_some() {
+                    return Err(CHANGED.into());
                 }
                 let sends = screenhelp::is_send(&step.name);
                 if self.screen.foreground() != window || self.screen.process() != process || !sends && same_title(&self.screen.title()) != same_title(&title) {
@@ -772,10 +805,14 @@ impl ScreenRun {
                 }
                 let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
+                // T73.6: the press was asked about for what it opens: another file selected meanwhile is not opened.
+                if action.presses() && self.opens(&again).is_some_and(|what| mark != Some(Mark::of(window, &[&what]))) {
+                    return Err(CHANGED.into());
+                }
                 self.screen.perform(e.rect, action)
             }
             Pending::Type { text, process } => {
-                if self.screen.process() != process {
+                if self.screen.process() != process || !self.screen.focused().password && !self.screen.focused().editable || self.refusal(&Planned::Type { text: String::new() }).is_some() {
                     return Err("The window changed, nothing was typed".into());
                 }
                 self.screen.type_text(&text).map(|_| String::new())
@@ -902,7 +939,7 @@ impl ScreenRun {
         // T72.13: the search itself needs no model.
         if data.done.is_empty() {
             if let (Some(search), Some((handle, true))) = (data.search.clone(), data.front) {
-                if let Some(what) = blocked(&self.screen.process(), &self.screen.title(), &self.blocked_apps()) {
+                if let Some(what) = self.shielded(&self.screen.process(), &self.screen.title()) {
                     return Outcome::Blocked(what);
                 }
                 if self.show_only() {
@@ -924,7 +961,7 @@ impl ScreenRun {
             }
             let (process, title) = (self.screen.process(), self.screen.title());
             // A blocked program may be in front when the task is said; then only opening another one is possible.
-            let refused = blocked(&process, &title, &self.blocked_apps());
+            let refused = self.shielded(&process, &title);
             if refused.is_some() && (!data.done.is_empty() || apps.is_empty()) {
                 return Outcome::Blocked(refused.unwrap_or_default());
             }
@@ -1011,6 +1048,10 @@ impl ScreenRun {
                 }
                 return Outcome::Shown(say);
             }
+            // T73.6: what would give a command line is not even asked about.
+            if let Some(why) = self.refusal(&planned) {
+                return Outcome::Failed(why.into());
+            }
             // T72.10: Enter twice in a row is a loop of the model (in File Explorer the second one would open the item).
             if matches!(&planned, Planned::Key { key } if key == "enter") && data.done.last().is_some_and(|n| n == "pressed enter") {
                 return Outcome::Done(say);
@@ -1058,12 +1099,22 @@ impl ScreenRun {
     /// title. `None`: a message whose place cannot be read.
     pub(super) fn mark_of(&self, planned: &Planned) -> (Option<Mark>, Option<Chat>) {
         let window = self.screen.foreground();
+        // T73.6: what runs is asked about by its name, and that file must still be the one.
+        if let Some(what) = self.opens(planned) {
+            return (Some(Mark::of(window, &[&same_title(&self.screen.title()), &what])), None);
+        }
         if !self.sends(planned) {
             return (Some(Mark::of(window, &[&same_title(&self.screen.title())])), None);
         }
-        let field = if matches!(planned, Planned::Key { .. }) { self.screen.focused().name } else { String::new() };
+        let focused = if matches!(planned, Planned::Key { .. }) { self.screen.focused() } else { Focused::default() };
         let chat = self.screen.chat();
-        (chat.as_ref().map(|c| Mark::of_chat(window, c, &field)), chat)
+        let mark = match &chat {
+            Some(c) => Some(Mark::of_chat(window, c, &focused.name)),
+            // T73.6: a form has no recipient: the window, the field and its text must stay.
+            None if matches!(planned, Planned::Key { .. }) && !self.chat_like() => Some(Mark::of(window, &[&same_title(&self.screen.title()), &focused.name, focused.value.as_deref().unwrap_or_default()])),
+            None => None,
+        };
+        (mark, chat)
     }
 
     /// The question before an action that needs one. `typed`: the text the helper typed last; `pays_goal`: the request speaks
@@ -1071,10 +1122,13 @@ impl ScreenRun {
     pub(super) fn must_ask(&self, planned: &Planned, typed: &str, pays_goal: bool, chat: Option<&Chat>) -> Option<Ask> {
         let place = || chat.map_or_else(|| self.place(), |c| place_of(&c.to, &self.screen.process()));
         let ask = |kind, what: &str, press_only| Some(Ask { kind, what: what.chars().take(80).collect(), place: place(), press_only });
+        if let Some(what) = self.opens(planned) {
+            return ask("open", &what, true);
+        }
         match planned {
             Planned::Click { step, .. } if self.danger_and_submit(&step.name) || pays(&step.name) => ask("press", &step.name, pays(&step.name)),
             // A place seen in a picture has no name that can be trusted.
-            Planned::ClickAt { name, .. } => ask("press", name, pays(name)),
+            Planned::ClickAt { name, .. } => ask("press", name, pays(name) || self.screen.process() == "explorer.exe"),
             Planned::Type { .. } if self.screen.focused().password => ask("type", "••••", true),
             Planned::Key { key } if key == "enter" => {
                 let field = self.screen.focused();
@@ -1088,8 +1142,11 @@ impl ScreenRun {
                     None
                 } else if SEARCH_WORDS.iter().any(|w| lower.contains(w)) {
                     None
-                } else {
+                } else if self.chat_like() {
                     ask("enter", chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()).unwrap_or(typed), pays_goal)
+                } else {
+                    // T73.6: a form or a dialog: nobody receives it; the question names the field.
+                    ask("form", &field.label, pays_goal || self.screen.has_password())
                 }
             }
             // T73.1: outside a text Delete removes the chosen things (files, messages).
@@ -1133,6 +1190,15 @@ impl ScreenRun {
 
     /// Does one action. `Ok(false)`: the person moved the mouse, nothing was done.
     async fn carry_out(&self, planned: &Planned, data: &mut TaskData) -> Result<bool, String> {
+        if let Some(why) = self.refusal(planned) {
+            return Err(why.into());
+        }
+        if matches!(planned, Planned::Type { .. }) {
+            let focused = self.screen.focused();
+            if !focused.editable && !focused.password {
+                return Err(super::shellguard::NO_FIELD.into());
+            }
+        }
         let still = || async {
             let before = self.screen.cursor();
             tokio::time::sleep(self.before_click).await;

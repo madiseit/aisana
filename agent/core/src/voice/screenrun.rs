@@ -88,6 +88,22 @@ pub trait Screen: Send + Sync {
     fn kind_filter(&self, _kind: super::screensearch::Kind) -> Option<String> {
         None
     }
+    /// T73.6: the window class of the active window ("#32770", "ConsoleWindowClass").
+    fn window_class(&self) -> String {
+        String::new()
+    }
+    /// T73.6: the active window is the "Run" dialog of Windows.
+    fn has_run_box(&self) -> bool {
+        false
+    }
+    /// T73.6: what a File Explorer window (or the desktop) shows and what is selected in it.
+    fn shell_view(&self, _handle: u64) -> Option<super::shellguard::ShellView> {
+        None
+    }
+    /// T73.6: the active window holds a password field, or it cannot be told.
+    fn has_password(&self) -> bool {
+        self.read().is_none_or(|s| s.iter().any(|e| e.password))
+    }
     /// Changes when the person (or a program) touched the mouse or the keyboard.
     fn input_mark(&self) -> u64 {
         0
@@ -291,6 +307,10 @@ impl ScreenRun {
         }
         let scrolls = matches!(action, UiAction::ScrollDown | UiAction::ScrollUp);
         let window = self.screen.foreground();
+        // T73.6: a protected window, a console and the Run dialog are not pressed in.
+        if self.shielded(&self.screen.process(), &self.screen.title()).is_some() {
+            return Err(super::shellguard::NO_COMMAND_LINE.into());
+        }
         let snap = if scrolls {
             self.screen.snapshot()
         } else if target.is_some_and(screenhelp::is_send) {
@@ -314,6 +334,11 @@ impl ScreenRun {
                 self.show(&e, &e.name, None);
                 return Ok(format!("Here: {}", e.name));
             }
+            if action.presses() {
+                if let Some(asked) = self.guard_press(&e, action)? {
+                    return Ok(asked);
+                }
+            }
             if action.presses() && screenhelp::is_dangerous(&e.name, &self.danger_words()) {
                 let chat = screenhelp::is_send(&e.name).then(|| self.screen.chat()).flatten();
                 return Ok(self.ask_press(&e, action, false, chat));
@@ -331,6 +356,15 @@ impl ScreenRun {
                 ActPlan::NotFound => "nothing",
             };
             super::mic::log_line(&format!("ui_act: found {role} among {} in {}, asks={}", snap.elements.len(), self.screen.process(), matches!(plan, ActPlan::NeedsConfirm { .. })));
+        }
+        if let ActPlan::Do(id) | ActPlan::NeedsConfirm { id, .. } = &plan {
+            if action.presses() && !self.show_only() {
+                if let Some(e) = snap.get(*id) {
+                    if let Some(asked) = self.guard_press(e, action)? {
+                        return Ok(asked);
+                    }
+                }
+            }
         }
         match plan {
             // T72.4: only shown, never pressed.
@@ -357,6 +391,21 @@ impl ScreenRun {
             }
             ActPlan::NotFound => Err("Did not find it on the screen".into()),
         }
+    }
+
+    /// T73.6: a press that would give a command line is refused; one that starts something waits for a press by hand.
+    fn guard_press(&self, e: &Element, action: UiAction) -> Result<Option<String>, String> {
+        let planned = screentask::Planned::Click { step: RecipeStep::of(e), id: 0 };
+        if let Some(why) = self.refusal(&planned) {
+            return Err(why.into());
+        }
+        let Some(what) = self.opens(&planned) else { return Ok(None) };
+        let (process, title, window) = (self.screen.process(), self.screen.title(), self.screen.foreground());
+        let place = screentask::place_line(&title, &process);
+        let mark = Some(Mark::of(window, &[&what]));
+        self.show(e, &e.name, None);
+        self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
+        Ok(Some(screentask::Ask { kind: "open", what, place, press_only: true }.encode()))
     }
 
     /// Nothing is pressed yet: the press is kept and the question goes back. `pays`: the words of the user speak of paying.
@@ -635,6 +684,15 @@ impl Screen for WinScreen {
     }
     fn title(&self) -> String {
         super::screenkeys::title()
+    }
+    fn window_class(&self) -> String {
+        super::shellguard::window_class()
+    }
+    fn has_run_box(&self) -> bool {
+        super::shellguard::has_run_box()
+    }
+    fn shell_view(&self, handle: u64) -> Option<super::shellguard::ShellView> {
+        super::shellguard::shell_view(handle)
     }
     fn chat(&self) -> Option<Chat> {
         super::chatmark::read()

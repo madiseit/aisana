@@ -68,6 +68,7 @@ pub mod screenkeys;
 pub mod screenrun;
 pub mod screensearch;
 pub mod screentask;
+pub mod shellguard;
 pub mod tasks;
 pub mod slowpath;
 pub mod soundlike;

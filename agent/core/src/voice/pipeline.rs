@@ -973,6 +973,8 @@ pub fn screen_question(ask: &super::screentask::Ask) -> Validated {
         // "to whom · where · what" (T72.3): `place` is already "to whom · where".
         "type" => ("voice.confirm.screen_type", format!("{} · Type {} into a password field", ask.place, ask.what)),
         "enter" => ("voice.confirm.screen_enter", format!("{} · Press Enter and send “{}”", ask.place, ask.what)),
+        "open" => ("voice.confirm.screen_open", format!("{} · Open “{}”", ask.place, ask.what)),
+        "form" => ("voice.confirm.screen_enter_form", format!("{} · {} · Press Enter?", ask.place, ask.what)),
         _ => ("voice.confirm.screen_press", format!("{} · Press “{}”", ask.place, ask.what)),
     };
     Validated {

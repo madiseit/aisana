@@ -1,0 +1,324 @@
+//! T73.6 (PROTOCOL.md 11, "Enter and starting programs"): neither an agent nor the local model may get a command line
+//! through the screen. What Windows is asked for that is here; the rules are used by the screen helper and the agent tools.
+
+use std::path::{Path, PathBuf};
+
+use super::screenrun::ScreenRun;
+use super::screentask::{blocked, Focused, Planned};
+
+/// Why a step is not done: it would give a command line.
+pub const NO_COMMAND_LINE: &str = "That would start a command, so it is not done";
+/// Why nothing is typed.
+pub const NO_FIELD: &str = "No text field has the focus";
+
+/// Window classes of a console, whatever program runs in it (python, ssh, wsl).
+const CONSOLES: &[&str] = &["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "VirtualConsoleClass"];
+/// Editors with a terminal of their own inside.
+const EDITORS: &[&str] = &["code.exe", "code - insiders.exe", "vscodium.exe", "cursor.exe", "windsurf.exe", "antigravity.exe", "devenv.exe", "idea64.exe", "pycharm64.exe", "webstorm64.exe", "rider64.exe", "clion64.exe", "goland64.exe", "phpstorm64.exe", "studio64.exe"];
+const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "browser.exe"];
+const MESSENGERS: &[&str] = &["telegram.exe", "whatsapp.exe", "whatsapp.root.exe", "discord.exe", "slack.exe", "signal.exe", "ms-teams.exe", "teams.exe", "viber.exe", "skype.exe", "weixin.exe", "wechat.exe"];
+const MESSENGER_TITLES: &[&str] = &["whatsapp", "telegram", "discord", "slack", "messenger", "instagram", "microsoft teams", "signal", "viber"];
+
+/// What File Explorer opens without a question: a folder, or a file of one of these kinds. Everything else is asked
+/// about, so a kind nobody thought of is not started by itself.
+const PLAIN: &[&str] = &[
+    "txt", "log", "md", "rtf", "csv", "json", "xml", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "htm", "html",
+    "jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "heic", "svg", "ico", "psd",
+    "mp3", "wav", "flac", "m4a", "ogg", "aac", "wma", "mp4", "mkv", "avi", "mov", "wmv", "webm", "srt", "zip", "7z", "rar", "epub",
+];
+/// In a browser a press on a file of the downloads starts it; names of these kinds are asked about.
+const DOWNLOADED_PROGRAMS: &[&str] = &[".exe", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".lnk", ".reg", ".scr", ".com", ".hta", ".jar"];
+/// The first word of a button or a menu item that opens what is selected.
+const OPENS: &[&str] = &["открыть", "open", "запуск", "запустить", "run", "ашу", "іске"];
+/// A button or a menu item of File Explorer that opens a command line.
+const TERMINALS: &[&str] = &["terminal", "терминал", "powershell", "command window", "command prompt", "окно команд", "командн", "git bash", "bash here"];
+/// Names of places File Explorer goes to by a word.
+const PLACES: &[&str] = &[
+    "shell:downloads", "shell:personal", "shell:desktop", "shell:my pictures", "shell:my video", "shell:my music",
+    "downloads", "загрузки", "documents", "документы", "desktop", "рабочий стол", "pictures", "изображения", "music", "музыка",
+    "videos", "видео", "this pc", "этот компьютер", "recycle bin", "корзина",
+];
+
+fn has(list: &[&str], name: &str) -> bool {
+    list.iter().any(|x| x.eq_ignore_ascii_case(name))
+}
+
+/// Whether what an address bar says is a folder that exists on a disk of this PC, or a place by its name.
+pub fn is_place(text: &str) -> bool {
+    let text = text.trim();
+    if PLACES.contains(&text.to_lowercase().as_str()) {
+        return true;
+    }
+    // Only a full path with a drive: a word alone would be looked for among the programs, a server is not touched.
+    let bytes = text.as_bytes();
+    bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == b":\\" && Path::new(text).is_dir()
+}
+
+fn words_of(f: &Focused) -> String {
+    f.name.to_lowercase()
+}
+
+/// The field of a name that is being given (a new folder, a rename).
+fn names_an_item(f: &Focused) -> bool {
+    // The box of Windows 11 (seen live); the classic one is told by the id of its column.
+    f.class == "UIRenameTextElement" || f.name.contains("System.ItemNameDisplay")
+}
+
+fn searches(f: &Focused) -> bool {
+    let name = words_of(f);
+    ["search", "поиск", "іздеу"].iter().any(|w| name.contains(w))
+}
+
+/// Whether the focus is in a field that goes to what is written in it: the address bar of File Explorer or of a file
+/// dialog. In a folder window every field that is not a name or a search counts as one.
+fn address_bar(process: &str, class: &str, f: &Focused) -> bool {
+    if !f.editable || !(process == "explorer.exe" || class == "#32770") || names_an_item(f) {
+        return false;
+    }
+    let name = words_of(f);
+    ["address", "адрес", "мекенжай"].iter().any(|w| name.contains(w)) || process == "explorer.exe" && class == "CabinetWClass" && !searches(f)
+}
+
+/// The field of a terminal inside an editor or a web page.
+fn terminal_field(process: &str, f: &Focused) -> bool {
+    if f.class.to_lowercase().contains("xterm") {
+        return true;
+    }
+    // "Terminal 1, powershell", "Terminal input"; not the editor of a file "terminal.rs".
+    let label = f.label.to_lowercase();
+    has(EDITORS, process) && ["terminal", "терминал"].iter().any(|w| label.strip_prefix(w).is_some_and(|rest| !rest.starts_with(['.', '_', '-']) && !rest.starts_with(char::is_alphabetic)))
+}
+
+fn plain_to_open(path: &Path) -> bool {
+    !path.as_os_str().is_empty() && (path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| has(PLAIN, e)))
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| "?".into(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The items of the folders on the screen that are shown under this name (File Explorer may hide the extension).
+fn named(view: &ShellView, name: &str) -> Vec<PathBuf> {
+    let wanted = name.trim().to_lowercase();
+    let same = |path: &Path| file_name(path).to_lowercase() == wanted || path.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == wanted);
+    let mut out: Vec<PathBuf> = view.selected.iter().filter(|p| same(p)).cloned().collect();
+    for folder in &view.folders {
+        out.extend(std::fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok).take(5_000).map(|e| e.path()).filter(|p| same(p)));
+    }
+    out
+}
+
+impl ScreenRun {
+    /// Whether nothing at all is touched in the window in front: a protected program, a console, the Run dialog.
+    pub(super) fn shielded(&self, process: &str, title: &str) -> Option<String> {
+        if let Some(what) = blocked(process, title, &self.blocked_apps()) {
+            return Some(what);
+        }
+        (self.screen.has_run_box() || has(CONSOLES, &self.screen.window_class())).then(|| process.to_string())
+    }
+
+    /// Whether the window in front is a chat, as far as can be told: a messenger, or a window with a Send button.
+    pub(super) fn chat_like(&self) -> bool {
+        let title = self.screen.title().to_lowercase();
+        has(MESSENGERS, &self.screen.process())
+            || MESSENGER_TITLES.iter().any(|t| title.contains(t))
+            || self.screen.send_buttons().is_some_and(|s| !s.elements.is_empty())
+    }
+
+    /// Why a step is not done at all: it would give a command line.
+    pub(super) fn refusal(&self, planned: &Planned) -> Option<&'static str> {
+        let (process, class) = (self.screen.process(), self.screen.window_class());
+        if self.screen.has_run_box() || has(CONSOLES, &class) {
+            return Some(NO_COMMAND_LINE);
+        }
+        let focused = self.screen.focused();
+        let bad = match planned {
+            // A new line is typed as the Enter key.
+            Planned::Type { text } => terminal_field(&process, &focused) || text.contains(['\n', '\r']) && address_bar(&process, &class, &focused),
+            Planned::Key { key } => terminal_field(&process, &focused) || key == "enter" && address_bar(&process, &class, &focused) && !focused.value.as_deref().is_some_and(is_place),
+            Planned::Click { step, .. } if process == "explorer.exe" => {
+                let name = step.name.to_lowercase();
+                // A suggestion under the address bar goes where Enter would.
+                matches!(step.role.as_str(), "button" | "menuitem" | "splitbutton") && TERMINALS.iter().any(|w| name.contains(w))
+                    || step.role == "listitem" && address_bar(&process, &class, &focused) && !is_place(&step.name)
+            }
+            Planned::ClickAt { .. } => process == "explorer.exe" && address_bar(&process, &class, &focused),
+            _ => false,
+        };
+        bad.then_some(NO_COMMAND_LINE)
+    }
+
+    /// The full name of what an Enter or a press would start and that must be asked about first; `None`: nothing that
+    /// runs. What cannot be told is asked about too.
+    pub(super) fn opens(&self, planned: &Planned) -> Option<String> {
+        let process = self.screen.process();
+        if has(BROWSERS, &process) {
+            let Planned::Click { step, .. } = planned else { return None };
+            let name = step.name.to_lowercase();
+            return DOWNLOADED_PROGRAMS.iter().any(|x| name.ends_with(x)).then(|| step.name.clone());
+        }
+        if process != "explorer.exe" {
+            return None;
+        }
+        match planned {
+            Planned::Key { key } if key == "enter" => {
+                let f = self.screen.focused();
+                // A field (the address bar is judged by `refusal`), a folder of the tree, a button (judged by its name).
+                if f.editable || matches!(f.role.as_str(), "treeitem" | "button" | "splitbutton" | "menuitem" | "tab" | "checkbox" | "radiobutton") {
+                    return None;
+                }
+                self.opens_selected(&f)
+            }
+            Planned::Click { step, .. } => {
+                let first = step.name.to_lowercase().split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).unwrap_or_default().to_string();
+                match step.role.as_str() {
+                    "menuitem" | "button" | "splitbutton" if OPENS.contains(&first.as_str()) => self.opens_selected(&self.screen.focused()),
+                    "menuitem" | "button" | "splitbutton" | "treeitem" | "tab" | "checkbox" | "radiobutton" | "edit" | "combobox" => None,
+                    role => {
+                        let found = self.screen.shell_view(self.screen.foreground()).map(|v| named(&v, &step.name)).unwrap_or_default();
+                        match found.iter().find(|p| !plain_to_open(p)) {
+                            Some(p) => Some(file_name(p)),
+                            None => (found.is_empty() && role == "listitem").then(|| step.name.clone()),
+                        }
+                    }
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The same for what is selected.
+    fn opens_selected(&self, focused: &Focused) -> Option<String> {
+        let view = self.screen.shell_view(self.screen.foreground()).unwrap_or_default();
+        let mut paths = view.selected.clone();
+        // The desktop tells no selection: the focused icon says it.
+        if paths.is_empty() && focused.role == "listitem" {
+            paths = named(&view, &focused.label);
+        }
+        match paths.iter().find(|p| !plain_to_open(p)) {
+            Some(p) if p.file_name().is_some() => Some(file_name(p)),
+            Some(_) => Some(if focused.label.is_empty() { "?".into() } else { focused.label.clone() }),
+            None => paths.is_empty().then(|| if focused.label.is_empty() { "?".into() } else { focused.label.clone() }),
+        }
+    }
+}
+
+/// What a File Explorer window (or the desktop) shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShellView {
+    /// The folders whose items are on the screen (the desktop has two).
+    pub folders: Vec<PathBuf>,
+    pub selected: Vec<PathBuf>,
+}
+
+#[cfg(windows)]
+pub fn window_class() -> String {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+    let mut buf = [0u16; 128];
+    // SAFETY: a plain query with a buffer of our own.
+    let n = unsafe { GetClassNameW(GetForegroundWindow(), &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// The "Run" dialog of Windows, in any language and of any program that shows it: its box has a fixed id.
+#[cfg(windows)]
+pub fn has_run_box() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, GetForegroundWindow};
+    const RUN_BOX: i32 = 0x300A;
+    // SAFETY: a plain query.
+    window_class() == "#32770" && unsafe { GetDlgItem(Some(GetForegroundWindow()), RUN_BOX) }.is_ok_and(|w| !w.is_invalid())
+}
+
+#[cfg(windows)]
+pub fn shell_view(handle: u64) -> Option<ShellView> {
+    let class = window_class();
+    if class == "Progman" || class == "WorkerW" {
+        use super::quick::{folder_path, Folder};
+        let mut folders: Vec<PathBuf> = folder_path(Folder::Desktop).map(PathBuf::from).into_iter().collect();
+        folders.extend(std::env::var_os("PUBLIC").map(|p| PathBuf::from(p).join("Desktop")));
+        // The desktop tells nothing of its selection: the focused icon says it.
+        return Some(ShellView { folders, selected: Vec::new() });
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(explorer_view(handle));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2)).ok().flatten()
+}
+
+/// The folder and the selection of the visible tab of the File Explorer window `handle`.
+#[cfg(windows)]
+fn explorer_view(handle: u64) -> Option<ShellView> {
+    use windows::core::Interface;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IServiceProvider, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Shell::{IFolderView2, IPersistFolder2, IShellBrowser, IShellWindows, SHGetPathFromIDListW, SID_STopLevelBrowser, ShellWindows, SIGDN_FILESYSPATH};
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, IsWindowVisible, GA_ROOT};
+
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `find` before `CoUninitialize`, and what the
+    // shell allocates is freed after its last use.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let find = || -> Option<ShellView> {
+            let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER).ok()?;
+            for i in 0..windows.Count().ok()? {
+                let view = (|| {
+                    let services: IServiceProvider = windows.Item(&VARIANT::from(i)).ok()?.cast().ok()?;
+                    let browser: IShellBrowser = services.QueryService(&SID_STopLevelBrowser).ok()?;
+                    // Each tab has a window of its own; only that of the active one is visible.
+                    let tab = browser.GetWindow().ok()?;
+                    if GetAncestor(tab, GA_ROOT) != HWND(handle as usize as *mut core::ffi::c_void) || !IsWindowVisible(tab).as_bool() {
+                        return None;
+                    }
+                    let view: IFolderView2 = browser.QueryActiveShellView().ok()?.cast().ok()?;
+                    let mut out = ShellView::default();
+                    if let Ok(list) = view.GetFolder::<IPersistFolder2>().and_then(|f| f.GetCurFolder()) {
+                        let mut path = [0u16; 260];
+                        if SHGetPathFromIDListW(list, &mut path).as_bool() {
+                            out.folders.push(PathBuf::from(String::from_utf16_lossy(&path[..path.iter().position(|c| *c == 0).unwrap_or(0)])));
+                        }
+                        CoTaskMemFree(Some(list.cast()));
+                    }
+                    // Nothing selected is an error here.
+                    if let Ok(items) = view.GetSelection(false) {
+                        for n in 0..items.GetCount().unwrap_or(0).min(100) {
+                            // An item that is no file of the disk stays as an empty path: it cannot be told what it opens.
+                            let path = items.GetItemAt(n).and_then(|item| item.GetDisplayName(SIGDN_FILESYSPATH)).ok();
+                            out.selected.push(path.map_or_else(PathBuf::new, |p| {
+                                let text = p.to_string().unwrap_or_default();
+                                CoTaskMemFree(Some(p.0.cast()));
+                                PathBuf::from(text)
+                            }));
+                        }
+                    }
+                    Some(out)
+                })();
+                if view.is_some() {
+                    return view;
+                }
+            }
+            None
+        };
+        let out = find();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
+#[cfg(not(windows))]
+pub fn window_class() -> String {
+    String::new()
+}
+
+#[cfg(not(windows))]
+pub fn has_run_box() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn shell_view(_: u64) -> Option<ShellView> {
+    None
+}
