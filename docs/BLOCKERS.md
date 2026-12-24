@@ -1586,3 +1586,8 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 - Архитектору, п. 3: Enter вне чата (форма входа, диалог), где получателя прочитать нельзя: агент получает `stale`, локальный помощник переспрашивает и не нажимает. Без вопроса Enter только в Проводнике, Excel и Блокноте.
 - Архитектору, п. 4: локальный помощник (`Planned::Type`) печатает и тогда, когда фокус не в поле; у агента это запрещено (`not_found`): пробел нажал бы кнопку без вопроса.
 - Команда для Codex пишет токен в переменную среды пользователя `AISANA_MCP_TOKEN`; `mcp_reset` и выключение её не удаляют (старый токен уже не действует).
+
+## redesign: ready for 0.96.0 (2026-12-24)
+- В `redesign` готово: `fb1a204a` (`T73.6: merge main, task_answer textarea, human agent card labels, genderless copy, Antigravity config path`).
+- Проверка Antigravity CLI по https://antigravity.google/docs/mcp/: путь `~/.gemini/config/mcp_config.json`, поля `mcpServers.<name>.serverUrl` и `headers.Authorization` совпадают с тем, что отдаёт `agent/core/src/mcp.rs` (`mcp_command`).
+- Снимки: `Aisana-devlog\2026-12-24\smart\v4\`.
