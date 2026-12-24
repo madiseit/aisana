@@ -591,6 +591,58 @@ function computeRingRadiusAtAngle(
   return r;
 }
 
+/**
+ * Small PC ring parameters (`DESIGN.md §9 «Маленькие размеры на ПК»`, owner 2026-12-24).
+ * Applies to PC rings < 96 px (smoothly blended 56..96 px); phone and phone widget are untouched.
+ */
+export const RING_SMALL_PC = {
+  fullBelowPx: 56,
+  fullFromPx: 96,
+  lineWidthRatio: 0.045,
+  minLineWidthPx: 1.25,
+  haloWidthMult: 1.8,
+  haloAlpha: 0.12,
+  maxLightSpreadRatio: 0.06,
+  /** Loud voice brightens the core line on small rings without widening its glow. */
+  loudBrightnessLift: 12,
+} as const;
+
+export interface SmallRingBlend {
+  /** `0` at D <= 56 px (full small profile), `1` at D >= 96 px / phone / preserveFullGlow. */
+  fullT: number;
+  /** Logical CSS diameter used to determine the blend. */
+  diameterCss: number;
+  /** Small-profile base line width in device px (before blending). */
+  smallLineWidthPx: number;
+  /** Whether inner lunar disk and outer diffraction halo should be drawn at all. */
+  drawDisk: boolean;
+  drawHalo: boolean;
+}
+
+export function computeSmallRingBlend(
+  diameterCss: number,
+  variant: RingVariant,
+  dpr: number,
+  preserveFullGlow = false,
+): SmallRingBlend {
+  const safeD = Math.max(1, diameterCss);
+  const fullT =
+    variant === "phone" || preserveFullGlow
+      ? 1
+      : clamp((safeD - RING_SMALL_PC.fullBelowPx) / (RING_SMALL_PC.fullFromPx - RING_SMALL_PC.fullBelowPx), 0, 1);
+  const smallLineWidthPx =
+    Math.max(RING_SMALL_PC.minLineWidthPx, RING_SMALL_PC.lineWidthRatio * safeD) *
+    dpr *
+    RING_CONFIG.defaults.ringThickness;
+  return {
+    fullT,
+    diameterCss: safeD,
+    smallLineWidthPx,
+    drawDisk: fullT > 0.001,
+    drawHalo: fullT > 0.001,
+  };
+}
+
 export interface RenderRingOptions {
   variant: RingVariant;
   theme?: RingTheme;
@@ -602,6 +654,8 @@ export interface RenderRingOptions {
   level: number;
   ringDiameterPx?: number;
   reducedMotion?: boolean;
+  /** Keeps the full phone/widget glow profile regardless of diameter (used by phone AssistantWidget). */
+  preserveFullGlow?: boolean;
 }
 
 /** CSS size of a canvas already sized in device pixels: what `renderRingFrame` takes as `width` / `height`. */
@@ -624,6 +678,7 @@ export function renderRingFrame(
     level,
     ringDiameterPx,
     reducedMotion = false,
+    preserveFullGlow = false,
   } = opts;
   const light = theme === "light";
   const isPhone = variant === "phone";
@@ -708,8 +763,21 @@ export function renderRingFrame(
   cy += hopOffsetY;
   const R = baseR * breathScale;
 
+  const displayDiameterCss =
+    isWidget && ringDiameterPx !== undefined && ringDiameterPx > 0
+      ? ringDiameterPx
+      : Math.min(width, height);
+  const smallBlend = computeSmallRingBlend(displayDiameterCss, variant, dpr, preserveFullGlow);
+  const fullT = smallBlend.fullT;
+
   const listening = rt.voice * rt.squircleMorph;
-  const baseLineWidth = (1 + RING_LISTEN.thicker * listening) * (isPhone ? minDim * 0.0155 : isTray ? 2.1 * dpr : 2.4 * dpr) * RING_CONFIG.defaults.ringThickness;
+  const fullBaseLineWidth =
+    (1 + RING_LISTEN.thicker * listening) *
+    (isPhone ? minDim * 0.0155 : isTray ? 2.1 * dpr : 2.4 * dpr) *
+    RING_CONFIG.defaults.ringThickness;
+  const baseLineWidth = lerp(smallBlend.smallLineWidthPx, fullBaseLineWidth, fullT);
+  const smallVoiceLightLift = (1 - fullT) * listening * RING_SMALL_PC.loudBrightnessLift;
+  const maxSpreadPx = RING_SMALL_PC.maxLightSpreadRatio * smallBlend.diameterCss * dpr;
 
   let flinchStrength = 0;
   if (isPhone) {
@@ -727,35 +795,41 @@ export function renderRingFrame(
 
   const moonAmt = RING_CONFIG.defaults.moon;
 
-  // A. Pure lunar optics: inner wash & atmospheric diffraction halo
-  if (moonAmt > 0.01 && !isTray && effectiveGlow > 0.005) {
+  // A. Pure lunar optics: inner wash & atmospheric diffraction halo (suppressed on PC rings <= 56 px)
+  if (moonAmt > 0.01 && !isTray && effectiveGlow > 0.005 && (smallBlend.drawDisk || smallBlend.drawHalo)) {
     const opt = RING_CONFIG.lunarOptics;
     const litAngle = opt.crescentCenterAngle;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, R * 0.985, 0, TAU);
-    if (typeof ctx.clip === "function") ctx.clip();
+    if (smallBlend.drawDisk) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.985, 0, TAU);
+      if (typeof ctx.clip === "function") ctx.clip();
 
-    const phaseOffset = (1 - clamp(rt.moonPhase, 0, 1)) * 0.62;
-    const gx = cx + Math.cos(litAngle) * R * phaseOffset;
-    const gy = cy + Math.sin(litAngle) * R * phaseOffset;
-    const grad = ctx.createRadialGradient(gx, gy, R * 0.08, gx, gy, R * (1.05 + rt.moonPhase * 0.35));
+      const phaseOffset = (1 - clamp(rt.moonPhase, 0, 1)) * 0.62;
+      const gx = cx + Math.cos(litAngle) * R * phaseOffset;
+      const gy = cy + Math.sin(litAngle) * R * phaseOffset;
+      const grad = ctx.createRadialGradient(gx, gy, R * 0.08, gx, gy, R * (1.05 + rt.moonPhase * 0.35));
 
-    const washBaseAlpha = (light ? opt.innerWashAlphaLight : opt.innerWashAlphaDark) * moonAmt * (rt.target === "muted" ? 0.35 : 1.0);
-    grad.addColorStop(0.0, hslStr(h, s * 0.72, light ? l : Math.min(92, l + 12), washBaseAlpha));
-    grad.addColorStop(0.55, hslStr(h, s * 0.60, l, washBaseAlpha * 0.32));
-    grad.addColorStop(1.0, hslStr(h, s * 0.50, l, 0));
+      const washBaseAlpha =
+        (light ? opt.innerWashAlphaLight : opt.innerWashAlphaDark) *
+        moonAmt *
+        (rt.target === "muted" ? 0.35 : 1.0) *
+        fullT;
+      grad.addColorStop(0.0, hslStr(h, s * 0.72, light ? l : Math.min(92, l + 12), washBaseAlpha));
+      grad.addColorStop(0.55, hslStr(h, s * 0.60, l, washBaseAlpha * 0.32));
+      grad.addColorStop(1.0, hslStr(h, s * 0.50, l, 0));
 
-    ctx.fillStyle = grad;
-    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
-    ctx.restore();
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctx.restore();
+    }
 
-    if (rt.target !== "muted" && effectiveGlow > 0.005) {
+    if (smallBlend.drawHalo && rt.target !== "muted" && effectiveGlow > 0.005) {
       const haloR = R * opt.haloOuterRadiusRatio;
       const haloBoost = rt.target === "happy" ? 1.5 : 1.0;
       const haloBase = light ? opt.haloAlphaLight : opt.haloAlphaDark;
-      const haloAlpha = haloBase * moonAmt * clamp(effectiveGlow, 0.15, 1.5) * haloBoost;
+      const haloAlpha = haloBase * moonAmt * clamp(effectiveGlow, 0.15, 1.5) * haloBoost * fullT;
 
       const haloGrad = ctx.createRadialGradient(cx, cy, R * 1.03, cx, cy, haloR * 1.12);
       haloGrad.addColorStop(0.0, hslStr(h, s * 0.65, l + 10, 0));
@@ -833,13 +907,28 @@ export function renderRingFrame(
     }
   }
 
-  // D. Ring rendering (multi-pass glow)
+  // D. Ring rendering (multi-pass glow; tightened on PC rings <= 56 px, smooth 56..96 px)
   const rawPasses = light ? RING_CONFIG.meta.lightGlowPasses : RING_CONFIG.glowPasses;
-  const passes = rawPasses.map((p, idx) => ({
-    widthMult: idx < 2 ? p.widthMult * clamp(effectiveGlow, 0.2, 1.8) : 1.0,
-    alpha: idx < 2 ? p.alpha * clamp(effectiveGlow, 0, 1.8) : 1.0,
-    lift: light && idx < 2 ? RING_CONFIG.meta.lightGlowLightnessLift : 0,
-  }));
+  const smallGlowEnabled = clamp(effectiveGlow / RING_CONFIG.defaults.glow, 0, 1);
+  const passes = rawPasses.map((p, idx) => {
+    const fullWidthMult = idx < 2 ? p.widthMult * clamp(effectiveGlow, 0.2, 1.8) : 1.0;
+    const fullAlpha = idx < 2 ? p.alpha * clamp(effectiveGlow, 0, 1.8) : 1.0;
+    const smallWidthMult = idx === 0 ? 1.0 : idx === 1 ? RING_SMALL_PC.haloWidthMult : 1.0;
+    const smallAlpha = idx === 0 ? 0 : idx === 1 ? RING_SMALL_PC.haloAlpha * smallGlowEnabled : 1.0;
+    return {
+      widthMult: lerp(smallWidthMult, fullWidthMult, fullT),
+      alpha: lerp(smallAlpha, fullAlpha, fullT),
+      lift: light && idx < 2 ? RING_CONFIG.meta.lightGlowLightnessLift : 0,
+      isHalo: idx < 2,
+    };
+  });
+
+  // Cap halo stroke width on small PC rings so glow stays within 0.06 * D of the core line on each side.
+  const capLineWidth = (coreLw: number, candidateLw: number, isHalo: boolean): number => {
+    if (!isHalo || fullT >= 1) return candidateLw;
+    const smallCap = coreLw + 2 * maxSpreadPx;
+    return lerp(Math.min(candidateLw, smallCap), candidateLw, fullT);
+  };
 
   const shapeN = RING_LISTEN.nQuiet + (RING_LISTEN.nLoud - RING_LISTEN.nQuiet) * listening;
   const rotAngle = rt.squircleMorph > 0.01 && !reducedMotion ? (rt.clock / RING_LISTEN.turnSec) * TAU : 0;
@@ -856,7 +945,7 @@ export function renderRingFrame(
       const cometSegs = Math.max(14, Math.floor(segCount / 6));
       for (const pass of passes) {
         if (pass.alpha <= 0.005) continue;
-        ctx.lineWidth = baseLineWidth * pass.widthMult;
+        ctx.lineWidth = capLineWidth(baseLineWidth, baseLineWidth * pass.widthMult, pass.isHalo);
         for (const cm of comets) {
           const head = cm.offset + t * cm.speed * cm.dir;
           for (let i = 0; i < cometSegs; i++) {
@@ -894,7 +983,7 @@ export function renderRingFrame(
         ctx.beginPath();
         ctx.arc(cx, cy, R, startAng, endAng);
         ctx.strokeStyle = hslStr(h, s, l + (pIdx === passes.length - 1 ? 4 : 0) + pass.lift, pass.alpha * weight);
-        ctx.lineWidth = baseLineWidth * pass.widthMult;
+        ctx.lineWidth = capLineWidth(baseLineWidth, baseLineWidth * pass.widthMult, pass.isHalo);
         ctx.stroke();
       }
       return;
@@ -945,9 +1034,13 @@ export function renderRingFrame(
 
         const segHue = h + optics.earthshineMix * RING_CONFIG.lunarOptics.earthshineHueShift;
         const segSat = s * (1 - optics.earthshineMix * 0.35);
-        const segLight = l + glintBoost * 24 - optics.earthshineMix * 6;
+        const voiceLift = pass.isHalo ? 0 : smallVoiceLightLift;
+        const segLight = l + glintBoost * 24 - optics.earthshineMix * 6 + voiceLift;
 
-        ctx.lineWidth = Math.max(0.7 * dpr, baseLineWidth * pass.widthMult * optics.widthMult);
+        const coreLw = Math.max(0.7 * dpr, baseLineWidth * optics.widthMult);
+        const passOpticsWidth = pass.isHalo ? lerp(1.0, optics.widthMult, fullT) : optics.widthMult;
+        const rawLw = Math.max(0.7 * dpr, baseLineWidth * pass.widthMult * passOpticsWidth);
+        ctx.lineWidth = capLineWidth(coreLw, rawLw, pass.isHalo);
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0);
         ctx.lineTo(cx + Math.cos(a1) * r1, cy + Math.sin(a1) * r1);

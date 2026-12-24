@@ -211,6 +211,7 @@ describe("T48.5 RingFace component and island/tray integration", () => {
       // Sized the way RingFace sizes it: device pixels.
       const canvas = { width: Math.round(css * dpr), height: Math.round(css * dpr) };
       const arcs: { x: number; y: number; r: number; lw: number }[] = [];
+      const pts: { x: number; y: number; lw: number }[] = [];
       let lineWidth = 1;
       // Eyes are drawn in local coordinates after translate(): follow the offset (rotation is around their own centre).
       let off = { x: 0, y: 0 };
@@ -223,6 +224,8 @@ describe("T48.5 RingFace component and island/tray integration", () => {
           restore: () => { off = stack.pop() ?? { x: 0, y: 0 }; },
           translate: (x: number, y: number) => { off = { x: off.x + x, y: off.y + y }; },
           arc: (x: number, y: number, r: number) => { arcs.push({ x: x + off.x, y: y + off.y, r, lw: lineWidth }); },
+          moveTo: (x: number, y: number) => { pts.push({ x: x + off.x, y: y + off.y, lw: lineWidth }); },
+          lineTo: (x: number, y: number) => { pts.push({ x: x + off.x, y: y + off.y, lw: lineWidth }); },
           createRadialGradient: () => ({ addColorStop: () => {} }),
           createLinearGradient: () => ({ addColorStop: () => {} }),
           measureText: () => ({ width: 0 }),
@@ -232,9 +235,28 @@ describe("T48.5 RingFace component and island/tray integration", () => {
       const rt = createRingRuntime(state);
       snapRingRuntime(rt, state, 3, 0);
       renderRingFrame(ctx, rt, { variant: "mini", ...ringFrameSize(canvas, dpr), dpr, level: state === "listen" ? 0.65 : 0 });
-      const ring = arcs.reduce((a, b) => (b.r > a.r ? b : a));
-      expect(Math.abs(ring.x - canvas.width / 2), `${state} ${css}px x`).toBeLessThan(0.5);
-      expect(Math.abs(ring.y - canvas.height / 2), `${state} ${css}px y`).toBeLessThan(0.5);
+      const ringArcs = arcs.filter((a) => a.r > canvas.width * 0.2);
+      if (ringArcs.length > 0) {
+        const ring = ringArcs.reduce((a, b) => (b.r > a.r ? b : a));
+        expect(Math.abs(ring.x - canvas.width / 2), `${state} ${css}px x`).toBeLessThan(0.5);
+        expect(Math.abs(ring.y - canvas.height / 2), `${state} ${css}px y`).toBeLessThan(0.5);
+      } else {
+        expect(pts.length, `${state} ${css}px segments`).toBeGreaterThan(0);
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+        // Every ring segment (excluding eyes drawn near the centre) stays centred around (cx, cy) within the canvas.
+        const dists = pts.map((p) => Math.hypot(p.x - cx, p.y - cy)).filter((d) => d > canvas.width * 0.22);
+        expect(dists.length, `${state} ${css}px ring segments`).toBeGreaterThan(0);
+        const maxD = Math.max(...dists);
+        const minD = Math.min(...dists);
+        expect(maxD - minD, `${state} ${css}px concentric`).toBeLessThan(state === "error" ? maxD * 0.35 : Math.max(2, maxD * 0.25));
+        for (const p of pts) {
+          expect(p.x - p.lw / 2, `${state} ${css}px pt left`).toBeGreaterThanOrEqual(-0.5);
+          expect(p.y - p.lw / 2, `${state} ${css}px pt top`).toBeGreaterThanOrEqual(-0.5);
+          expect(p.x + p.lw / 2, `${state} ${css}px pt right`).toBeLessThanOrEqual(canvas.width + 0.5);
+          expect(p.y + p.lw / 2, `${state} ${css}px pt bottom`).toBeLessThanOrEqual(canvas.height + 0.5);
+        }
+      }
       for (const a of arcs) {
         const reach = a.r + a.lw / 2;
         expect(a.x - reach, `${state} ${css}px left`).toBeGreaterThanOrEqual(-0.5);
@@ -242,6 +264,70 @@ describe("T48.5 RingFace component and island/tray integration", () => {
         expect(a.x + reach, `${state} ${css}px right`).toBeLessThanOrEqual(canvas.width + 0.5);
         expect(a.y + reach, `${state} ${css}px bottom`).toBeLessThanOrEqual(canvas.height + 0.5);
       }
+    }
+  });
+  it("removes wide glow layer, inner disk and outer halo on small PC rings (20, 28, 40, 44 px) and keeps 96, 160 px and phone unchanged", () => {
+    const capture = (size: number, variant: "mini" | "widget" | "phone", state: "idle" | "listen" = "idle", level = 0, preserveFullGlow = false) => {
+      let gradients = 0;
+      const strokes: { lw: number; alpha: number }[] = [];
+      let lineWidth = 1;
+      let strokeStyle = "";
+      const ctx = new Proxy(
+        {
+          get lineWidth() { return lineWidth; },
+          set lineWidth(v: number) { lineWidth = v; },
+          get strokeStyle() { return strokeStyle; },
+          set strokeStyle(v: string) { strokeStyle = v; },
+          stroke: () => {
+            const m = /hsla\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/.exec(strokeStyle);
+            strokes.push({ lw: lineWidth, alpha: m ? Number(m[1]) : 1 });
+          },
+          createRadialGradient: () => { gradients++; return { addColorStop: () => {} }; },
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          measureText: () => ({ width: 0 }),
+        } as Record<string, unknown>,
+        { get: (o, k) => (k in o ? o[k as string] : () => {}), set: (o, k, v) => { o[k as string] = v; return true; } },
+      ) as unknown as CanvasRenderingContext2D;
+      const rt = createRingRuntime(state);
+      snapRingRuntime(rt, state, 1.5, 0, level);
+      renderRingFrame(ctx, rt, {
+        variant,
+        width: size,
+        height: size,
+        dpr: 1,
+        level,
+        ringDiameterPx: variant === "widget" ? size : undefined,
+        preserveFullGlow,
+      });
+      return { gradients, maxLw: Math.max(...strokes.map((s) => s.lw)), strokes };
+    };
+
+    for (const d of [20, 28, 40, 44]) {
+      const res = capture(d, "mini", "idle", 0);
+      expect(res.gradients, `${d}px should have no inner disk or outer halo gradients`).toBe(0);
+      const expectedBase = Math.max(1.25, 0.045 * d);
+      expect(res.maxLw, `${d}px max halo stroke should be <= 1.8 * base`).toBeLessThanOrEqual(expectedBase * 1.8 + 0.05);
+      // Halo pass alpha at resting default should never exceed ~0.12 (no wide 0.28/0.13 extra passes)
+      const haloStrokes = res.strokes.filter((s) => Math.abs(s.lw - expectedBase * 1.8) < 0.05);
+      expect(haloStrokes.length, `${d}px has second layer`).toBeGreaterThan(0);
+      expect(Math.max(...haloStrokes.map((s) => s.alpha)), `${d}px second layer alpha <= 0.12`).toBeLessThanOrEqual(0.125);
+    }
+
+    // Loud voice on small PC ring does NOT widen the halo stroke
+    const quiet44 = capture(44, "mini", "listen", 0);
+    const loud44 = capture(44, "mini", "listen", 1.0);
+    expect(loud44.maxLw).toBeCloseTo(quiet44.maxLw, 3);
+
+    // 96 px, 160 px, phone, and preserveFullGlow widget keep full disk + outer halo gradients and wide glow
+    for (const [d, variant, preserve] of [
+      [96, "mini", false],
+      [160, "mini", false],
+      [340, "phone", false],
+      [40, "widget", true],
+    ] as const) {
+      const res = capture(d, variant, "idle", 0, preserve);
+      expect(res.gradients, `${variant} ${d}px keeps disk + halo`).toBe(2);
+      expect(res.maxLw, `${variant} ${d}px keeps wide outer glow`).toBeGreaterThan(d === 40 ? 4 : 5);
     }
   });
 });

@@ -51,9 +51,11 @@ export { default as WidgetEmpty } from "./widgets/WidgetEmpty";
 export { default as RingFace, type RingFaceProps } from "./ring/RingFace";
 export {
   RING_CONFIG,
+  RING_SMALL_PC,
   RING_STATES,
   RING_STATE_KEYS,
   RING_TRAY_STATES,
+  computeSmallRingBlend,
   createRingRuntime,
   stepRingRuntime,
   renderRingFrame,

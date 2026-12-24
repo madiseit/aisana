@@ -46,6 +46,8 @@ export interface RingFaceProps {
   onDoubleTap?: () => void;
   /** Frame rate cap <= 60 fps (DESIGN.md §9). */
   maxFps?: number;
+  /** Keeps full phone/widget glow regardless of diameter (phone AssistantWidget). */
+  preserveFullGlow?: boolean;
   "aria-label"?: string;
   className?: string;
 }
@@ -79,6 +81,7 @@ export default function RingFace({
   interactive,
   onDoubleTap,
   maxFps = 60,
+  preserveFullGlow = false,
   "aria-label": ariaLabel,
   className,
 }: RingFaceProps) {
@@ -109,6 +112,7 @@ export default function RingFace({
     staticFrame,
     freezeAtSec,
     maxFps,
+    preserveFullGlow,
     reducedMotion,
   });
   propsRef.current = {
@@ -123,6 +127,7 @@ export default function RingFace({
     staticFrame,
     freezeAtSec,
     maxFps,
+    preserveFullGlow,
     reducedMotion,
   };
 
@@ -211,6 +216,7 @@ export default function RingFace({
         dpr,
         level: lv,
         ringDiameterPx: p.ringDiameterPx,
+        preserveFullGlow: p.preserveFullGlow,
         reducedMotion: p.reducedMotion,
       });
     };
@@ -253,7 +259,7 @@ export default function RingFace({
       cancelAnimationFrame(rafId);
       ro?.disconnect();
     };
-  }, [variant, theme, glow, ringDiameterPx, size, state, stillKey, paused, staticFrame, freezeAtSec, docVisible, inView, reducedMotion]);
+  }, [variant, theme, glow, ringDiameterPx, size, state, stillKey, paused, staticFrame, freezeAtSec, docVisible, inView, preserveFullGlow, reducedMotion]);
 
   const canTouch = interactive ?? variant === "phone";
 
