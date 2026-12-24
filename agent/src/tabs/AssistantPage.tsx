@@ -10,6 +10,7 @@ import { Group, Row, SectionHeader } from "../ui/SettingsGroup";
 import Switch from "../ui/Switch";
 import { useScrolled } from "../ui/useScrolled";
 import VoiceComposer from "../ui/VoiceComposer";
+import { AgentAnswer } from "./AgentAnswer";
 import ScreenHelpTab from "./ScreenHelpTab";
 
 interface NamedApp {
@@ -296,7 +297,13 @@ export default function AssistantPage({ theme }: { theme: "light" | "dark" }) {
                         </li>
                       ))}
                     </ul>
-                    {card.state === "confirm" && card.confirm && (
+                    {card.state === "confirm" && card.confirm?.answer && (
+                      <>
+                        <div className="talk-meta-text">{tVoice(card.confirm.key, card.confirm.args, card.confirm.text)}</div>
+                        <AgentAnswer id={card.id} />
+                      </>
+                    )}
+                    {card.state === "confirm" && card.confirm && !card.confirm.answer && (
                       <div className="talk-confirm-actions">
                         <button type="button" className="talk-btn-primary" onClick={() => confirmTask(card.id, true)}>
                           {tVoice(card.confirm.key, card.confirm.args, card.confirm.text) ?? t("talk.btn_send")}

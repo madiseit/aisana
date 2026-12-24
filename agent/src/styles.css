@@ -5028,6 +5028,17 @@ button.commands-row:hover {
   gap: 10px;
   padding-top: 6px;
 }
+.talk-answer-input {
+  flex: 1;
+  min-width: 160px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text) 6.5%, var(--bg));
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
 .talk-confirm-actions {
   display: flex;
   flex-wrap: wrap;

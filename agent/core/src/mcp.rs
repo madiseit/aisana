@@ -266,20 +266,26 @@ impl Hub {
         if !self.owns(id) {
             return false;
         }
+        // A question of the agent has no "yes": only words answer it.
+        if yes && self.asks(id) {
+            return true;
+        }
         self.reply(if yes { Answer::Yes } else { Answer::No });
         true
     }
 
-    /// Words typed in the Talk screen while an agent asks something: they are its answer. The id of its card.
-    pub fn typed(&self, text: &str) -> Option<String> {
-        let card = {
-            let st = self.state.lock().unwrap();
-            let c = st.consent.as_ref()?;
-            c.question.as_ref().filter(|q| q.text)?;
-            c.card.clone()
-        };
-        self.reply(Answer::Text(text.to_string()));
-        Some(card)
+    /// `task_answer`: the words written in the card `id` while its agent asks something; `false`: nothing is asked there.
+    pub fn answer(&self, id: &str, text: &str) -> bool {
+        let asks = self.asks(id);
+        if asks {
+            self.reply(Answer::Text(text.to_string()));
+        }
+        asks
+    }
+
+    /// Whether the card `id` waits for words.
+    fn asks(&self, id: &str) -> bool {
+        self.state.lock().unwrap().consent.as_ref().is_some_and(|c| c.card == id && c.question.as_ref().is_some_and(|q| q.text))
     }
 
     fn reply(&self, answer: Answer) {
@@ -515,6 +521,7 @@ impl Hub {
             key: Some("voice.confirm.agent_screen"),
             args: [("agent".to_string(), client)].into(),
             physical_only: true,
+            answer: false,
         };
         let yes = tokio::select! {
             _ = ended.wait_for(|o| *o) => false,
@@ -583,7 +590,7 @@ impl Person for Asker {
         Box::pin(async move {
             let Some(hub) = hub.upgrade() else { return false };
             // The questions of an agent are answered by hand only, also those a spoken "yes" would do for in a task of Aisana.
-            let confirm = Confirm { text: Some(q.summary), key: q.key, args: q.args, physical_only: true };
+            let confirm = Confirm { text: Some(q.summary), key: q.key, args: q.args, physical_only: true, answer: false };
             matches!(hub.put(&desk, &card, confirm, false).await, Some(Answer::Yes))
         })
     }
@@ -592,11 +599,10 @@ impl Person for Asker {
         let (hub, desk, card) = (self.hub.clone(), self.desk.clone(), self.card.clone());
         Box::pin(async move {
             let hub = hub.upgrade()?;
-            let confirm = Confirm { text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only: true };
+            let confirm = Confirm { text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only: true, answer: true };
             match hub.put(&desk, &card, confirm, true).await? {
                 Answer::Text(text) => Some(text),
-                Answer::Yes => Some("yes".into()),
-                Answer::No => None,
+                Answer::Yes | Answer::No => None,
             }
         })
     }
@@ -708,6 +714,39 @@ fn parse(name: &str, args: &Value) -> Result<Call, String> {
     })
 }
 
+/// Whether the user variable of the line for Codex holds the token Aisana gave; another value is the person's own.
+fn ours(value: Option<&str>, token: Option<&str>) -> bool {
+    matches!((value, token), (Some(v), Some(t)) if !t.is_empty() && v == t)
+}
+
+/// `mcp_reset` and switching off: `AISANA_MCP_TOKEN` goes when it holds the token that no longer works.
+#[cfg(windows)]
+pub fn forget_user_variable(token: Option<&str>) {
+    use windows::core::w;
+    use windows::Win32::Foundation::{ERROR_SUCCESS, LPARAM, WPARAM};
+    use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+
+    let mut buf = [0u16; 128];
+    let mut bytes = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: a plain query into a buffer of our own, its size given in bytes.
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Environment"), w!("AISANA_MCP_TOKEN"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut bytes)) };
+    let value = (read == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buf[..(bytes as usize / 2).saturating_sub(1)]));
+    if !ours(value.as_deref(), token) {
+        return;
+    }
+    // SAFETY: deletes one value of the user's own variables, then tells the programs that they changed.
+    unsafe {
+        if RegDeleteKeyValueW(HKEY_CURRENT_USER, w!("Environment"), w!("AISANA_MCP_TOKEN")) == ERROR_SUCCESS {
+            let what = w!("Environment");
+            let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn forget_user_variable(_: Option<&str>) {}
+
 /// `mcp_command`: how one agent is connected by hand. In the `shown` fields dots stand for the token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -782,6 +821,14 @@ mod tests {
         assert_eq!(clean_client("<b>x</b>\n\u{202e}evil"), "b x b evil");
         assert_eq!(clean_client(&"a".repeat(90)).len(), 40);
         assert_eq!(clean_client("\n"), "MCP");
+    }
+
+    #[test]
+    fn t736_only_our_own_token_is_taken_out_of_the_variable() {
+        assert!(ours(Some("dk_a"), Some("dk_a")));
+        for (value, token) in [(Some("dk_b"), Some("dk_a")), (None, Some("dk_a")), (Some("dk_a"), None), (Some(""), Some(""))] {
+            assert!(!ours(value, token), "{value:?} {token:?}");
+        }
     }
 
     #[test]

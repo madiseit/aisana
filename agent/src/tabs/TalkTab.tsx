@@ -19,6 +19,7 @@ import Switch from "../ui/Switch";
 import VoiceComposer from "../ui/VoiceComposer";
 import CommandsTab from "./CommandsTab";
 import ScreenHelpTab from "./ScreenHelpTab";
+import { AgentAnswer } from "./AgentAnswer";
 import { greetingKeyForHour } from "./HomeTab";
 import { VOICE_COMMAND_GROUPS } from "./voiceCommandsData";
 
@@ -339,6 +340,15 @@ export default function TalkTab({
     const actionLabel = confirmActionLabel(card, confirmText);
     const destructive = isDestructiveConfirm(actionLabel, confirmText);
     const physicalOnly = Boolean(card.confirm?.physicalOnly);
+    // T73.6: a question of an agent takes words, not a "yes".
+    if (card.confirm?.answer) {
+      return (
+        <div className="talk-confirm-block">
+          {!inPanel && confirmText && <div className="talk-meta-text">{confirmText}</div>}
+          <AgentAnswer id={card.id} />
+        </div>
+      );
+    }
     return (
       <div className="talk-confirm-block">
         {!inPanel && confirmText && <div className="talk-meta-text">{confirmText}</div>}

@@ -150,7 +150,7 @@ export interface TaskCard {
   reply?: string;
   replyKey?: string;
   replyArgs?: Record<string, string>;
-  confirm?: { text?: string; key?: string; args?: Record<string, string>; physicalOnly: boolean };
+  confirm?: { text?: string; key?: string; args?: Record<string, string>; physicalOnly: boolean; answer?: boolean };
   steps: { label?: string; key?: string; args?: Record<string, string>; state: "pending" | "running" | "done" | "failed" | "skipped" }[];
   startedAt: number;
   endedAt?: number;
@@ -413,6 +413,7 @@ export interface IpcCommands {
   island_open_answer(): void;                                  // T53.7: a click on the answer in the tray panel: the island shows it whole
   voice_redownload(): VoiceStatus;                             // T28.2: removes the damaged model file and downloads it again
   voice_self_check(): VoiceCheckStep[];                        // T28.3: microphone, recognition, model, dry run; nothing is executed
+  task_answer(args: { id: string; text: string }): void;       // T73.6: the answer to ask_user, from the card itself
   voice_confirm(args: { id: string; yes: boolean }): void;     // the Yes/No of the PC pill (the pill window arrives with C2)
   voice_action(args: { kind: "copy" | "insert" | "speak" | "again" | `lang:${string}` }): void; // T26.3: a button under the shown answer; the PC decides what it does
   voice_context_get(): boolean;                                 // T26.7: hints by the active program when the island opens (off by default)
