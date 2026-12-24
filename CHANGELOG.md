@@ -4,6 +4,24 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.96.0 — 2026-12-24
+
+### Added
+- Connect your own AI agent (Claude Code, Codex, Antigravity CLI): it sees the window in front and clicks and types in it through Aisana, which asks you before anything is sent, deleted or run. Settings, “Connections”.
+- “Open the folder …” and “open the file …” by voice: Aisana finds it in the open folder (folders also among Downloads, Documents and the others) and opens it.
+- A field on the agent’s card to answer its question.
+
+### Changed
+- A smaller ring of the assistant in small places.
+- A much smaller installer: one wallpaper comes with the program, the others are downloaded when you choose them. The one you use stays.
+- A search for particular files that finds nothing exact now says so, and a file of another month is not shown as the one you asked for.
+- Running code from an editor (F5, “Run”) is asked about and confirmed only by a press.
+
+### Fixed
+- A new line in a dictated text no longer sends a message in a chat or runs a command in a terminal.
+- Nothing typed through the screen can start a program from the address bar, the Run dialog, the Start search or a terminal.
+- Pressing “Send” by voice finds the button in WhatsApp Web and Telegram, and asks again when the chat has changed.
+
 ## 0.95.0 — 2026-12-21
 
 ### Added

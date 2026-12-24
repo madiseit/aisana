@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "aisana-agent"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "aisana-core",
  "serde",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "aisana-core"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "aisana-setup"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "serde",
  "serde_json",
