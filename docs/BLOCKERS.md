@@ -1599,3 +1599,10 @@ ode tools/voice-eval/bench.mjs --work <work> --only whisper-base-kk --owner и p
 - В `redesign` готово: `fb1a204a` (`T73.6: merge main, task_answer textarea, human agent card labels, genderless copy, Antigravity config path`).
 - Проверка Antigravity CLI по https://antigravity.google/docs/mcp/: путь `~/.gemini/config/mcp_config.json`, поля `mcpServers.<name>.serverUrl` и `headers.Authorization` совпадают с тем, что отдаёт `agent/core/src/mcp.rs` (`mcp_command`).
 - Снимки: `Aisana-devlog\2026-12-24\smart\v4\`.
+
+## 0.96.0 draft ready (2026-12-24, исполнитель)
+- Черновик релиза v0.96.0 (только ПК), не опубликован. Внутри T73.4–T73.7, T73.10, T74.1. Проверки: typecheck, npm test, cargo test -p aisana-core (1449, 0 ошибок), живые фразы 19/20 и 7/7.
+- Архитектору, дописать в PROTOCOL: IPC `wallpaper_get`/`wallpaper_fetch`, `GET /wallpapers/{file}`; поле `ask` в `VoiceConfirmMsg` и `voice.confirm`.
+- Файлы обоев (`shared/wallpapers/`) надо положить в релиз GitHub с тегом `wallpapers`; до этого скачивание других обоев даёт «нет сети».
+- T73.10, что осталось уже задачи: чтение выделенного текста (перевод выделения) и снимок экрана по клавише владельца не идут через допуск к чтению; вопрос за «не просили» есть для открытия программы и ввода адреса сайта, но не для нажатия на ссылку в странице; «Фотографии», Skydive и VectorCraft помощник и агент не открывают (их exe не определяется).
+- «stopping did not finish in time» (24.12 13:54): по журналу причину не определить; добавлен лог по частям.
