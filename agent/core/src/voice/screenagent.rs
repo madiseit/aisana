@@ -372,6 +372,10 @@ impl ScreenRun {
                 if field.password {
                     return fail("protected", "the focus is in a password field, or it cannot be told; the user types passwords");
                 }
+                // Letters are commands outside a text, and a space presses the focused button: no question would be asked.
+                if !field.editable {
+                    return fail("not_found", "no text field has the focus; click one first");
+                }
                 let chars: Vec<char> = text.chars().collect();
                 for (n, part) in chars.chunks(CHUNK).enumerate() {
                     // The words go only where they were meant to: another window or another field ends the typing.

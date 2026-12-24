@@ -244,22 +244,128 @@ pub use win::{allow_foreground, bring_forward, close_app, default_browser, move_
 #[cfg(windows)]
 pub use win::{desktop_windows, place_window, work_areas};
 
-/// The pause between two typed characters.
+/// The pause between two typed characters when the field cannot be watched.
 #[cfg(windows)]
-const TYPE_GAP: std::time::Duration = std::time::Duration::from_millis(6);
+const TYPE_GAP: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// Types `text` into the field that has the focus, as Unicode characters (not key chords), one at a time: sent in one
-/// batch, programs that read the input late (the Notepad of Windows 11) repeat the last character instead of the others.
+/// How long a character may take to appear before the caret. After that the field is not watched any more.
+#[cfg(windows)]
+const TAKEN_WITHIN: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// Whether `before` (the text before the caret) ends with the last typed characters. A page may show a space as a no-break one.
+fn ends_with_typed(before: &str, typed: &[char]) -> bool {
+    let before: Vec<char> = before.chars().collect();
+    let same = |a: &char, b: &char| a == b || a.is_whitespace() && b.is_whitespace();
+    before.len() >= typed.len() && before[before.len() - typed.len()..].iter().zip(typed).all(|(a, b)| same(a, b))
+}
+
+/// What became of the last typed character.
+#[cfg(windows)]
+#[derive(PartialEq)]
+enum Taken {
+    Yes,
+    /// The field stands as it was before this character.
+    Lost,
+    /// The field rewrites what is typed, or cannot be read.
+    Unknown,
+}
+
+/// The field with the focus, asked for the text before its caret.
+#[cfg(windows)]
+struct Caret(windows::Win32::UI::Accessibility::IUIAutomationTextPattern);
+
+#[cfg(windows)]
+impl Caret {
+    /// The most characters compared.
+    const TAIL: usize = 8;
+
+    fn of_focus() -> Option<Caret> {
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+        use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, UIA_TextPatternId};
+        // SAFETY: plain queries; COM is initialised by the caller for as long as this value lives.
+        unsafe {
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            automation.GetFocusedElement().ok()?.GetCurrentPatternAs(UIA_TextPatternId).ok().map(Caret)
+        }
+    }
+
+    /// Up to `TAIL` characters before the caret; before the selection when the program completed the word itself.
+    fn before(&self) -> Option<String> {
+        use windows::Win32::UI::Accessibility::{TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character};
+        // SAFETY: plain queries of the range this call gets.
+        unsafe {
+            let ranges = self.0.GetSelection().ok()?;
+            if ranges.Length().ok()? == 0 {
+                return None;
+            }
+            let range = ranges.GetElement(0).ok()?;
+            range.MoveEndpointByRange(TextPatternRangeEndpoint_End, &range, TextPatternRangeEndpoint_Start).ok()?;
+            range.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -(Self::TAIL as i32)).ok()?;
+            range.GetText(64).ok().map(|t| t.to_string())
+        }
+    }
+
+    /// Waits until the last typed characters stand before the caret.
+    fn has_taken(&self, typed: &[char]) -> Taken {
+        let tail = |n: usize| &typed[n.saturating_sub(Self::TAIL)..n];
+        let began = std::time::Instant::now();
+        loop {
+            let Some(before) = self.before() else { return Taken::Unknown };
+            if ends_with_typed(&before, tail(typed.len())) {
+                return Taken::Yes;
+            }
+            if began.elapsed() >= TAKEN_WITHIN {
+                // The first character has nothing before it to be known by.
+                return if typed.len() > 1 && ends_with_typed(&before, tail(typed.len() - 1)) { Taken::Lost } else { Taken::Unknown };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+    }
+}
+
+/// Types `text` into the field that has the focus, as Unicode characters (not key chords), one at a time: a program that reads
+/// the input late (the Notepad of Windows 11) gives the last character instead of the earlier ones. No pause is long enough
+/// for a window that has just opened, so the next character goes when the last one is seen in the field (T73.1).
 #[cfg(windows)]
 pub fn type_text(text: &str) -> Result<(), String> {
     use enigo::{Enigo, Keyboard, Settings};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
     let mut enigo = Enigo::new(&Settings::default()).map_err(|e| format!("keyboard unavailable: {e}"))?;
+    // SAFETY: paired with `CoUninitialize` below; the COM objects are dropped before it.
+    let initialised = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let mut caret = Caret::of_focus();
+    let mut typed: Vec<char> = Vec::new();
     let mut one = [0u8; 4];
+    let mut out = Ok(());
     for c in text.chars() {
-        enigo.text(c.encode_utf8(&mut one)).map_err(|e| e.to_string())?;
-        std::thread::sleep(TYPE_GAP);
+        typed.push(c);
+        // The Notepad of Windows 11 sometimes drops a character altogether: it is sent once more.
+        for again in [false, true] {
+            if let Err(e) = enigo.text(c.encode_utf8(&mut one)) {
+                out = Err(e.to_string());
+                break;
+            }
+            match caret.as_ref().map_or(Taken::Unknown, |field| field.has_taken(&typed)) {
+                Taken::Yes => break,
+                Taken::Lost if !again => {}
+                _ => {
+                    // A field that rewrites what is typed (a mask, corrections) or tells nothing is not watched.
+                    caret = None;
+                    std::thread::sleep(TYPE_GAP);
+                    break;
+                }
+            }
+        }
+        if out.is_err() {
+            break;
+        }
     }
-    Ok(())
+    drop(caret);
+    if initialised {
+        // SAFETY: see above.
+        unsafe { CoUninitialize() };
+    }
+    out
 }
 
 #[cfg(not(windows))]
@@ -792,6 +898,16 @@ pub fn left_button_and_cursor() -> (bool, (i32, i32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t731_a_typed_character_counts_only_when_it_stands_before_the_caret() {
+        let typed: Vec<char> = "a MC".chars().collect();
+        assert!(ends_with_typed("text a MC", &typed));
+        assert!(ends_with_typed("text a\u{a0}MC", &typed), "a no-break space of a page");
+        for late in ["text a M", "text a CC", "MC", ""] {
+            assert!(!ends_with_typed(late, &typed), "{late}");
+        }
+    }
 
     /// 0.81.0: a program without a window is started, not "shown".
     #[cfg(windows)]

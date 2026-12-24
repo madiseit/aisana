@@ -233,7 +233,7 @@ mod win {
         }
     }
 
-    fn editable(element: &IUIAutomationElement) -> Edit {
+    pub fn editable(element: &IUIAutomationElement) -> Edit {
         // SAFETY: plain queries of an element; a program that does not answer gives an error.
         unsafe {
             let Ok(kind) = element.CurrentControlType() else { return Edit::Unknown };
@@ -374,6 +374,8 @@ mod win {
     }
 }
 
+#[cfg(windows)]
+pub(super) use win::editable;
 #[cfg(windows)]
 pub use win::{window_class, FocusMemory};
 

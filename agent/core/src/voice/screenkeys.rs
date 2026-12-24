@@ -28,8 +28,12 @@ pub fn focused() -> Focused {
                 Some(Focused {
                     name: format!("{} {}", element.CurrentName().map(|s| s.to_string()).unwrap_or_default(), element.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default()),
                     password: element.CurrentIsPassword().ok()?.as_bool(),
-                    // An edit, a combo box or a document.
-                    editable: element.CurrentControlType().is_ok_and(|t| matches!(t.0, 50004 | 50003 | 50030)),
+                    // The rule of the dictation (`target`); a document that does not say whether it is read-only is a text (Word).
+                    editable: match super::target::editable(&element) {
+                        super::target::Edit::Yes => true,
+                        super::target::Edit::No => false,
+                        super::target::Edit::Unknown => element.CurrentControlType().is_ok_and(|t| t.0 == 50030),
+                    },
                 })
             })();
             if initialised {
