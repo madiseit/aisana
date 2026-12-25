@@ -6,82 +6,90 @@
   width: 100%;
   box-sizing: border-box;
   font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-  /* DESIGN §11.2 (2026-12-14): a dense surface, no system blur, no CSS blur. */
-  --island-bg: linear-gradient(180deg, rgb(24 27 36 / 0.97), rgb(13 15 21 / 0.98));
+  /* DESIGN §14.17 (2026-12-26): 100% opaque single surface so underlying window text never reads through. */
+  --island-bg: #141720;
   --island-solid: #0c0e14;
   --island-text: #eef1f7;
   --island-muted: #9aa3b5;
-  --island-faint: #636b7e;
-  --island-border: rgba(255, 255, 255, 0.10);
-  --island-divider: rgba(255, 255, 255, 0.09);
-  --island-glass-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --island-faint: #8b9099;
+  --island-border: rgba(255, 255, 255, 0.06);
+  --island-divider: rgba(255, 255, 255, 0.06);
+  --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
   --island-btn-hover: rgba(255, 255, 255, 0.08);
-  --island-surface: rgba(255, 255, 255, 0.1);
-  --island-surface-hover: rgba(255, 255, 255, 0.18);
-  --island-card: rgba(255, 255, 255, 0.06);
-  /* DESIGN §11.2: the window accent (--accent from styles.css). */
-  --island-accent: var(--accent, #7fd8ff);
+  --island-surface: rgba(255, 255, 255, 0.08);
+  --island-surface-hover: rgba(255, 255, 255, 0.14);
+  --island-card: transparent;
+  --island-danger: #f87171;
+  --island-danger-ink: #0b0d12;
+  /* DESIGN §14.1: the window accent (--accent-chosen from user settings), with contrast-safe ink. */
+  --island-accent: var(--accent-chosen, #7fd8ff);
+  --island-accent-ink: #04121a;
   --dur-fast: 120ms;
-  --dur: 200ms;
-  --dur-slow: 320ms;
+  --dur: 150ms;
+  --dur-slow: 180ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .island-host[data-island-theme="light"] {
-  --island-bg: linear-gradient(180deg, rgb(252 252 254 / 0.97), rgb(242 243 247 / 0.98));
+  --island-bg: #f7f8fb;
   --island-solid: #f6f7fa;
-  --island-divider: rgba(15, 23, 42, 0.08);
-  --island-btn-hover: rgba(15, 23, 42, 0.05);
+  --island-divider: rgba(15, 23, 42, 0.06);
+  --island-btn-hover: rgba(15, 23, 42, 0.055);
   --island-text: #12151c;
   --island-muted: #525a6a;
-  --island-faint: #6c7486;
-  --island-border: rgba(15, 23, 42, 0.10);
-  --island-glass-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --island-faint: #5f6672;
+  --island-border: rgba(15, 23, 42, 0.06);
+  --island-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
   --island-surface: rgba(15, 23, 42, 0.06);
-  --island-surface-hover: rgba(15, 23, 42, 0.12);
-  --island-card: rgba(15, 23, 42, 0.045);
+  --island-surface-hover: rgba(15, 23, 42, 0.11);
+  --island-card: transparent;
+  --island-danger: #b91c1c;
+  --island-danger-ink: #ffffff;
+  --island-accent: var(--accent-chosen, #05648a);
+  --island-accent-ink: #ffffff;
 }
 
-/* DESIGN §11.4: Graphite (matte without blur) */
+/* DESIGN §11.4 & §14.17: Graphite (100% opaque matte) */
 [data-style="graphite"] .island-host,
 .island-host[data-style="graphite"] {
-  --island-bg: rgb(16 16 18 / 0.98);
+  --island-bg: #101012;
   --island-solid: #101012;
   --island-text: #f0f0f2;
   --island-muted: #9898a0;
-  --island-faint: #62626a;
-  --island-border: rgba(255, 255, 255, 0.09);
-  --island-divider: rgba(255, 255, 255, 0.08);
-  --island-glass-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.65);
+  --island-faint: #8e8e98;
+  --island-border: rgba(255, 255, 255, 0.06);
+  --island-divider: rgba(255, 255, 255, 0.06);
+  --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --island-accent: var(--accent-chosen, #7fd8ff);
+  --island-accent-ink: #04121a;
 }
 [data-style="graphite"] .island-host[data-island-theme="light"],
 .island-host[data-style="graphite"][data-island-theme="light"] {
-  --island-bg: rgb(247 247 248 / 0.98);
+  --island-bg: #f7f7f8;
   --island-solid: #ffffff;
   --island-text: #111114;
   --island-muted: #55555e;
-  --island-faint: #70707a;
-  --island-border: rgba(15, 23, 42, 0.10);
-  --island-divider: rgba(15, 23, 42, 0.08);
-  --island-glass-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.15);
-}
-[data-style="graphite"] .island-orb-slot.is-capsule::before,
-.island-host[data-style="graphite"] .island-orb-slot.is-capsule::before {
-  display: none;
+  --island-faint: #5c5c66;
+  --island-border: rgba(15, 23, 42, 0.06);
+  --island-divider: rgba(15, 23, 42, 0.06);
+  --island-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --island-accent: var(--accent-chosen, #05648a);
+  --island-accent-ink: #ffffff;
 }
 
-/* DESIGN §11.4: Classic (§10.1 opaque panel without blur) */
+/* DESIGN §11.4 & §14.17: Classic (100% opaque) */
 [data-style="classic"] .island-host,
 .island-host[data-style="classic"] {
   --island-bg: #181b21;
   --island-solid: #101216;
   --island-text: #e8e8ee;
   --island-muted: #9ca3af;
-  --island-faint: #6b7280;
-  --island-border: #262a32;
-  --island-divider: rgba(255, 255, 255, 0.08);
+  --island-faint: #8b9099;
+  --island-border: rgba(255, 255, 255, 0.06);
+  --island-divider: rgba(255, 255, 255, 0.06);
   --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-  --island-accent: var(--accent, #49c9f4);
+  --island-accent: var(--accent-chosen, #49c9f4);
+  --island-accent-ink: #04121a;
 }
 [data-style="classic"] .island-host[data-island-theme="light"],
 .island-host[data-style="classic"][data-island-theme="light"] {
@@ -89,15 +97,12 @@
   --island-solid: #f9fafb;
   --island-text: #1a1a1f;
   --island-muted: #5f6672;
-  --island-faint: #6f7682;
-  --island-border: #e3e6ea;
-  --island-divider: rgba(0, 0, 0, 0.06);
-  --island-glass-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
-  --island-accent: var(--accent, #0a7da8);
-}
-[data-style="classic"] .island-orb-slot.is-capsule::before,
-.island-host[data-style="classic"] .island-orb-slot.is-capsule::before {
-  display: none;
+  --island-faint: #636a76;
+  --island-border: rgba(15, 23, 42, 0.06);
+  --island-divider: rgba(15, 23, 42, 0.06);
+  --island-glass-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  --island-accent: var(--accent-chosen, #0a7da8);
+  --island-accent-ink: #ffffff;
 }
 
 .island-tab-zone {
@@ -152,7 +157,8 @@
 }
 
 .island-panel {
-  /* The window follows the panel (island_rect), never the other way round: the panel keeps its own size. */
+  /* The window follows the panel (island_rect), never the other way round: the panel keeps its own size.
+     DESIGN §14.17: never transition opacity on the surface itself so background text never bleeds through. */
   flex: none;
   box-sizing: border-box;
   background: var(--island-bg);
@@ -162,9 +168,7 @@
   transition:
     width var(--dur-slow) var(--ease),
     height var(--dur-slow) var(--ease),
-    border-radius var(--dur-slow) var(--ease),
-    opacity var(--dur) var(--ease),
-    transform var(--dur-slow) var(--ease);
+    border-radius var(--dur-slow) var(--ease);
 }
 
 .island-compact {
@@ -703,86 +707,93 @@
   outline-offset: 1px;
 }
 
-/* Expanded: Solo (260x230, 140px center) & Content (520x<=360, 72px left + content col); T35.1b orb-area padding reduced by 15% */
+/* DESIGN §14.17: Single opaque surface. Short capsule (64px, 240–560px) and expanded (560px, r=24, p=20). */
 .island-expanded {
   border-radius: 24px;
-  padding: 17px;
+  padding: 20px;
   position: relative;
-  transition: width 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition:
+    width var(--dur-slow) var(--ease),
+    height var(--dur-slow) var(--ease),
+    border-radius var(--dur-slow) var(--ease);
 }
 
-.island-expanded.is-solo {
-  width: 260px;
-  height: 230px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 14px;
-  padding-top: 22px;
-  overflow: visible;
-}
-
-.island-expanded.is-solo.is-capsule {
-  /* DESIGN §11.3: as wide as the ring, the words and 16 px around them; never a share of the window. */
+.island-expanded.is-capsule {
+  min-width: 240px;
+  max-width: min(560px, calc(var(--island-screen-w, 100vw) - 8px));
   width: max-content;
   height: 64px;
   box-sizing: border-box;
   border-radius: 32px;
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  padding: 0 16px;
+  padding-block: 0;
+  padding-inline: 12px 20px;
   gap: 12px;
 }
 
-.island-orb-slot.is-solo.is-capsule {
+.island-orb-slot.is-capsule {
   width: 40px;
   height: 40px;
-}
-
-.island-orb-slot.is-capsule::before {
-  content: "";
-  position: absolute;
-  inset: -12px;
-  border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--island-accent) 40%, transparent), transparent 65%);
-  pointer-events: none;
+  align-self: center;
 }
 
 .island-capsule-copy {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   min-width: 0;
-  gap: 1px;
-  white-space: nowrap;
+  flex: 1;
+  gap: 12px;
 }
 
 .island-capsule-title {
-  font-size: 16px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--island-text);
-  line-height: 1.2;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.island-capsule-lang {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--island-faint);
+.island-capsule-action {
+  flex: none;
+  height: 32px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--island-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
+.island-capsule-action:hover {
+  background: var(--island-btn-hover);
+  color: var(--island-text);
+}
+
+.island-capsule-action:focus-visible {
+  outline: 2px solid var(--island-accent);
+  outline-offset: 2px;
+}
 
 .island-expanded.is-content {
   /* Not 100vw: the window follows the panel (island_rect), so a panel bound to the window shrank it step by step. */
   width: min(560px, calc(var(--island-screen-w, 100vw) - 8px));
-  max-height: 360px;
-  padding: 20px 22px 16px;
+  max-height: 400px;
+  padding: 20px;
   display: flex;
   flex-direction: row;
   align-items: flex-start;
   gap: 14px;
 }
-
 
 .island-expanded.is-w-560 {
   width: min(560px, calc(var(--island-screen-w, 100vw) - 8px));
@@ -802,14 +813,9 @@
   z-index: 2;
 }
 
-.island-orb-slot.is-solo {
-  width: 140px;
-  height: 140px;
-}
-
 .island-orb-slot.is-content {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   align-self: flex-start;
 }
 
@@ -820,7 +826,6 @@
   flex: none;
   overflow: visible;
   transform-origin: center center;
-  transition: filter 200ms ease;
 }
 
 .island-orb-wrap canvas {
@@ -828,16 +833,6 @@
 }
 
 .island-orb-wrap.expanded {
-  width: 44px;
-  height: 44px;
-}
-
-.island-orb-slot.is-solo .island-orb-wrap.expanded {
-  width: 140px;
-  height: 140px;
-}
-
-.island-orb-slot.is-capsule .island-orb-wrap.expanded {
   width: 40px;
   height: 40px;
 }
@@ -853,62 +848,173 @@
   75% { transform: translateX(-4px); }
 }
 
-.island-solo-status {
-  width: 100%;
-  text-align: center;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--island-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .island-content-col {
   flex: 1;
   min-width: 0;
-  max-height: 320px;
+  max-height: 360px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  text-align: left;
+  text-align: start;
   gap: 10px;
 }
 
 @keyframes island-content-in {
   from {
     opacity: 0;
-    transform: translateX(8px);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
   }
 }
 
 .island-content-col.is-entering {
-  animation: island-content-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both;
+  animation: island-content-in 120ms var(--ease) both;
 }
 
 .island-content-status {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--island-muted);
+}
+
+/* DESIGN §14.17: Working state — step name 15/600, single 2px progress line, icon-only Stop on inline-end. */
+.island-work {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.island-work-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+}
+
+.island-work-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--island-text);
+  overflow-wrap: break-word;
+}
+
+.island-work-stop {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--island-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.island-work-stop:hover {
+  background: var(--island-btn-hover);
+  color: var(--island-text);
+}
+
+.island-work-stop:focus-visible {
+  outline: 2px solid var(--island-accent);
+  outline-offset: 2px;
+}
+
+.island-progress-track {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--island-surface);
+  overflow: hidden;
+}
+
+.island-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--island-accent);
+  transition: width 240ms linear;
+}
+
+.island-progress-fill.is-indeterminate {
+  width: 38%;
+  animation: island-progress-slide 1.25s var(--ease) infinite;
+}
+
+@keyframes island-progress-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+
+[dir="rtl"] .island-progress-fill.is-indeterminate {
+  animation-name: island-progress-slide-rtl;
+}
+
+@keyframes island-progress-slide-rtl {
+  0% { transform: translateX(110%); }
+  100% { transform: translateX(-280%); }
 }
 
 .island-slow {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
-.island-slow-expanded {
-  margin-top: 2px;
+.island-slow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--island-muted);
 }
 
-/* T43.2: the thin line that runs out while Aisana waits for a continuation. Island colours, no new tokens. */
+.island-stop-btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--island-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.island-stop-btn:hover {
+  background: var(--island-btn-hover);
+  color: var(--island-text);
+}
+
+.island-slow-track {
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--island-surface);
+  overflow: hidden;
+}
+
+.island-slow-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--island-accent);
+  transition: width 240ms linear;
+}
+
+/* T43.2: the thin line that runs out while Aisana waits for a continuation. */
 .island-follow {
   width: 100%;
   height: 2px;
@@ -934,46 +1040,6 @@
   to { transform: scaleX(0); }
 }
 
-.island-slow-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--island-muted);
-}
-
-.island-stop-btn {
-  border: 0;
-  border-radius: 999px;
-  padding: 2px 10px;
-  background: var(--island-surface);
-  color: var(--island-text);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.island-stop-btn:hover {
-  background: var(--island-surface-hover);
-}
-
-.island-slow-track {
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--island-surface);
-  overflow: hidden;
-}
-
-.island-slow-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--island-accent);
-  transition: width 300ms linear;
-}
-
 /* T29.6: the draft of a new button, as it will look on the deck. */
 .island-draft {
   width: 100%;
@@ -983,8 +1049,8 @@
 }
 
 .island-draft-key {
-  width: 64px;
-  height: 64px;
+  width: 56px;
+  height: 56px;
   border-radius: 12px;
   display: flex;
   flex-direction: column;
@@ -996,11 +1062,11 @@
 }
 
 .island-draft-label {
-  max-width: 56px;
+  max-width: 50px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .island-draft-page {
@@ -1015,43 +1081,114 @@
 
 .island-heard {
   width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  text-align: left;
-  font-size: 12.5px;
-  color: var(--island-faint);
-}
-
-.island-heard-mic {
-  flex: none;
+  text-align: start;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
   color: var(--island-muted);
-}
-
-.island-heard-text {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.island-understood {
+.island-confirm-head {
   width: 100%;
-  text-align: left;
-  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.island-confirm-title {
+  font-size: 15px;
   font-weight: 600;
+  line-height: 1.35;
   color: var(--island-text);
+  overflow-wrap: break-word;
+}
+
+.island-confirm-app {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--island-muted);
+}
+
+.island-confirm-body {
+  width: 100%;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--island-text);
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  max-height: calc(1.45em * 8);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--island-surface-hover) transparent;
+}
+
+.island-choice-head {
+  min-height: 40px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.island-choice-list {
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.island-choice-row {
+  width: 100%;
+  height: 40px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--island-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  text-align: start;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.island-choice-row:hover {
+  background: var(--island-btn-hover);
+}
+
+.island-choice-row:focus-visible {
+  outline: 2px solid var(--island-accent);
+  outline-offset: -2px;
+}
+
+.island-hint-text {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--island-muted);
 }
 
 .island-reply {
   width: 100%;
-  text-align: left;
-  font-size: 19px;
+  text-align: start;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.2px;
-  line-height: 1.35;
-  max-height: calc(1.35em * 8);
+  line-height: 1.45;
+  max-height: calc(1.45em * 6);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--island-surface-hover) transparent;
   overflow-wrap: break-word;
   color: var(--island-text);
 }
@@ -1070,49 +1207,26 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .island-spoken {
-    animation: none;
-  }
-}
 
 /* T34.3: a result to paste by hand: six lines, the rest by scrolling. */
 .island-reply.is-paste {
-  max-height: calc(1.4em * 6);
+  max-height: calc(1.45em * 6);
   white-space: pre-wrap;
 }
 
 .island-paste-hint {
   font-size: 13px;
-  font-weight: 600;
-  color: var(--island-text);
+  font-weight: 400;
+  color: var(--island-muted);
 }
 
-.island-card {
-  width: 100%;
-  background: var(--island-card);
-  border-radius: 14px;
-  padding: 12px;
-  box-sizing: border-box;
-}
-
-.island-error-card {
-  width: 100%;
-  background: var(--island-card);
-  border-radius: 14px;
-  padding: 12px;
-
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
+/* DESIGN §14.17: No inner cards — text sits directly on the single island surface. */
 .island-error-text {
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--island-text);
-  line-height: 1.4;
+  line-height: 1.45;
+  overflow-wrap: break-word;
 }
 
 .island-chips {
@@ -1124,74 +1238,82 @@
 }
 
 .island-chip {
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding-inline: 12px;
   border: 0;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--island-accent) 10%, transparent);
-  color: var(--island-accent);
+  border-radius: 10px;
+  background: var(--island-surface);
+  color: var(--island-text);
   font: inherit;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .island-chip:hover {
-  background: color-mix(in srgb, var(--island-accent) 16%, transparent);
+  background: var(--island-surface-hover);
 }
 
 .island-chip:focus-visible {
   outline: 2px solid var(--island-accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .island-confirm-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-top: 2px;
 }
 
 .island-confirm-btn {
-  height: 30px;
-  padding: 0 14px;
+  height: 34px;
+  padding-inline: 14px;
   border-radius: 10px;
   border: 0;
   font: inherit;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 120ms ease, opacity 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .island-confirm-btn.is-yes {
   background: var(--island-accent);
-  color: #fff;
+  color: var(--island-accent-ink);
+}
+
+.island-confirm-btn.is-yes.is-destructive {
+  background: var(--island-danger);
+  color: var(--island-danger-ink);
 }
 
 .island-confirm-btn.is-yes:hover {
-  opacity: 0.9;
+  filter: brightness(0.94);
 }
 
 .island-confirm-btn.is-no {
+  padding-inline: 10px;
+  background: transparent;
+  color: var(--island-muted);
+}
+
+.island-confirm-btn.is-no:hover {
   background: var(--island-btn-hover);
   color: var(--island-text);
 }
 
-.island-confirm-btn.is-no:hover {
-  background: color-mix(in srgb, var(--island-text) 14%, transparent);
-}
-
 .island-confirm-btn:focus-visible {
   outline: 2px solid var(--island-accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .island-dictation-wrap {
@@ -1437,30 +1559,32 @@
   flex-direction: column;
   align-self: stretch;
   width: 100%;
-  gap: 6px;
-  margin-top: 6px;
-  background: var(--island-card);
-  border-radius: 14px;
-  padding: 12px;
+  gap: 2px;
+  margin-top: 2px;
   box-sizing: border-box;
 }
 
 .island-mem-title {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--island-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  margin-bottom: 2px;
 }
 
 .island-mem-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
+  min-height: 36px;
+  padding-inline: 8px;
   border-radius: 8px;
-  background: var(--island-surface);
-  font-size: 12px;
+  background: transparent;
+  font-size: 15px;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.island-mem-row:hover {
+  background: var(--island-btn-hover);
 }
 
 .island-mem-name {
@@ -1478,7 +1602,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: var(--island-muted);
-  font-size: 11px;
+  font-size: 13px;
   flex: none;
 }
 
@@ -1506,37 +1630,47 @@
 }
 
 .island-text-action {
-  height: 30px;
-  padding: 0 12px;
+  height: 32px;
+  padding-inline: 10px;
   border: 0;
-  border-radius: 10px;
-  background: var(--island-surface);
-  color: var(--island-text);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--island-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.island-text-action:hover {
+  background: var(--island-btn-hover);
+  color: var(--island-text);
+}
+
+.island-text-action:focus-visible {
+  outline: 2px solid var(--island-accent);
+  outline-offset: 2px;
 }
 
 .island-mem-close {
   border: 0;
-  border-radius: 6px;
-  padding: 3px 8px;
+  border-radius: 8px;
+  height: 28px;
+  padding-inline: 8px;
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
+  font-size: 13px;
+  font-weight: 400;
+  background: transparent;
+  color: var(--island-muted);
   cursor: pointer;
   flex: none;
-}
-
-.island-host[data-island-theme="light"] .island-mem-close {
-  color: #b91c1c;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .island-mem-close:hover {
-  background: rgba(239, 68, 68, 0.32);
+  background: var(--island-btn-hover);
+  color: var(--island-danger);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1548,9 +1682,12 @@
   .island-lyrics-track,
   .island-lyrics-dot,
   .island-icon-spin,
-  .island-slow-fill {
-    transition: none;
-    animation: none;
+  .island-slow-fill,
+  .island-progress-fill,
+  .island-follow-fill,
+  .island-spoken {
+    transition: none !important;
+    animation: none !important;
   }
 
   .island-lyrics-dot {

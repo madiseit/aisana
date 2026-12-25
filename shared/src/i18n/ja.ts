@@ -1147,7 +1147,7 @@ export const ja: Dictionary = {
   "voice.reply.which_app": "どちらですか：{a} か {b}？",
   "voice.reply.which_app3": "どれですか：{a}、{b}、{c}？",
   "voice.reply.no_mic": "マイクが見つかりません",
-  "voice.reply.no_speech": "何も聞こえませんでした",
+  "voice.reply.no_speech": "聞き取れませんでした",
   "voice.reply.wrong": "問題が発生しました。もう一度お試しください",
   "voice.reply.select_text": "先にテキストを選択してください",
   "voice.reply.text_too_long": "テキストが長すぎます",

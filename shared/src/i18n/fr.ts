@@ -1147,7 +1147,7 @@ export const fr: Dictionary = {
   "voice.reply.which_app": "Lequel : {a} ou {b} ?",
   "voice.reply.which_app3": "Lequel : {a}, {b} ou {c} ?",
   "voice.reply.no_mic": "Aucun microphone trouvé",
-  "voice.reply.no_speech": "Je n'ai rien entendu",
+  "voice.reply.no_speech": "Pas compris",
   "voice.reply.wrong": "Une erreur s'est produite, réessaie",
   "voice.reply.select_text": "Sélectionne d'abord du texte",
   "voice.reply.text_too_long": "Le texte est trop long",

@@ -26,38 +26,68 @@ describe("the wait for a follow-up (T43.2)", () => {
   });
 });
 
-describe("the stages of a command (T28.3)", () => {
+describe("the stages of a command (T28.3 / DESIGN §14.17)", () => {
   beforeEach(() => setLanguage("ru"));
 
-  it("heard, understood and doing it, in this order", () => {
+  it("working state shows the step label once, a single 2 px progress bar, and no Doing word or chips", () => {
     const html = renderToString(
       <Island
         event={{
           mode: "expanded",
-          voice: { active: true, phase: "thinking", heard: "громче", understood: { text: "изменить громкость" }, executing: true },
+          voice: {
+            active: true,
+            phase: "thinking",
+            heard: "громче",
+            understood: { text: "изменить громкость" },
+            executing: true,
+            slow: { etaSec: 10, elapsedSec: 3 },
+            download: { pct: 50 },
+            chips: [{ label: "Начать заметку", command: "note_start" }],
+          },
+        }}
+        onStopSlow={() => {}}
+      />,
+    );
+    expect(html).toContain("изменить громкость");
+    expect(html).not.toContain("Поняла:");
+    expect(html).not.toContain("Выполняю");
+    expect(html).not.toContain("Делаю");
+    expect(html).not.toContain("Начать заметку");
+    // Exactly one progress bar track.
+    expect((html.match(/island-progress-track/g) ?? []).length).toBe(1);
+    expect(html).toContain("island-work-stop");
+  });
+
+  it("DESIGN §14.17: confirm uses verb+object button and Cancel (no Yes), and download shows one bar", () => {
+    const ask = renderToString(
+      <Island
+        event={{
+          mode: "expanded",
+          voice: {
+            active: true,
+            phase: "confirm",
+            confirmId: "ab",
+            confirm: { text: "Привет!", args: { title: "Отправить Асету?", app: "Telegram", actionLabel: "Отправить Асету" } },
+          },
         }}
       />,
     );
-    const heard = html.indexOf("Услышала: «громче»");
-    const understood = html.indexOf("Поняла: изменить громкость");
-    const doing = html.indexOf("Выполняю…");
-    expect(heard).toBeGreaterThan(-1);
-    expect(understood).toBeGreaterThan(heard);
-    expect(doing).toBeGreaterThan(understood);
-  });
-
-  it("T29.2: Yes and No of a question are inside the panel, and a download shows how far it is", () => {
-    const ask = renderToString(<Island event={{ mode: "expanded", voice: { active: true, phase: "confirm", reply: "Скачать пакет?", confirmId: "ab" } }} />);
     const panel = ask.indexOf("island-panel");
     expect(panel).toBeGreaterThan(-1);
     expect(ask.indexOf("island-confirm-btn")).toBeGreaterThan(panel);
-    expect(ask).toContain("Да");
-    expect(ask).toContain("Нет");
+    expect(ask).toContain("Отправить Асету");
+    expect(ask).toContain("Telegram");
+    expect(ask).toContain("Отмена");
+    expect(ask).not.toContain(">Да<");
+    expect(ask).not.toContain("island-card");
+
     const done = renderToString(<Island event={{ mode: "expanded", voice: { active: false, phase: "done", reply: "Готово", confirmId: "ab" } }} />);
     expect(done).not.toContain("island-confirm");
+
     const loading = renderToString(<Island event={{ mode: "expanded", voice: { active: true, phase: "thinking", download: { pct: 42 } } }} />);
     expect(loading).toContain("42%");
     expect(loading).toContain("width:42%");
+    expect((loading.match(/island-progress-track/g) ?? []).length).toBe(1);
   });
 
   it("a phrase that is not a command yet is shown as it was heard", () => {
