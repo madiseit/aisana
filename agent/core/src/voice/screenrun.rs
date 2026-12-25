@@ -96,7 +96,7 @@ pub trait Screen: Send + Sync {
     fn known_folders(&self) -> Vec<super::openitem::Known> {
         Vec::new()
     }
-    fn open_path(&self, _path: &std::path::Path) -> Result<(), String> {
+    fn open_path(&self, _path: &std::path::Path) -> Result<bool, String> {
         Err("unsupported".into())
     }
     /// T73.6: the window class of the active window ("#32770", "ConsoleWindowClass").
@@ -725,7 +725,7 @@ impl Screen for WinScreen {
     fn known_folders(&self) -> Vec<super::openitem::Known> {
         super::openitem::known_folders()
     }
-    fn open_path(&self, path: &std::path::Path) -> Result<(), String> {
+    fn open_path(&self, path: &std::path::Path) -> Result<bool, String> {
         super::openitem::open_path(path)
     }
     fn window_class(&self) -> String {

@@ -52,6 +52,11 @@ pub fn latest_wanted(goal: &str) -> bool {
     newest && file
 }
 
+/// How the opening of an item ended.
+fn opened(name: String, behind: bool) -> Outcome {
+    if behind { Outcome::OpenedBehind { name } } else { Outcome::Opened { name } }
+}
+
 /// T72.12: whether the goal speaks of "here" without naming a folder: the File Explorer window that was in front when it was said.
 pub fn here_wanted(goal: &str) -> bool {
     let goal = goal.to_lowercase();
@@ -59,6 +64,9 @@ pub fn here_wanted(goal: &str) -> bool {
     if words.iter().any(|w| ["здесь", "тут", "here"].contains(w)) {
         return true;
     }
+    // T73.14: "type in this window" speaks of the window the text goes into, not of a folder.
+    let typing = words.iter().any(|w| ["напиши", "напечатай", "введи", "набери", "type", "write"].contains(w));
+    let words: Vec<&str> = words.into_iter().map(|w| if typing && ["окне", "window"].contains(&w) { "" } else { w }).collect();
     words.windows(2).any(|w| {
         let place = ["папке", "папку", "окне", "folder", "window"].contains(&w[1]);
         let marker = ["в", "в этой", "этой", "этом", "открытой", "текущей", "this", "the", "open", "current", "in"].contains(&w[0]);
@@ -318,6 +326,8 @@ pub struct TaskData {
     acted: u64,
     /// T73.4: the task is this search in the folder in front, understood by the model already.
     search: Option<super::screensearch::Search>,
+    /// T73.14: the item that was just opened has its window behind.
+    behind: bool,
 }
 
 /// T72.12: the answer when "here" was said and the window in front was no folder.
@@ -362,6 +372,8 @@ pub enum Outcome {
     AllOfKind { kind: super::screensearch::Kind, count: usize },
     /// T73.7: "open X": opened, several are called so, or none.
     Opened { name: String },
+    /// T73.14: it is open, its window did not come to the front.
+    OpenedBehind { name: String },
     Which { names: Vec<String> },
     NotThere { folder: bool, name: String },
 }
@@ -407,6 +419,7 @@ pub fn reply_of(outcome: Outcome) -> TaskReply {
             of(key, vec![("number", count.to_string())], format!("No exact match, showing all {what}: {count}"))
         }
         Outcome::Opened { name } => of("voice.reply.task_opened", vec![("name", name.clone())], format!("Opened: {name}")),
+        Outcome::OpenedBehind { name } => of("voice.reply.task_opened_behind", vec![("name", name.clone())], format!("Opened, the window is behind: {name}")),
         Outcome::Which { names } => {
             let list = names.join(", ");
             of("voice.reply.task_which", vec![("names", list.clone())], format!("Several are called so: {list}. Which one?"))
@@ -960,7 +973,7 @@ impl ScreenRun {
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
-        TaskData { card: String::new(), goal: goal.to_string(),lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, acted: 0, search: None }
+        TaskData { card: String::new(), goal: goal.to_string(),lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, acted: 0, search: None, behind: false }
     }
 
     /// T72.12: the window that was in front when the phrase began.
@@ -1030,7 +1043,7 @@ impl ScreenRun {
                 Err(e) => return Outcome::Failed(e),
             }
             if let Planned::OpenItem { path } = &planned {
-                return Outcome::Opened { name: super::shellguard::file_name(path) };
+                return opened(super::shellguard::file_name(path), data.behind);
             }
         }
         // T73.7: "open the folder X", "open the file X": found and opened by the PC, no model.
@@ -1272,7 +1285,7 @@ impl ScreenRun {
             return Some(Outcome::Confirm(self.keep_asked(Pending::Task(data.clone()), ask)));
         }
         Some(match self.carry_out(&planned, data).await {
-            Ok(true) => Outcome::Opened { name },
+            Ok(true) => opened(name, data.behind),
             Ok(false) => Outcome::Paused,
             Err(e) => Outcome::Failed(e),
         })
@@ -1479,7 +1492,7 @@ impl ScreenRun {
                 if self.forbidden_target(path) {
                     return Err(PROTECTED_PROGRAM.into());
                 }
-                self.screen.open_path(path)?;
+                data.behind = self.screen.open_path(path)?;
                 data.acted = self.screen.input_mark();
                 format!("opened {}", super::shellguard::file_name(path))
             }

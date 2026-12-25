@@ -1272,6 +1272,7 @@ export const hi: Dictionary = {
   "voice.reply.task_all_video": "सटीक मिलान नहीं है, सभी वीडियो दिखा रहे हैं: {number}",
   "voice.reply.task_all_document": "सटीक मिलान नहीं है, सभी दस्तावेज़ दिखा रहे हैं: {number}",
   "voice.reply.task_opened": "खोल दिया: {name}",
+  "voice.reply.task_opened_behind": "खोल दिया, विंडो पीछे है: {name}",
   "voice.reply.task_which": "कई मिले: {names}। कौन सा खोलें?",
   "voice.reply.task_no_folder": "“{name}” फ़ोल्डर नहीं मिला",
   "voice.reply.task_no_file": "“{name}” फ़ाइल नहीं मिली",

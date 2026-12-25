@@ -1272,6 +1272,7 @@ export const ja: Dictionary = {
   "voice.reply.task_all_video": "完全一致がないため、すべての動画を表示します：{number}",
   "voice.reply.task_all_document": "完全一致がないため、すべての文書を表示します：{number}",
   "voice.reply.task_opened": "開きました：{name}",
+  "voice.reply.task_opened_behind": "開きました。ウィンドウは後ろにあります：{name}",
   "voice.reply.task_which": "複数あります：{names}。どれを開きますか？",
   "voice.reply.task_no_folder": "フォルダー「{name}」が見つかりません",
   "voice.reply.task_no_file": "ファイル「{name}」が見つかりません",

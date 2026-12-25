@@ -1279,6 +1279,7 @@ export const kk: Dictionary = {
   "voice.reply.task_all_video": "Дәл сәйкестік жоқ, барлық бейне көрсетілді: {number}",
   "voice.reply.task_all_document": "Дәл сәйкестік жоқ, барлық құжаттар көрсетілді: {number}",
   "voice.reply.task_opened": "Ашылды: {name}",
+  "voice.reply.task_opened_behind": "Аштым, терезе артта: {name}",
   "voice.reply.task_which": "Бірнешеуі табылды: {names}. Қайсысын ашайын?",
   "voice.reply.task_no_folder": "«{name}» қалтасы табылмады",
   "voice.reply.task_no_file": "«{name}» файлы табылмады",

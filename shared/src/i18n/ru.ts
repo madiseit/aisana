@@ -1309,6 +1309,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.task_all_video": "Точного совпадения нет, показываю все видео: {number}",
   "voice.reply.task_all_document": "Точного совпадения нет, показываю все документы: {number}",
   "voice.reply.task_opened": "Открыто: {name}",
+  "voice.reply.task_opened_behind": "Открыла, окно позади: {name}",
   "voice.reply.task_which": "Нашлось несколько: {names}. Что открыть?",
   "voice.reply.task_no_folder": "Не нашла папку «{name}»",
   "voice.reply.task_no_file": "Не нашла файл «{name}»",

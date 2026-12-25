@@ -1085,6 +1085,65 @@ fn screen_task(s: State, text: &str, now_ms: u64, env: &Env) -> (State, Vec<Effe
     resolve(s, &RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, now_ms, env, false)
 }
 
+/// The words of `text` with their lower-case form without punctuation, and where each begins.
+fn words_at(text: &str) -> Vec<(usize, String)> {
+    text.split_whitespace()
+        .map(|w| (w.as_ptr() as usize - text.as_ptr() as usize, w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()))
+        .collect()
+}
+
+/// T73.14: the words to type of "type in this window ..." (also after "do it for me:"); `None` for anything else.
+fn into_this_window(text: &str) -> Option<String> {
+    const PLACES: [&str; 8] = ["в этом окне", "в это окно", "в открытом окне", "в активном окне", "in this window", "into this window", "in the open window", "into the active window"];
+    let words = words_at(text);
+    let mut at = 0;
+    if words.len() > 3 && words[0].1 == "сделай" && words[1].1 == "за" && words[2].1 == "меня" {
+        at = 3;
+    } else if words.len() > 4 && words[0].1 == "do" && words[1].1 == "it" && words[2].1 == "for" && words[3].1 == "me" {
+        at = 4;
+    }
+    if !["напиши", "напечатай", "введи", "набери", "type", "write"].contains(&words.get(at)?.1.as_str()) {
+        return None;
+    }
+    let place = PLACES.iter().find_map(|place| {
+        let n = place.split(' ').count();
+        let said = words.get(at + 1..at + 1 + n)?;
+        said.iter().map(|w| w.1.as_str()).eq(place.split(' ')).then_some(n)
+    })?;
+    let from = words.get(at + 1 + place)?.0;
+    let rest = text[from..].trim_start_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '«' | '"' | '(')).trim();
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
+/// T73.14: `text` is "do it for me: open X" and "open X" alone is done without the model: then "open X". More than one
+/// thing to do ("... and ...") stays a task.
+fn single_open(s: &State, text: &str, now_ms: u64, env: &Env) -> Option<String> {
+    let Match::Hit(intent) = env.table.matches(text) else { return None };
+    if intent.tool != "screen_task" {
+        return None;
+    }
+    // The slot of the table has lost the capitals: the words are cut out of the phrase as said.
+    let opens = ["открой", "открыть", "запусти", "open", "launch"];
+    let goal = intent.args.get("goal")?.as_str()?.trim_start_matches(|c: char| !c.is_alphanumeric());
+    if !opens.contains(&words_at(goal).first()?.1.as_str()) {
+        return None;
+    }
+    let from = words_at(text).into_iter().find(|w| opens.contains(&w.1.as_str()))?.0;
+    let goal = text[from..].trim();
+    let words = words_at(goal);
+    let more = words.iter().any(|w| ["и", "а", "потом", "затем", "после", "and", "then"].contains(&w.1.as_str()));
+    let comma = goal.match_indices(',').any(|(i, _)| !["пожалуйста", "please"].contains(&goal[i + 1..].trim().trim_end_matches(['.', '!']).to_lowercase().as_str()));
+    if more || comma {
+        return None;
+    }
+    // A folder or a file by its name: the screen helper opens those itself.
+    if super::openitem::wanted(goal).is_some() {
+        return Some(goal.to_string());
+    }
+    let (_, effects) = command(s.clone(), goal.to_string(), now_ms, env);
+    effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::OpenApp { .. } | ToolCall::OpenUrl { .. } | ToolCall::RunAction { .. }))).then(|| goal.to_string())
+}
+
 /// One command: over an open folder the model first says whether it is a search there, else `command`.
 fn understand(s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
     if may_search_folder(&text, env) {
@@ -1400,6 +1459,19 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     return (State::idle(), Vec::new());
                 }
             }
+            // T73.14: "type in this window ..." is typing into the active window, not something about a folder.
+            if let Some(words) = (!env.dictate).then(|| into_this_window(&text)).flatten() {
+                s.heard = Some(words.clone());
+                return resolve(s, &RawCall { tool: "type_text".into(), args: serde_json::json!({ "text": words }) }, now_ms, env, false);
+            }
+            // T73.14: "do it for me: open X" with one thing to open is "open X" and goes its way, with no model.
+            let text = match (!env.dictate).then(|| single_open(&s, &text, now_ms, env)).flatten() {
+                Some(open) => {
+                    s.heard = Some(open.clone());
+                    open
+                }
+                None => text,
+            };
             // T72.12: a task over the screen or the files goes to the screen helper before the model of commands,
             // which would take it for an ordinary command ("open Windows settings").
             if !env.dictate && super::screentask::is_task_phrase(&text) {
@@ -2016,6 +2088,10 @@ impl Driver {
         if !cfg!(test) && matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. } | Event::FollowUp { .. }) {
             super::winops::remember_front();
         }
+        // T73.14: the person's request has just ended (their words, typed or heard, or a "yes" they pressed).
+        if !cfg!(test) && matches!(event, Event::Typed { .. } | Event::Transcript(Ok(_)) | Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
+            super::front::asked();
+        }
         let (table, ctx) = self.ports.env();
         let env = Env { table: &table, ctx: &ctx, confirm_ms: self.confirm_ms, dictate: self.ports.dictating() };
         let now_ms = self.t0.elapsed().as_millis() as u64;
@@ -2207,6 +2283,33 @@ mod tests {
         let apps = ["Discord", "Firefox", "Google Chrome", "Spotify", "Steam", "Telegram", "Visual Studio Code", "WhatsApp"];
         let program = |n: &str| if matches!(n, "Spotify" | "WhatsApp") { format!(r"shell:AppsFolder\{n}_x!App") } else { format!(r"C:\p\{n}.exe") };
         Context { lang: lang.into(), apps: apps.iter().map(|n| AppRef { name: n.to_string(), program: program(n) }).collect(), ..Context::default() }
+    }
+
+    /// T73.14: "do it for me: open X" is "open X" with no model, over any window; "type in this window" types.
+    #[test]
+    fn t7314_one_thing_to_open_needs_no_model_and_typing_into_this_window_is_typing() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env).1;
+        for say in ["сделай за меня: открой Telegram", "Сделай за меня открой телеграм, пожалуйста", "выполни задачу открой Telegram"] {
+            assert_eq!(typed(say), typed("открой Telegram"), "{say}");
+            assert!(matches!(typed(say).as_slice(), [Effect::Execute(ToolCall::OpenApp { .. })]), "{say}: {:?}", typed(say));
+        }
+        // A folder by its name stays with the screen helper, which opens it itself, now without the lead-in.
+        assert!(matches!(typed("сделай за меня: открой папку Отчёты").as_slice(), [Effect::Execute(ToolCall::ScreenTask { goal: Some(goal), .. })] if goal == "открой папку Отчёты"), "{:?}", typed("сделай за меня: открой папку Отчёты"));
+        // More than one thing, or nothing the PC knows: still a task, with the phrase as said.
+        for say in ["сделай за меня открой Telegram и напиши маме", "сделай за меня открой Telegram, найди Асета", "сделай за меня открой в телеграме чат с Асетом", "сделай за меня найди билеты в Алматы"] {
+            assert!(matches!(typed(say).as_slice(), [Effect::Execute(ToolCall::ScreenTask { .. })]), "{say}: {:?}", typed(say));
+        }
+        for (say, words) in [("напиши в этом окне привет", "привет"), ("Напечатай в это окно: Буду в семь.", "Буду в семь."), ("сделай за меня: напиши в этом окне добрый день", "добрый день"), ("введи в активном окне 12 500", "12 500")] {
+            assert_eq!(into_this_window(say).as_deref(), Some(words), "{say}");
+            assert!(matches!(typed(say).as_slice(), [Effect::Execute(ToolCall::TypeText { text })] if text == words), "{say}: {:?}", typed(say));
+        }
+        for say in ["напиши в этом окне", "напиши маме привет", "найди в этом окне сметы", "открой в этом окне сайт"] {
+            assert_eq!(into_this_window(say), None, "{say}");
+        }
+        assert!(!crate::voice::screentask::here_wanted("напиши в этом окне привет и нажми отправить"));
     }
 
     /// T73.4: over an open folder the model says what a phrase looks for; fast commands do not wait for it, and without a

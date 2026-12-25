@@ -1272,6 +1272,7 @@ export const es: Dictionary = {
   "voice.reply.task_all_video": "No hay coincidencia exacta, muestro todos los vídeos: {number}",
   "voice.reply.task_all_document": "No hay coincidencia exacta, muestro todos los documentos: {number}",
   "voice.reply.task_opened": "Abierto: {name}",
+  "voice.reply.task_opened_behind": "Abierto, la ventana está detrás: {name}",
   "voice.reply.task_which": "Hay varios: {names}. ¿Cuál?",
   "voice.reply.task_no_folder": "No se encontró la carpeta «{name}»",
   "voice.reply.task_no_file": "No se encontró el archivo «{name}»",

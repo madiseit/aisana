@@ -1,6 +1,6 @@
 //! T73.13: tells the person's input from ours while a screen task runs, with low-level mouse and keyboard hooks that
 //! live only for that time. Our own input carries [`OWN`] in `dwExtraInfo`. Of everything else one thing is kept:
-//! that there was input. Which key was pressed is not read, not kept and not logged. A mouse that only shakes (no
+//! that there was input (and, for T73.14, how many keys and buttons went down). Which key was pressed is not read, not kept and not logged. A mouse that only shakes (no
 //! farther than [`SLACK`] pixels from where it rested) is not input. Windows removes a slow hook without a word and
 //! gives it no input while a window of an administrator is in front, so the hooks are checked against the time of the
 //! last input of the session: input they did not see is the person's (not sure means pause).
@@ -18,6 +18,12 @@ const LAG_MS: i32 = 50;
 /// Whether the session had input the hooks did not see. Both times are tick counts in ms, which wrap.
 fn missed(last: u32, heard: u32) -> bool {
     last.wrapping_sub(heard) as i32 > LAG_MS
+}
+
+/// Whether a message of a hook is a key or a button going down: what "typing or clicking" is (the wheel and a move are not).
+fn is_press(message: u32) -> bool {
+    // WM_KEYDOWN, WM_SYSKEYDOWN; the left, right, middle and side buttons.
+    matches!(message, 0x100 | 0x104 | 0x201 | 0x204 | 0x207 | 0x20B)
 }
 
 /// Whether an event is the person's. `moved_to`: where a plain move of the mouse goes; `None` for a key, a button or the
@@ -53,7 +59,7 @@ mod win {
         MSLLHOOKSTRUCT, PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MOUSEMOVE, WM_QUIT,
     };
 
-    use super::{counts, missed, OWN};
+    use super::{counts, is_press, missed, OWN};
 
     /// How long a hook that is only late is waited for, before its input is taken for unseen.
     const LATE: Duration = Duration::from_millis(100);
@@ -64,6 +70,8 @@ mod win {
     static SEEN: AtomicU64 = AtomicU64::new(0);
     /// Watchers whose hooks are in place.
     static HOOKED: AtomicUsize = AtomicUsize::new(0);
+    /// Goes up with every key or button the person presses while there are hooks.
+    static PRESSED: AtomicU64 = AtomicU64::new(0);
     /// The time of the last input of the session when the last watch ended.
     static LEFT: AtomicU64 = AtomicU64::new(u64::MAX);
     static REST: Mutex<(i32, i32)> = Mutex::new((0, 0));
@@ -99,6 +107,9 @@ mod win {
             // mark is read from it, never the key.
             let own = unsafe { (*(lparam.0 as *const KBDLLHOOKSTRUCT)).dwExtraInfo } == OWN;
             seen(own, None);
+            if !own && is_press(wparam.0 as u32) {
+                PRESSED.fetch_add(1, Ordering::SeqCst);
+            }
         }
         // SAFETY: passes the event on.
         unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -108,7 +119,11 @@ mod win {
         if code >= 0 {
             // SAFETY: for WH_MOUSE_LL `lparam` points to a MSLLHOOKSTRUCT that is valid during the call.
             let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-            seen(info.dwExtraInfo == OWN, (wparam.0 as u32 == WM_MOUSEMOVE).then_some((info.pt.x, info.pt.y)));
+            let own = info.dwExtraInfo == OWN;
+            seen(own, (wparam.0 as u32 == WM_MOUSEMOVE).then_some((info.pt.x, info.pt.y)));
+            if !own && is_press(wparam.0 as u32) {
+                PRESSED.fetch_add(1, Ordering::SeqCst);
+            }
         }
         // SAFETY: passes the event on.
         unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -120,8 +135,26 @@ mod win {
         *REST.lock().unwrap_or_else(|e| e.into_inner()) = (x, y);
     }
 
-    /// The hooks are in place until this is dropped.
-    pub struct Watching(Option<u32>);
+    /// The hooks are in place until this is dropped. The second field: whether this watch makes [`mark`] tell the
+    /// person's input from ours.
+    pub struct Watching(Option<u32>, bool);
+
+    impl Watching {
+        /// Whether the hooks could be set.
+        pub fn hooked(&self) -> bool {
+            self.0.is_some()
+        }
+    }
+
+    /// How many keys and buttons the person has pressed, as far as hooks were there to see.
+    pub fn pressed() -> u64 {
+        PRESSED.load(Ordering::SeqCst)
+    }
+
+    /// T73.14: hooks that only count the person's presses: [`live`] and [`mark`] stay as they are.
+    pub fn presses() -> Watching {
+        Watching(hooks(), false)
+    }
 
     /// Starts the watch; when the hooks cannot be set, [`mark`] stays the time of the last input of any kind.
     pub fn watch() -> Watching {
@@ -134,6 +167,18 @@ mod win {
         if unsafe { GetCursorPos(&mut at) }.is_ok() {
             own_cursor(at.x, at.y);
         }
+        let thread = hooks();
+        if thread.is_some() {
+            HEARD.store(ticks(), Ordering::SeqCst);
+            HOOKED.fetch_add(1, Ordering::SeqCst);
+        } else {
+            tracing::warn!("voice: the person's input cannot be told from ours, any input pauses a task");
+        }
+        Watching(thread, true)
+    }
+
+    /// Sets both hooks on a thread of their own; its id, or `None` when they could not be set.
+    fn hooks() -> Option<u32> {
         let (tx, rx) = mpsc::channel();
         let started = std::thread::Builder::new().name("input-watch".into()).spawn(move || {
             let mut msg = MSG::default();
@@ -152,21 +197,16 @@ mod win {
                 }
             }
         });
-        let thread = started.ok().and_then(|_| rx.recv().ok().flatten());
-        if thread.is_some() {
-            HEARD.store(ticks(), Ordering::SeqCst);
-            HOOKED.fetch_add(1, Ordering::SeqCst);
-        } else {
-            tracing::warn!("voice: the person's input cannot be told from ours, any input pauses a task");
-        }
-        Watching(thread)
+        started.ok().and_then(|_| rx.recv().ok().flatten())
     }
 
     impl Drop for Watching {
         fn drop(&mut self) {
             if let Some(thread) = self.0 {
-                HOOKED.fetch_sub(1, Ordering::SeqCst);
-                LEFT.store(last_input(), Ordering::SeqCst);
+                if self.1 {
+                    HOOKED.fetch_sub(1, Ordering::SeqCst);
+                    LEFT.store(last_input(), Ordering::SeqCst);
+                }
                 // SAFETY: asks the message loop of our own thread to end.
                 let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
             }
@@ -235,7 +275,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{live, mark, own_cursor, watch, Watching};
+pub use win::{live, mark, own_cursor, pressed, presses, watch, Watching};
 
 #[cfg(test)]
 mod tests {
@@ -265,6 +305,16 @@ mod tests {
         // Our own move takes the resting place along: a shake there is not the person's.
         assert_eq!(rest, (500, 500));
         assert!(!counts(false, Some((501, 499)), &mut rest));
+    }
+
+    #[test]
+    fn t7314_typing_and_clicking_are_presses_a_move_the_wheel_and_a_release_are_not() {
+        for down in [0x100, 0x104, 0x201, 0x204, 0x207, 0x20B] {
+            assert!(is_press(down), "{down:#x}");
+        }
+        for other in [0x101, 0x105, 0x200, 0x202, 0x205, 0x20A, 0x20E] {
+            assert!(!is_press(other), "{other:#x}");
+        }
     }
 
     #[test]

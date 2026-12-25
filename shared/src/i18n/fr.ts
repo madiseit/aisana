@@ -1272,6 +1272,7 @@ export const fr: Dictionary = {
   "voice.reply.task_all_video": "Pas de résultat exact, toutes les vidéos sont affichées : {number}",
   "voice.reply.task_all_document": "Pas de résultat exact, tous les documents sont affichés : {number}",
   "voice.reply.task_opened": "Ouvert : {name}",
+  "voice.reply.task_opened_behind": "Ouvert, la fenêtre est derrière : {name}",
   "voice.reply.task_which": "Il y en a plusieurs : {names}. Lequel ?",
   "voice.reply.task_no_folder": "Dossier « {name} » introuvable",
   "voice.reply.task_no_file": "Fichier « {name} » introuvable",

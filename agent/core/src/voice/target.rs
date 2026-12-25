@@ -160,7 +160,7 @@ mod win {
         UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
         UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_TabItemControlTypeId, UIA_TextPatternId, UIA_TreeItemControlTypeId, UIA_ValuePatternId,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, SetForegroundWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
 
     use super::{Desk, Edit, Spot};
     use crate::voice::uia::UIA_TIMEOUT;
@@ -361,15 +361,8 @@ mod win {
         }
 
         fn activate(&self, window: isize) -> bool {
-            // SAFETY: asks the window manager; a window that is gone or refused gives `false`.
-            let _ = unsafe { SetForegroundWindow(HWND(window as *mut _)) };
-            for _ in 0..10 {
-                if foreground() == Some(window) {
-                    return true;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            false
+            // T73.14: the one place; a window that is gone or stays behind gives `false`.
+            crate::voice::front::bring(window)
         }
     }
 }

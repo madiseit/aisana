@@ -632,27 +632,15 @@ mod win {
         String::from_utf16_lossy(&class[..n.max(0) as usize]) == "CabinetWClass"
     }
 
-    /// T72.12: brings the window with this handle to the front (restoring it when minimised); an error when it is gone.
+    /// T72.12: brings the window with this handle to the front (restoring it when minimised); an error when it is gone
+    /// or stayed behind.
     pub fn focus_window(handle: u64) -> Result<(), String> {
-        let hwnd = HWND(handle as usize as *mut core::ffi::c_void);
-        // SAFETY: Win32 calls on a handle that is checked first; the input queues are detached again before returning.
-        unsafe {
-            if !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(hwnd)).as_bool() {
-                return Err("The window is gone".into());
-            }
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            let (fore, me) = (GetWindowThreadProcessId(GetForegroundWindow(), None), GetCurrentThreadId());
-            let attached = fore != 0 && fore != me && AttachThreadInput(me, fore, true).as_bool();
-            let ok = SetForegroundWindow(hwnd).as_bool();
-            if attached {
-                let _ = AttachThreadInput(me, fore, false);
-            }
-            if ok { Ok(()) } else { Err("Windows did not let Aisana switch to the window".into()) }
+        // SAFETY: a plain query of a handle.
+        if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(handle as usize as *mut core::ffi::c_void))) }.as_bool() {
+            return Err("The window is gone".into());
         }
+        if crate::voice::front::bring(handle as isize) { Ok(()) } else { Err("Windows did not let Aisana switch to the window".into()) }
     }
-
     /// 0.81.0: what became of an attempt to show a program.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Forward {

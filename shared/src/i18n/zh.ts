@@ -1272,6 +1272,7 @@ export const zh: Dictionary = {
   "voice.reply.task_all_video": "没有完全匹配项，已显示全部视频：{number}",
   "voice.reply.task_all_document": "没有完全匹配项，已显示全部文档：{number}",
   "voice.reply.task_opened": "已打开：{name}",
+  "voice.reply.task_opened_behind": "已打开，窗口在后面：{name}",
   "voice.reply.task_which": "找到多个：{names}。打开哪一个？",
   "voice.reply.task_no_folder": "未找到文件夹“{name}”",
   "voice.reply.task_no_file": "未找到文件“{name}”",

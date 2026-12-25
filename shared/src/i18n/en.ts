@@ -1281,6 +1281,7 @@ export const en = {
   "voice.reply.task_all_video": "No exact match, showing all videos: {number}",
   "voice.reply.task_all_document": "No exact match, showing all documents: {number}",
   "voice.reply.task_opened": "Opened: {name}",
+  "voice.reply.task_opened_behind": "Opened, the window is behind: {name}",
   "voice.reply.task_which": "There are several: {names}. Which one?",
   "voice.reply.task_no_folder": "No folder called “{name}” was found",
   "voice.reply.task_no_file": "No file called “{name}” was found",

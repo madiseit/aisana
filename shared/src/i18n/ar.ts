@@ -1324,6 +1324,7 @@ export const ar: Dictionary = {
   "voice.reply.task_all_video": "لا يوجد تطابق تام، تُعرض كل مقاطع الفيديو: {number}",
   "voice.reply.task_all_document": "لا يوجد تطابق تام، تُعرض كل المستندات: {number}",
   "voice.reply.task_opened": "تم الفتح: {name}",
+  "voice.reply.task_opened_behind": "تم الفتح، لكن النافذة في الخلف: {name}",
   "voice.reply.task_which": "هناك عدة عناصر: {names}. أيها أفتح؟",
   "voice.reply.task_no_folder": "لم يُعثر على المجلد «{name}»",
   "voice.reply.task_no_file": "لم يُعثر على الملف «{name}»",

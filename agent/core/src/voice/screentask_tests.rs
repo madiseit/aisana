@@ -13,6 +13,7 @@ use crate::voice::shellguard::ShellView;
 
 #[derive(Default)]
 struct World {
+    behind: std::sync::atomic::AtomicBool,
     names: Mutex<Vec<&'static str>>,
     process: Mutex<String>,
     title: Mutex<String>,
@@ -69,9 +70,9 @@ impl World {
 }
 
 impl Screen for World {
-    fn open_path(&self, path: &std::path::Path) -> Result<(), String> {
+    fn open_path(&self, path: &std::path::Path) -> Result<bool, String> {
         self.log.lock().unwrap().push(format!("path {}", path.file_name().unwrap().to_string_lossy()));
-        Ok(())
+        Ok(self.behind.load(std::sync::atomic::Ordering::SeqCst))
     }
     fn window_class(&self) -> String {
         self.class.lock().unwrap().clone()
@@ -758,6 +759,16 @@ fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, te
 async fn open(run: &ScreenRun, goal: &str) -> Outcome {
     assert!(run.claim_task());
     run.run_task(ScreenRun::with_front(ScreenRun::new_task(goal, "Russian"), Some((1, true))), &[], &model(&[])).await
+}
+
+#[tokio::test]
+async fn t7314_a_window_that_stays_behind_is_said_so() {
+    let (run, w, _d, _h) = folder_window(&["Отчёты"], &[]);
+    w.behind.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(open(&run, "открой папку отчеты").await, Outcome::OpenedBehind { name: "Отчёты".into() });
+    assert_eq!(log(&w), ["path Отчёты"]);
+    let reply = crate::voice::screentask::reply_of(Outcome::OpenedBehind { name: "Отчёты".into() });
+    assert_eq!(reply.key, "voice.reply.task_opened_behind");
 }
 
 #[tokio::test]
