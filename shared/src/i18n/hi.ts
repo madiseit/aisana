@@ -1276,7 +1276,7 @@ export const hi: Dictionary = {
   "voice.reply.task_opened_behind": "खोल दिया, विंडो पीछे है: {name}",
   "voice.reply.chat_who": "किसे?\nउदाहरण: असेत की चैट खोलो",
   "voice.reply.chat_which": "किसे?\n{name}",
-  "voice.reply.chat_what": "क्या लिखूँ?\nउदाहरण: कहो कि पाँच बजे पहुँचूँगा",
+  "voice.reply.chat_what": "क्या लिखूँ?\nउदाहरण: कहो कि पाँच बजे पहुँचना है",
   "voice.reply.chat_none": "“{name}” चैट नहीं मिली",
   "voice.reply.chat_sent": "भेज दिया",
   "voice.reply.chat_not_sent": "नहीं भेजा। लिखा हुआ खाने में है",

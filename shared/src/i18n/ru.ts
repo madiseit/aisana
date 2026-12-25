@@ -1322,7 +1322,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.chat_opened": "Открыла чат: {name}",
   "voice.reply.chat_failed": "В чате не получилось",
   "voice.reply.chat_changed": "Чат изменился, ничего не отправила",
-  "voice.reply.chat_no_app": "Сначала откройте WhatsApp или Telegram",
+  "voice.reply.chat_no_app": "Сначала открой WhatsApp или Telegram",
   "voice.reply.task_which": "Нашлось несколько: {names}. Что открыть?",
   "voice.reply.task_no_folder": "Не нашла папку «{name}»",
   "voice.reply.task_no_file": "Не нашла файл «{name}»",

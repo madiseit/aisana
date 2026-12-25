@@ -118,7 +118,12 @@ impl Screen for Fake {
         self.chat.lock().unwrap().map(|(to, draft)| Chat { to: to.into(), draft: draft.into() })
     }
     fn focused(&self) -> Focused {
-        self.focused.lock().unwrap().clone()
+        let mut focused = self.focused.lock().unwrap().clone();
+        // As Windows does, the field has an identifier: two fields without one are never the same (T73.15).
+        if focused.id.is_empty() {
+            focused.id = "1.".into();
+        }
+        focused
     }
     fn type_text(&self, text: &str) -> Result<(), String> {
         let done = self.note(format!("type {text}"));
@@ -649,7 +654,10 @@ async fn t736_no_command_line_through_the_address_bar_and_a_program_only_by_hand
     assert_eq!(c.tool("press_key", json!({ "key": "Enter" })).await.unwrap_err(), "protected");
     assert_eq!(c.tool("click", json!({ "snapshot": snapshot, "id": 2 })).await.unwrap_err(), "protected");
     assert!(fake.did().is_empty(), "{:?}", fake.did());
-    // A program: asked with its name, by hand.
+    // A program: asked with its name, by hand. It is a file of the folder: what cannot be told is refused (T73.15).
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("setup.exe"), b"a program").unwrap();
+    *fake.selected.lock().unwrap() = vec![folder.path().join("setup.exe")];
     *fake.focused.lock().unwrap() = Focused::default();
     let (no, card) = tokio::join!(c.tool("click", json!({ "snapshot": snapshot, "id": 1 })), rig.answer(false));
     assert_eq!(no.unwrap_err(), "denied");
