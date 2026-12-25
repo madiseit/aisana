@@ -22,6 +22,9 @@ mod keyboard {
         /// Press in order, pause, release in reverse order.
         Hotkey(Vec<Key>),
         Click(Key),
+        /// T73.13: a media key asked for by voice. It carries our mark, so that a running screen task does not take it for
+        /// the person's; a media key reaches no field. A press on the phone stays the person's.
+        OwnClick(Key),
     }
 
     pub struct Job {
@@ -54,11 +57,21 @@ mod keyboard {
 
     fn serve(rx: Receiver<Job>) {
         let mut enigo = Enigo::new(&Settings::default()).map_err(|e| e.to_string());
+        let marked = Settings { windows_dw_extra_info: Some(crate::voice::inputwatch::OWN), ..Settings::default() };
+        let mut own = Enigo::new(&marked).map_err(|e| e.to_string());
         for job in rx {
+            if let Keys::OwnClick(key) = job.keys {
+                let result = match &mut own {
+                    Ok(enigo) => enigo.key(key, Direction::Click).map_err(|e| e.to_string()),
+                    Err(e) => Err(format!("keyboard unavailable: {e}")),
+                };
+                let _ = job.reply.send(result);
+                continue;
+            }
             let result = match &mut enigo {
                 Ok(enigo) => match job.keys {
                     Keys::Hotkey(keys) => hotkey(enigo, keys),
-                    Keys::Click(key) => enigo.key(key, Direction::Click).map_err(|e| e.to_string()),
+                    Keys::Click(key) | Keys::OwnClick(key) => enigo.key(key, Direction::Click).map_err(|e| e.to_string()),
                 },
                 Err(e) => Err(format!("keyboard unavailable: {e}")),
             };
@@ -129,7 +142,7 @@ impl ActionRunner for WindowsRunner {
         crate::voice::winops::apply_layout(windows)
     }
 
-    fn run(&self, _id: &str, action: &Action) -> Result<(), String> {
+    fn run(&self, id: &str, action: &Action) -> Result<(), String> {
         use super::{keys, process};
         // 0.81.0: what is opened may come to the front, when Windows lets this process say so.
         if matches!(action, Action::Launch { .. } | Action::OpenUrl { .. }) {
@@ -188,7 +201,9 @@ impl ActionRunner for WindowsRunner {
                     return Ok(());
                 }
                 tracing::info!("media {} via key", op_name(*op));
-                self.send_keys(keyboard::Keys::Click(keys::map_media(*op).ok_or("no key for this media operation")?))
+                let key = keys::map_media(*op).ok_or("no key for this media operation")?;
+                // "voice": the id of what is run for a phrase, not for a button.
+                self.send_keys(if id == "voice" { keyboard::Keys::OwnClick(key) } else { keyboard::Keys::Click(key) })
             }
         }
     }
