@@ -1018,7 +1018,7 @@ impl ScreenRun {
                 return Outcome::Confirm(self.keep_asked(Pending::Task(data), ask));
             }
             match self.carry_out(&planned, &mut data).await {
-                Ok(true) => mark = self.screen.input_mark(),
+                Ok(true) => mark = data.acted,
                 Ok(false) => return self.pause(data),
                 Err(e) => return Outcome::Failed(e),
             }
@@ -1038,7 +1038,7 @@ impl ScreenRun {
                 // "The last file": the PC finds it by the date of change and File Explorer shows it selected.
                 let first = if latest_wanted(&data.goal) && folder != "videos" && folder != "music" { Planned::ShowLatest { folder: folder.into() } } else { Planned::OpenFolder { folder: folder.into() } };
                 match self.carry_out(&first, &mut data).await {
-                    Ok(true) => mark = self.screen.input_mark(),
+                    Ok(true) => mark = data.acted,
                     Ok(false) => return self.pause(data),
                     Err(e) => return Outcome::Failed(e),
                 }
@@ -1367,6 +1367,16 @@ impl ScreenRun {
         }
     }
 
+    /// T73.13: the mark to go on from after input of ours that began at `before`. While our input does not move the
+    /// mark it stays `before`, so that what the person did meanwhile still shows.
+    pub(super) fn after_own(&self, before: u64) -> u64 {
+        if self.screen.tells_own_input() {
+            before
+        } else {
+            self.screen.input_mark()
+        }
+    }
+
     /// T72.11: the address bar of a browser completes the words from its history after they are typed, and selects the
     /// completion; Delete removes it, so Enter sends exactly what was typed. `mark`: the input mark of our own typing.
     /// The result is the mark after our last input; `None`: the person touched something meanwhile, nothing is deleted.
@@ -1377,7 +1387,7 @@ impl ScreenRun {
                 return Ok(None);
             }
             self.screen.key("delete")?;
-            return Ok(Some(self.screen.input_mark()));
+            return Ok(Some(self.after_own(mark)));
         }
         Ok(Some(mark))
     }
@@ -1405,6 +1415,8 @@ impl ScreenRun {
             false => Ok(()),
         };
         halted()?;
+        // T73.13: taken before the action; input of the person during it shows against this.
+        let begun = self.screen.input_mark();
         let note = match planned {
             Planned::Click { step, .. } => {
                 if !still().await {
@@ -1415,7 +1427,7 @@ impl ScreenRun {
                 let e = step.find(&snap).ok_or("It is not on the screen any more")?;
                 halted()?;
                 self.screen.perform(e.rect, UiAction::Click)?;
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 format!("clicked \"{}\"", step.name)
             }
             Planned::ClickAt { rect, name } => {
@@ -1424,7 +1436,7 @@ impl ScreenRun {
                 }
                 halted()?;
                 self.screen.perform(*rect, UiAction::Click)?;
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 format!("clicked {name}")
             }
             Planned::Type { text } => {
@@ -1441,7 +1453,7 @@ impl ScreenRun {
                         return Ok(false);
                     }
                     self.screen.type_text(&part.iter().collect::<String>())?;
-                    mark = self.screen.input_mark();
+                    mark = self.after_own(mark);
                     // A gap in which what the person does shows.
                     tokio::time::sleep(self.tick).await;
                 }
@@ -1466,14 +1478,14 @@ impl ScreenRun {
             }
             Planned::Key { key } => {
                 self.screen.key(key)?;
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 format!("pressed {key}")
             }
             Planned::Scroll { down } => {
                 let at = self.screen.snapshot().and_then(|s| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or("Nothing to scroll")?;
                 halted()?;
                 self.screen.perform(at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp })?;
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 "scrolled".into()
             }
             Planned::OpenApp { name } => {
@@ -1504,7 +1516,7 @@ impl ScreenRun {
                 format!("opened the folder {folder} in File Explorer with its newest file selected")
             }
             Planned::Wait => {
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 "waited".into()
             }
         };

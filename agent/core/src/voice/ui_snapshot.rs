@@ -570,12 +570,35 @@ fn mouse_other((x, y): (i32, i32), right: bool) {
     }
 }
 
-/// T73.13: our own move of the cursor, told to the watch of the person's input first.
+/// T73.13: our own move of the cursor, as marked input, so that the watch of the person's input knows it in the order of
+/// the events. `SetCursorPos` follows only when the move did not land on the very pixel (a window of an administrator in
+/// front refuses our input).
 #[cfg(windows)]
 fn place_cursor(x: i32, y: i32) {
-    super::inputwatch::own_cursor(x, y);
-    // SAFETY: a plain call.
-    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) };
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+    // SAFETY: plain queries and input calls of this process.
+    unsafe {
+        let dx = normalized(x, GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN));
+        let dy = normalized(y, GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        let flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN } } };
+        let sent = SendInput(&[input], std::mem::size_of::<INPUT>() as i32) == 1;
+        let mut at = POINT::default();
+        if !(sent && GetCursorPos(&mut at).is_ok() && (at.x, at.y) == (x, y)) {
+            super::inputwatch::own_cursor(x, y);
+            let _ = SetCursorPos(x, y);
+        }
+    }
+}
+
+/// The place of pixel `v` of a desktop of `len` pixels from `from` on the scale of 0 to 65535 of an absolute move.
+/// Windows cuts the fraction on the way back, so it is rounded up here.
+#[cfg(windows)]
+fn normalized(v: i32, from: i32, len: i32) -> i32 {
+    let len = i64::from(len.max(1));
+    ((i64::from(v - from).clamp(0, len - 1) * 65536 + len - 1) / len) as i32
 }
 
 #[cfg(windows)]

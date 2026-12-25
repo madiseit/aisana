@@ -123,6 +123,10 @@ pub trait Screen: Send + Sync {
     fn watch_input(&self) -> Option<Box<dyn Send>> {
         None
     }
+    /// Whether our own input leaves `input_mark` as it is (the watch of the person's input is in place).
+    fn tells_own_input(&self) -> bool {
+        false
+    }
     fn cursor(&self) -> (i32, i32) {
         (0, 0)
     }
@@ -793,6 +797,12 @@ impl Screen for WinScreen {
         return Some(Box::new(super::inputwatch::watch()));
         #[cfg(not(windows))]
         None
+    }
+    fn tells_own_input(&self) -> bool {
+        #[cfg(windows)]
+        return super::inputwatch::live();
+        #[cfg(not(windows))]
+        false
     }
     fn cursor(&self) -> (i32, i32) {
         super::winops::left_button_and_cursor().1

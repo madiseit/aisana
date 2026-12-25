@@ -41,6 +41,8 @@ struct World {
     /// first look at the input mark sees ours, the next one theirs); opening a program brings nothing to the front.
     app: Mutex<String>,
     touch_after_input: bool,
+    /// T73.13: the watch is in place (our input leaves the mark), and the person presses a key while ours is sent.
+    touch_during_input: bool,
     looks: Mutex<Option<u32>>,
     stays: bool,
     /// T73.13: watches of the person's input that are held now.
@@ -57,6 +59,9 @@ impl Drop for Watched {
 
 impl World {
     fn arm(&self) {
+        if self.touch_during_input {
+            *self.touched.lock().unwrap() += 1;
+        }
         if self.touch_after_input {
             *self.looks.lock().unwrap() = Some(0);
         }
@@ -119,6 +124,9 @@ impl Screen for World {
     fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
         let name = self.targets().unwrap().elements[(rect.x / 100) as usize].name.clone();
         self.log.lock().unwrap().push(format!("{} {name}", action.name()));
+        if self.touch_during_input {
+            *self.touched.lock().unwrap() += 1;
+        }
         Ok("Pressed".into())
     }
     fn now_ms(&self) -> u64 {
@@ -186,6 +194,9 @@ impl Screen for World {
     fn watch_input(&self) -> Option<Box<dyn Send>> {
         self.watching.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Some(Box::new(Watched(self.watching.clone())))
+    }
+    fn tells_own_input(&self) -> bool {
+        self.touch_during_input
     }
     fn app_id(&self) -> String {
         self.app.lock().unwrap().clone()

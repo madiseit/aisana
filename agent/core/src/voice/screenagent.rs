@@ -271,7 +271,7 @@ impl ScreenRun {
 
     async fn after_step(&self, view: &mut AgentView, wait: Duration) -> Reply {
         // T73.10: marked before the wait: what the person does meanwhile is not taken for ours.
-        view.own = Some(self.screen.input_mark());
+        view.own = Some(self.after_own(view.own.unwrap_or_default()));
         tokio::time::sleep(wait).await;
         Reply::Data(json!({ "ok": true }))
     }
@@ -406,12 +406,12 @@ impl ScreenRun {
                     self.untouched(view)?;
                     let (screen, part) = (self.screen.clone(), part.iter().collect::<String>());
                     tokio::task::spawn_blocking(move || screen.type_text(&part)).await.map_err(|e| Fail("not_found", e.to_string()))?.map_err(|why| Fail("not_found", why))?;
-                    view.own = Some(self.screen.input_mark());
+                    view.own = Some(self.after_own(view.own.unwrap_or_default()));
                     // A gap in which what the person does shows.
                     tokio::time::sleep(self.tick).await;
                 }
                 self.untouched(view)?;
-                let mark = self.typed_into_address_bar(self.screen.input_mark()).await.map_err(|why| Fail("not_found", why))?;
+                let mark = self.typed_into_address_bar(view.own.unwrap_or_default()).await.map_err(|why| Fail("not_found", why))?;
                 let Some(mark) = mark else { return fail("paused", PERSON) };
                 view.typed = text.clone();
                 view.own = Some(mark);
@@ -456,7 +456,7 @@ impl ScreenRun {
                     self.unstopped()?;
                     self.untouched(view)?;
                     self.screen.perform(at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp }).map_err(|why| Fail("not_found", why))?;
-                    view.own = Some(self.screen.input_mark());
+                    view.own = Some(self.after_own(view.own.unwrap_or_default()));
                     tokio::time::sleep(self.settle / 4).await;
                 }
                 Ok(self.after_step(view, self.settle).await)

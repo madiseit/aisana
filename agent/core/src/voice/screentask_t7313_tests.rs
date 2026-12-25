@@ -28,6 +28,24 @@ async fn t7313_the_persons_input_between_two_portions_pauses_the_typing() {
 }
 
 #[tokio::test]
+async fn t7313_a_key_of_the_person_while_ours_are_sent_is_not_swallowed() {
+    // Typing: the second portion is not sent. A press: the next one is not done.
+    let click = r#"{"action":"click","id":1,"say":"press"}"#;
+    for (step, done) in [(type_(&"a".repeat(300)), format!("type {}", "a".repeat(200))), (click.into(), "click Next".into())] {
+        let world = Arc::new(World { touch_during_input: true, ..World::default() });
+        *world.names.lock().unwrap() = vec!["Next"];
+        *world.process.lock().unwrap() = "app.exe".into();
+        *world.focused.lock().unwrap() = Focused { editable: true, ..Focused::default() };
+        let dir = tempfile::tempdir().unwrap();
+        let run = ScreenRun::new(world.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), Arc::new(NoGuideSink), vec![])
+            .with_timing(Duration::from_millis(1), Duration::from_millis(1));
+        let out = go(&run, "press next and type it", &model(&[&step, click, DONE]), &[]).await;
+        assert_eq!(out, Outcome::Paused);
+        assert_eq!(log(&world), [done]);
+    }
+}
+
+#[tokio::test]
 async fn t7313_no_delete_after_the_person_touched_something() {
     let (run, w, _d) = touching(&["Next"], "chrome.exe", false);
     let out = go(&run, "find weather", &model(&[&type_("weather"), DONE]), &[]).await;

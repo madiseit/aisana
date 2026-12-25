@@ -493,8 +493,9 @@ mod win {
         use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MEDIA_STOP};
         // SAFETY: plain input calls of this process.
         unsafe {
-            keybd_event(VK_MEDIA_STOP.0 as u8, 0, Default::default(), 0);
-            keybd_event(VK_MEDIA_STOP.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+            // T73.13: ours, a running task does not take it for the person's.
+            keybd_event(VK_MEDIA_STOP.0 as u8, 0, Default::default(), crate::voice::inputwatch::OWN);
+            keybd_event(VK_MEDIA_STOP.0 as u8, 0, KEYEVENTF_KEYUP, crate::voice::inputwatch::OWN);
         }
     }
 
