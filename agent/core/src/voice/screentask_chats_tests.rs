@@ -15,11 +15,11 @@ fn messenger(m: Messenger) -> (ScreenRun, Arc<World>, tempfile::TempDir) {
     (run, world, dir)
 }
 
-fn listed(names: &[&'static str]) -> Messenger {
+pub(super) fn listed(names: &[&'static str]) -> Messenger {
     Messenger { listed: names.to_vec(), found: names.to_vec(), ..Messenger::default() }
 }
 
-fn read(to: &str, text: &str) -> String {
+pub(super) fn read(to: &str, text: &str) -> String {
     format!(r#"{{"to":"{to}","text":"{text}"}}"#)
 }
 
@@ -34,7 +34,7 @@ fn key_of(out: &Outcome) -> (&'static str, String) {
     }
 }
 
-const SEND: &str = "открой ватсап, найди чат с Асетом, напиши ему буду в пять и отправь";
+pub(super) const SEND: &str = "открой ватсап, найди чат с Асетом, напиши ему буду в пять и отправь";
 
 /// Answers "yes" to the question that waits and runs the task on.
 async fn yes(run: &ScreenRun, ask: &Ask) -> Outcome {

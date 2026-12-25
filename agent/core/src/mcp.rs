@@ -498,7 +498,7 @@ impl Hub {
         let Some(_claim) = desk.screen.claim_for_agent() else { return Err(Fail("busy", "Aisana itself works with the screen now".into())) };
         let (names, opener) = match &call {
             Call::OpenApp(_) => (desk.programs)(),
-            _ => (Vec::new(), Arc::new(|_: &str| Err(String::new())) as Opener),
+            _ => (Vec::new(), Arc::new(|_: &str, _: &dyn Fn() -> Result<(), String>| Err(String::new())) as Opener),
         };
         if matches!(call, Call::OpenApp(_)) {
             desk.screen.set_agent_opener(opener);

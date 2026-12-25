@@ -212,8 +212,10 @@ impl ScreenRun {
         }
         // T73.13: a shortcut in a folder is judged by what it leads to, with or without a "yes".
         let opens = matches!(planned, Planned::Key { .. } | Planned::Click { .. }) && process == "explorer.exe" && self.opens(planned).is_some();
-        // T73.15: what is recognised as a launch and leads to no known file is refused too.
-        (opens && (self.launched(planned).is_empty() || self.paths_of(planned).iter().any(|p| self.forbidden_target(p)))).then_some(super::screentask::PROTECTED_PROGRAM)
+        // T73.15: what is recognised as a launch and leads to no known file is refused too. T73.18: the ban looks at the
+        // very list the question and the permit keep.
+        let banned = |paths: Vec<PathBuf>| paths.is_empty() || paths.iter().any(|p| self.forbidden_target(p));
+        (opens && banned(self.paths_of(planned))).then_some(super::screentask::PROTECTED_PROGRAM)
     }
 
     /// T73.13: the one check of the final target of a path that is to be opened: a shortcut is followed to its end; a
@@ -303,12 +305,27 @@ impl ScreenRun {
         }
     }
 
-    /// The files an Enter or a press in File Explorer would start: the item itself, or what is selected.
-    fn launched(&self, planned: &Planned) -> Vec<PathBuf> {
+    /// Whether a file this step would open has no identifier of its own.
+    pub(super) fn unidentified(&self, planned: &Planned) -> bool {
+        self.paths_of(planned).iter().any(|p| file_id(p).is_none())
+    }
+
+    /// The files a step would open: the one list for the ban, the question and the permit (T73.18). Empty: it cannot be
+    /// told, and what is recognised as a launch is then refused.
+    fn paths_of(&self, planned: &Planned) -> Vec<PathBuf> {
+        if let Planned::OpenItem { path } = planned {
+            return vec![path.clone()];
+        }
         let view = self.screen.shell_view(self.screen.foreground()).unwrap_or_default();
-        let item = |step: &crate::voice::guides::RecipeStep| !matches!(step.role.as_str(), "menuitem" | "button" | "splitbutton");
         match planned {
-            Planned::Click { step, .. } if item(step) => named(&view, &step.name),
+            // An item is pressed by its name: that file, and what is selected with it.
+            Planned::Click { step, .. } if !matches!(step.role.as_str(), "menuitem" | "button" | "splitbutton") => {
+                let mut found = named(&view, &step.name);
+                if !found.is_empty() {
+                    found.extend(view.selected.iter().cloned());
+                }
+                found
+            }
             _ if !view.selected.is_empty() => view.selected,
             // The desktop tells no selection: the focused icon says it.
             _ => {
@@ -318,37 +335,18 @@ impl ScreenRun {
         }
     }
 
-    /// Whether a file this step would open has no identifier of its own.
-    pub(super) fn unidentified(&self, planned: &Planned) -> bool {
-        self.paths_of(planned).iter().any(|p| file_id(p).is_none())
-    }
-
-    /// The files a step would open.
-    fn paths_of(&self, planned: &Planned) -> Vec<PathBuf> {
-        let view = || self.screen.shell_view(self.screen.foreground()).unwrap_or_default();
-        match planned {
-            Planned::OpenItem { path } => vec![path.clone()],
-            Planned::Click { step, .. } => {
-                let shown = view();
-                let mut found = named(&shown, &step.name);
-                found.extend(shown.selected.iter().cloned());
-                found
-            }
-            _ => view().selected,
+    /// T73.18: the files a step would open and what tells each apart now; nothing for a step that opens no file.
+    pub(super) fn files_of(&self, planned: &Planned) -> super::permit::Files {
+        if !matches!(planned, Planned::OpenItem { .. }) && (!matches!(planned, Planned::Key { .. } | Planned::Click { .. }) || self.screen.process() != "explorer.exe") {
+            return Vec::new();
         }
+        self.paths_of(planned).into_iter().map(|p| { let was = identity_of(&p); (p, was) }).collect()
     }
 
     /// T73.10: what a step would open, told apart from another file of the same name: full path, size, time of change and
     /// (T73.13) the volume and the id of the file.
     pub(super) fn identity(&self, planned: &Planned) -> String {
-        self.paths_of(planned)
-            .iter()
-            .map(|p| {
-                let about = std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
-                let id = file_id(p).map(|id| format!("{id:?}")).unwrap_or_default();
-                format!("{}|{about:?}|{};", p.display(), super::screentask::told_apart(&id))
-            })
-            .collect()
+        self.paths_of(planned).iter().map(|p| identity_of(p)).collect()
     }
 
     /// The same for what is selected.
@@ -365,6 +363,13 @@ impl ScreenRun {
             None => paths.is_empty().then(|| if focused.label.is_empty() { "?".into() } else { focused.label.clone() }),
         }
     }
+}
+
+/// What tells a file from another one put at the same path.
+pub(super) fn identity_of(path: &Path) -> String {
+    let about = std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()));
+    let id = file_id(path).map(|id| format!("{id:?}")).unwrap_or_default();
+    format!("{}|{about:?}|{};", path.display(), super::screentask::told_apart(&id))
 }
 
 /// The volume and the number of a file on it: another file put at the same path has another.

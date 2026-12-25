@@ -106,10 +106,11 @@ fn codes(chord: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(windows)]
-pub fn press(chord: &str) -> Result<(), String> {
+pub fn press(chord: &str, gate: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP};
     let keys = codes(chord).ok_or("Unknown key")?;
     super::inputwatch::before_ours();
+    gate()?;
     // SAFETY: plain input calls of this process.
     unsafe {
         for k in &keys {
@@ -137,9 +138,10 @@ pub fn shell_name(folder: &str) -> Option<&'static str> {
 
 /// T72.10: a known folder as a window of File Explorer (a command, no shell, no window of its own).
 #[cfg(windows)]
-pub fn open_folder(folder: &str) -> Result<(), String> {
+pub fn open_folder(folder: &str, gate: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let name = shell_name(folder).ok_or("Unknown folder")?;
+    gate()?;
     std::process::Command::new("explorer.exe").arg(name).creation_flags(0x0800_0000).spawn().map(|_| ()).map_err(|e| format!("Cannot open the folder: {e}"))
 }
 
@@ -166,7 +168,7 @@ fn newest_file(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 
 /// T72.10: File Explorer on a known folder with its newest file selected; the folder alone when it holds no file.
 #[cfg(windows)]
-pub fn show_latest(folder: &str) -> Result<(), String> {
+pub fn show_latest(folder: &str, gate: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     use super::quick::Folder;
     use std::os::windows::process::CommandExt;
     let known = match folder {
@@ -174,10 +176,11 @@ pub fn show_latest(folder: &str) -> Result<(), String> {
         "documents" => Folder::Documents,
         "desktop" => Folder::Desktop,
         "pictures" => Folder::Pictures,
-        _ => return open_folder(folder),
+        _ => return open_folder(folder, gate),
     };
     let dir = super::quick::folder_path(known).ok_or("That folder is not on this PC")?;
-    let Some(file) = newest_file(std::path::Path::new(&dir)) else { return open_folder(folder) };
+    let Some(file) = newest_file(std::path::Path::new(&dir)) else { return open_folder(folder, gate) };
+    gate()?;
     // `/select,"path"` is one raw argument: Explorer reads it as it is written, not as the quoting of Rust.
     std::process::Command::new("explorer.exe")
         .raw_arg(format!("/select,\"{}\"", file.display()))
@@ -213,13 +216,13 @@ mod other {
     pub fn focused() -> Focused {
         Focused { password: true, ..Focused::default() }
     }
-    pub fn press(_: &str) -> Result<(), String> {
+    pub fn press(_: &str, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
         Err("unsupported platform".into())
     }
-    pub fn open_folder(_: &str) -> Result<(), String> {
+    pub fn open_folder(_: &str, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
         Err("unsupported platform".into())
     }
-    pub fn show_latest(_: &str) -> Result<(), String> {
+    pub fn show_latest(_: &str, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
         Err("unsupported platform".into())
     }
     pub fn esc_down() -> bool {

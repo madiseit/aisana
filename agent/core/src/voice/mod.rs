@@ -42,6 +42,7 @@ pub mod piper_engine;
 pub mod piper_host;
 pub mod tts_ort;
 pub mod hold;
+pub mod permit;
 pub mod phrases;
 pub mod pipeline;
 pub mod plainclean;

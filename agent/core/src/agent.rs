@@ -3259,6 +3259,11 @@ impl Agent {
 
     /// The runner on the blocking pool, then `toggleVar` on success.
     async fn run_action(&self, action_id: &str, action: Action, phone: Option<&PhoneCtx>) -> Result<(), (ErrorCode, String)> {
+        // T73.18: a press on the phone that shows a program is a request of the person, as their words are: its window may
+        // come forward until they type or click.
+        if phone.is_some() && matches!(action, Action::Launch { .. } | Action::OpenUrl { .. }) {
+            crate::voice::front::asked();
+        }
         // Shutdown, restart, sign out and hibernate pressed on a phone: not right after connecting, not twice in a row (11.4).
         if let (Action::System { op, .. }, Some(phone)) = (&action, phone) {
             if crate::safety::is_dangerous_system(*op) {
@@ -3331,6 +3336,8 @@ impl Agent {
 
     /// Same as `execute`, shaped like the `test_action` IPC result.
     pub async fn test_action(&self, action_id: &str) -> TestActionResult {
+        // T73.18: the press of the test button is a request too.
+        crate::voice::front::asked();
         match self.execute(action_id).await {
             Ok(()) => TestActionResult { ok: true, error: None },
             Err((_, message)) => TestActionResult { ok: false, error: Some(message) },

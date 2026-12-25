@@ -1311,6 +1311,7 @@ export const ar: Dictionary = {
   "voice.reply.task_found_none": "لم يُعثر على شيء لـ «{query}»",
   "voice.reply.task_open_folder": "افتح المجلد وقلها مرة أخرى",
   "voice.reply.task_window_changed": "تغيّرت النافذة ولم أضغط شيئًا",
+  "voice.reply.person_busy": "الفأرة لديك، لم أضغط شيئًا",
   "voice.reply.task_no_model": "لم يرد النموذج",
   "voice.reply.task_unclear": "لم أفهم ما الذي يجب فعله بعد ذلك",
   "voice.reply.task_not_opened": "لم يُفتح {name}",

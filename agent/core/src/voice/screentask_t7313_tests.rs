@@ -99,7 +99,8 @@ async fn t7313_a_shortcut_to_a_command_line_is_not_opened_in_a_folder() {
     *w.shell.lock().unwrap() = Some(ShellView { folders: vec![here.path().into()], selected: Vec::new() });
     assert_eq!(run.act(Some("go"), UiAction::Click), Err(PROTECTED_PROGRAM.to_string()));
     let mut data = ScreenRun::new_task("open go", "English");
-    assert_eq!(run.carry_out(&Planned::OpenItem { path: link }, &mut data).await, Err(PROTECTED_PROGRAM.to_string()));
+    let (grant, scene) = (run.grant(), run.scene());
+    assert_eq!(run.carry_out(&Planned::OpenItem { path: link }, &mut data, &grant, &scene, Vec::new()).await, Err(PROTECTED_PROGRAM.to_string()));
     assert!(log(&w).is_empty(), "{:?}", log(&w));
 }
 

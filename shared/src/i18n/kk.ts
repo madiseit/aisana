@@ -1266,6 +1266,7 @@ export const kk: Dictionary = {
   "voice.reply.task_found_none": "«{query}» бойынша ештеңе табылмады",
   "voice.reply.task_open_folder": "Қалтаны ашып, қайта айтыңыз",
   "voice.reply.task_window_changed": "Терезе ауысты, ештеңе баспадым",
+  "voice.reply.person_busy": "Тінтуір сізде, ештеңе баспадым",
   "voice.reply.task_no_model": "Модель жауап бермеді",
   "voice.reply.task_unclear": "Әрі қарай не істеу керегін түсінбедім",
   "voice.reply.task_not_opened": "{name} ашылмады",

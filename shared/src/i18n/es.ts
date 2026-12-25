@@ -1259,6 +1259,7 @@ export const es: Dictionary = {
   "voice.reply.task_found_none": "No he encontrado nada para «{query}»",
   "voice.reply.task_open_folder": "Abre la carpeta y dilo otra vez",
   "voice.reply.task_window_changed": "La ventana ha cambiado, no he pulsado nada",
+  "voice.reply.person_busy": "Tienes el ratón, no he pulsado nada",
   "voice.reply.task_no_model": "El modelo no respondió",
   "voice.reply.task_unclear": "No entendí qué hacer a continuación",
   "voice.reply.task_not_opened": "{name} no se abrió",

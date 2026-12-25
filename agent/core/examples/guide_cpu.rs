@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use aisana_core::voice::guides::Guides;
 use aisana_core::voice::highlight::{Highlighter, Recorder};
+use aisana_core::voice::permit::Permit;
 use aisana_core::voice::screenhelp::UiAction;
 use aisana_core::voice::screenrun::{BoxFut, NoGuideSink, Screen, ScreenRun, StepAsker};
 use aisana_core::voice::tools::GuideCtl;
@@ -34,7 +35,7 @@ impl Screen for OneWindow {
     fn foreground(&self) -> u64 {
         self.handle as u64
     }
-    fn perform(&self, _: Rect, _: UiAction) -> Result<String, String> {
+    fn perform(&self, _: &Permit, _: Rect, _: UiAction) -> Result<String, String> {
         Err("a measurement presses nothing".into())
     }
     fn now_ms(&self) -> u64 {

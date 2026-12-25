@@ -1,7 +1,8 @@
 //! T73.14: the one place that brings a window to the front. Windows gives the foreground to the process of the last input,
 //! so just before the call an empty mouse move of our own is sent (never Alt: in a foreign window it opens the menu). This
 //! is done only for a request of the person and only just after it: once they have typed or clicked, the window stays
-//! behind. A window that does not come forward flashes its button on the taskbar.
+//! behind (T73.18: also when the request is older than [`FRESH`] or nothing is known of it, since keys typed into a window
+//! that comes forward on its own go to it). A window that does not come forward flashes its button on the taskbar.
 
 use std::time::Duration;
 
@@ -94,8 +95,9 @@ mod win {
         let _ = unsafe { FlashWindowEx(&info) };
     }
 
-    /// Brings `window` to the front, restoring it when minimised. `false`: it is gone, or it stayed behind.
-    pub fn bring(window: isize) -> bool {
+    /// Brings `window` to the front, restoring it when minimised. `false`: it is gone, or it stayed behind. `allowed`: what
+    /// else must still hold, looked at again right before the switch.
+    pub fn bring(window: isize, allowed: &dyn Fn() -> bool) -> bool {
         let hwnd = HWND(window as *mut core::ffi::c_void);
         // SAFETY: plain queries of a window handle.
         let (there, iconic) = unsafe { (IsWindow(Some(hwnd)).as_bool(), IsIconic(hwnd).as_bool()) };
@@ -107,14 +109,12 @@ mod win {
         if in_front() && !iconic {
             return true;
         }
-        let way = way(request().as_ref().map(|r| (r.then, r.since.elapsed())), inputwatch::pressed());
-        if way == Way::Stay {
+        let may = || way(request().as_ref().map(|r| (r.then, r.since.elapsed())), inputwatch::pressed()) == Way::Bring && allowed();
+        if !may() {
             flash(hwnd);
             return false;
         }
-        if way == Way::Bring {
-            nudge();
-        }
+        nudge();
         // SAFETY: Win32 calls on a handle checked above; the input queues are detached again before returning.
         unsafe {
             if iconic {
@@ -122,7 +122,10 @@ mod win {
             }
             let (fore, me) = (GetWindowThreadProcessId(GetForegroundWindow(), None), GetCurrentThreadId());
             let attached = fore != 0 && fore != me && AttachThreadInput(me, fore, true).as_bool();
-            let _ = SetForegroundWindow(hwnd);
+            // T73.18: the last look, right before the switch.
+            if may() {
+                let _ = SetForegroundWindow(hwnd);
+            }
             if attached {
                 let _ = AttachThreadInput(me, fore, false);
             }
@@ -145,7 +148,7 @@ pub use win::{asked, bring};
 #[cfg(not(windows))]
 pub fn asked() {}
 #[cfg(not(windows))]
-pub fn bring(_: isize) -> bool {
+pub fn bring(_: isize, _: &dyn Fn() -> bool) -> bool {
     false
 }
 

@@ -220,6 +220,8 @@ pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
         // T29.A: the fixed answers of the screen help, the memory and the window tools in the language of the user.
         "Did not find it on the screen" | "Not found on the screen" => Some("voice.reply.not_found_screen"),
         "The window changed, nothing was pressed" | "The window changed, nothing was typed" => Some("voice.reply.task_window_changed"),
+        crate::voice::permit::PERSON => Some("voice.reply.person_busy"),
+        crate::voice::permit::STOPPED => Some("voice.reply.task_stopped"),
         "It is not on the screen any more" => Some("voice.reply.task_gone"),
         "No other candidates" => Some("voice.reply.no_candidates"),
         "Cannot read this window" | "No window to look at" => Some("voice.reply.cannot_read_window"),

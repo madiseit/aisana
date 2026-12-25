@@ -478,6 +478,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.no_window",
     "voice.reply.not_found_screen",
     "voice.reply.task_window_changed",
+    "voice.reply.person_busy",
     "voice.reply.task_gone",
     "voice.reply.not_opened",
     "voice.reply.note_already",

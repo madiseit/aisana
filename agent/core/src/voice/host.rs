@@ -2389,7 +2389,7 @@ impl super::screenrun::GuideSink for TaskSteps {
 /// How `open_app` of the screen helper and of an agent starts one of `apps` (name and target).
 /// T73.10: the one admission to opening a program: the real exe is compared with "Do not touch"; unknown is refused.
 pub(super) fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::actions::ActionRunner>>, blocked: impl Fn() -> Vec<String> + Send + Sync + 'static) -> super::screenrun::Opener {
-    Arc::new(move |name: &str| {
+    Arc::new(move |name: &str, gate: &dyn Fn() -> Result<(), String>| {
         let (name, program) = apps.iter().find(|a| a.0 == name).cloned().ok_or("That program is not installed")?;
         let exe = crate::installed::exe_of(&program).ok_or(super::screentask::PROTECTED_PROGRAM)?;
         // T73.13: the same list holds exe names and apps of Store.
@@ -2398,7 +2398,10 @@ pub(super) fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::
             return Err(super::screentask::PROTECTED_PROGRAM.into());
         }
         let (action, _) = tool_action(&ToolCall::OpenApp { name, program })?;
-        runner.as_ref().ok_or("Cannot open programs")?.run("voice", &action)
+        let runner = runner.as_ref().ok_or("Cannot open programs")?;
+        // T73.18: the permit of whoever asked, after everything that was looked up.
+        gate()?;
+        runner.run("voice", &action)
     })
 }
 
@@ -5021,9 +5024,9 @@ mod t7310 {
         let apps = [("Vault", r"C:\p\KeePass.exe"), ("My tool", r"C:\p\mytool.exe"), ("Editor", r"C:\p\editor.exe"), ("Odd", r"C:\p\thing.url")];
         let open = opener(apps.iter().map(|a| (a.0.to_string(), a.1.to_string())).collect(), None, || vec!["MyTool.exe".into()]);
         for name in ["Vault", "My tool", "Odd"] {
-            assert_eq!(open(name), Err(PROTECTED_PROGRAM.to_string()), "{name}");
+            assert_eq!(open(name, &|| Ok(())), Err(PROTECTED_PROGRAM.to_string()), "{name}");
         }
         // Admitted: it only lacks a runner here.
-        assert_eq!(open("Editor"), Err("Cannot open programs".to_string()));
+        assert_eq!(open("Editor", &|| Ok(())), Err("Cannot open programs".to_string()));
     }
 }

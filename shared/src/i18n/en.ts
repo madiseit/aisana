@@ -1268,6 +1268,7 @@ export const en = {
   "voice.reply.task_found_none": "Found nothing for “{query}”",
   "voice.reply.task_open_folder": "Open the folder and say it again",
   "voice.reply.task_window_changed": "The window changed, nothing was pressed",
+  "voice.reply.person_busy": "You have the mouse, nothing was pressed",
   "voice.reply.task_no_model": "The model did not answer",
   "voice.reply.task_unclear": "I did not understand what to do next",
   "voice.reply.task_not_opened": "{name} did not open",

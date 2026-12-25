@@ -1259,6 +1259,7 @@ export const zh: Dictionary = {
   "voice.reply.task_found_none": "没有找到“{query}”",
   "voice.reply.task_open_folder": "请打开文件夹后再说一次",
   "voice.reply.task_window_changed": "窗口已切换，未点击任何内容",
+  "voice.reply.person_busy": "鼠标在你手中，未点击任何内容",
   "voice.reply.task_no_model": "模型没有回应",
   "voice.reply.task_unclear": "我不明白下一步该做什么",
   "voice.reply.task_not_opened": "{name} 没有打开",

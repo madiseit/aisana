@@ -11,6 +11,7 @@ use aisana_core::mcp::{Desk, Limits};
 use aisana_core::voice::chatmark::Chat;
 use aisana_core::voice::guides::Guides;
 use aisana_core::voice::highlight::{Highlighter, Recorder};
+use aisana_core::voice::permit::Permit;
 use aisana_core::voice::screenagent::{Patience, Seen, Shot};
 use aisana_core::voice::screenhelp::UiAction;
 use aisana_core::voice::screenrun::{NoGuideSink, Screen, ScreenRun};
@@ -44,7 +45,6 @@ struct Fake {
     after_type: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// T73.13: the person touches something right after our typing: the first look at the input mark sees ours.
     touch_after_type: AtomicBool,
-    looks: Mutex<Option<u32>>,
 }
 
 impl Fake {
@@ -64,7 +64,6 @@ impl Fake {
             selected: Mutex::default(),
             after_type: Mutex::default(),
             touch_after_type: AtomicBool::new(false),
-            looks: Mutex::default(),
         })
     }
     fn did(&self) -> Vec<String> {
@@ -73,9 +72,9 @@ impl Fake {
     fn elements(&self) -> Vec<Element> {
         self.names.lock().unwrap().iter().enumerate().map(|(i, (role, name))| Element { id: i as u32 + 1, role: (*role).into(), name: (*name).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() }).collect()
     }
+    /// Our own input: it does not move the mark, as with the hooks in place.
     fn note(&self, what: String) -> Result<(), String> {
         self.log.lock().unwrap().push(what);
-        self.input.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 }
@@ -102,7 +101,11 @@ impl Screen for Fake {
     fn foreground(&self) -> u64 {
         self.window.load(Ordering::SeqCst)
     }
-    fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
+    fn tells_own_input(&self) -> bool {
+        true
+    }
+    fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String> {
+        permit.check(self)?;
         self.note(format!("{} {}", action.name(), rect.x / 100)).map(|()| "Pressed".into())
     }
     fn now_ms(&self) -> u64 {
@@ -125,10 +128,11 @@ impl Screen for Fake {
         }
         focused
     }
-    fn type_text(&self, text: &str) -> Result<(), String> {
+    fn type_text(&self, permit: &Permit, text: &str) -> Result<(), String> {
+        permit.check(self)?;
         let done = self.note(format!("type {text}"));
         if self.touch_after_type.load(Ordering::SeqCst) {
-            *self.looks.lock().unwrap() = Some(0);
+            self.input.fetch_add(1, Ordering::SeqCst);
         }
         if let Some(then) = self.after_type.lock().unwrap().as_ref() {
             then();
@@ -138,23 +142,22 @@ impl Screen for Fake {
     fn shell_view(&self, _: u64) -> Option<ShellView> {
         Some(ShellView { folders: Vec::new(), selected: self.selected.lock().unwrap().clone() })
     }
-    fn key(&self, key: &str) -> Result<(), String> {
+    fn key(&self, permit: &Permit, key: &str) -> Result<(), String> {
+        permit.check(self)?;
         self.note(format!("key {key}"))
     }
-    fn open_app(&self, name: &str) -> Result<(), String> {
+    fn open_app(&self, permit: &Permit, name: &str) -> Result<(), String> {
+        permit.check(self)?;
         self.note(format!("open {name}"))
     }
-    fn focus_window(&self, handle: u64) -> Result<(), String> {
+    fn focus_window(&self, permit: &Permit, handle: u64) -> Result<(), String> {
+        permit.check(self)?;
         self.window.store(handle, Ordering::SeqCst);
         Ok(())
     }
     fn input_mark(&self) -> u64 {
         if self.restless.load(Ordering::SeqCst) {
             self.input.fetch_add(1, Ordering::SeqCst);
-        }
-        if let Some(n) = &mut *self.looks.lock().unwrap() {
-            *n += 1;
-            return self.input.load(Ordering::SeqCst) + u64::from(*n >= 2);
         }
         self.input.load(Ordering::SeqCst)
     }
@@ -208,7 +211,7 @@ async fn rig(fake: Arc<Fake>) -> Rig {
     let ms = Duration::from_millis;
     let screen = Arc::new(ScreenRun::new(fake, Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), Arc::new(NoGuideSink), vec![]).with_timing(ms(1), ms(1)));
     let tasks = Tasks::default();
-    agent.mcp().attach(Desk { screen: screen.clone(), tasks: tasks.clone(), programs: Arc::new(|| (vec!["Notepad".into(), "Windows PowerShell".into()], Arc::new(|_: &str| Ok(())))) });
+    agent.mcp().attach(Desk { screen: screen.clone(), tasks: tasks.clone(), programs: Arc::new(|| (vec!["Notepad".into(), "Windows PowerShell".into()], Arc::new(|_: &str, gate: &dyn Fn() -> Result<(), String>| gate()))) });
     agent.mcp().set_limits(Limits { answer: ms(1500), patience: Patience { quiet: ms(2), busy: ms(150) }, per_second: 1000, ..Limits::default() });
     let base = format!("http://127.0.0.1:{}", agent.status().listening.unwrap().port);
     Rig { agent, screen, tasks, base, http: reqwest::Client::new(), dir }

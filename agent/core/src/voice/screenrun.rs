@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use super::chatmark::{Chat, Mark};
 use super::guides::{Guides, Recipe, RecipeStep};
 use super::highlight::{Highlight, Highlighter};
+use super::permit::{Aim, Files, LookFor, Looked, Permit, Scene, WindowId};
 use super::screenagent::{Seen, Shot};
 use super::screenhelp::{self, ActPlan, Finder, Guide, Step, StepError, UiAction};
 use super::screentask::{self, Focused, Pending};
@@ -38,10 +39,31 @@ pub trait Screen: Send + Sync {
         String::new()
     }
     fn foreground(&self) -> u64;
-    fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String>;
+    /// T73.18: everything that types, presses or opens takes a permit and calls `permit.check(self)` as its last step.
+    fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String>;
     /// A click in the middle of a block of text (T30.6): there is no element to invoke.
-    fn click_text(&self, rect: Rect) -> Result<String, String> {
-        self.perform(rect, UiAction::Click)
+    fn click_text(&self, permit: &Permit, rect: Rect) -> Result<String, String> {
+        self.perform(permit, rect, UiAction::Click)
+    }
+    /// T73.18: a window told apart from a later one with the same handle; the default when there is none.
+    fn identity(&self, handle: u64) -> WindowId {
+        WindowId { handle, pid: 0, born: 0 }
+    }
+    /// T73.18: the window a menu or a dropped-down list belongs to; the window itself when it is nobody else's.
+    fn owner_of(&self, handle: u64) -> u64 {
+        handle
+    }
+    /// T73.18: what the last check before an action compares. What can change fastest is read last.
+    fn look(&self, of: &LookFor) -> Looked {
+        let windows = of.windows.iter().map(|w| self.identity(*w)).collect();
+        let at = of.point.map(|(x, y)| {
+            let top = self.window_at(x, y);
+            (self.identity(top), self.identity(self.owner_of(top)))
+        });
+        let front = self.identity(self.foreground());
+        let hooked = self.tells_own_input();
+        let mark = self.input_mark();
+        Looked { front, at, windows, mark, hooked, esc: self.esc_down() }
     }
     fn now_ms(&self) -> u64;
     /// A new left click since the last call, where it was.
@@ -58,26 +80,26 @@ pub trait Screen: Send + Sync {
     fn focused(&self) -> Focused {
         Focused::default()
     }
-    fn type_text(&self, _text: &str) -> Result<(), String> {
+    fn type_text(&self, _permit: &Permit, _text: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
     /// A key or a chord by its name ("enter", "ctrl+l").
-    fn key(&self, _key: &str) -> Result<(), String> {
+    fn key(&self, _permit: &Permit, _key: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
-    fn open_app(&self, _name: &str) -> Result<(), String> {
+    fn open_app(&self, _permit: &Permit, _name: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
     /// T72.10: a known folder (one of `screentask::FOLDERS`) as a window of File Explorer.
-    fn open_folder(&self, _folder: &str) -> Result<(), String> {
+    fn open_folder(&self, _permit: &Permit, _folder: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
     /// T72.10: File Explorer on a known folder with its newest file selected.
-    fn show_latest(&self, _folder: &str) -> Result<(), String> {
+    fn show_latest(&self, _permit: &Permit, _folder: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
     /// T72.12: the window with this handle (the one in front when the phrase began) brought to the front.
-    fn focus_window(&self, _handle: u64) -> Result<(), String> {
+    fn focus_window(&self, _permit: &Permit, _handle: u64) -> Result<(), String> {
         Err("unsupported".into())
     }
     /// T72.13: the number of items of a File Explorer window and their names.
@@ -96,7 +118,7 @@ pub trait Screen: Send + Sync {
     fn known_folders(&self) -> Vec<super::openitem::Known> {
         Vec::new()
     }
-    fn open_path(&self, _path: &std::path::Path) -> Result<bool, String> {
+    fn open_path(&self, _permit: &Permit, _path: &std::path::Path) -> Result<bool, String> {
         Err("unsupported".into())
     }
     /// T73.6: the window class of the active window ("#32770", "ConsoleWindowClass").
@@ -221,16 +243,19 @@ pub struct ScreenRun {
     pub(super) running: AtomicBool,
     pub(super) recording: AtomicBool,
     /// M72: a task runs, "stop" was said, "only show", what waits for the person, the numbers on the screen.
-    pub(super) task_running: AtomicBool,
+    pub(super) task_running: Arc<AtomicBool>,
     pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
     /// T73.16: the question of a chat that waits for its answer.
     pub(super) asked: Mutex<Option<(std::time::Instant, super::chats::Talk)>>,
-    pub(super) stop: AtomicBool,
+    pub(super) stop: Arc<AtomicBool>,
+    /// T73.18: goes up with every "stop": also a single action that claims nothing sees it.
+    pub(super) stops: Arc<std::sync::atomic::AtomicU64>,
     pub(super) show_only: AtomicBool,
     pub(super) blocked_apps: Mutex<Vec<String>>,
     pub(super) assist_notify: Mutex<Option<Arc<dyn Fn(screentask::AssistInfo) + Send + Sync>>>,
     pub(super) pending: Mutex<Vec<(std::time::Instant, u64, Pending)>>,
-    pub(super) numbers: Mutex<Option<(u64, Vec<Element>)>>,
+    /// T73.18: with the window they were read in, and where a press of each goes (`None`: something covered it).
+    pub(super) numbers: Mutex<Option<(Scene, Vec<(Element, Option<Aim>)>)>>,
     pub(super) settle: Duration,
     pub(super) tick: Duration,
     pub(super) before_click: Duration,
@@ -265,10 +290,11 @@ impl ScreenRun {
             ctl: Mutex::new(None),
             running: AtomicBool::new(false),
             recording: AtomicBool::new(false),
-            task_running: AtomicBool::new(false),
+            task_running: Arc::default(),
             input_watch: Mutex::new(None),
             asked: Mutex::new(None),
-            stop: AtomicBool::new(false),
+            stop: Arc::default(),
+            stops: Arc::default(),
             show_only: AtomicBool::new(false),
             blocked_apps: Mutex::new(Vec::new()),
             assist_notify: Mutex::new(None),
@@ -340,8 +366,12 @@ impl ScreenRun {
     /// Presses, scrolls or closes a tab. "This" is the element highlighted last. What is dangerous is found first and then asked about
     /// (`ask_press`); the press comes from `confirmed` after the "yes".
     pub fn act(&self, target: Option<&str>, action: UiAction) -> Result<String, String> {
+        // T73.18: the request begins here; what the person does from now on stops the press.
+        let _watching = self.watch_one();
+        let grant = self.grant();
+        let scene = self.scene();
         if action == UiAction::CloseTab {
-            return self.screen.perform(Rect::default(), action);
+            return self.screen.perform(&self.permit(&grant, &scene), Rect::default(), action);
         }
         let scrolls = matches!(action, UiAction::ScrollDown | UiAction::ScrollUp);
         let window = self.screen.foreground();
@@ -367,22 +397,25 @@ impl ScreenRun {
         if scrolls && target.is_none() {
             // Scrolling needs a place: the last highlight, or the middle of what the window shows.
             let at = last_id.and_then(|i| snap.get(i)).map(|e| e.rect).or_else(|| snap.elements.first().map(|e| e.rect)).ok_or("Nothing to scroll")?;
-            return self.screen.perform(at, action);
+            let aim = self.aim_at(&scene, at)?;
+            return self.screen.perform(&self.permit(&grant, &scene).on(aim), at, action);
         }
         // T72.2: "press 7" while the numbers are shown.
         if let Some(e) = target.and_then(screentask::said_number).and_then(|n| self.numbered(n)) {
-            let e = e?;
+            let (e, read_in, aim) = e?;
             if self.show_only() {
                 self.show(&e, &e.name, None);
                 return Ok(format!("Here: {}", e.name));
             }
             if action.presses() {
-                if let Some(asked) = self.guard_press(&e, action, false)? {
+                if let Some(asked) = self.guard_press(&e, action, false, &read_in)? {
                     return Ok(asked);
                 }
             }
             self.highlighter.clear();
-            return self.screen.perform(e.rect, action);
+            // As the numbers were read: the same window, the same content of it, the same window at the place.
+            let aim = aim.ok_or(super::permit::CHANGED)?;
+            return self.screen.perform(&self.permit(&grant, &read_in).on(aim), e.rect, action);
         }
         // Scrolling presses nothing.
         let danger = if scrolls { Vec::new() } else { self.danger_words() };
@@ -398,7 +431,7 @@ impl ScreenRun {
         if let ActPlan::Do(id) | ActPlan::NeedsConfirm { id, .. } = &plan {
             if action.presses() && !self.show_only() {
                 if let Some(e) = snap.get(*id) {
-                    if let Some(asked) = self.guard_press(e, action, target.is_some_and(screentask::pays))? {
+                    if let Some(asked) = self.guard_press(e, action, target.is_some_and(screentask::pays), &scene)? {
                         return Ok(asked);
                     }
                 }
@@ -414,7 +447,8 @@ impl ScreenRun {
             ActPlan::Do(id) => {
                 let e = snap.get(id).cloned().ok_or("Not found on the screen")?;
                 self.highlighter.clear();
-                let done = if e.role == "text" && action == UiAction::Click { self.screen.click_text(e.rect) } else { self.screen.perform(e.rect, action) };
+                let permit = self.permit(&grant, &scene).on(self.aim_at(&scene, e.rect)?);
+                let done = if e.role == "text" && action == UiAction::Click { self.screen.click_text(&permit, e.rect) } else { self.screen.perform(&permit, e.rect, action) };
                 *self.last.lock().unwrap() = None;
                 done
             }
@@ -425,7 +459,7 @@ impl ScreenRun {
                     return Err("The window changed, nothing was pressed".into());
                 }
                 self.show(&e, &e.name, None);
-                Ok(self.ask_press(&e, action, target.is_some_and(screentask::pays), chat))
+                Ok(self.ask_press(&e, action, target.is_some_and(screentask::pays), chat, &scene))
             }
             ActPlan::NotFound => Err("Did not find it on the screen".into()),
         }
@@ -433,7 +467,8 @@ impl ScreenRun {
 
     /// T73.10: the one admission to a press by name or by number, with the same questions as a step of a task.
     /// T73.6: a press that would give a command line is refused; one that starts something waits for a press by hand.
-    pub(super) fn guard_press(&self, e: &Element, action: UiAction, pays_said: bool) -> Result<Option<String>, String> {
+    /// `scene`: the window the element was read in; T73.18: the press after the "yes" must find that very window.
+    pub(super) fn guard_press(&self, e: &Element, action: UiAction, pays_said: bool, scene: &Scene) -> Result<Option<String>, String> {
         let planned = screentask::Planned::Click { step: RecipeStep::of(e), id: 0 };
         if let Some(why) = self.refusal(&planned) {
             return Err(why.into());
@@ -448,19 +483,20 @@ impl ScreenRun {
                 return Err("The window changed, nothing was pressed".into());
             }
             self.show(e, &e.name, None);
-            return Ok(Some(self.ask_press(e, action, pays_said, chat)));
+            return Ok(Some(self.ask_press(e, action, pays_said, chat, scene)));
         };
         let (process, title, window) = (self.screen.process(), self.screen.title(), self.screen.foreground());
         let place = screentask::place_line(&title, &process);
+        let files = self.files_of(&planned);
         let mark = Some(self.target_mark(window, &what, &planned));
         self.show(e, &e.name, None);
-        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
+        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark, scene: scene.clone(), files });
         Ok(Some(screentask::Ask { kind: "open", what, place, press_only: true, slot }.encode()))
     }
 
     /// Nothing is pressed yet: the press is kept and the question goes back. `pays`: the words of the user speak of paying.
     /// `chat`: where a message goes, when the press sends one (T73.5).
-    pub(super) fn ask_press(&self, e: &Element, action: UiAction, pays: bool, chat: Option<Chat>) -> String {
+    pub(super) fn ask_press(&self, e: &Element, action: UiAction, pays: bool, chat: Option<Chat>, scene: &Scene) -> String {
         let (process, title, window) = (self.screen.process(), self.screen.title(), self.screen.foreground());
         let place = match &chat {
             Some(c) => screentask::place_of(&c.to, &process),
@@ -469,7 +505,8 @@ impl ScreenRun {
             None => title.chars().take(60).collect(),
         };
         let mark = chat.map(|c| Mark::of_chat(window, &c, ""));
-        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark });
+        let files: Files = self.files_of(&screentask::Planned::Click { step: RecipeStep::of(e), id: 0 });
+        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark, scene: scene.clone(), files });
         screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: pays || screentask::pays(&e.name), slot }.encode()
     }
 
@@ -672,7 +709,8 @@ fn changed(before: &Snapshot, after: &Snapshot) -> bool {
 }
 /// The real windows.
 /// The names of the programs that can be opened, and the start of one of them; the application gives it.
-pub type Opener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+/// `gate` is the permit's check: it is called right before the program is started.
+pub type Opener = Arc<dyn Fn(&str, &dyn Fn() -> Result<(), String>) -> Result<(), String> + Send + Sync>;
 
 pub struct WinScreen {
     started: std::time::Instant,
@@ -713,8 +751,8 @@ impl Screen for WinScreen {
         // A window that says almost nothing about itself is read as before (from its picture).
         super::ui_snapshot::pressable().filter(|s| s.elements.len() >= super::ocr::FEW).or_else(|| or_picture(super::ui_snapshot::active_window_once()))
     }
-    fn click_text(&self, rect: Rect) -> Result<String, String> {
-        super::ui_snapshot::click_centre(rect)
+    fn click_text(&self, permit: &Permit, rect: Rect) -> Result<String, String> {
+        super::ui_snapshot::click_centre(rect, &|| permit.check(self))
     }
     fn process(&self) -> String {
         super::winops::program_of(super::winops::foreground_handle()).exe
@@ -725,8 +763,14 @@ impl Screen for WinScreen {
     fn foreground(&self) -> u64 {
         super::winops::foreground_handle()
     }
-    fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
-        super::ui_snapshot::perform(rect, action)
+    fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String> {
+        super::ui_snapshot::perform(rect, action, &|| permit.check(self))
+    }
+    fn identity(&self, handle: u64) -> WindowId {
+        super::winops::window_identity(handle)
+    }
+    fn owner_of(&self, handle: u64) -> u64 {
+        super::winops::owner_window(handle)
     }
     fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
@@ -745,8 +789,8 @@ impl Screen for WinScreen {
     fn known_folders(&self) -> Vec<super::openitem::Known> {
         super::openitem::known_folders()
     }
-    fn open_path(&self, path: &std::path::Path) -> Result<bool, String> {
-        super::openitem::open_path(path)
+    fn open_path(&self, permit: &Permit, path: &std::path::Path) -> Result<bool, String> {
+        super::openitem::open_path(path, &|| permit.check(self))
     }
     fn window_class(&self) -> String {
         super::shellguard::window_class()
@@ -790,27 +834,27 @@ impl Screen for WinScreen {
     fn focused(&self) -> Focused {
         super::screenkeys::focused()
     }
-    fn type_text(&self, text: &str) -> Result<(), String> {
-        super::winops::type_text(text)
+    fn type_text(&self, permit: &Permit, text: &str) -> Result<(), String> {
+        super::winops::type_text_checked(text, &|first| if first { permit.check(self) } else { permit.check_again(self) })
     }
-    fn key(&self, key: &str) -> Result<(), String> {
-        super::screenkeys::press(key)
+    fn key(&self, permit: &Permit, key: &str) -> Result<(), String> {
+        super::screenkeys::press(key, &|| permit.check(self))
     }
     fn set_opener(&self, opener: Opener) {
         *self.opener.lock().unwrap() = Some(opener);
     }
-    fn open_app(&self, name: &str) -> Result<(), String> {
+    fn open_app(&self, permit: &Permit, name: &str) -> Result<(), String> {
         let opener = self.opener.lock().unwrap().clone().ok_or("Cannot open programs")?;
-        opener(name)
+        opener(name, &|| permit.check(self))
     }
-    fn open_folder(&self, folder: &str) -> Result<(), String> {
-        super::screenkeys::open_folder(folder)
+    fn open_folder(&self, permit: &Permit, folder: &str) -> Result<(), String> {
+        super::screenkeys::open_folder(folder, &|| permit.check(self))
     }
-    fn show_latest(&self, folder: &str) -> Result<(), String> {
-        super::screenkeys::show_latest(folder)
+    fn show_latest(&self, permit: &Permit, folder: &str) -> Result<(), String> {
+        super::screenkeys::show_latest(folder, &|| permit.check(self))
     }
-    fn focus_window(&self, handle: u64) -> Result<(), String> {
-        super::winops::focus_window(handle)
+    fn focus_window(&self, permit: &Permit, handle: u64) -> Result<(), String> {
+        super::winops::focus_window(handle, &|| permit.check(self))
     }
     fn search_results(&self, handle: u64) -> Option<(usize, Vec<String>)> {
         super::screensearch::results(handle)
@@ -903,7 +947,8 @@ mod tests {
         fn foreground(&self) -> u64 {
             self.fore.load(Ordering::Relaxed) as u64
         }
-        fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
+        fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String> {
+            permit.check(self)?;
             self.performed.lock().unwrap().push((rect, action));
             Ok("Pressed".into())
         }

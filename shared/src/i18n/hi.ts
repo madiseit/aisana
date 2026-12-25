@@ -1259,6 +1259,7 @@ export const hi: Dictionary = {
   "voice.reply.task_found_none": "“{query}” के लिए कुछ नहीं मिला",
   "voice.reply.task_open_folder": "फ़ोल्डर खोलकर फिर से कहें",
   "voice.reply.task_window_changed": "विंडो बदल गई, कुछ नहीं दबाया",
+  "voice.reply.person_busy": "माउस आपके पास है, कुछ नहीं दबाया",
   "voice.reply.task_no_model": "मॉडल ने जवाब नहीं दिया",
   "voice.reply.task_unclear": "समझ नहीं आया कि आगे क्या करना है",
   "voice.reply.task_not_opened": "{name} नहीं खुला",

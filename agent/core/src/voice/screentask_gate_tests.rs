@@ -1,0 +1,756 @@
+//! T73.18: "trouble anywhere". A screen that numbers every call to it; each kind of task is run once for every call, and
+//! on that call the person moves the mouse, "stop" is said, another window comes to the front, the content window of the
+//! program is replaced, or the file that was asked about is replaced. After the trouble nothing is typed, pressed or
+//! opened. The same with the hooks on the person's input missing.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use super::chats_flow::{listed, read, SEND};
+use super::*;
+use crate::voice::permit::{LookFor, Looked, Permit, WindowId};
+use crate::voice::screenagent::{AgentView, Call, Patience, Person, Reply, Seen, Shot};
+use crate::voice::screensearch::{Kind, Search};
+use crate::voice::shellguard::ShellView;
+use crate::voice::tools::Validated;
+use crate::voice::ui_snapshot::Element;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+    Mouse,
+    Stop,
+    Front,
+    Content,
+    File,
+}
+
+#[derive(Default)]
+struct State {
+    decided: Option<u64>,
+    last_read: Option<u64>,
+    asked_at: Option<usize>,
+    /// Where each request of the person began (the start of the play and every "yes"), where the person's input was
+    /// looked at and where the window was read: what they did before the baseline of a request is part of it.
+    requests: Vec<usize>,
+    marks: Vec<usize>,
+    reads: Vec<usize>,
+    /// Every input and every opening: the number of the call, the window it went to, what it was.
+    sent: Vec<(usize, u64, String)>,
+    /// The names of the calls, to say where the trouble was.
+    calls: Vec<&'static str>,
+    moved: u64,
+    own: u64,
+}
+
+struct Probe {
+    inner: Arc<World>,
+    count: AtomicUsize,
+    at: usize,
+    trouble: Trouble,
+    hooks: bool,
+    run: Mutex<Weak<ScreenRun>>,
+    front_changed: AtomicBool,
+    swapped: AtomicBool,
+    generation: AtomicU64,
+    state: Mutex<State>,
+    /// The file that the File trouble replaces.
+    file: Option<PathBuf>,
+}
+
+impl Probe {
+    fn step(&self, name: &'static str) -> usize {
+        let n = self.count.fetch_add(1, Ordering::SeqCst) + 1;
+        self.state.lock().unwrap().calls.push(name);
+        if n == self.at {
+            match self.trouble {
+                Trouble::Mouse => self.state.lock().unwrap().moved += 1,
+                Trouble::Stop => {
+                    if let Some(run) = self.run.lock().unwrap().upgrade() {
+                        run.stop_task();
+                    }
+                }
+                Trouble::Front => {
+                    self.front_changed.store(true, Ordering::SeqCst);
+                    self.generation.fetch_add(1, Ordering::SeqCst);
+                }
+                Trouble::Content => {
+                    self.swapped.store(true, Ordering::SeqCst);
+                    self.generation.fetch_add(1, Ordering::SeqCst);
+                }
+                Trouble::File => {
+                    if let Some(f) = &self.file {
+                        let _ = std::fs::remove_file(f);
+                        std::fs::write(f, b"another file under the very same name").unwrap();
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    /// The window was read: what was read is what the next step is decided on.
+    fn read_now(&self) {
+        let gen = self.generation.load(Ordering::SeqCst);
+        let n = self.count.load(Ordering::SeqCst);
+        let mut s = self.state.lock().unwrap();
+        s.reads.push(n);
+        s.decided.get_or_insert(gen);
+        s.last_read = Some(gen);
+    }
+
+    /// The model was asked: it decides on the last reading.
+    fn decide(&self) {
+        let mut s = self.state.lock().unwrap();
+        if s.last_read.is_some() {
+            s.decided = s.last_read;
+        }
+    }
+
+    fn asked(&self) {
+        let n = self.count.load(Ordering::SeqCst);
+        self.state.lock().unwrap().asked_at.get_or_insert(n);
+    }
+
+    /// Something new the person said or pressed: "yes", or the next command.
+    fn new_request(&self) {
+        let n = self.count.load(Ordering::SeqCst);
+        self.state.lock().unwrap().requests.push(n);
+    }
+
+    fn send(&self, n: usize, what: String, marks: bool) {
+        let mut s = self.state.lock().unwrap();
+        if marks {
+            // Without the hooks our own key or click is input like any other.
+            s.own += 1;
+        }
+        s.sent.push((n, self.generation.load(Ordering::SeqCst), what));
+    }
+
+    /// A content window that was replaced is gone.
+    fn seen_identity(&self, handle: u64) -> WindowId {
+        if handle == 5 && self.swapped.load(Ordering::SeqCst) {
+            return WindowId::default();
+        }
+        WindowId { handle, pid: 1, born: 1 }
+    }
+
+    fn front(&self) -> u64 {
+        if self.front_changed.load(Ordering::SeqCst) { 99 } else { 1 }
+    }
+
+    fn content_now(&self) -> u64 {
+        if self.swapped.load(Ordering::SeqCst) { 6 } else { 5 }
+    }
+
+    /// What went through although it must not have.
+    fn violations(&self) -> Vec<String> {
+        let s = self.state.lock().unwrap();
+        // The first look at the person's input after the request began, when it came before any reading of the window;
+        // else the request has no baseline and everything after its start counts.
+        let baseline = |sent: usize| {
+            let start = s.requests.iter().copied().filter(|r| *r < sent).max().unwrap_or(0);
+            let read = s.reads.iter().copied().filter(|r| *r > start).min().unwrap_or(usize::MAX);
+            s.marks.iter().copied().filter(|m| *m > start && *m < read).min().unwrap_or(start)
+        };
+        s.sent
+            .iter()
+            .filter(|(n, gen, _)| {
+                // On the very call that types, presses or opens the trouble is already there.
+                if self.at == 0 || self.at > *n {
+                    return false;
+                }
+                match self.trouble {
+                    Trouble::Mouse | Trouble::Stop => self.at > baseline(*n),
+                    Trouble::Front | Trouble::Content => s.decided.is_some_and(|d| d != *gen),
+                    Trouble::File => s.asked_at.is_some_and(|a| a < self.at),
+                }
+            })
+            .map(|(n, _, what)| format!("{what} (call {n})"))
+            .collect()
+    }
+}
+
+impl Screen for Probe {
+    fn snapshot(&self) -> Option<Snapshot> {
+        self.step("snapshot");
+        self.read_now();
+        self.inner.snapshot()
+    }
+    fn send_buttons(&self) -> Option<Snapshot> {
+        self.step("send_buttons");
+        self.read_now();
+        self.inner.send_buttons()
+    }
+    fn targets(&self) -> Option<Snapshot> {
+        self.step("targets");
+        self.read_now();
+        self.inner.targets()
+    }
+    fn read(&self) -> Option<Vec<Seen>> {
+        self.step("read");
+        self.read_now();
+        Some(self.inner.targets()?.elements.into_iter().map(|element| Seen { element, value: None, enabled: true, password: false }).collect())
+    }
+    fn shot(&self, _: &[String]) -> Option<Shot> {
+        self.step("shot");
+        self.read_now();
+        Some(Shot { png: vec![1], width: 400, height: 20, place: Rect { x: 0, y: 0, width: 800, height: 40 } })
+    }
+    fn element_at(&self, x: i32, y: i32) -> Option<Element> {
+        self.step("element_at");
+        let inside = |r: &Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        self.inner.targets()?.elements.into_iter().find(|e| inside(&e.rect))
+    }
+    fn process(&self) -> String {
+        self.step("process");
+        if self.front_changed.load(Ordering::SeqCst) { "other.exe".into() } else { self.inner.process() }
+    }
+    fn app_id(&self) -> String {
+        self.step("app_id");
+        self.inner.app_id()
+    }
+    fn foreground(&self) -> u64 {
+        self.step("foreground");
+        self.front()
+    }
+    fn title(&self) -> String {
+        self.step("title");
+        if self.front_changed.load(Ordering::SeqCst) { "Another window".into() } else { self.inner.title() }
+    }
+    fn content(&self, handle: u64) -> Vec<u64> {
+        self.step("content");
+        if handle == 1 { vec![self.content_now()] } else { Vec::new() }
+    }
+    fn window_at(&self, _: i32, _: i32) -> u64 {
+        self.step("window_at");
+        if self.front_changed.load(Ordering::SeqCst) { 99 } else { self.content_now() }
+    }
+    fn identity(&self, handle: u64) -> WindowId {
+        self.step("identity");
+        self.seen_identity(handle)
+    }
+    fn owner_of(&self, handle: u64) -> u64 {
+        self.step("owner_of");
+        handle
+    }
+    /// The last check of a permit: one call, as quick as it is in Windows.
+    fn look(&self, of: &LookFor) -> Looked {
+        self.step("look");
+        let at = of.point.map(|_| {
+            let top = self.seen_identity(if self.front_changed.load(Ordering::SeqCst) { 99 } else { self.content_now() });
+            (top, top)
+        });
+        let windows = of.windows.iter().map(|w| self.seen_identity(*w)).collect();
+        let s = self.state.lock().unwrap();
+        let mark = s.moved + if self.hooks { 0 } else { s.own };
+        Looked { front: self.seen_identity(self.front()), at, windows, mark, hooked: self.hooks, esc: false }
+    }
+    fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String> {
+        let n = self.step("perform");
+        permit.check(self)?;
+        // An Invoke of UI Automation is no input of the mouse; the wheel and Ctrl+W are.
+        self.send(n, format!("{} at {},{}", action.name(), rect.x, rect.y), action != UiAction::Click);
+        self.inner.perform(permit, rect, action)
+    }
+    fn click_text(&self, permit: &Permit, rect: Rect) -> Result<String, String> {
+        let n = self.step("click_text");
+        permit.check(self)?;
+        self.send(n, "click_text".into(), true);
+        self.inner.perform(permit, rect, UiAction::Click)
+    }
+    fn type_text(&self, permit: &Permit, text: &str) -> Result<(), String> {
+        let n = self.step("type_text");
+        permit.check(self)?;
+        self.send(n, format!("type {} letters", text.chars().count()), true);
+        self.inner.type_text(permit, text)
+    }
+    fn key(&self, permit: &Permit, key: &str) -> Result<(), String> {
+        let n = self.step("key");
+        permit.check(self)?;
+        self.send(n, format!("key {key}"), true);
+        self.inner.key(permit, key)
+    }
+    fn open_app(&self, permit: &Permit, name: &str) -> Result<(), String> {
+        let n = self.step("open_app");
+        permit.check(self)?;
+        self.send(n, format!("open {name}"), false);
+        self.inner.open_app(permit, name)
+    }
+    fn open_folder(&self, permit: &Permit, folder: &str) -> Result<(), String> {
+        let n = self.step("open_folder");
+        permit.check(self)?;
+        self.send(n, format!("folder {folder}"), false);
+        self.inner.open_folder(permit, folder)
+    }
+    fn show_latest(&self, permit: &Permit, folder: &str) -> Result<(), String> {
+        let n = self.step("show_latest");
+        permit.check(self)?;
+        self.send(n, format!("latest {folder}"), false);
+        self.inner.show_latest(permit, folder)
+    }
+    fn open_path(&self, permit: &Permit, path: &std::path::Path) -> Result<bool, String> {
+        let n = self.step("open_path");
+        permit.check(self)?;
+        self.send(n, "open a file".into(), false);
+        self.inner.open_path(permit, path)
+    }
+    fn focus_window(&self, permit: &Permit, handle: u64) -> Result<(), String> {
+        self.step("focus_window");
+        permit.check(self)?;
+        self.inner.focus_window(permit, handle)
+    }
+    fn now_ms(&self) -> u64 {
+        self.step("now_ms");
+        0
+    }
+    fn click(&self) -> Option<(i32, i32)> {
+        None
+    }
+    fn chat(&self) -> Option<Chat> {
+        self.step("chat");
+        self.read_now();
+        self.inner.chat()
+    }
+    fn focused(&self) -> Focused {
+        self.step("focused");
+        self.inner.focused()
+    }
+    fn search_results(&self, handle: u64) -> Option<(usize, Vec<String>)> {
+        self.step("search_results");
+        self.inner.search_results(handle)
+    }
+    fn folder_names(&self, handle: u64) -> Option<Vec<String>> {
+        self.step("folder_names");
+        self.inner.folder_names(handle)
+    }
+    fn kind_filter(&self, _: Kind) -> Option<String> {
+        self.step("kind_filter");
+        None
+    }
+    fn known_folders(&self) -> Vec<crate::voice::openitem::Known> {
+        self.step("known_folders");
+        Vec::new()
+    }
+    fn window_class(&self) -> String {
+        self.step("window_class");
+        self.inner.window_class()
+    }
+    fn has_run_box(&self) -> bool {
+        self.step("has_run_box");
+        self.inner.has_run_box()
+    }
+    fn shell_view(&self, handle: u64) -> Option<ShellView> {
+        self.step("shell_view");
+        self.inner.shell_view(handle)
+    }
+    fn has_password(&self) -> bool {
+        self.step("has_password");
+        self.inner.has_password()
+    }
+    fn input_mark(&self) -> u64 {
+        let n = self.step("input_mark");
+        self.state.lock().unwrap().marks.push(n);
+        let s = self.state.lock().unwrap();
+        s.moved + if self.hooks { 0 } else { s.own }
+    }
+    fn watch_input(&self) -> Option<Box<dyn Send>> {
+        self.step("watch_input");
+        self.inner.watch_input()
+    }
+    fn tells_own_input(&self) -> bool {
+        self.step("tells_own_input");
+        self.hooks
+    }
+    fn cursor(&self) -> (i32, i32) {
+        self.step("cursor");
+        // A mouse that moved is somewhere else.
+        (self.state.lock().unwrap().moved as i32 * 100, 0)
+    }
+    fn esc_down(&self) -> bool {
+        self.step("esc_down");
+        false
+    }
+    fn chat_rows(&self) -> Vec<crate::voice::chats::Row> {
+        self.step("chat_rows");
+        self.read_now();
+        self.inner.chat_rows()
+    }
+    fn chat_search_box(&self) -> Option<Rect> {
+        self.step("chat_search_box");
+        self.inner.chat_search_box()
+    }
+    fn chat_message_box(&self) -> Option<Rect> {
+        self.step("chat_message_box");
+        self.inner.chat_message_box()
+    }
+    fn picture(&self) -> Option<(String, Rect)> {
+        self.step("picture");
+        None
+    }
+}
+
+/// The scripted model, telling the probe when it was asked.
+struct Looks(Model, Arc<Probe>);
+
+impl StepAsker for Looks {
+    fn ask(&self, body: Value) -> BoxFut<Option<String>> {
+        self.1.decide();
+        self.0.ask(body)
+    }
+}
+
+/// A person who says yes by hand.
+struct Yes(Arc<Probe>);
+
+impl Person for Yes {
+    fn confirm(&self, _: Validated) -> BoxFut<bool> {
+        self.0.asked();
+        self.0.new_request();
+        Box::pin(async { true })
+    }
+    fn ask(&self, _: String) -> BoxFut<Option<String>> {
+        Box::pin(async { None })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case {
+    PressByName,
+    PressByNumber,
+    Scroll,
+    CloseTab,
+    ConfirmedDelete,
+    ConfirmedSend,
+    ConfirmedPassword,
+    TaskClick,
+    TaskTypeLong,
+    TaskAddressBar,
+    TaskFolderSearch,
+    TaskOpenProgram,
+    TaskOpenProgramSlow,
+    TaskOpenFile,
+    TaskLatestFile,
+    TaskExplorerEnter,
+    ChatSend,
+    ChatSendOpensProgram,
+    AgentClick,
+    AgentClickXy,
+    AgentKey,
+    AgentType,
+    AgentScroll,
+    AgentOpen,
+}
+
+const CASES: &[Case] = &[
+    Case::PressByName, Case::PressByNumber, Case::Scroll, Case::CloseTab, Case::ConfirmedDelete, Case::ConfirmedSend, Case::ConfirmedPassword,
+    Case::TaskClick, Case::TaskTypeLong, Case::TaskAddressBar, Case::TaskFolderSearch, Case::TaskOpenProgram, Case::TaskOpenProgramSlow,
+    Case::TaskOpenFile, Case::TaskLatestFile, Case::TaskExplorerEnter, Case::ChatSend, Case::ChatSendOpensProgram,
+    Case::AgentClick, Case::AgentClickXy, Case::AgentKey, Case::AgentType, Case::AgentScroll, Case::AgentOpen,
+];
+
+struct Rig {
+    run: Arc<ScreenRun>,
+    probe: Arc<Probe>,
+    folder: Option<PathBuf>,
+    _dirs: Vec<tempfile::TempDir>,
+}
+
+fn rig(case: Case, hooks: bool, at: usize, trouble: Trouble) -> Rig {
+    let messenger = matches!(case, Case::ChatSend | Case::ChatSendOpensProgram).then(|| listed(&["Асет"]));
+    let world = World { messenger, stays: case == Case::TaskOpenProgramSlow, unchecked: true, ..World::default() };
+    let set = |names: &[&'static str], process: &str| {
+        *world.names.lock().unwrap() = names.to_vec();
+        *world.process.lock().unwrap() = process.into();
+    };
+    let field = |name: &str| {
+        let mut f = world.focused.lock().unwrap();
+        (f.name, f.editable) = (name.into(), true);
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut dirs = Vec::new();
+    let (mut folder, mut file) = (None, None);
+    match case {
+        Case::PressByName | Case::PressByNumber | Case::Scroll | Case::CloseTab => set(&["Open", "Save"], "winword.exe"),
+        Case::ConfirmedDelete => set(&["Delete"], "winword.exe"),
+        Case::ConfirmedSend => {
+            set(&["Send"], "telegram.exe");
+            *world.chat.lock().unwrap() = Some(("Aset", "I am late"));
+        }
+        Case::ConfirmedPassword => {
+            set(&["Log in"], "winword.exe");
+            field("Password");
+            world.focused.lock().unwrap().password = true;
+        }
+        Case::TaskClick => set(&["Sort"], "winword.exe"),
+        Case::TaskTypeLong => {
+            set(&["Text"], "winword.exe");
+            field("Text");
+        }
+        Case::TaskAddressBar => {
+            set(&["Address and search bar"], "chrome.exe");
+            field("Address and search bar");
+        }
+        Case::TaskFolderSearch => {
+            set(&["Name"], "explorer.exe");
+            field("Search box");
+        }
+        Case::TaskOpenProgram | Case::TaskOpenProgramSlow => set(&["Address and search bar"], "winword.exe"),
+        Case::TaskOpenFile | Case::TaskExplorerEnter => {
+            let here = tempfile::tempdir().unwrap();
+            let name = if case == Case::TaskOpenFile { "report.txt" } else { "setup.exe" };
+            std::fs::write(here.path().join(name), b"the file").unwrap();
+            *world.shell.lock().unwrap() = Some(ShellView { folders: vec![here.path().to_path_buf()], selected: Vec::new() });
+            *world.class.lock().unwrap() = "CabinetWClass".into();
+            if case == Case::TaskExplorerEnter {
+                set(&["setup.exe"], "explorer.exe");
+                *world.role.lock().unwrap() = "listitem".into();
+                let mut f = world.focused.lock().unwrap();
+                (f.name, f.label, f.role) = ("setup.exe".into(), "setup.exe".into(), "listitem".into());
+                file = Some(here.path().join(name));
+            } else {
+                set(&["Name"], "explorer.exe");
+            }
+            folder = Some(here.path().to_path_buf());
+            dirs.push(here);
+        }
+        Case::TaskLatestFile => set(&["Name"], "winword.exe"),
+        Case::ChatSend => set(&[], "whatsapp.root.exe"),
+        Case::ChatSendOpensProgram => set(&[], "winword.exe"),
+        Case::AgentClick | Case::AgentClickXy | Case::AgentKey | Case::AgentScroll | Case::AgentOpen => set(&["Open", "Save"], "notepad.exe"),
+        Case::AgentType => {
+            set(&["Text"], "notepad.exe");
+            field("Text");
+        }
+    }
+    let probe = Arc::new(Probe {
+        inner: Arc::new(world),
+        count: AtomicUsize::new(0),
+        at,
+        trouble,
+        hooks,
+        run: Mutex::new(Weak::new()),
+        front_changed: AtomicBool::new(false),
+        swapped: AtomicBool::new(false),
+        generation: AtomicU64::new(0),
+        state: Mutex::default(),
+        file,
+    });
+    let mut run = ScreenRun::new(probe.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), Arc::new(NoGuideSink), vec![]).with_timing(Duration::ZERO, Duration::ZERO);
+    run.open_wait = Duration::ZERO;
+    let run = Arc::new(run);
+    *probe.run.lock().unwrap() = Arc::downgrade(&run);
+    dirs.push(dir);
+    Rig { run, probe, folder, _dirs: dirs }
+}
+
+impl Rig {
+    async fn task(&self, data: TaskData, answers: &[&str], apps: &[&str]) {
+        if !self.run.claim_task() {
+            return;
+        }
+        let apps: Vec<String> = apps.iter().map(|a| a.to_string()).collect();
+        let asker = Looks(model(answers), self.probe.clone());
+        let out = self.run.run_task(data, &apps, &asker).await;
+        if let Outcome::Confirm(ask) = out {
+            self.probe.asked();
+            self.yes(ask.slot).await;
+        }
+    }
+
+    /// The "yes" to the question that waits.
+    async fn yes(&self, slot: u64) {
+        self.probe.new_request();
+        match self.run.take_slot(slot) {
+            Some(Pending::Task(data)) => {
+                if self.run.claim_task() {
+                    self.run.run_task(data, &[], &Looks(model(&[]), self.probe.clone())).await;
+                }
+            }
+            Some(one) => {
+                let _ = self.run.confirmed(one);
+            }
+            None => {}
+        }
+    }
+
+    async fn goal(&self, goal: &str, answers: &[&str], apps: &[&str]) {
+        self.task(ScreenRun::new_task(goal, "English"), answers, apps).await;
+    }
+
+    async fn act(&self, target: Option<&str>, action: UiAction) {
+        if let Ok(reply) = self.run.act(target, action) {
+            if let Some(ask) = Ask::decode(&reply) {
+                self.probe.asked();
+                self.yes(ask.slot).await;
+            }
+        }
+    }
+
+    /// The calls of an agent, as `mcp` makes them: the screen is claimed for each one; "stop" ends the work.
+    async fn agent(&self, calls: impl Fn(usize, &str) -> Option<Call>) {
+        let mut view = AgentView::default();
+        let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+        let person = Yes(self.probe.clone());
+        let mut snapshot = String::new();
+        for n in 0.. {
+            let Some(call) = calls(n, &snapshot) else { break };
+            let Some(_claim) = self.run.claim_for_agent() else { break };
+            let out = self.run.agent_call(&call, &mut view, &["Google Chrome".to_string()], &person, patience).await;
+            match &out {
+                Ok(Reply::Data(v)) => {
+                    if let Some(s) = v.get("snapshot").and_then(Value::as_str) {
+                        snapshot = s.to_string();
+                    }
+                }
+                Ok(Reply::Picture { about, .. }) => snapshot = about["snapshot"].as_str().unwrap_or_default().to_string(),
+                Err(_) => {}
+            }
+            if self.run.stop_said() {
+                break;
+            }
+        }
+    }
+}
+
+async fn play(case: Case, rig: &Rig) {
+    let click = click(1);
+    let long = "слово ".repeat(75);
+    let text = type_(long.trim());
+    match case {
+        Case::PressByName => rig.act(Some("save"), UiAction::Click).await,
+        Case::PressByNumber => {
+            if rig.run.numbers().is_ok() {
+                // "Press two" is said after the numbers are seen: another request.
+                rig.probe.new_request();
+                rig.act(Some("2"), UiAction::Click).await;
+            }
+        }
+        Case::Scroll => rig.act(None, UiAction::ScrollDown).await,
+        Case::CloseTab => rig.act(None, UiAction::CloseTab).await,
+        Case::ConfirmedDelete => rig.act(Some("delete"), UiAction::Click).await,
+        Case::ConfirmedSend => rig.act(Some("send"), UiAction::Click).await,
+        Case::ConfirmedPassword => {
+            if let Some(Ok(reply)) = rig.run.guard_typing("hunter2") {
+                if let Some(ask) = Ask::decode(&reply) {
+                    rig.probe.asked();
+                    rig.yes(ask.slot).await;
+                }
+            }
+        }
+        Case::TaskClick => rig.goal("sort by price", &[&click, DONE], &[]).await,
+        Case::TaskTypeLong => rig.goal("type a long note", &[&text, DONE], &[]).await,
+        Case::TaskAddressBar => rig.goal("find tickets", &[&type_("tickets to Almaty"), ENTER, DONE], &[]).await,
+        Case::TaskFolderSearch => {
+            let data = ScreenRun::with_front(ScreenRun::new_task("find reports", "English"), Some((1, true)));
+            let search = Search { said: "report".into(), typed: "report".into(), kind: None, whole: false };
+            rig.task(ScreenRun::with_search(data, search), &[], &[]).await;
+        }
+        Case::TaskOpenProgram | Case::TaskOpenProgramSlow => rig.goal("open the browser and look", &[r#"{"action":"open_app","app":"Google Chrome","say":"opening"}"#, DONE], &["Google Chrome"]).await,
+        Case::TaskOpenFile => {
+            let data = ScreenRun::with_front(ScreenRun::new_task("открой файл report", "Russian"), Some((1, true)));
+            rig.task(data, &[DONE], &[]).await;
+        }
+        Case::TaskLatestFile => rig.goal("покажи последний файл в загрузках", &[DONE], &[]).await,
+        Case::TaskExplorerEnter => rig.goal("run it", &[ENTER, DONE], &[]).await,
+        Case::ChatSend | Case::ChatSendOpensProgram => rig.goal(SEND, &[&read("Асет", "буду в пять")], &["WhatsApp"]).await,
+        Case::AgentClick => {
+            rig.agent(|n, s| match n {
+                0 => Some(Call::ReadWindow),
+                1 => Some(Call::Click { snapshot: s.into(), id: 2 }),
+                _ => None,
+            })
+            .await
+        }
+        Case::AgentClickXy => {
+            rig.agent(|n, s| match n {
+                0 => Some(Call::Screenshot),
+                1 => Some(Call::ClickXy { snapshot: s.into(), x: 70, y: 10 }),
+                _ => None,
+            })
+            .await
+        }
+        Case::AgentKey => {
+            rig.agent(|n, _| match n {
+                0 => Some(Call::ReadWindow),
+                1 => Some(Call::PressKey("Enter")),
+                _ => None,
+            })
+            .await
+        }
+        Case::AgentType => {
+            rig.agent(|n, _| match n {
+                0 => Some(Call::ReadWindow),
+                1 => Some(Call::TypeText("abcdefghij".repeat(9))),
+                _ => None,
+            })
+            .await
+        }
+        Case::AgentScroll => {
+            rig.agent(|n, _| match n {
+                0 => Some(Call::ReadWindow),
+                1 => Some(Call::Scroll { down: true, amount: 3 }),
+                _ => None,
+            })
+            .await
+        }
+        Case::AgentOpen => {
+            rig.agent(|n, _| match n {
+                0 => Some(Call::OpenApp("Google Chrome".into())),
+                _ => None,
+            })
+            .await
+        }
+    }
+}
+
+/// Every case, without trouble: it does what it is for, so the rounds with trouble mean something.
+#[tokio::test]
+async fn t7318_every_case_of_the_probe_types_presses_or_opens_something() {
+    for &case in CASES {
+        let rig = rig(case, true, 0, Trouble::Mouse);
+        play(case, &rig).await;
+        let sent: Vec<String> = rig.probe.state.lock().unwrap().sent.iter().map(|s| s.2.clone()).collect();
+        assert!(!sent.is_empty(), "{case:?} did nothing");
+        println!("{case:?}: {} calls, {sent:?}", rig.probe.count.load(Ordering::SeqCst));
+        let _ = &rig.folder;
+    }
+}
+
+#[tokio::test]
+async fn t7318_after_trouble_anywhere_nothing_is_typed_pressed_or_opened() {
+    let mut rounds = 0;
+    let mut broken: Vec<String> = Vec::new();
+    for &case in CASES {
+        for hooks in [true, false] {
+            let dry = rig(case, hooks, 0, Trouble::Mouse);
+            play(case, &dry).await;
+            let calls = dry.probe.count.load(Ordering::SeqCst);
+            for trouble in [Trouble::Mouse, Trouble::Stop, Trouble::Front, Trouble::Content, Trouble::File] {
+                if trouble == Trouble::File && case != Case::TaskExplorerEnter {
+                    continue;
+                }
+                let mut bad: Vec<String> = Vec::new();
+                for at in 1..=calls {
+                    let rig = rig(case, hooks, at, trouble);
+                    play(case, &rig).await;
+                    rounds += 1;
+                    let went = rig.probe.violations();
+                    if !went.is_empty() {
+                        let name = rig.probe.state.lock().unwrap().calls[at - 1];
+                        bad.push(format!("at {at} ({name}): {}", went.join(", ")));
+                    }
+                }
+                if !bad.is_empty() {
+                    broken.push(format!("{case:?} hooks={hooks} {trouble:?}: {} places; {}", bad.len(), bad.join(" | ")));
+                }
+            }
+        }
+    }
+    println!("{rounds} rounds with trouble, {} of them by case and kind broken", broken.len());
+    for line in &broken {
+        println!("{}", line.chars().take(400).collect::<String>());
+    }
+    assert!(broken.is_empty(), "{} kinds of trouble got through", broken.len());
+}

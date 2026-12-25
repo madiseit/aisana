@@ -699,15 +699,17 @@ fn read_window(_: Option<isize>) -> Option<Snapshot> {
 }
 
 /// A mouse click in the middle of `rect`; the cursor goes back to where it was.
-pub fn click_centre(rect: Rect) -> Result<String, String> {
+pub fn click_centre(rect: Rect, gate: &dyn Fn() -> Result<(), String>) -> Result<String, String> {
     #[cfg(windows)]
     {
+        super::inputwatch::before_ours();
+        gate()?;
         mouse_click((rect.x + rect.width / 2, rect.y + rect.height / 2));
         Ok("Pressed".into())
     }
     #[cfg(not(windows))]
     {
-        let _ = rect;
+        let _ = (rect, gate);
         Err("unsupported platform".into())
     }
 }
@@ -792,20 +794,21 @@ use super::inputwatch::OWN;
 
 /// Acts on the element at `rect` (T27.4): a click is the `Invoke` of the element when it has one, else a mouse click in the centre
 /// of the rectangle; a scroll is the mouse wheel over it; closing a tab is Ctrl+W of the active program. Blocking, short.
-pub fn perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String, String> {
+/// T73.18: `gate` is asked right before the input, after everything that takes time.
+pub fn perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() -> Result<(), String>) -> Result<String, String> {
     #[cfg(windows)]
     {
-        win_perform(rect, action)
+        win_perform(rect, action, gate)
     }
     #[cfg(not(windows))]
     {
-        let _ = (rect, action);
+        let _ = (rect, action, gate);
         Err("unsupported platform".into())
     }
 }
 
 #[cfg(windows)]
-fn win_perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String, String> {
+fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() -> Result<(), String>) -> Result<String, String> {
     use super::screenhelp::UiAction;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
@@ -819,6 +822,7 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String
     unsafe {
         match action {
             UiAction::CloseTab => {
+                gate()?;
                 keybd_event(VK_CONTROL.0 as u8, 0, Default::default(), OWN);
                 keybd_event(b'W', 0, Default::default(), OWN);
                 keybd_event(b'W', 0, KEYEVENTF_KEYUP, OWN);
@@ -828,6 +832,7 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String
             UiAction::ScrollDown | UiAction::ScrollUp => {
                 let mut before = POINT::default();
                 let _ = GetCursorPos(&mut before);
+                gate()?;
                 place_cursor(cx, cy);
                 let delta: i32 = if action == UiAction::ScrollDown { -360 } else { 360 };
                 mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, OWN);
@@ -835,24 +840,30 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String
                 Ok("Scrolled".into())
             }
             UiAction::RightClick | UiAction::DoubleClick => {
+                gate()?;
                 mouse_other((cx, cy), action == UiAction::RightClick);
                 Ok("Pressed".into())
             }
             UiAction::Click => {
                 let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-                let invoked = (|| -> Option<()> {
-                    let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-                    let element = automation.ElementFromPoint(POINT { x: cx, y: cy }).ok()?;
-                    let pattern: IUIAutomationInvokePattern = element.GetCurrentPatternAs(UIA_InvokePatternId).ok()?;
-                    pattern.Invoke().ok()
+                // The element is found first: that takes time, and the gate comes after it.
+                let done = (|| {
+                    let pattern = (|| -> Option<IUIAutomationInvokePattern> {
+                        let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+                        let element = automation.ElementFromPoint(POINT { x: cx, y: cy }).ok()?;
+                        element.GetCurrentPatternAs(UIA_InvokePatternId).ok()
+                    })();
+                    gate()?;
+                    if pattern.and_then(|p| p.Invoke().ok()).is_none() {
+                        gate()?;
+                        mouse_click((cx, cy));
+                    }
+                    Ok::<_, String>("Pressed".to_string())
                 })();
                 if initialised {
                     CoUninitialize();
                 }
-                if invoked.is_none() {
-                    mouse_click((cx, cy));
-                }
-                Ok("Pressed".into())
+                done
             }
         }
     }

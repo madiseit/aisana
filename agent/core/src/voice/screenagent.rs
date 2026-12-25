@@ -3,13 +3,12 @@
 //! around single steps; who may call at all is decided in `crate::mcp`.
 
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
-
+use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::guides::RecipeStep;
 use super::highlight::Highlight;
-use super::pipeline::screen_question;
+use super::permit::{Aim, Grant, Scene, CHANGED, PERSON, STOPPED};use super::pipeline::screen_question;
 use super::tools::Validated;
 use super::screenhelp::UiAction;
 use super::screenrun::{BoxFut, ScreenRun};
@@ -83,7 +82,7 @@ pub trait Person: Send + Sync {
     fn ask(&self, question: String) -> BoxFut<Option<String>>;
 }
 
-/// How long the mouse and the keyboard must rest before a step, and how long that is waited for.
+/// How long the mouse and the keyboard must rest before the first step after a reading.
 #[derive(Debug, Clone, Copy)]
 pub struct Patience {
     pub quiet: Duration,
@@ -95,15 +94,20 @@ struct View {
     window: u64,
     process: String,
     title: String,
+    /// T73.18: the window the reading was made in, and what the person had done by then: a step of this view is
+    /// checked against both. Only a new reading or a "yes" of the person takes them again.
+    scene: Scene,
+    grant: Grant,
 }
 
 /// What the agent has seen in one consent. The ids and the coordinates mean something only for the last reading.
 #[derive(Default)]
 pub struct AgentView {
-    read: Option<(View, Vec<Seen>)>,
+    /// With where a press of each element goes (`None`: something covered it).
+    read: Option<(View, Vec<(Seen, Option<Aim>)>)>,
     shot: Option<(View, (u32, u32), Rect)>,
-    /// The mark of the last input that was ours (or that the person had made before resting).
-    own: Option<u64>,
+    /// The mouse and the keyboard have been seen at rest since the reading.
+    rested: bool,
     typed: String,
 }
 
@@ -113,7 +117,6 @@ impl AgentView {
         self.read.as_mut().map(|r| &mut r.0).or(self.shot.as_mut().map(|s| &mut s.0))
     }
 }
-
 /// Where the active window is, once it is known that it may be touched.
 struct Front {
     window: u64,
@@ -122,8 +125,19 @@ struct Front {
 }
 
 const STALE: &str = "the window or the element changed, read the window again";
-const PERSON: &str = "the user is using the mouse or the keyboard";
+const PERSON_BUSY: &str = "the user is using the mouse or the keyboard, read the window again";
+const USER_STOPPED: &str = "the user stopped it";
 
+/// What a method of `Screen` or its permit refused, in the words of PROTOCOL.md 11.
+fn refused(why: String) -> Fail {
+    match why.as_str() {
+        STOPPED => Fail("stopped", USER_STOPPED.into()),
+        PERSON => Fail("paused", PERSON_BUSY.into()),
+        CHANGED => Fail("stale", STALE.into()),
+        super::screentask::PROTECTED_PROGRAM => Fail("protected", why),
+        _ => Fail("not_found", why),
+    }
+}
 impl ScreenRun {
     /// The window in front, unless the PC is locked or the window belongs to a protected program.
     fn front(&self) -> Result<Front, Fail> {
@@ -158,24 +172,17 @@ impl ScreenRun {
         Ok(front)
     }
 
-    /// The person comes first: a step waits until the mouse and the keyboard rest.
-    async fn wait_for_person(&self, view: &mut AgentView, patience: Patience) -> Result<(), Fail> {
-        let began = Instant::now();
-        loop {
-            let mark = self.screen.input_mark();
-            if view.own == Some(mark) {
-                return Ok(());
-            }
-            if began.elapsed() >= patience.busy {
-                return fail("paused", "the user is using the mouse or the keyboard");
-            }
+    /// The person comes first: the mouse and the keyboard must have rested since the reading. T73.18: input since then is
+    /// not waited out, the step is not done and the window is read again.
+    async fn rest(&self, grant: &Grant, patience: Patience, rested: bool) -> Result<(), Fail> {
+        if !rested && !self.moved(grant) {
             tokio::time::sleep(patience.quiet).await;
-            if self.screen.input_mark() == mark {
-                view.own = Some(mark);
-            }
         }
+        if self.moved(grant) {
+            return fail("paused", PERSON_BUSY);
+        }
+        Ok(())
     }
-
     /// The question of the screen helper (`must_ask`) for this step. `under`: what the press would really land on.
     fn question(&self, planned: &Planned, under: Option<&Element>, view: &AgentView, chat: Option<&super::chatmark::Chat>) -> Option<super::screentask::Ask> {
         self.must_ask(planned, &view.typed, false, chat)
@@ -187,15 +194,15 @@ impl ScreenRun {
             })
     }
 
-    /// Asks when the step needs it. After the "yes" the window comes back to the front and the place must be the one asked about.
-    async fn permit(&self, planned: &Planned, under: Option<&Element>, front: &Front, view: &mut AgentView, person: &dyn Person, patience: Patience) -> Result<(), Fail> {
+    /// Asks when the step needs it; the grant the step goes on with: a "yes" is a new request of the person (T73.18).
+    async fn allow(&self, planned: &Planned, under: Option<&Element>, front: &Front, view: &mut AgentView, grant: Grant, person: &dyn Person) -> Result<Grant, Fail> {
         // T73.6: what would give a command line is never done, with or without a "yes".
         let beneath = under.map(|e| Planned::Click { step: RecipeStep::of(e), id: 0 });
         if let Some(why) = self.refusal(planned).or_else(|| beneath.as_ref().filter(|_| !matches!(planned, Planned::Key { .. })).and_then(|p| self.refusal(p))) {
             return fail("protected", why);
         }
         if self.question(planned, under, view, None).is_none() {
-            return Ok(());
+            return Ok(grant);
         }
         let (mark, chat) = self.mark_of(planned);
         if mark.is_none() {
@@ -213,14 +220,12 @@ impl ScreenRun {
         if !yes {
             return fail("denied", "the user did not allow it");
         }
+        let grant = self.grant();
         if self.screen.foreground() != front.window {
             // The "yes" was pressed in the window of Aisana.
-            if self.screen.focus_window(front.window).is_err() {
-                return fail("stale", STALE);
-            }
+            self.screen.focus_window(&self.permit(&grant, &self.scene()), front.window).map_err(refused)?;
             tokio::time::sleep(self.settle).await;
         }
-        self.wait_for_person(view, patience).await?;
         if self.show_only() {
             return fail("show_only", "the user switched pressing off");
         }
@@ -230,9 +235,8 @@ impl ScreenRun {
         if let Some(why) = self.refusal(planned) {
             return fail("protected", why);
         }
-        Ok(())
+        Ok(grant)
     }
-
     fn outline(&self, rect: Rect, text: &str) {
         self.highlighter.show(Highlight { rect, text: text.to_string(), step: None, total: None, badges: Vec::new() }, self.screen.now_ms(), self.screen.foreground());
     }
@@ -247,7 +251,8 @@ impl ScreenRun {
 
     /// The same element now: same role, name and id, enabled. Of several equal ones, only the one in the same place.
     fn again(&self, was: &Element) -> Result<Element, Fail> {
-        let now = self.screen.read().unwrap_or_default();
+        // T73.18: read through the one admission: a protected window or another one gives nothing.
+        let now = self.guarded_read(|| self.screen.read()).map_err(|why| Fail(if why == super::shellguard::PROTECTED_WINDOW { "protected" } else { "stale" }, why.into()))?.unwrap_or_default();
         let same: Vec<&Seen> = now.iter().filter(|s| s.element.role == was.role && s.element.name == was.name && s.element.automation_id == was.automation_id).collect();
         let found = match same.as_slice() {
             [one] => Some(*one),
@@ -260,33 +265,28 @@ impl ScreenRun {
         }
     }
 
-    /// What a press at the middle of `rect` lands on; an error when another window lies over it.
-    fn under(&self, rect: Rect, window: u64) -> Result<Option<Element>, Fail> {
-        let (x, y) = (rect.x + rect.width / 2, rect.y + rect.height / 2);
-        let top = self.screen.window_at(x, y);
-        if top != window && !self.screen.content(window).contains(&top) {
-            return fail("stale", "another window covers that place");
-        }
-        Ok(self.screen.element_at(x, y))
+    /// Where a press at the middle of `rect` goes and what it lands on; an error when another window lies over it.
+    fn under(&self, rect: Rect, scene: &Scene) -> Result<(Aim, Option<Element>), Fail> {
+        let aim = self.aim_at(scene, rect).map_err(|_| Fail("stale", "another window covers that place".into()))?;
+        Ok((aim, self.screen.element_at(rect.x + rect.width / 2, rect.y + rect.height / 2)))
     }
 
-    async fn after_step(&self, view: &mut AgentView, wait: Duration) -> Reply {
-        // T73.10: marked before the wait: what the person does meanwhile is not taken for ours.
-        view.own = Some(self.after_own(view.own.unwrap_or_default()));
+    async fn after_step(&self, wait: Duration) -> Reply {
         tokio::time::sleep(wait).await;
         Reply::Data(json!({ "ok": true }))
     }
-
     /// One call of an agent that has the consent. `apps`: the names of the installed programs.
     pub async fn agent_call(&self, call: &Call, view: &mut AgentView, apps: &[String], person: &dyn Person, patience: Patience) -> Result<Reply, Fail> {
         match call {
             Call::ReadWindow => {
+                let grant = self.grant();
                 let front = self.front()?;
+                let scene = self.scene();
                 let content = self.screen.content(front.window);
                 let screen = self.screen.clone();
                 let mut seen = tokio::task::spawn_blocking(move || screen.read()).await.ok().flatten().ok_or(Fail("not_found", "this window cannot be read, take a screenshot".into()))?;
                 let now = self.front()?;
-                if now.window != front.window || now.process != front.process || same_title(&now.title) != same_title(&front.title) || self.screen.content(now.window) != content {
+                if now.window != front.window || now.process != front.process || same_title(&now.title) != same_title(&front.title) || self.screen.content(now.window) != content || scene.front.handle != front.window {
                     return fail("stale", STALE);
                 }
                 let truncated = seen.len() > MAX_READ;
@@ -301,54 +301,63 @@ impl ScreenRun {
                         e
                     })
                     .collect();
+                let seen: Vec<(Seen, Option<Aim>)> = seen.into_iter().map(|s| (self.aim_at(&scene, s.element.rect).ok(), s)).map(|(aim, s)| (s, aim)).collect();
                 let id = new_id();
                 let answer = json!({ "snapshot": id, "program": front.process, "title": front.title, "elements": elements, "truncated": truncated });
-                view.read = Some((View { id, window: front.window, process: front.process, title: front.title }, seen));
+                view.read = Some((View { id, window: front.window, process: front.process, title: front.title, scene, grant }, seen));
                 view.shot = None;
+                view.rested = false;
                 Ok(Reply::Data(answer))
             }
             Call::Screenshot => {
+                let grant = self.grant();
                 let front = self.front()?;
+                let scene = self.scene();
                 let (screen, list) = (self.screen.clone(), self.blocked_apps());
                 let shot = tokio::task::spawn_blocking(move || screen.shot(&list)).await.ok().flatten().ok_or(Fail("not_found", "no picture of this window".into()))?;
                 // Taken only if the same allowed window was in front before and after it.
                 let now = self.front()?;
-                if now.window != front.window || same_title(&now.title) != same_title(&front.title) {
+                if now.window != front.window || same_title(&now.title) != same_title(&front.title) || scene.front.handle != front.window {
                     return fail("stale", STALE);
                 }
                 let id = new_id();
                 let about = json!({ "snapshot": id, "program": front.process, "title": front.title, "width": shot.width, "height": shot.height });
-                view.shot = Some((View { id, window: front.window, process: front.process, title: front.title }, (shot.width, shot.height), shot.place));
+                view.shot = Some((View { id, window: front.window, process: front.process, title: front.title, scene, grant }, (shot.width, shot.height), shot.place));
+                view.rested = false;
                 Ok(Reply::Picture { png: shot.png, about })
             }
             Call::Click { snapshot, id } => {
                 let Some((seen_in, list)) = view.read.as_ref() else { return fail("stale", "read the window first") };
                 let front = self.same_view(seen_in, Some(snapshot))?;
-                let was = list.iter().find(|s| s.element.id == *id).map(|s| s.element.clone()).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
+                let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
+                let (was, from) = list.iter().find(|s| s.0.element.id == *id).map(|s| (s.0.element.clone(), s.1)).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
                 let e = self.again(&was)?;
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
-                self.wait_for_person(view, patience).await?;
-                let under = self.under(e.rect, front.window)?;
+                self.rest(&grant, patience, view.rested).await?;
+                view.rested = true;
+                let (_, under) = self.under(e.rect, &scene)?;
                 let named = !e.name.trim().is_empty();
                 let planned = if named { Planned::Click { step: RecipeStep::of(&e), id: e.id } } else { Planned::ClickAt { rect: e.rect, name: e.role.clone() } };
-                self.permit(&planned, under.as_ref().or(Some(&e)), &front, view, person, patience).await?;
+                let files = self.files_of(&planned);
+                let grant = self.allow(&planned, under.as_ref().or(Some(&e)), &front, view, grant, person).await?;
                 if let Some((seen_in, _)) = view.read.as_ref() {
                     self.same_view(seen_in, None)?;
                 }
                 let e = self.again(&was)?;
-                if self.under(e.rect, front.window)?.map(|u| (u.role, u.name)) != under.map(|u| (u.role, u.name)) {
+                let (aim, now_under) = self.under(e.rect, &scene)?;
+                // The element is pressed in the very window it was read from.
+                if from.is_none_or(|from| from.source() != aim.source()) || now_under.map(|u| (u.role, u.name)) != under.map(|u| (u.role, u.name)) {
                     return fail("stale", STALE);
                 }
-                self.unstopped()?;
-                self.untouched(view)?;
-                self.screen.perform(e.rect, UiAction::Click).map_err(|why| Fail("not_found", why))?;
-                Ok(self.after_step(view, self.settle).await)
+                self.screen.perform(&self.permit(&grant, &scene).on(aim).keeping(files), e.rect, UiAction::Click).map_err(refused)?;
+                Ok(self.after_step(self.settle).await)
             }
             Call::ClickXy { snapshot, x, y } => {
                 let Some((seen_in, (w, h), place)) = view.shot.as_ref() else { return fail("stale", "take a screenshot first") };
                 let front = self.same_view(seen_in, Some(snapshot))?;
+                let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
                 let (w, h, place) = (*w as i32, *h as i32, *place);
                 if !(0..w).contains(x) || !(0..h).contains(y) {
                     return fail("invalid_args", "the point is outside the picture");
@@ -358,32 +367,35 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(Some((point, "")));
                 }
-                self.wait_for_person(view, patience).await?;
-                let under = self.under(point, front.window)?;
+                self.rest(&grant, patience, view.rested).await?;
+                view.rested = true;
+                let (first, under) = self.under(point, &scene)?;
                 // The name of a whole page or a pane says nothing about the point: that is asked about like no name.
                 let known = under.clone().filter(|e| !e.name.trim().is_empty() && !matches!(e.role.as_str(), "other" | "document"));
                 let planned = match &known {
                     Some(e) => Planned::Click { step: RecipeStep::of(e), id: 0 },
                     None => Planned::ClickAt { rect: point, name: format!("{x}, {y}") },
                 };
-                self.permit(&planned, known.as_ref(), &front, view, person, patience).await?;
+                let files = self.files_of(&planned);
+                let grant = self.allow(&planned, known.as_ref(), &front, view, grant, person).await?;
                 if let Some((seen_in, ..)) = view.shot.as_ref() {
                     self.same_view(seen_in, None)?;
                 }
-                if self.under(point, front.window)?.map(|u| (u.role, u.name)) != under.map(|u| (u.role, u.name)) {
+                let (aim, now_under) = self.under(point, &scene)?;
+                if first.source() != aim.source() || now_under.map(|u| (u.role, u.name)) != under.map(|u| (u.role, u.name)) {
                     return fail("stale", STALE);
                 }
-                self.unstopped()?;
-                self.untouched(view)?;
-                self.screen.perform(point, UiAction::Click).map_err(|why| Fail("not_found", why))?;
-                Ok(self.after_step(view, self.settle).await)
+                self.screen.perform(&self.permit(&grant, &scene).on(aim).keeping(files), point, UiAction::Click).map_err(refused)?;
+                Ok(self.after_step(self.settle).await)
             }
             Call::TypeText(text) => {
                 let front = self.meant_for(view)?;
                 if self.show_only() {
                     return self.only_shown(None);
                 }
-                self.wait_for_person(view, patience).await?;
+                let (scene, grant) = view.window().map(|v| (v.scene.clone(), v.grant)).ok_or(Fail("stale", STALE.into()))?;
+                self.rest(&grant, patience, view.rested).await?;
+                view.rested = true;
                 let field = self.screen.focused();
                 if field.password {
                     return fail("protected", "the focus is in a password field, or it cannot be told; the user types passwords");
@@ -398,25 +410,23 @@ impl ScreenRun {
                 // T73.7: a name alone never goes into an address bar: the full path of that folder does.
                 let words = self.address_words(text).map_err(|why| Fail("not_found", why))?.unwrap_or_else(|| text.clone());
                 let chars: Vec<char> = words.chars().collect();
+                // T73.18: without the hooks our own letters cannot be told from the person's: a text of several parts does not start.
+                if chars.len() > CHUNK && !grant.hooked() {
+                    return fail("paused", "your input cannot be told from the user's here: type at most 40 characters at a time");
+                }
                 for (n, part) in chars.chunks(CHUNK).enumerate() {
-                    // The words go only where they were meant to: another window or another field ends the typing.
-                    if self.screen.foreground() != front.window || !self.screen.focused().same_field(&field) && n > 0 || self.screen.focused().password {
+                    // The words go only where they were meant to: another field ends the typing (the window: the permit).
+                    let now = self.screen.focused();
+                    if n > 0 && !now.same_field(&field) || now.password {
                         return fail("stale", &format!("the field changed after {} characters", n * CHUNK));
                     }
-                    self.unstopped()?;
-                    // T73.13: the person's own input between two portions pauses, as with the local helper.
-                    self.untouched(view)?;
-                    let (screen, part) = (self.screen.clone(), part.iter().collect::<String>());
-                    tokio::task::spawn_blocking(move || screen.type_text(&part)).await.map_err(|e| Fail("not_found", e.to_string()))?.map_err(|why| Fail("not_found", why))?;
-                    view.own = Some(self.after_own(view.own.unwrap_or_default()));
+                    let (screen, permit, part) = (self.screen.clone(), self.permit(&grant, &scene), part.iter().collect::<String>());
+                    tokio::task::spawn_blocking(move || screen.type_text(&permit, &part)).await.map_err(|e| Fail("not_found", e.to_string()))?.map_err(refused)?;
                     // A gap in which what the person does shows.
                     tokio::time::sleep(self.tick).await;
                 }
-                self.untouched(view)?;
-                let mark = self.typed_into_address_bar(view.own.unwrap_or_default()).await.map_err(|why| Fail("not_found", why))?;
-                let Some(mark) = mark else { return fail("paused", PERSON) };
+                self.typed_into_address_bar(&self.permit(&grant, &scene)).await.map_err(refused)?;
                 view.typed = text.clone();
-                view.own = Some(mark);
                 tokio::time::sleep(self.settle).await;
                 let done = Reply::Data(json!({ "ok": true }));
                 // Editors put the first words into their title: that change is ours.
@@ -433,37 +443,37 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(None);
                 }
-                self.wait_for_person(view, patience).await?;
+                let (scene, grant) = view.window().map(|v| (v.scene.clone(), v.grant)).ok_or(Fail("stale", STALE.into()))?;
+                self.rest(&grant, patience, view.rested).await?;
+                view.rested = true;
                 let code = KEYS.iter().find(|(name, _)| name == key).map(|(_, code)| *code).ok_or(Fail("invalid_args", "this key is not allowed".into()))?;
                 let planned = Planned::Key { key: code.into() };
-                self.permit(&planned, None, &front, view, person, patience).await?;
+                let files = self.files_of(&planned);
+                let grant = self.allow(&planned, None, &front, view, grant, person).await?;
                 self.meant_for(view)?;
-                self.unstopped()?;
-                self.untouched(view)?;
-                self.screen.key(code).map_err(|why| Fail("not_found", why))?;
-                Ok(self.after_step(view, if code == "enter" { self.settle * 8 } else { self.settle }).await)
+                self.screen.key(&self.permit(&grant, &scene).keeping(files), code).map_err(refused)?;
+                Ok(self.after_step(if code == "enter" { self.settle * 8 } else { self.settle }).await)
             }
             Call::Scroll { down, amount } => {
-                let front = self.meant_for(view)?;
+                self.meant_for(view)?;
                 if self.show_only() {
                     return self.only_shown(None);
                 }
-                self.wait_for_person(view, patience).await?;
+                let (scene, grant) = view.window().map(|v| (v.scene.clone(), v.grant)).ok_or(Fail("stale", STALE.into()))?;
+                self.rest(&grant, patience, view.rested).await?;
+                view.rested = true;
                 let at = self.screen.snapshot().and_then(|s: Snapshot| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or(Fail("not_found", "nothing to scroll".into()))?;
                 for _ in 0..*amount {
-                    if self.screen.foreground() != front.window {
-                        return fail("stale", STALE);
-                    }
-                    self.under(at, front.window)?;
-                    self.unstopped()?;
-                    self.untouched(view)?;
-                    self.screen.perform(at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp }).map_err(|why| Fail("not_found", why))?;
-                    view.own = Some(self.after_own(view.own.unwrap_or_default()));
+                    let (aim, _) = self.under(at, &scene)?;
+                    self.screen.perform(&self.permit(&grant, &scene).on(aim), at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp }).map_err(refused)?;
                     tokio::time::sleep(self.settle / 4).await;
                 }
-                Ok(self.after_step(view, self.settle).await)
+                Ok(self.after_step(self.settle).await)
             }
             Call::OpenApp(name) => {
+                // A call of its own: it begins here.
+                let grant = self.grant();
+                let scene = self.scene();
                 // A protected window may be in front: opening another program is the way out of it.
                 if let Err(e) = self.front() {
                     if e.0 != "protected" {
@@ -481,13 +491,12 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(None);
                 }
-                self.wait_for_person(view, patience).await?;
-                self.screen.open_app(app).map_err(|why| Fail(if why == super::screentask::PROTECTED_PROGRAM { "protected" } else { "not_found" }, why))?;
+                self.rest(&grant, patience, false).await?;
+                self.screen.open_app(&self.permit(&grant, &scene), app).map_err(refused)?;
                 self.browser_ready(app).await;
                 (view.read, view.shot) = (None, None);
-                Ok(self.after_step(view, self.settle * 10).await)
-            }
-            Call::Wait(ms) => {
+                Ok(self.after_step(self.settle * 10).await)
+            }            Call::Wait(ms) => {
                 tokio::time::sleep(Duration::from_millis(*ms)).await;
                 Ok(Reply::Data(json!({ "ok": true })))
             }
@@ -496,22 +505,6 @@ impl ScreenRun {
                 None => fail("denied", "the user did not answer"),
             },
         }
-    }
-
-    /// T73.10: "stop" and Esc, right before anything is pressed or typed.
-    fn unstopped(&self) -> Result<(), Fail> {
-        if self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
-            return fail("stopped", "the user stopped it");
-        }
-        Ok(())
-    }
-
-    /// T73.13: nothing but our own input since the person rested.
-    fn untouched(&self, view: &AgentView) -> Result<(), Fail> {
-        if view.own != Some(self.screen.input_mark()) {
-            return fail("paused", PERSON);
-        }
-        Ok(())
     }
 
     /// A text, a key or the wheel goes to the window that was read last.
@@ -541,12 +534,17 @@ impl ScreenRun {
         self.screen.foreground()
     }
 
+    /// After the "yes" to the consent, pressed in the window of Aisana.
     pub async fn back_to(&self, window: u64) {
-        if self.screen.foreground() != window && self.screen.focus_window(window).is_ok() {
+        if self.screen.foreground() == window {
+            return;
+        }
+        let _watching = self.watch_one();
+        let grant = self.grant();
+        if self.screen.focus_window(&self.permit(&grant, &self.scene()), window).is_ok() {
             tokio::time::sleep(self.settle).await;
         }
     }
-
     pub fn set_agent_opener(&self, opener: super::screenrun::Opener) {
         self.screen.set_opener(opener);
     }

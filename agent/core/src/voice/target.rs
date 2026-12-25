@@ -362,7 +362,7 @@ mod win {
 
         fn activate(&self, window: isize) -> bool {
             // T73.14: the one place; a window that is gone or stays behind gives `false`.
-            crate::voice::front::bring(window)
+            crate::voice::front::bring(window, &|| true)
         }
     }
 }

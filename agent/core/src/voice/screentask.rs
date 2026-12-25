@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use super::chatmark::{Chat, Mark, without_counts};
 use super::guides::RecipeStep;
+use super::permit::{Aim, Files, Grant, Permit, Scene, CHANGED, PERSON, STOPPED};
 use super::highlight::Highlight;
 use super::screenhelp::{self, UiAction};
 use super::screenrun::{GuideEvent, ScreenRun, StepAsker};
@@ -29,7 +30,6 @@ const MAX_TYPED: usize = 500;
 const PENDING_FOR: Duration = Duration::from_secs(120);
 /// The cursor has to stand still this long before a press.
 const BEFORE_CLICK: Duration = Duration::from_millis(300);
-const CURSOR_SLACK: i32 = super::inputwatch::SLACK;
 
 /// The keys the model may ask for. Nothing opens the Run dialog, closes a window or confirms by itself.
 const KEYS: &[&str] = &[
@@ -343,8 +343,9 @@ pub struct TaskData {
     pub(super) mark: Option<Mark>,
     /// T72.12: the window in front when the phrase began (handle, whether it is a File Explorer folder): what "here" means.
     front: Option<(u64, bool)>,
-    /// T73.10: the mark of the input taken right after our own action: what the person does while we wait is theirs.
-    acted: u64,
+    /// T73.18: the window the waiting action was decided on, and the files it opens.
+    pub(super) scene: Scene,
+    pub(super) files: Files,
     /// T73.4: the task is this search in the folder in front, understood by the model already.
     pub(super) search: Option<super::screensearch::Search>,
     /// T73.16: the chat this task is about, kept for "continue" and for the "yes" to sending.
@@ -366,9 +367,10 @@ pub const OPEN_FOLDER_FIRST: &str = "Open the folder and say it again";
 pub enum Pending {
     /// `window` and `title`: where the element was when the question was asked.
     /// `mark`: the recipient and the text of the field, of a press that sends (T73.5).
-    Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String, mark: Option<Mark> },
+    /// `scene` and `files`: the window it was read in and what it opens (T73.18).
+    Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String, mark: Option<Mark>, scene: Scene, files: Files },
     /// `mark`: the window, its title and the field (T73.10).
-    Type { text: String, process: String, mark: Mark },
+    Type { text: String, process: String, mark: Mark, scene: Scene },
     Task(TaskData),
 }
 
@@ -465,6 +467,8 @@ pub fn reply_of(outcome: Outcome) -> TaskReply {
             let key = match why.as_str() {
                 OPEN_FOLDER_FIRST => "voice.reply.task_open_folder",
                 "The window changed, nothing was pressed" => "voice.reply.task_window_changed",
+                super::permit::PERSON => "voice.reply.person_busy",
+                super::permit::STOPPED => "voice.reply.task_stopped",
                 "The model did not answer" => "voice.reply.task_no_model",
                 "I did not understand what to do next" => "voice.reply.task_unclear",
                 "Cannot read this window" => "voice.reply.task_unreadable",
@@ -863,6 +867,8 @@ impl ScreenRun {
 
     /// "Stop": the running task ends, what was waiting is forgotten.
     pub fn stop_task(&self) -> bool {
+        // T73.18: also what claims nothing (a single action) sees it.
+        self.stops.fetch_add(1, Ordering::SeqCst);
         let waited = !std::mem::take(&mut *self.pending.lock().unwrap()).is_empty();
         let running = self.task_running.load(Ordering::SeqCst);
         if running {
@@ -875,6 +881,7 @@ impl ScreenRun {
 
     /// "Show numbers": a number over everything that can be pressed in the active window.
     pub fn numbers(&self) -> Result<String, String> {
+        let scene = self.scene();
         // T73.5: read as "press ..." reads it, however deep in the tree.
         let snap = self.guarded_read(|| self.screen.targets())?.ok_or("Cannot read this window")?;
         let shown: Vec<Element> = snap.elements.iter().filter(|e| e.role != "text").take(MAX_NUMBERS).cloned().collect();
@@ -889,20 +896,21 @@ impl ScreenRun {
         let badges: Vec<Rect> = shown.iter().map(|e| e.rect).collect();
         let front = self.screen.foreground();
         self.highlighter.show(Highlight { rect: all, text: String::new(), step: None, total: None, badges }, self.screen.now_ms(), front);
-        *self.numbers.lock().unwrap() = Some((front, shown));
+        let aimed = shown.into_iter().map(|e| (self.aim_at(&scene, e.rect).ok(), e)).map(|(aim, e)| (e, aim)).collect();
+        *self.numbers.lock().unwrap() = Some((scene, aimed));
         Ok(String::new())
     }
 
     /// The element of a said number, while the numbers are still on the screen. `None`: no numbers were asked for.
-    pub(super) fn numbered(&self, n: usize) -> Option<Result<Element, String>> {
-        let (front, list) = self.numbers.lock().unwrap().clone()?;
+    pub(super) fn numbered(&self, n: usize) -> Option<Result<(Element, Scene, Option<Aim>), String>> {
+        let (scene, list) = self.numbers.lock().unwrap().clone()?;
         let shown = self.highlighter.current().is_some_and(|h| !h.badges.is_empty());
-        if !shown || front != self.screen.foreground() {
+        if !shown || scene.front.handle != self.screen.foreground() {
             *self.numbers.lock().unwrap() = None;
             self.highlighter.clear();
             return Some(Err("The numbers are gone: say \"show numbers\" again".into()));
         }
-        Some(list.get(n - 1).cloned().ok_or_else(|| "There is no such number".into()))
+        Some(list.get(n - 1).cloned().map(|(e, aim)| (e, scene, aim)).ok_or_else(|| "There is no such number".into()))
     }
 
     // ---- T72.3 ---------------------------------------------------------------------------------------------------
@@ -922,7 +930,7 @@ impl ScreenRun {
         }
         // The password itself is not put on the card.
         let ask = Ask { kind: "type", what: "••••".into(), place: self.place(), press_only: true, slot: 0 };
-        Some(Ok(self.keep_asked(Pending::Type { text: text.to_string(), process: self.screen.process(), mark: self.field_mark() }, ask).encode()))
+        Some(Ok(self.keep_asked(Pending::Type { text: text.to_string(), process: self.screen.process(), mark: self.field_mark(), scene: self.scene() }, ask).encode()))
     }
 
     fn field_mark(&self) -> Mark {
@@ -937,15 +945,18 @@ impl ScreenRun {
 
     /// The yes to a single press or a single typing: the target is looked for again.
     pub fn confirmed(&self, pending: Pending) -> Result<String, String> {
+        // T73.18: the "yes" is a new request.
+        let _watching = self.watch_one();
+        let grant = self.grant();
         match pending {
-            Pending::Act { step, action, process, window, title, mark } => {
-                const CHANGED: &str = "The window changed, nothing was pressed";
+            Pending::Act { step, action, process, window, title, mark, scene, files } => {
                 if self.show_only() {
                     return Err(CHANGED.into());
                 }
                 // T73.4: the "yes" may have been pressed in the island or in the window of Aisana.
                 if self.screen.foreground() != window {
-                    self.screen.focus_window(window).map_err(|_| CHANGED)?;
+                    let back = self.screen.focus_window(&self.permit(&grant, &self.scene()), window);
+                    back.map_err(|why| if why == STOPPED || why == PERSON { why } else { CHANGED.into() })?;
                     std::thread::sleep(self.settle);
                 }
                 let again = Planned::Click { step: step.clone(), id: 0 };
@@ -969,10 +980,11 @@ impl ScreenRun {
                         return Err(CHANGED.into());
                     }
                     if now.is_none() || now != mark {
-                        return Ok(self.ask_press(e, action, false, chat));
+                        return Ok(self.ask_press(e, action, false, chat, &self.scene()));
                     }
                     self.highlighter.clear();
-                    return self.screen.perform(e.rect, action);
+                    let aim = self.aim_at(&scene, e.rect)?;
+                    return self.screen.perform(&self.permit(&grant, &scene).on(aim), e.rect, action);
                 }
                 let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
@@ -980,13 +992,14 @@ impl ScreenRun {
                 if action.presses() && self.opens(&again).is_some_and(|what| mark != Some(self.target_mark(window, &what, &again))) {
                     // T73.15: the file has no identifier: it cannot be confirmed, so it is asked about again.
                     if self.unidentified(&again) {
-                        return self.guard_press(e, action, false)?.ok_or_else(|| CHANGED.into());
+                        return self.guard_press(e, action, false, &self.scene())?.ok_or_else(|| CHANGED.into());
                     }
                     return Err(CHANGED.into());
                 }
-                self.screen.perform(e.rect, action)
+                let aim = self.aim_at(&scene, e.rect)?;
+                self.screen.perform(&self.permit(&grant, &scene).on(aim).keeping(files), e.rect, action)
             }
-            Pending::Type { text, process, mark } => {
+            Pending::Type { text, process, mark, scene } => {
                 let field = self.screen.focused();
                 // T73.15: a password field with no identifier cannot be confirmed: asked again, nothing is typed.
                 if field.id.is_empty() && field.password && self.screen.process() == process {
@@ -995,7 +1008,7 @@ impl ScreenRun {
                 if self.field_mark() != mark || self.screen.process() != process || !self.screen.focused().password && !self.screen.focused().editable || self.refusal(&Planned::Type { text: String::new() }).is_some() {
                     return Err("The window changed, nothing was typed".into());
                 }
-                self.screen.type_text(&text).map(|_| String::new())
+                self.screen.type_text(&self.permit(&grant, &scene), &text).map(|_| String::new())
             }
             Pending::Task(_) => Err("That is a task".into()),
         }
@@ -1023,7 +1036,7 @@ impl ScreenRun {
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
-        TaskData { card: String::new(), goal: goal.to_string(),lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, acted: 0, search: None, behind: false, chat: None }
+        TaskData { card: String::new(), goal: goal.to_string(),lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, scene: Scene::default(), files: Vec::new(), search: None, behind: false, chat: None }
     }
 
     /// T72.12: the window that was in front when the phrase began.
@@ -1069,12 +1082,18 @@ impl ScreenRun {
     async fn task_loop(&self, mut data: TaskData, installed: &[String], asker: &dyn StepAsker) -> Outcome {
         let apps = apps_of(&data.goal, installed);
         let mut esc = EscTwice::default();
-        let mut mark = self.screen.input_mark();
+        // T73.18: the request (or the "yes", or "continue") begins here. It is never taken again: what the person does
+        // from now on stops everything that follows.
+        let grant = self.grant();
         // A yes was given: the action that waited is done first, after its target was looked for again.
         if let Some(planned) = data.planned.take() {
             // The "yes" may have been pressed in the window of Aisana.
-            if self.screen.foreground() != data.window && self.screen.focus_window(data.window).is_ok() {
-                tokio::time::sleep(self.settle).await;
+            if self.screen.foreground() != data.window {
+                match self.screen.focus_window(&self.permit(&grant, &self.scene()), data.window) {
+                    Ok(()) => tokio::time::sleep(self.settle).await,
+                    Err(why) if why == STOPPED || why == PERSON => return self.refused(why, data),
+                    Err(_) => {}
+                }
             }
             if self.screen.foreground() != data.window || self.screen.process() != data.process {
                 return Outcome::Failed("The window changed, nothing was pressed".into());
@@ -1092,10 +1111,9 @@ impl ScreenRun {
                 data.planned = Some(planned);
                 return Outcome::Confirm(self.keep_asked(Pending::Task(data), ask));
             }
-            match self.carry_out(&planned, &mut data).await {
-                Ok(true) => mark = data.acted,
-                Ok(false) => return self.pause(data),
-                Err(e) => return Outcome::Failed(e),
+            let (asked_in, files) = (data.scene.clone(), data.files.clone());
+            if let Err(why) = self.carry_out(&planned, &mut data, &grant, &asked_in, files).await {
+                return self.refused(why, data);
             }
             if data.chat.is_some() {
                 tokio::time::sleep(self.settle * 2).await;
@@ -1109,23 +1127,29 @@ impl ScreenRun {
         }
         // T73.16: a chat of a messenger: the steps are code, the model only reads the request.
         if self.is_chat(&data) {
-            return self.chat_task(data, installed, asker).await;
+            // T73.18: without the hooks our own input cannot be told from the person's: nothing of several steps starts.
+            if !grant.hooked() {
+                return self.pause(data);
+            }
+            return self.chat_task(data, installed, asker, &grant).await;
         }
         // T73.7: "open the folder X", "open the file X": found and opened by the PC, no model.
         if data.done.is_empty() && data.search.is_none() {
-            if let Some(out) = self.open_named(&mut data, &mut esc).await {
+            if let Some(out) = self.open_named(&mut data, &mut esc, &grant).await {
                 return out;
             }
+        }
+        if !grant.hooked() {
+            return self.pause(data);
         }
         // T72.10: a goal that starts at a known folder opens it as a window of File Explorer first: no model, no program search.
         if data.done.is_empty() && data.search.is_none() && !self.show_only() {
             if let Some(folder) = folder_of(&data.goal) {
                 // "The last file": the PC finds it by the date of change and File Explorer shows it selected.
                 let first = if latest_wanted(&data.goal) && folder != "videos" && folder != "music" { Planned::ShowLatest { folder: folder.into() } } else { Planned::OpenFolder { folder: folder.into() } };
-                match self.carry_out(&first, &mut data).await {
-                    Ok(true) => mark = data.acted,
-                    Ok(false) => return self.pause(data),
-                    Err(e) => return Outcome::Failed(e),
+                let scene = self.scene();
+                if let Err(why) = self.carry_out(&first, &mut data, &grant, &scene, Vec::new()).await {
+                    return self.refused(why, data);
                 }
             }
         }
@@ -1136,11 +1160,12 @@ impl ScreenRun {
                 // The window of File Explorer that was in front when the phrase began; never the highest one by the order of windows.
                 Some((handle, true)) => {
                     if self.screen.foreground() != handle {
-                        if self.screen.focus_window(handle).is_err() {
-                            return Outcome::Failed(OPEN_FOLDER_FIRST.into());
+                        match self.screen.focus_window(&self.permit(&grant, &self.scene()), handle) {
+                            Ok(()) => {}
+                            Err(why) if why == STOPPED || why == PERSON => return self.refused(why, data),
+                            Err(_) => return Outcome::Failed(OPEN_FOLDER_FIRST.into()),
                         }
                         tokio::time::sleep(self.settle * 4).await;
-                        mark = self.screen.input_mark();
                     }
                 }
                 _ => return Outcome::Failed(OPEN_FOLDER_FIRST.into()),
@@ -1158,12 +1183,12 @@ impl ScreenRun {
                 if self.stopped(&mut esc) {
                     return Outcome::Stopped;
                 }
-                if self.screen.input_mark() != mark {
+                if self.moved(&grant) {
                     return self.pause(data);
                 }
-                return match self.folder_search(&search, handle, &data.goal, mark, asker).await {
-                    Err(why) if why == super::screensearch::PERSON_CAME => self.pause(data),
-                    end => end.unwrap_or_else(Outcome::Failed),
+                return match self.folder_search(&search, handle, &data.goal, &grant, asker).await {
+                    Ok(end) => end,
+                    Err(why) => self.refused(why, data),
                 };
             }
         }
@@ -1178,7 +1203,8 @@ impl ScreenRun {
             if refused.is_some() && (!data.done.is_empty() || apps.is_empty()) {
                 return Outcome::Blocked(refused.unwrap_or_default());
             }
-            let front = self.screen.foreground();
+            let scene = self.scene();
+            let front = scene.front.handle;
             let snap = match refused {
                 Some(_) => Snapshot::default(),
                 // T73.5: read as "press ..." reads it.
@@ -1247,7 +1273,7 @@ impl ScreenRun {
                 }
             };
             // While the model thought, the person or another program may have moved on.
-            if self.screen.input_mark() != mark {
+            if self.moved(&grant) {
                 return self.pause(data);
             }
             if self.screen.foreground() != front {
@@ -1288,6 +1314,7 @@ impl ScreenRun {
                 }
                 (data.window, data.mark) = (front, mark);
                 data.process = self.screen.process();
+                (data.files, data.scene) = (self.files_of(&planned), scene);
                 data.planned = Some(planned);
                 return Outcome::Confirm(self.keep_asked(Pending::Task(data), ask));
             }
@@ -1299,18 +1326,18 @@ impl ScreenRun {
             let sends_search = matches!(&planned, Planned::Key { key } if key == "enter")
                 && matches!(process.as_str(), "chrome.exe" | "msedge.exe" | "code.exe")
                 && SEARCH_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w));
-            match self.carry_out(&planned, &mut data).await {
-                Ok(true) if sends_search => return Outcome::Done(say),
-                Ok(true) => mark = data.acted,
-                Ok(false) => return self.pause(data),
-                Err(e) => return Outcome::Failed(e),
+            let files = self.files_of(&planned);
+            match self.carry_out(&planned, &mut data, &grant, &scene, files).await {
+                Ok(()) if sends_search => return Outcome::Done(say),
+                Ok(()) => {}
+                Err(why) => return self.refused(why, data),
             }
         }
         Outcome::Limit
     }
 
     /// T73.7: `None`: the goal is not "open X", or it says more than a name and the model has to read it.
-    async fn open_named(&self, data: &mut TaskData, esc: &mut EscTwice) -> Option<Outcome> {
+    async fn open_named(&self, data: &mut TaskData, esc: &mut EscTwice, grant: &Grant) -> Option<Outcome> {
         let wanted = super::openitem::wanted(&data.goal)?;
         let here = match data.front {
             Some((handle, true)) => self.screen.shell_view(handle).and_then(|v| v.folders.first().cloned()),
@@ -1343,20 +1370,31 @@ impl ScreenRun {
             return Some(Outcome::Blocked(name));
         }
         let planned = Planned::OpenItem { path };
-        let front = self.screen.foreground();
+        let scene = self.scene();
+        let front = scene.front.handle;
+        let files = self.files_of(&planned);
         if self.must_ask(&planned, "", false, None).is_some() {
             let (mark, _) = self.mark_of(&planned);
             let ask = self.must_ask(&planned, "", false, None)?;
             (data.window, data.mark) = (front, mark);
             data.process = self.screen.process();
+            (data.files, data.scene) = (files, scene);
             data.planned = Some(planned);
             return Some(Outcome::Confirm(self.keep_asked(Pending::Task(data.clone()), ask)));
         }
-        Some(match self.carry_out(&planned, data).await {
-            Ok(true) => opened(name, data.behind),
-            Ok(false) => Outcome::Paused,
-            Err(e) => Outcome::Failed(e),
+        Some(match self.carry_out(&planned, data, grant, &scene, files).await {
+            Ok(()) => opened(name, data.behind),
+            Err(why) => self.refused(why, data.clone()),
         })
+    }
+
+    /// T73.18: what a permit refused ends a task quietly: stopped, or on pause.
+    pub(super) fn refused(&self, why: String, data: TaskData) -> Outcome {
+        match why.as_str() {
+            STOPPED => Outcome::Stopped,
+            PERSON | CHANGED => self.pause(data),
+            _ => Outcome::Failed(why),
+        }
     }
 
     /// T73.5: whether an action sends a message, as far as can be told.
@@ -1456,37 +1494,19 @@ impl ScreenRun {
         }
     }
 
-    /// T73.13: the mark to go on from after input of ours that began at `before`. While our input does not move the
-    /// mark it stays `before`, so that what the person did meanwhile still shows.
-    pub(super) fn after_own(&self, before: u64) -> u64 {
-        if self.screen.tells_own_input() {
-            before
-        } else {
-            self.screen.input_mark()
-        }
-    }
-
     /// T72.11: the address bar of a browser completes the words from its history after they are typed, and selects the
-    /// completion; Delete removes it, so Enter sends exactly what was typed. `mark`: the input mark of our own typing.
-    /// The result is the mark after our last input; `None`: the person touched something meanwhile, nothing is deleted.
-    pub(super) async fn typed_into_address_bar(&self, mark: u64) -> Result<Option<u64>, String> {
+    /// completion; Delete removes it, so Enter sends exactly what was typed. The permit is the one of the typing.
+    pub(super) async fn typed_into_address_bar(&self, permit: &Permit) -> Result<(), String> {
         if browser_exe_of_process(&self.screen.process()) && ADDRESS_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w)) {
             tokio::time::sleep(self.settle * 2).await;
-            // T73.15: "stop" may have been said while it was waited.
-            if self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
-                return Err("Stopped".into());
-            }
-            if self.screen.input_mark() != mark {
-                return Ok(None);
-            }
-            self.screen.key("delete")?;
-            return Ok(Some(self.after_own(mark)));
+            self.screen.key(permit, "delete")?;
         }
-        Ok(Some(mark))
+        Ok(())
     }
 
-    /// Does one action. `Ok(false)`: the person moved the mouse, nothing was done.
-    async fn carry_out(&self, planned: &Planned, data: &mut TaskData) -> Result<bool, String> {
+    /// Does one action decided on `scene`. Everything it types, presses or opens takes a permit; an `Err` with one of the
+    /// words of `permit` means that nothing was done from that step on.
+    async fn carry_out(&self, planned: &Planned, data: &mut TaskData, grant: &Grant, scene: &Scene, files: Files) -> Result<(), String> {
         if let Some(why) = self.refusal(planned) {
             return Err(why.into());
         }
@@ -1496,66 +1516,36 @@ impl ScreenRun {
                 return Err(super::shellguard::NO_FIELD.into());
             }
         }
-        let still = || async {
-            let (before, mark) = (self.screen.cursor(), self.screen.input_mark());
-            tokio::time::sleep(self.before_click).await;
-            let now = self.screen.cursor();
-            (now.0 - before.0).abs() <= CURSOR_SLACK && (now.1 - before.1).abs() <= CURSOR_SLACK && self.screen.input_mark() == mark
-        };
-        // T73.10: "stop" and Esc are looked at right before the action, after every wait.
-        let halted = || match self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
-            true => Err("Stopped".to_string()),
-            false => Ok(()),
-        };
-        halted()?;
-        // T73.13: taken before the action; input of the person during it shows against this.
-        let begun = self.screen.input_mark();
+        let permit = || self.permit(grant, scene);
         let note = match planned {
             Planned::Click { step, .. } => {
-                if !still().await {
-                    return Ok(false);
-                }
-                halted()?;
+                tokio::time::sleep(self.before_click).await;
                 let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).ok_or("It is not on the screen any more")?;
-                halted()?;
-                self.screen.perform(e.rect, UiAction::Click)?;
-                data.acted = self.after_own(begun);
+                let aim = self.aim_at(scene, e.rect)?;
+                self.screen.perform(&permit().on(aim).keeping(files), e.rect, UiAction::Click)?;
                 format!("clicked \"{}\"", step.name)
             }
             Planned::ClickAt { rect, name } => {
-                if !still().await {
-                    return Ok(false);
-                }
-                halted()?;
-                self.screen.perform(*rect, UiAction::Click)?;
-                data.acted = self.after_own(begun);
+                tokio::time::sleep(self.before_click).await;
+                let aim = self.aim_at(scene, *rect)?;
+                self.screen.perform(&permit().on(aim), *rect, UiAction::Click)?;
                 format!("clicked {name}")
             }
             Planned::Type { text } => {
                 // T73.7: a name alone never goes into an address bar: the full path of that folder does.
                 let words = self.address_words(text)?.unwrap_or_else(|| text.clone());
-                let (front, cursor) = (self.screen.foreground(), self.screen.cursor());
                 let chars: Vec<char> = words.chars().collect();
-                // T73.13: the person's input is told from ours by the input mark: ours moves it, then it stands still.
-                let mut mark = self.screen.input_mark();
                 for part in chars.chunks(TYPE_CHUNK) {
-                    halted()?;
-                    let now = self.screen.cursor();
-                    if self.screen.input_mark() != mark || self.screen.foreground() != front || (now.0 - cursor.0).abs() > CURSOR_SLACK || (now.1 - cursor.1).abs() > CURSOR_SLACK {
-                        return Ok(false);
-                    }
-                    self.screen.type_text(&part.iter().collect::<String>())?;
-                    mark = self.after_own(mark);
+                    self.screen.type_text(&permit(), &part.iter().collect::<String>())?;
                     // A gap in which what the person does shows.
                     tokio::time::sleep(self.tick).await;
                 }
                 data.typed = text.clone();
-                let Some(mark) = self.typed_into_address_bar(mark).await? else {
+                if let Err(why) = self.typed_into_address_bar(&permit()).await {
                     data.done.push(format!("typed \"{words}\""));
-                    return Ok(false);
-                };
-                data.acted = mark;
+                    return Err(why);
+                }
                 format!("typed \"{words}\"")
             }
             Planned::OpenItem { path } => {
@@ -1565,35 +1555,34 @@ impl ScreenRun {
                 if self.forbidden_target(path) {
                     return Err(PROTECTED_PROGRAM.into());
                 }
-                data.behind = self.screen.open_path(path)?;
-                data.acted = self.after_own(begun);
+                data.behind = self.screen.open_path(&permit().keeping(files), path)?;
                 format!("opened {}", super::shellguard::file_name(path))
             }
             Planned::Key { key } => {
-                self.screen.key(key)?;
-                data.acted = self.after_own(begun);
+                self.screen.key(&permit().keeping(files), key)?;
                 format!("pressed {key}")
             }
             Planned::Scroll { down } => {
                 let at = self.screen.snapshot().and_then(|s| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or("Nothing to scroll")?;
-                halted()?;
-                self.screen.perform(at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp })?;
-                data.acted = self.after_own(begun);
+                let aim = self.aim_at(scene, at)?;
+                self.screen.perform(&permit().on(aim), at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp })?;
                 "scrolled".into()
             }
             Planned::OpenApp { name } => {
-                self.screen.open_app(name)?;
-                // T73.15: the mark from before: what the person did while it started still shows.
-                data.acted = self.after_own(begun);
+                self.screen.open_app(&permit(), name)?;
                 // T72.11: a browser gets typed into only when its window is in front and the address bar is there.
                 if browser_exe(name).is_some() && !self.browser_ready(name).await {
-                    halted()?;
-                    // T73.13: the person took over while it was waited for: it is not started again.
-                    if self.screen.input_mark() != data.acted {
-                        return Ok(false);
+                    if self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
+                        return Err(STOPPED.into());
                     }
-                    // One more try: opening it again brings an existing window to the front.
-                    self.screen.open_app(name)?;
+                    // T73.13: the person took over while it was waited for: it is not started again.
+                    if self.moved(grant) {
+                        return Err(PERSON.into());
+                    }
+                    // One more try, only from the window it was asked in: with another one in front it is only waited for.
+                    if self.scene() == *scene {
+                        self.screen.open_app(&permit(), name)?;
+                    }
                     if !self.browser_ready(name).await {
                         return Err(format!("{name} did not open"));
                     }
@@ -1601,19 +1590,14 @@ impl ScreenRun {
                 format!("opened {name}")
             }
             Planned::OpenFolder { folder } => {
-                self.screen.open_folder(folder)?;
-                data.acted = self.after_own(begun);
+                self.screen.open_folder(&permit(), folder)?;
                 format!("opened the folder {folder} in File Explorer")
             }
             Planned::ShowLatest { folder } => {
-                self.screen.show_latest(folder)?;
-                data.acted = self.after_own(begun);
+                self.screen.show_latest(&permit(), folder)?;
                 format!("opened the folder {folder} in File Explorer with its newest file selected")
             }
-            Planned::Wait => {
-                data.acted = self.after_own(begun);
-                "waited".into()
-            }
+            Planned::Wait => "waited".into(),
         };
         data.done.push(note);
         // The window gets a moment to change; a program that starts gets a longer one.
@@ -1625,10 +1609,9 @@ impl ScreenRun {
             _ => self.settle,
         })
         .await;
-        Ok(true)
+        Ok(())
     }
 }
-
 /// Esc pressed twice within a second.
 #[derive(Default)]
 pub(crate) struct EscTwice {

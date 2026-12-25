@@ -260,7 +260,7 @@ pub fn remembered_front() -> Option<(u64, bool)> {
 }
 
 #[cfg(windows)]
-pub use win::{focus_window, is_explorer_folder, program_of, window_title, windows_over};
+pub use win::{focus_window, is_explorer_folder, owner_window, program_of, window_identity, window_title, windows_over};
 #[cfg(not(windows))]
 pub fn window_title(_: u64) -> String {
     String::new()
@@ -270,8 +270,16 @@ pub fn is_explorer_folder(_: u64) -> bool {
     false
 }
 #[cfg(not(windows))]
-pub fn focus_window(_: u64) -> Result<(), String> {
+pub fn focus_window(_: u64, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     Err("unsupported platform".into())
+}
+#[cfg(not(windows))]
+pub fn window_identity(handle: u64) -> crate::voice::permit::WindowId {
+    crate::voice::permit::WindowId { handle, pid: 0, born: 0 }
+}
+#[cfg(not(windows))]
+pub fn owner_window(handle: u64) -> u64 {
+    handle
 }
 
 #[cfg(windows)]
@@ -363,6 +371,12 @@ impl Caret {
 /// for a window that has just opened, so the next character goes when the last one is seen in the field (T73.1).
 #[cfg(windows)]
 pub fn type_text(text: &str) -> Result<(), String> {
+    type_text_checked(text, &|_| Ok(()))
+}
+
+/// T73.18: the same with a gate: it is asked right before every character goes, `true` for the first one.
+#[cfg(windows)]
+pub fn type_text_checked(text: &str, gate: &dyn Fn(bool) -> Result<(), String>) -> Result<(), String> {
     use enigo::{Enigo, Keyboard, Settings};
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
     // T73.13: marked as ours, so that the watch of a running task does not take it for the person's.
@@ -377,12 +391,18 @@ pub fn type_text(text: &str) -> Result<(), String> {
     // T73.7: in a chat or a browser a new line is Shift+Enter, in a terminal a space: dictation sends and runs nothing.
     let new_line = if text.contains(['\n', '\r']) { crate::voice::shellguard::new_line() } else { crate::voice::shellguard::NewLine::Enter };
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut first = true;
     for mut c in text.chars() {
         if c == '\n' {
             match new_line {
                 crate::voice::shellguard::NewLine::Space => c = ' ',
                 crate::voice::shellguard::NewLine::ShiftEnter => {
                     use enigo::{Direction, Key};
+                    crate::voice::inputwatch::before_ours();
+                    if let Err(e) = gate(std::mem::replace(&mut first, false)) {
+                        out = Err(e);
+                        break;
+                    }
                     let sent = enigo.key(Key::Shift, Direction::Press).and_then(|()| enigo.key(Key::Return, Direction::Click));
                     // Shift is let go whatever happened.
                     let up = enigo.key(Key::Shift, Direction::Release);
@@ -401,6 +421,10 @@ pub fn type_text(text: &str) -> Result<(), String> {
         crate::voice::inputwatch::before_ours();
         // The Notepad of Windows 11 sometimes drops a character altogether: it is sent once more.
         for again in [false, true] {
+            if let Err(e) = gate(std::mem::replace(&mut first, false)) {
+                out = Err(e);
+                break;
+            }
             if let Err(e) = enigo.text(c.encode_utf8(&mut one)) {
                 out = Err(e.to_string());
                 break;
@@ -453,9 +477,12 @@ mod other {
     pub fn type_text(_: &str) -> Result<(), String> {
         Err(NO.into())
     }
+    pub fn type_text_checked(_: &str, _: &dyn Fn(bool) -> Result<(), String>) -> Result<(), String> {
+        Err(NO.into())
+    }
 }
 #[cfg(not(windows))]
-pub use other::{close_app, default_browser, move_to_other_monitor, switch_app, type_text, which_monitor, window_op};
+pub use other::{close_app, default_browser, move_to_other_monitor, switch_app, type_text, type_text_checked, which_monitor, window_op};
 
 #[cfg(not(windows))]
 pub fn desktop_windows() -> Vec<DesktopWindow> {
@@ -601,7 +628,7 @@ mod win {
             return Err(format!("{name} is not running"));
         };
         // T73.15: the one way to the front (`front`): it comes forward just after a request, else its button blinks.
-        if crate::voice::front::bring(hwnd.0 as isize) { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
+        if crate::voice::front::bring(hwnd.0 as isize, &|| true) { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
     }
 
     /// The title of the window with this handle; empty when it is gone.
@@ -623,12 +650,67 @@ mod win {
 
     /// T72.12: brings the window with this handle to the front (restoring it when minimised); an error when it is gone
     /// or stayed behind.
-    pub fn focus_window(handle: u64) -> Result<(), String> {
+    pub fn focus_window(handle: u64, gate: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
         // SAFETY: a plain query of a handle.
         if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(handle as usize as *mut core::ffi::c_void))) }.as_bool() {
             return Err("The window is gone".into());
         }
-        if crate::voice::front::bring(handle as isize) { Ok(()) } else { Err("Windows did not let Aisana switch to the window".into()) }
+        gate()?;
+        if crate::voice::front::bring(handle as isize, &|| gate().is_ok()) {
+            return Ok(());
+        }
+        Err(gate().err().unwrap_or_else(|| "Windows did not let Aisana switch to the window".into()))
+    }
+
+    /// T73.18: the window, its process and when that process began; the default when it is gone or hidden.
+    pub fn window_identity(handle: u64) -> crate::voice::permit::WindowId {
+        use windows::Win32::Foundation::{CloseHandle, FILETIME};
+        use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        let hwnd = HWND(handle as usize as *mut core::ffi::c_void);
+        let mut pid = 0u32;
+        // SAFETY: plain queries of a window handle and of a process handle that is closed here; the structs are our own.
+        unsafe {
+            if handle == 0 || !IsWindowVisible(hwnd).as_bool() {
+                return Default::default();
+            }
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let mut born = FILETIME::default();
+            // A process that may not be asked (of an administrator) is told by its number alone.
+            if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                let (mut end, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+                if GetProcessTimes(process, &mut born, &mut end, &mut kernel, &mut user).is_err() {
+                    born = FILETIME::default();
+                }
+                let _ = CloseHandle(process);
+            }
+            crate::voice::permit::WindowId { handle, pid, born: u64::from(born.dwHighDateTime) << 32 | u64::from(born.dwLowDateTime) }
+        }
+    }
+
+    /// T73.18: the window that owns this popup (a menu, a dropped-down list); the window itself when nobody does.
+    pub fn owner_window(handle: u64) -> u64 {
+        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOTOWNER};
+        let hwnd = HWND(handle as usize as *mut core::ffi::c_void);
+        // SAFETY: plain queries of a window handle; the buffers live for the calls.
+        unsafe {
+            let owner = GetAncestor(hwnd, GA_ROOTOWNER).0 as usize as u64;
+            if owner != 0 && owner != handle {
+                return owner;
+            }
+            // A classic menu has no owner to ask for: it is the menu of the program in front when it is of its process.
+            let mut class = [0u16; 16];
+            let n = GetClassNameW(hwnd, &mut class);
+            if String::from_utf16_lossy(&class[..n.max(0) as usize]) == "#32768" {
+                let front = GetForegroundWindow();
+                let (mut of_menu, mut of_front) = (0u32, 0u32);
+                GetWindowThreadProcessId(hwnd, Some(&mut of_menu));
+                GetWindowThreadProcessId(front, Some(&mut of_front));
+                if of_menu == of_front {
+                    return front.0 as usize as u64;
+                }
+            }
+        }
+        handle
     }
     /// 0.81.0: what became of an attempt to show a program.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -655,7 +737,7 @@ mod win {
             super::is_shell_window(&String::from_utf16_lossy(&class[..n.max(0) as usize]))
         };
         let Some(hwnd) = windows_of(program).into_iter().find(|h| !shell(h)) else { return Forward::NoWindow };
-        if crate::voice::front::bring(hwnd.0 as isize) { Forward::Shown } else { Forward::Refused }
+        if crate::voice::front::bring(hwnd.0 as isize, &|| true) { Forward::Shown } else { Forward::Refused }
     }
 
     /// 0.81.0: the exe that opens a web page on this PC.

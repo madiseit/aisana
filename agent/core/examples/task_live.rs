@@ -64,8 +64,9 @@ async fn main() {
         ("Excel", "excel"),
     ];
     let list = apps.clone();
-    run.set_opener(Arc::new(move |name: &str| {
+    run.set_opener(Arc::new(move |name: &str, gate: &dyn Fn() -> Result<(), String>| {
         let program = list.iter().find(|a| a.0 == name).map(|a| a.1).ok_or("not installed")?;
+        gate()?;
         // `start` resolves the registered programs by their short names.
         std::process::Command::new("cmd").args(["/C", "start", "", program]).spawn().map(|_| ()).map_err(|e| e.to_string())
     }));

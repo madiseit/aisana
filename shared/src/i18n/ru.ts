@@ -1296,6 +1296,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.task_found_none": "Ничего не нашла по запросу «{query}»",
   "voice.reply.task_open_folder": "Открой папку и скажи ещё раз",
   "voice.reply.task_window_changed": "Окно сменилось, ничего не нажала",
+  "voice.reply.person_busy": "Мышь у тебя, ничего не нажала",
   "voice.reply.task_no_model": "Модель не ответила",
   "voice.reply.task_unclear": "Не поняла, что делать дальше",
   "voice.reply.task_not_opened": "{name}: не открылась",

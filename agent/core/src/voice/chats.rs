@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use super::permit::Grant;
 use super::screenrun::{ScreenRun, StepAsker};
 use super::screenhelp::UiAction;
 use super::screentask::{Ask, Outcome, Pending, Planned, TaskData};
@@ -265,8 +266,8 @@ impl ScreenRun {
     }
 
     /// The steps of a chat, by code. Before each one: "stop", Esc and the person's own input.
-    pub(super) async fn chat_task(&self, mut data: TaskData, installed: &[String], asker: &dyn StepAsker) -> Outcome {
-        let mut mark = self.screen.input_mark();
+    /// T73.18: everything typed, pressed or opened takes a permit of the task's `grant`.
+    pub(super) async fn chat_task(&self, mut data: TaskData, installed: &[String], asker: &dyn StepAsker, grant: &Grant) -> Outcome {
         let Some(talk) = self.chat_request(&data, asker).await else { return said_of("voice.reply.chat_failed", "") };
         let request = talk.request.clone().unwrap_or_default();
         data.chat = Some(talk.clone());
@@ -288,17 +289,16 @@ impl ScreenRun {
                 if self.stop.load(std::sync::atomic::Ordering::SeqCst) || self.screen.esc_down() {
                     return Outcome::Stopped;
                 }
-                if self.screen.input_mark() != mark {
+                if self.moved(grant) {
                     return self.pause(data);
                 }
             };
         }
-        macro_rules! own {
+        macro_rules! done {
             ($done:expr) => {
                 if let Err(why) = $done {
-                    return Outcome::Failed(why);
+                    return self.refused(why, data);
                 }
-                mark = self.after_own(mark);
                 tokio::time::sleep(self.settle * 2).await;
             };
         }
@@ -306,14 +306,14 @@ impl ScreenRun {
         if App::of_process(&self.screen.process()) != Some(app) {
             let program = installed.iter().find(|n| n.eq_ignore_ascii_case(app.name())).or_else(|| installed.iter().find(|n| n.to_lowercase().starts_with(&app.name().to_lowercase())));
             let Some(program) = program else { return said_of("voice.reply.chat_no_app", app.name()) };
-            own!(self.screen.open_app(program));
+            done!(self.screen.open_app(&self.permit(grant, &self.scene()), program));
             for _ in 0..20 {
                 if App::of_process(&self.screen.process()) == Some(app) {
                     break;
                 }
                 tokio::time::sleep(self.settle * 2).await;
             }
-            // The window that came is read from here on; what the person did meanwhile shows against the mark.
+            // The window that came is read from here on, unless the person took over meanwhile.
             go_on!();
         }
         if App::of_process(&self.screen.process()) != Some(app) {
@@ -322,7 +322,9 @@ impl ScreenRun {
         if let Some(what) = self.shielded(&self.screen.process(), &self.screen.title()) {
             return Outcome::Blocked(what);
         }
-        let window = self.screen.foreground();
+        // The chat is read and written in this one window.
+        let scene = self.scene();
+        let window = scene.front.handle;
         let header = || self.screen.chat().map(|c| c.to);
         let open = header().filter(|h| same(h, &request.to));
         let name = match open {
@@ -331,17 +333,18 @@ impl ScreenRun {
                 let mut found = pick(&self.screen.chat_rows(), &request.to);
                 // The list shows only its top: a second chat of this name is further down, so it is always searched.
                 if let Some(field) = self.screen.chat_search_box() {
-                    go_on!();
-                    own!(self.screen.perform(field, UiAction::Click));
+                    let aim = match self.aim_at(&scene, field) {
+                        Ok(aim) => aim,
+                        Err(why) => return self.refused(why, data),
+                    };
+                    done!(self.screen.perform(&self.permit(grant, &scene).on(aim), field, UiAction::Click));
                     let focused = self.screen.focused();
                     // Without this the name would be typed into a chat.
                     if !focused.editable || !searches(&focused.name) {
                         return said_of("voice.reply.chat_failed", app.name());
                     }
-                    go_on!();
-                    own!(self.screen.key("ctrl+a"));
-                    go_on!();
-                    own!(self.screen.type_text(&request.to));
+                    done!(self.screen.key(&self.permit(grant, &scene), "ctrl+a"));
+                    done!(self.screen.type_text(&self.permit(grant, &scene), &request.to));
                     let mut after = Pick::Nobody;
                     for _ in 0..6 {
                         tokio::time::sleep(self.settle * 2).await;
@@ -364,11 +367,14 @@ impl ScreenRun {
                     }
                     Pick::Nobody => return said_of("voice.reply.chat_none", &request.to),
                 };
-                go_on!();
                 if self.screen.foreground() != window {
                     return said_of("voice.reply.chat_failed", app.name());
                 }
-                own!(self.screen.perform(row.rect, UiAction::Click));
+                let aim = match self.aim_at(&scene, row.rect) {
+                    Ok(aim) => aim,
+                    Err(why) => return self.refused(why, data),
+                };
+                done!(self.screen.perform(&self.permit(grant, &scene).on(aim), row.rect, UiAction::Click));
                 let mut seen = header();
                 for _ in 0..6 {
                     if seen.as_deref().is_some_and(|h| same(h, &row.title)) {
@@ -403,14 +409,17 @@ impl ScreenRun {
         let focused = self.screen.focused();
         if !focused.editable || searches(&focused.name) {
             let Some(field) = self.screen.chat_message_box() else { return said_of("voice.reply.chat_failed", app.name()) };
-            own!(self.screen.perform(field, UiAction::Click));
+            let aim = match self.aim_at(&scene, field) {
+                Ok(aim) => aim,
+                Err(why) => return self.refused(why, data),
+            };
+            done!(self.screen.perform(&self.permit(grant, &scene).on(aim), field, UiAction::Click));
         }
-        go_on!();
         let focused = self.screen.focused();
         if !focused.editable || focused.password || self.screen.foreground() != window || !self.screen.chat().is_some_and(|c| same(&c.to, &name) && c.draft.trim().is_empty()) {
             return said_of("voice.reply.chat_failed", app.name());
         }
-        own!(self.screen.type_text(&request.text));
+        done!(self.screen.type_text(&self.permit(grant, &scene), &request.text));
         let written = self.screen.chat().is_some_and(|c| same(&c.to, &name) && c.draft.trim() == request.text.trim());
         if !written {
             return said_of("voice.reply.chat_failed", app.name());
@@ -430,6 +439,7 @@ impl ScreenRun {
         data.planned = Some(planned);
         data.window = window;
         data.process = self.screen.process();
+        (data.scene, data.files) = (scene, Vec::new());
         data.done.push("typed".into());
         Outcome::Confirm(self.keep_asked(Pending::Task(data), ask))
     }

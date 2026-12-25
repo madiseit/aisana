@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::voice::guides::Guides;
+use crate::voice::permit::Permit;
 use crate::voice::highlight::{Highlighter, Recorder};
 use crate::voice::screenrun::{BoxFut, NoGuideSink, Screen};
 use crate::voice::shellguard::ShellView;
@@ -54,9 +55,12 @@ struct World {
     /// first look at the input mark sees ours, the next one theirs); opening a program brings nothing to the front.
     app: Mutex<String>,
     touch_after_input: bool,
-    /// T73.13: the watch is in place (our input leaves the mark), and the person presses a key while ours is sent.
+    /// T73.13: the person presses a key while ours is sent.
     touch_during_input: bool,
-    looks: Mutex<Option<u32>>,
+    /// T73.18: no hooks: our own input cannot be told from the person's.
+    unhooked: bool,
+    /// The fake behind the gate test's own screen: that one has checked the permit already.
+    unchecked: bool,
     stays: bool,
     /// T73.15: Windows tells no identifier of the field.
     no_ids: bool,
@@ -78,6 +82,13 @@ impl Drop for Watched {
 }
 
 impl World {
+    /// As the real methods do: the permit is checked before anything is done.
+    fn gate(&self, permit: &Permit) -> Result<(), String> {
+        if self.unchecked {
+            return Ok(());
+        }
+        permit.check(self)
+    }
     fn sent(&self, line: String) {
         if !self.touch_on.is_empty() && line == self.touch_on {
             *self.touched.lock().unwrap() += 1;
@@ -85,17 +96,15 @@ impl World {
         self.log.lock().unwrap().push(line);
     }
     fn arm(&self) {
-        if self.touch_during_input {
+        if self.touch_during_input || self.touch_after_input {
             *self.touched.lock().unwrap() += 1;
-        }
-        if self.touch_after_input {
-            *self.looks.lock().unwrap() = Some(0);
         }
     }
 }
 
 impl Screen for World {
-    fn open_path(&self, path: &std::path::Path) -> Result<bool, String> {
+    fn open_path(&self, permit: &Permit, path: &std::path::Path) -> Result<bool, String> {
+        self.gate(permit)?;
         self.log.lock().unwrap().push(format!("path {}", path.file_name().unwrap().to_string_lossy()));
         Ok(self.behind.load(std::sync::atomic::Ordering::SeqCst))
     }
@@ -123,6 +132,10 @@ impl Screen for World {
         Some(Snapshot { elements, truncated: false, text: false })
     }
     fn targets(&self) -> Option<Snapshot> {
+        // Esc goes down while the window is read, before the press.
+        if self.esc_on_look {
+            *self.esc.lock().unwrap() = true;
+        }
         let mut snap = self.snapshot()?;
         for n in self.deep.lock().unwrap().iter() {
             let i = snap.elements.len();
@@ -161,7 +174,8 @@ impl Screen for World {
     fn chat_message_box(&self) -> Option<Rect> {
         self.messenger.as_ref().map(|_| Rect { x: 0, y: 900, width: 10, height: 10 })
     }
-    fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
+    fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String> {
+        self.gate(permit)?;
         if let Some(m) = &self.messenger {
             let mut focused = self.focused.lock().unwrap();
             if rect.y == 500 {
@@ -197,7 +211,8 @@ impl Screen for World {
         }
         focused
     }
-    fn type_text(&self, text: &str) -> Result<(), String> {
+    fn type_text(&self, permit: &Permit, text: &str) -> Result<(), String> {
+        self.gate(permit)?;
         self.log.lock().unwrap().push(format!("type {text}"));
         if let Some(m) = &self.messenger {
             if self.focused.lock().unwrap().name == "Search" {
@@ -212,25 +227,28 @@ impl Screen for World {
         }
         Ok(())
     }
-    fn key(&self, key: &str) -> Result<(), String> {
+    fn key(&self, permit: &Permit, key: &str) -> Result<(), String> {
+        self.gate(permit)?;
         self.sent(format!("key {key}"));
         if let (Some(m), "enter") = (&self.messenger, key) {
             m.draft.lock().unwrap().clear();
         }
         Ok(())
     }
-    fn open_app(&self, name: &str) -> Result<(), String> {
+    fn open_app(&self, permit: &Permit, name: &str) -> Result<(), String> {
+        self.gate(permit)?;
         self.sent(format!("open {name}"));
         self.arm();
         if self.esc_on_open {
             *self.esc.lock().unwrap() = true;
         }
         if !self.stays {
-            *self.process.lock().unwrap() = "chrome.exe".into();
+            *self.process.lock().unwrap() = if self.messenger.is_some() { "whatsapp.root.exe".into() } else { "chrome.exe".into() };
         }
         Ok(())
     }
-    fn focus_window(&self, handle: u64) -> Result<(), String> {
+    fn focus_window(&self, permit: &Permit, handle: u64) -> Result<(), String> {
+        self.gate(permit)?;
         self.log.lock().unwrap().push(format!("focus {handle}"));
         Ok(())
     }
@@ -240,40 +258,32 @@ impl Screen for World {
         }
         Some((4, ["a.xlsx", "b.txt", "c.txt", "d.txt"].iter().map(|n| n.to_string()).collect()))
     }
-    fn open_folder(&self, folder: &str) -> Result<(), String> {
+    fn open_folder(&self, permit: &Permit, folder: &str) -> Result<(), String> {
+        self.gate(permit)?;
         self.log.lock().unwrap().push(format!("folder {folder}"));
         *self.process.lock().unwrap() = "explorer.exe".into();
         Ok(())
     }
-    fn show_latest(&self, folder: &str) -> Result<(), String> {
+    fn show_latest(&self, permit: &Permit, folder: &str) -> Result<(), String> {
+        self.gate(permit)?;
         self.log.lock().unwrap().push(format!("latest {folder}"));
         *self.process.lock().unwrap() = "explorer.exe".into();
         Ok(())
     }
     fn input_mark(&self) -> u64 {
-        let base = *self.touched.lock().unwrap();
-        match &mut *self.looks.lock().unwrap() {
-            Some(n) => {
-                *n += 1;
-                base + u64::from(*n >= 2)
-            }
-            None => base,
-        }
+        *self.touched.lock().unwrap()
     }
     fn watch_input(&self) -> Option<Box<dyn Send>> {
         self.watching.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Some(Box::new(Watched(self.watching.clone())))
     }
     fn tells_own_input(&self) -> bool {
-        self.touch_during_input || !self.touch_on.is_empty()
+        !self.unhooked
     }
     fn app_id(&self) -> String {
         self.app.lock().unwrap().clone()
     }
     fn cursor(&self) -> (i32, i32) {
-        if self.esc_on_look {
-            *self.esc.lock().unwrap() = true;
-        }
         *self.cursor.lock().unwrap()
     }
     fn esc_down(&self) -> bool {
@@ -814,6 +824,9 @@ mod t7315;
 
 #[path = "screentask_chats_tests.rs"]
 mod chats_flow;
+
+#[path = "screentask_gate_tests.rs"]
+mod gate;
 
 /// A File Explorer window on a folder of the disk with these folders and files.
 fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {

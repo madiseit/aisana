@@ -1259,6 +1259,7 @@ export const ja: Dictionary = {
   "voice.reply.task_found_none": "「{query}」は見つかりませんでした",
   "voice.reply.task_open_folder": "フォルダーを開いてもう一度言ってください",
   "voice.reply.task_window_changed": "ウィンドウが変わったので何も押していません",
+  "voice.reply.person_busy": "マウス操作中のため何も押していません",
   "voice.reply.task_no_model": "モデルが応答しませんでした",
   "voice.reply.task_unclear": "次に何をすればいいか分かりませんでした",
   "voice.reply.task_not_opened": "{name} が開きませんでした",
