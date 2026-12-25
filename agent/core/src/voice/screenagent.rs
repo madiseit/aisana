@@ -398,7 +398,7 @@ impl ScreenRun {
                 let chars: Vec<char> = words.chars().collect();
                 for (n, part) in chars.chunks(CHUNK).enumerate() {
                     // The words go only where they were meant to: another window or another field ends the typing.
-                    if self.screen.foreground() != front.window || self.screen.focused() != field && n > 0 || self.screen.focused().password {
+                    if self.screen.foreground() != front.window || !self.screen.focused().same_field(&field) && n > 0 || self.screen.focused().password {
                         return fail("stale", &format!("the field changed after {} characters", n * CHUNK));
                     }
                     self.unstopped()?;

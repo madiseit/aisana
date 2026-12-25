@@ -218,6 +218,13 @@ pub struct Focused {
     pub value: Option<String>,
 }
 
+impl Focused {
+    /// T73.13: the same field as `other`, whatever it says by now (typing changes that).
+    pub fn same_field(&self, other: &Focused) -> bool {
+        Focused { value: None, ..self.clone() } == Focused { value: None, ..other.clone() }
+    }
+}
+
 /// Whether the word of an element or a phrase is about paying.
 pub fn pays(name: &str) -> bool {
     screenhelp::is_dangerous(name, PAY_WORDS) || PAY_WORDS.iter().any(|w| w.contains(' ') && name.to_lowercase().contains(w))

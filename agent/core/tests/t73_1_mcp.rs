@@ -500,7 +500,11 @@ async fn typing_asking_the_user_the_limits_and_esc_twice() {
     assert!(rig.tasks.recent().is_empty(), "a wrong call asks nobody");
     c.allowed().await;
     let long = "abcdefghij".repeat(9);
+    // As a real field: what it says changes with every portion, and it is still the same field (T73.13).
+    let typed_into = fake.clone();
+    *fake.after_type.lock().unwrap() = Some(Box::new(move || typed_into.focused.lock().unwrap().value.get_or_insert_with(String::new).push('x')));
     c.tool("type_text", json!({ "text": long })).await.unwrap();
+    *fake.after_type.lock().unwrap() = None;
     assert_eq!(fake.did().iter().map(|t| t.strip_prefix("type ").unwrap()).collect::<String>(), long);
 
     // T73.6: the words written in the card are the answer; a "yes" is none.
