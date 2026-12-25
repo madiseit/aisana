@@ -53,6 +53,7 @@ pub mod wake_host;
 pub mod chain;
 mod asked;
 pub mod chatmark;
+pub mod chats;
 pub mod screenagent;
 pub mod savebutton;
 pub mod safety;

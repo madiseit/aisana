@@ -96,6 +96,8 @@ pub struct Context {
     pub memory: Vec<String>,
     /// The place of the weather widget (T26.F-6): a phrase naming another city is not answered from it.
     pub weather_place: Option<String>,
+    /// T73.16: a chat waits for the answer to its question ("to whom?").
+    pub chat_waits: bool,
     /// A guide or a recording is running: "next", "back", "stop", "done" mean its controls (T27.5).
     pub guide_running: bool,
     /// T73.4: a folder of File Explorer was in front when the phrase began.
@@ -1522,6 +1524,7 @@ mod tests {
             heavy: vec![],
             memory: vec![],
         weather_place: None,
+        chat_waits: false,
         guide_running: false,
         folder_front: false,
         show_recording: false,

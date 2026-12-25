@@ -147,6 +147,16 @@ pub trait Screen: Send + Sync {
     fn window_at(&self, _x: i32, _y: i32) -> u64 {
         self.foreground()
     }
+    /// T73.16: the chats of the list of the messenger in front, its search box and its message field.
+    fn chat_rows(&self) -> Vec<super::chats::Row> {
+        Vec::new()
+    }
+    fn chat_search_box(&self) -> Option<Rect> {
+        None
+    }
+    fn chat_message_box(&self) -> Option<Rect> {
+        None
+    }
     /// T73.15: the other windows that show the content of the window `handle` (WebView2).
     fn content(&self, _handle: u64) -> Vec<u64> {
         Vec::new()
@@ -213,6 +223,8 @@ pub struct ScreenRun {
     /// M72: a task runs, "stop" was said, "only show", what waits for the person, the numbers on the screen.
     pub(super) task_running: AtomicBool,
     pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
+    /// T73.16: the question of a chat that waits for its answer.
+    pub(super) asked: Mutex<Option<(std::time::Instant, super::chats::Talk)>>,
     pub(super) stop: AtomicBool,
     pub(super) show_only: AtomicBool,
     pub(super) blocked_apps: Mutex<Vec<String>>,
@@ -255,6 +267,7 @@ impl ScreenRun {
             recording: AtomicBool::new(false),
             task_running: AtomicBool::new(false),
             input_watch: Mutex::new(None),
+            asked: Mutex::new(None),
             stop: AtomicBool::new(false),
             show_only: AtomicBool::new(false),
             blocked_apps: Mutex::new(Vec::new()),
@@ -746,6 +759,15 @@ impl Screen for WinScreen {
     }
     fn chat(&self) -> Option<Chat> {
         super::chatmark::read()
+    }
+    fn chat_rows(&self) -> Vec<super::chats::Row> {
+        super::ui_snapshot::chat_rows()
+    }
+    fn chat_search_box(&self) -> Option<Rect> {
+        super::ui_snapshot::chat_field(true)
+    }
+    fn chat_message_box(&self) -> Option<Rect> {
+        super::ui_snapshot::chat_field(false)
     }
     fn read(&self) -> Option<Vec<Seen>> {
         super::ui_snapshot::everything().or_else(|| Some(self.targets()?.elements.into_iter().map(|element| Seen { element, value: None, enabled: true, password: false }).collect()))

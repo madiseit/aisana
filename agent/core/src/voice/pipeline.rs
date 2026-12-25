@@ -991,6 +991,8 @@ pub fn screen_question(ask: &super::screentask::Ask) -> Validated {
         "enter" => ("voice.confirm.screen_enter", format!("{} · Press Enter and send “{}”", ask.place, ask.what)),
         "open" => ("voice.confirm.screen_open", format!("{} · Open “{}”", ask.place, ask.what)),
         "run" => ("voice.confirm.screen_run", format!("{} · Run “{}”?", ask.place, ask.what)),
+        // T73.16: the name is the one in the head of the open chat, the text is whole.
+        "send" => ("voice.confirm.chat_send", format!("{} · Send “{}”?", ask.place, ask.what)),
         "form" => ("voice.confirm.screen_enter_form", format!("{} · {} · Press Enter?", ask.place, ask.what)),
         _ => ("voice.confirm.screen_press", format!("{} · Press “{}”", ask.place, ask.what)),
     };
@@ -1036,6 +1038,7 @@ fn answered(mut s: State, call: &Validated, yes: bool) -> (State, Vec<Effect>) {
     let guess = std::mem::take(&mut s.guessing);
     let (next, mut effects) = match (yes, guess) {
         (true, _) => executing(s, call),
+        (false, _) if call.key == Some("voice.confirm.chat_send") => finish_key(s, Phase::Done(msg::CANCELLED.into()), ReplyKey::plain("voice.reply.chat_not_sent")),
         (false, true) => finish_key(s, Phase::Done(msg::SAY_OTHERWISE.into()), ReplyKey::plain(key::SAY_OTHERWISE)),
         (false, false) => finish_key(s, Phase::Done(msg::CANCELLED.into()), ReplyKey::plain(key::CANCELLED)),
     };
@@ -1160,6 +1163,12 @@ fn understand(s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Eff
 
 /// What the words mean, by the tables, by a name, by sound, or else by the model.
 fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    // T73.16: a chat of a messenger goes to its own steps; so does the answer to its question, unless it is a command.
+    let chat = super::chats::ON && !env.dictate && (super::chats::wanted(&text) && !text.to_lowercase().starts_with("не ") || env.ctx.chat_waits && !matches!(env.table.matches(&text), Match::Hit(_)));
+    if chat {
+        let call = ToolCall::ScreenTask { goal: Some(text.clone()), press_only: false, slot: 0 };
+        return executing(s, &Validated { call, confirm: false, summary: "Chat".into(), key: None, args: Default::default() });
+    }
     // T67.1c: the tables read a polite request without its polite words: "could you open calculator".
     if !env.dictate && super::safety::asking(&text, env.table) != super::safety::Asking::World && !env.table.negated(&text, &[]) {
         if let Some(Match::Hit(intent)) = super::safety::request_rest(&text, env.table).map(|rest| env.table.matches(&rest)) {
@@ -3145,7 +3154,7 @@ mod tests {
             assert!(super::super::guard::chat_words(say).is_none(), "{say}");
         }
         let gpt = || (RawCall { tool: "open_app".into(), args: json!({ "name": "ChatGPT" }) }, None);
-        let opens = |say: &str| run(vec![start(Source::Phone), Event::AudioEnd, said(say), Event::LlmAnswer(Some(gpt()))]).1.iter().any(|e| matches!(e, Effect::Execute(_)));
+        let opens = |say: &str| run(vec![start(Source::Phone), Event::AudioEnd, said(say), Event::LlmAnswer(Some(gpt()))]).1.iter().any(|e| matches!(e, Effect::Execute(ToolCall::OpenApp { .. } | ToolCall::OpenUrl { .. })));
         assert!(!opens("open the chat with Aset"));
         assert!(!opens("open the chat"), "a program that the words do not name");
         assert!(opens("could you get me chat GPT"));

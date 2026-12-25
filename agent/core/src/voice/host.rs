@@ -156,6 +156,9 @@ pub fn confirm_route(card_paused: bool, waits: bool, yes: bool) -> ConfirmRoute 
     }
 }
 
+/// T73.16: how long the answer to a question of a chat is listened for, at least.
+const CHAT_ANSWER_MS: u32 = 8_000;
+
 /// What the application does with the pill window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PillCmd {
@@ -1025,6 +1028,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
+        chat_waits: false,
         folder_front: false,
         show_recording: false,
         speech_interrupted: false,
@@ -3165,6 +3169,7 @@ impl Ports for Inner {
         ctx.no_reply = self.answers.lock().unwrap().fresh(Instant::now()).is_none();
         ctx.weather_place = self.agent.store().get("weather").get("place").and_then(|p| p.as_str()).map(str::to_string);
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
+        ctx.chat_waits = self.screen.get().is_some_and(|s| s.chat_waits());
         ctx.folder_front = super::winops::remembered_front().is_some_and(|(_, folder)| folder);
         // T29.P: the page a phone shows; without a phone, the page the voice went to last.
         ctx.current_page = self.agent.voice().shown_page().or_else(|| self.current_page.lock().unwrap().clone());
@@ -4351,8 +4356,13 @@ impl Ports for Inner {
             let (driver, id) = (self.driver().clone(), info.id.clone());
             let shown_for = if info.card.is_some() { CARD_SHOWN_MS } else { RESULT_SHOWN_MS };
             let settings = self.service.settings();
-            let window_ms = crate::ai::service::follow_up_sec(settings.follow_up_sec) * 1_000;
-            let follow = window_ms > 0 && follow_up_after(&state) && self.follow_turns.load(Ordering::SeqCst) < MAX_FOLLOW_TURNS;
+            let mut window_ms = crate::ai::service::follow_up_sec(settings.follow_up_sec) * 1_000;
+            // T73.16: the question of a chat is listened for at least 8 s, after it was said to the end, without the name.
+            let asks = self.screen.get().is_some_and(|s| s.chat_waits());
+            if asks {
+                window_ms = window_ms.max(CHAT_ANSWER_MS);
+            }
+            let follow = window_ms > 0 && follow_up_after(&state) && (asks || self.follow_turns.load(Ordering::SeqCst) < MAX_FOLLOW_TURNS);
             let wait = match follow {
                 false => shown_for,
                 true if settings.speak => FOLLOW_AFTER_SPOKEN_MS,
