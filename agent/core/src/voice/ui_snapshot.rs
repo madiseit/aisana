@@ -539,15 +539,15 @@ pub fn click_centre(rect: Rect) -> Result<String, String> {
 fn mouse_click((x, y): (i32, i32)) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
-    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     // SAFETY: plain input calls of this process.
     unsafe {
         let mut before = POINT::default();
         let _ = GetCursorPos(&mut before);
-        let _ = SetCursorPos(x, y);
-        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
-        let _ = SetCursorPos(before.x, before.y);
+        place_cursor(x, y);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, OWN);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, OWN);
+        place_cursor(before.x, before.y);
     }
 }
 
@@ -555,21 +555,31 @@ fn mouse_click((x, y): (i32, i32)) {
 #[cfg(windows)]
 fn mouse_other((x, y): (i32, i32), right: bool) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP};
-    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
     // SAFETY: plain input calls of this process.
     unsafe {
-        let _ = SetCursorPos(x, y);
+        place_cursor(x, y);
         if right {
-            mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0);
-            mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
+            mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, OWN);
+            mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, OWN);
         } else {
             for _ in 0..2 {
-                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, OWN);
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, OWN);
             }
         }
     }
 }
+
+/// T73.13: our own move of the cursor, told to the watch of the person's input first.
+#[cfg(windows)]
+fn place_cursor(x: i32, y: i32) {
+    super::inputwatch::own_cursor(x, y);
+    // SAFETY: a plain call.
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) };
+}
+
+#[cfg(windows)]
+use super::inputwatch::OWN;
 
 /// Acts on the element at `rect` (T27.4): a click is the `Invoke` of the element when it has one, else a mouse click in the centre
 /// of the rectangle; a scroll is the mouse wheel over it; closing a tab is Ctrl+W of the active program. Blocking, short.
@@ -592,26 +602,26 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, UIA_InvokePatternId};
     use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, mouse_event, KEYEVENTF_KEYUP, MOUSEEVENTF_WHEEL, VK_CONTROL};
-    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
     let (cx, cy) = (rect.x + rect.width / 2, rect.y + rect.height / 2);
     // SAFETY: plain input calls of this process; COM is initialised and released on this thread.
     unsafe {
         match action {
             UiAction::CloseTab => {
-                keybd_event(VK_CONTROL.0 as u8, 0, Default::default(), 0);
-                keybd_event(b'W', 0, Default::default(), 0);
-                keybd_event(b'W', 0, KEYEVENTF_KEYUP, 0);
-                keybd_event(VK_CONTROL.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+                keybd_event(VK_CONTROL.0 as u8, 0, Default::default(), OWN);
+                keybd_event(b'W', 0, Default::default(), OWN);
+                keybd_event(b'W', 0, KEYEVENTF_KEYUP, OWN);
+                keybd_event(VK_CONTROL.0 as u8, 0, KEYEVENTF_KEYUP, OWN);
                 Ok("Tab closed".into())
             }
             UiAction::ScrollDown | UiAction::ScrollUp => {
                 let mut before = POINT::default();
                 let _ = GetCursorPos(&mut before);
-                let _ = SetCursorPos(cx, cy);
+                place_cursor(cx, cy);
                 let delta: i32 = if action == UiAction::ScrollDown { -360 } else { 360 };
-                mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
-                let _ = SetCursorPos(before.x, before.y);
+                mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, OWN);
+                place_cursor(before.x, before.y);
                 Ok("Scrolled".into())
             }
             UiAction::RightClick | UiAction::DoubleClick => {

@@ -65,6 +65,7 @@ pub mod play;
 pub mod startsound;
 pub mod guard;
 pub mod screenhelp;
+pub mod inputwatch;
 pub mod screenkeys;
 pub mod openitem;
 pub mod screenrun;

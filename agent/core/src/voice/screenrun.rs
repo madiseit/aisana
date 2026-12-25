@@ -119,6 +119,10 @@ pub trait Screen: Send + Sync {
     fn input_mark(&self) -> u64 {
         0
     }
+    /// T73.13: while a task runs and this is held, `input_mark` passes over our own input and a shaking mouse.
+    fn watch_input(&self) -> Option<Box<dyn Send>> {
+        None
+    }
     fn cursor(&self) -> (i32, i32) {
         (0, 0)
     }
@@ -200,6 +204,7 @@ pub struct ScreenRun {
     pub(super) recording: AtomicBool,
     /// M72: a task runs, "stop" was said, "only show", what waits for the person, the numbers on the screen.
     pub(super) task_running: AtomicBool,
+    pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
     pub(super) stop: AtomicBool,
     pub(super) show_only: AtomicBool,
     pub(super) blocked_apps: Mutex<Vec<String>>,
@@ -241,6 +246,7 @@ impl ScreenRun {
             running: AtomicBool::new(false),
             recording: AtomicBool::new(false),
             task_running: AtomicBool::new(false),
+            input_watch: Mutex::new(None),
             stop: AtomicBool::new(false),
             show_only: AtomicBool::new(false),
             blocked_apps: Mutex::new(Vec::new()),
@@ -777,7 +783,16 @@ impl Screen for WinScreen {
         super::screensearch::kind_filter(kind)
     }
     fn input_mark(&self) -> u64 {
-        super::screenkeys::input_mark()
+        #[cfg(windows)]
+        return super::inputwatch::mark();
+        #[cfg(not(windows))]
+        0
+    }
+    fn watch_input(&self) -> Option<Box<dyn Send>> {
+        #[cfg(windows)]
+        return Some(Box::new(super::inputwatch::watch()));
+        #[cfg(not(windows))]
+        None
     }
     fn cursor(&self) -> (i32, i32) {
         super::winops::left_button_and_cursor().1

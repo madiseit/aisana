@@ -133,3 +133,17 @@ async fn t7313_the_address_bar_of_a_closed_browser_is_not_read() {
     run.set_blocked_apps(vec!["chrome.exe".into()]);
     assert!(!run.browser_ready("Google Chrome").await);
 }
+
+#[tokio::test]
+async fn t7313_the_persons_input_is_watched_only_while_a_task_runs() {
+    let (run, w, _d) = up(&["Next"], "app.exe");
+    let held = || w.watching.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(held(), 0);
+    assert!(run.claim_task());
+    assert_eq!(held(), 1);
+    // A second claim is refused and starts no second watch.
+    assert!(!run.claim_task());
+    assert_eq!(held(), 1);
+    run.run_task(ScreenRun::new_task("look", "English"), &[], &model(&[DONE])).await;
+    assert_eq!(held(), 0);
+}

@@ -365,7 +365,9 @@ impl Caret {
 pub fn type_text(text: &str) -> Result<(), String> {
     use enigo::{Enigo, Keyboard, Settings};
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    let mut enigo = Enigo::new(&Settings::default()).map_err(|e| format!("keyboard unavailable: {e}"))?;
+    // T73.13: marked as ours, so that the watch of a running task does not take it for the person's.
+    let settings = Settings { windows_dw_extra_info: Some(super::inputwatch::OWN), ..Settings::default() };
+    let mut enigo = Enigo::new(&settings).map_err(|e| format!("keyboard unavailable: {e}"))?;
     // SAFETY: paired with `CoUninitialize` below; the COM objects are dropped before it.
     let initialised = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     let mut caret = Caret::of_focus();

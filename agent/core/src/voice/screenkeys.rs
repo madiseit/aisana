@@ -112,10 +112,10 @@ pub fn press(chord: &str) -> Result<(), String> {
     // SAFETY: plain input calls of this process.
     unsafe {
         for k in &keys {
-            keybd_event(*k, 0, Default::default(), 0);
+            keybd_event(*k, 0, Default::default(), super::inputwatch::OWN);
         }
         for k in keys.iter().rev() {
-            keybd_event(*k, 0, KEYEVENTF_KEYUP, 0);
+            keybd_event(*k, 0, KEYEVENTF_KEYUP, super::inputwatch::OWN);
         }
     }
     Ok(())
@@ -186,19 +186,6 @@ pub fn show_latest(folder: &str) -> Result<(), String> {
         .map_err(|e| format!("Cannot open the folder: {e}"))
 }
 
-/// The time of the last input of the session: it moves with every touch of the mouse or the keyboard.
-#[cfg(windows)]
-pub fn input_mark() -> u64 {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    // SAFETY: a plain query into a struct of our own.
-    if unsafe { GetLastInputInfo(&mut info) }.as_bool() {
-        u64::from(info.dwTime)
-    } else {
-        0
-    }
-}
-
 #[cfg(windows)]
 pub fn esc_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
@@ -234,9 +221,6 @@ mod other {
     pub fn show_latest(_: &str) -> Result<(), String> {
         Err("unsupported platform".into())
     }
-    pub fn input_mark() -> u64 {
-        0
-    }
     pub fn esc_down() -> bool {
         false
     }
@@ -245,4 +229,4 @@ mod other {
     }
 }
 #[cfg(not(windows))]
-pub use other::{esc_down, focused, input_mark, open_folder, picture, press, show_latest, title};
+pub use other::{esc_down, focused, open_folder, picture, press, show_latest, title};

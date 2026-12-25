@@ -556,7 +556,7 @@ pub struct Claim(std::sync::Arc<ScreenRun>);
 impl Drop for Claim {
     fn drop(&mut self) {
         self.0.highlighter_after_agent();
-        self.0.task_running.store(false, Ordering::SeqCst);
+        self.0.release_task();
     }
 }
 

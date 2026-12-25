@@ -29,7 +29,7 @@ const MAX_TYPED: usize = 500;
 const PENDING_FOR: Duration = Duration::from_secs(120);
 /// The cursor has to stand still this long before a press.
 const BEFORE_CLICK: Duration = Duration::from_millis(300);
-const CURSOR_SLACK: i32 = 2;
+const CURSOR_SLACK: i32 = super::inputwatch::SLACK;
 
 /// The keys the model may ask for. Nothing opens the Run dialog, closes a window or confirms by itself.
 const KEYS: &[&str] = &[
@@ -941,8 +941,15 @@ impl ScreenRun {
         let free = self.task_running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok();
         if free {
             self.stop.store(false, Ordering::SeqCst);
+            *self.input_watch.lock().unwrap() = self.screen.watch_input();
         }
         free
+    }
+
+    /// Frees the screen: the watch of the person's input ends with the task.
+    pub(super) fn release_task(&self) {
+        *self.input_watch.lock().unwrap() = None;
+        self.task_running.store(false, Ordering::SeqCst);
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
@@ -965,7 +972,7 @@ impl ScreenRun {
     pub async fn run_task(&self, data: TaskData, installed: &[String], asker: &dyn StepAsker) -> Outcome {
         let goal = data.goal.clone();
         let out = self.task_loop(data, installed, asker).await;
-        self.task_running.store(false, Ordering::SeqCst);
+        self.release_task();
         if !matches!(out, Outcome::Shown(_)) {
             self.highlighter.clear();
         }

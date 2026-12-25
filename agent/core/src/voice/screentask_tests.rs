@@ -43,6 +43,16 @@ struct World {
     touch_after_input: bool,
     looks: Mutex<Option<u32>>,
     stays: bool,
+    /// T73.13: watches of the person's input that are held now.
+    watching: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+struct Watched(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl World {
@@ -172,6 +182,10 @@ impl Screen for World {
             }
             None => base,
         }
+    }
+    fn watch_input(&self) -> Option<Box<dyn Send>> {
+        self.watching.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(Box::new(Watched(self.watching.clone())))
     }
     fn app_id(&self) -> String {
         self.app.lock().unwrap().clone()
