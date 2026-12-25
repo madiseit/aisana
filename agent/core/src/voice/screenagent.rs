@@ -263,7 +263,8 @@ impl ScreenRun {
     /// What a press at the middle of `rect` lands on; an error when another window lies over it.
     fn under(&self, rect: Rect, window: u64) -> Result<Option<Element>, Fail> {
         let (x, y) = (rect.x + rect.width / 2, rect.y + rect.height / 2);
-        if self.screen.window_at(x, y) != window {
+        let top = self.screen.window_at(x, y);
+        if top != window && !self.screen.content(window).contains(&top) {
             return fail("stale", "another window covers that place");
         }
         Ok(self.screen.element_at(x, y))
@@ -281,10 +282,11 @@ impl ScreenRun {
         match call {
             Call::ReadWindow => {
                 let front = self.front()?;
+                let content = self.screen.content(front.window);
                 let screen = self.screen.clone();
                 let mut seen = tokio::task::spawn_blocking(move || screen.read()).await.ok().flatten().ok_or(Fail("not_found", "this window cannot be read, take a screenshot".into()))?;
                 let now = self.front()?;
-                if now.window != front.window || now.process != front.process || same_title(&now.title) != same_title(&front.title) {
+                if now.window != front.window || now.process != front.process || same_title(&now.title) != same_title(&front.title) || self.screen.content(now.window) != content {
                     return fail("stale", STALE);
                 }
                 let truncated = seen.len() > MAX_READ;

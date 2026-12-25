@@ -129,8 +129,55 @@ pub fn active_window() -> Option<Snapshot> {
     window(None)
 }
 
+/// The same, not repeated when it says little: for a caller that has already waited for the window.
+pub(super) fn active_window_once() -> Option<Snapshot> {
+    window_once(None)
+}
+
+/// T73.15: how long a window that says nothing yet is waited for before it is read once more.
+const AGAIN: Duration = Duration::from_millis(800);
+
+/// T73.15: the buttons of a title bar are there before anything of the window is.
+fn title_bar_button(e: &Element) -> bool {
+    const NAMES: &[&str] = &["minimize", "maximize", "restore", "close", "system", "свернуть", "развернуть", "восстановить", "свернуть в окно", "закрыть", "система", "жию", "жаю"];
+    const IDS: &[&str] = &["minimize", "maximize", "restore", "close", "minimize-restore", "maximize-restore"];
+    matches!(e.role.as_str(), "button" | "menuitem" | "splitbutton") && (NAMES.contains(&e.name.to_lowercase().as_str()) || IDS.contains(&e.automation_id.to_lowercase().as_str()))
+}
+
+/// Fewer than three elements besides the title bar: the window is not read yet.
+fn says_enough<'a>(elements: impl Iterator<Item = &'a Element>) -> bool {
+    elements.filter(|e| !title_bar_button(e)).take(super::ocr::FEW).count() == super::ocr::FEW
+}
+
+fn twice<T>(read: impl Fn() -> Option<T>, enough: impl Fn(&T) -> bool, wait: Duration) -> Option<T> {
+    let first = read();
+    if first.as_ref().is_some_and(&enough) {
+        return first;
+    }
+    std::thread::sleep(wait);
+    read().or(first)
+}
+
+/// T73.15: what two windows both tell of is told once.
+fn once_each<T>(items: Vec<T>, element: impl Fn(&mut T) -> &mut Element) -> Vec<T> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for mut item in items {
+        let e = element(&mut item);
+        if seen.insert((e.role.clone(), e.name.clone(), e.automation_id.clone(), e.rect.x, e.rect.y, e.rect.width, e.rect.height)) {
+            e.id = out.len() as u32 + 1;
+            out.push(item);
+        }
+    }
+    out
+}
+
 /// The snapshot of the window with this handle; `None` = the one that has the focus.
 pub fn window(handle: Option<isize>) -> Option<Snapshot> {
+    twice(|| window_once(handle), |s: &Snapshot| says_enough(s.elements.iter()), AGAIN)
+}
+
+fn window_once(handle: Option<isize>) -> Option<Snapshot> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(read_window(handle));
@@ -177,7 +224,7 @@ const PRESSABLE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// A provider-side filter avoids the depth and time limits of a full tree walk.
 pub fn pressable() -> Option<Snapshot> {
-    filtered(false)
+    twice(|| filtered(false), |s: &Snapshot| says_enough(s.elements.iter()), AGAIN)
 }
 
 pub(super) fn send_buttons() -> Option<Snapshot> {
@@ -216,7 +263,6 @@ fn read_pressable(send_only: bool) -> Option<Snapshot> {
                 return None;
             }
             let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-            let root = automation.ElementFromHandle(hwnd).ok()?;
             let mut kinds: Option<IUIAutomationCondition> = None;
             for kind in if send_only { &[50000][..] } else { PRESSABLE } {
                 let one = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(*kind)).ok()?;
@@ -247,9 +293,12 @@ fn read_pressable(send_only: bool) -> Option<Snapshot> {
             for property in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId] {
                 cache.AddProperty(property).ok()?;
             }
-            let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
+            let mut found_in = Vec::new();
+            for root in roots(&automation, hwnd)? {
+                found_in.push(root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?);
+            }
             let mut out = Snapshot::default();
-            for i in 0..found.Length().ok()? {
+            for (found, i) in found_in.iter().flat_map(|f| (0..f.Length().unwrap_or(0)).map(move |i| (f, i))) {
                 let Ok(e) = found.GetElement(i) else { continue };
                 let r = e.CachedBoundingRectangle().unwrap_or_default();
                 let rect = Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
@@ -266,6 +315,7 @@ fn read_pressable(send_only: bool) -> Option<Snapshot> {
                     parent_name: String::new(),
                 });
             }
+            out.elements = once_each(out.elements, |e| e);
             Some(out)
         };
         let out = read();
@@ -274,6 +324,22 @@ fn read_pressable(send_only: bool) -> Option<Snapshot> {
         }
         out
     }
+}
+
+/// T73.15: what is read of the window in front: itself, and the windows that hold its content.
+#[cfg(windows)]
+pub(super) fn roots(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    front: windows::Win32::Foundation::HWND,
+) -> Option<Vec<windows::Win32::UI::Accessibility::IUIAutomationElement>> {
+    use windows::Win32::Foundation::HWND;
+    // SAFETY: COM calls on the thread that initialised COM.
+    let mut out = vec![unsafe { automation.ElementFromHandle(front) }.ok()?];
+    for handle in super::webview::content_windows(front.0 as usize as u64) {
+        // A window that closed meanwhile is left out.
+        out.extend(unsafe { automation.ElementFromHandle(HWND(handle as usize as *mut core::ffi::c_void)) }.ok());
+    }
+    Some(out)
 }
 
 /// How long the reading for an agent may take (T73.1): it also asks for texts and values.
@@ -285,6 +351,10 @@ const MAX_VALUE: usize = 1000;
 /// T73.1: what an agent is told of the active window: what can be pressed, texts and documents, in the order of the window, with the
 /// values of the fields. The value of a password field is never asked for. One more than `MAX_READ` says that there was more.
 pub fn everything() -> Option<Vec<super::screenagent::Seen>> {
+    twice(everything_once, |s: &Vec<super::screenagent::Seen>| says_enough(s.iter().map(|s| &s.element)), AGAIN)
+}
+
+fn everything_once() -> Option<Vec<super::screenagent::Seen>> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(read_everything());
@@ -330,7 +400,6 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
                 return None;
             }
             let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-            let root = automation.ElementFromHandle(hwnd).ok()?;
             let mut kinds: Option<IUIAutomationCondition> = None;
             for kind in PRESSABLE.iter().chain(&[TEXT, DOCUMENT]) {
                 let one = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(*kind)).ok()?;
@@ -345,18 +414,19 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
             for property in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId] {
                 cache.AddProperty(property).ok()?;
             }
-            let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
-            let count = found.Length().ok()?;
-            let kind_of = |i: i32| found.GetElement(i).ok().and_then(|e| e.CachedControlType().ok()).map_or(0, |t| t.0);
+            let mut all: Vec<IUIAutomationElement> = Vec::new();
+            for root in roots(&automation, hwnd)? {
+                let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
+                all.extend((0..found.Length().ok()?).filter_map(|i| found.GetElement(i).ok()));
+            }
             // What can be used goes first when there is too much; the texts fill what is left.
-            let usable = (0..count).filter(|i| kind_of(*i) != TEXT).count();
+            let usable = all.iter().filter(|e| e.CachedControlType().map_or(0, |t| t.0) != TEXT).count();
             let mut texts = (MAX_READ + 1).saturating_sub(usable);
             let mut out: Vec<Seen> = Vec::new();
-            for i in 0..count {
+            for e in all {
                 if out.len() > MAX_READ {
                     break;
                 }
-                let Ok(e) = found.GetElement(i) else { continue };
                 let kind = e.CachedControlType().map_or(0, |t| t.0);
                 let name = cut(&e.CachedName().map(|s| s.to_string()).unwrap_or_default());
                 let r = e.CachedBoundingRectangle().unwrap_or_default();
@@ -387,7 +457,7 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
                     password,
                 });
             }
-            Some(out)
+            Some(once_each(out, |s| &mut s.element))
         };
         let out = read();
         if initialised {
@@ -501,7 +571,11 @@ fn read_window(handle: Option<isize>) -> Option<Snapshot> {
             let walker = automation.ControlViewWalker().ok()?;
             let started = Instant::now();
             let mut budget = MAX_ELEMENTS * 8;
-            let tree = node(&walker, &root, 0, started, &mut budget);
+            let mut tree = node(&walker, &root, 0, started, &mut budget);
+            // T73.15: the content that lies over the frame in a window of its own.
+            for other in roots(&automation, hwnd)?.iter().skip(1) {
+                tree.children.push(node(&walker, other, 1, started, &mut budget));
+            }
             // The walk stops at the deadline by itself; what it read is kept (it used to be thrown away whole).
             let late = started.elapsed() > TIMEOUT || budget == 0;
             let mut snapshot = build(&tree, &|| false);

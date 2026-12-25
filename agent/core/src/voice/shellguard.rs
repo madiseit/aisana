@@ -171,6 +171,8 @@ impl ScreenRun {
     /// the reading and again before its result is given out.
     pub(super) fn guarded_read<T>(&self, read: impl FnOnce() -> T) -> Result<T, &'static str> {
         let window = self.screen.foreground();
+        // T73.15: a window that shows its content in another one: both must be the same after the reading.
+        let content = self.screen.content(window);
         let allowed = || self.shielded(&self.screen.process(), &self.screen.title()).is_none();
         if !allowed() {
             return Err(PROTECTED_WINDOW);
@@ -179,7 +181,7 @@ impl ScreenRun {
         if !allowed() {
             return Err(PROTECTED_WINDOW);
         }
-        if self.screen.foreground() != window {
+        if self.screen.foreground() != window || self.screen.content(window) != content {
             return Err("The window changed, nothing was read");
         }
         Ok(value)

@@ -147,6 +147,10 @@ pub trait Screen: Send + Sync {
     fn window_at(&self, _x: i32, _y: i32) -> u64 {
         self.foreground()
     }
+    /// T73.15: the other windows that show the content of the window `handle` (WebView2).
+    fn content(&self, _handle: u64) -> Vec<u64> {
+        Vec::new()
+    }
     /// T73.1: what can be pressed at a point, else what is there.
     fn element_at(&self, x: i32, y: i32) -> Option<Element> {
         let inside = |r: &Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
@@ -675,23 +679,26 @@ impl Default for WinScreen {
     }
 }
 
+/// T30.6: a window that says almost nothing about itself is read from its picture.
+fn or_picture(found: Option<Snapshot>) -> Option<Snapshot> {
+    if found.as_ref().is_none_or(|s| s.elements.len() < super::ocr::FEW) {
+        if let Some(read) = super::ocr::active_window(found.clone().unwrap_or_default()) {
+            return Some(read);
+        }
+    }
+    found
+}
+
 impl Screen for WinScreen {
     fn send_buttons(&self) -> Option<Snapshot> {
         super::ui_snapshot::send_buttons()
     }
     fn snapshot(&self) -> Option<Snapshot> {
-        let found = super::ui_snapshot::active_window();
-        // T30.6: a window that says almost nothing about itself is read from its picture.
-        if found.as_ref().is_none_or(|s| s.elements.len() < super::ocr::FEW) {
-            if let Some(read) = super::ocr::active_window(found.clone().unwrap_or_default()) {
-                return Some(read);
-            }
-        }
-        found
+        or_picture(super::ui_snapshot::active_window())
     }
     fn targets(&self) -> Option<Snapshot> {
         // A window that says almost nothing about itself is read as before (from its picture).
-        super::ui_snapshot::pressable().filter(|s| s.elements.len() >= super::ocr::FEW).or_else(|| self.snapshot())
+        super::ui_snapshot::pressable().filter(|s| s.elements.len() >= super::ocr::FEW).or_else(|| or_picture(super::ui_snapshot::active_window_once()))
     }
     fn click_text(&self, rect: Rect) -> Result<String, String> {
         super::ui_snapshot::click_centre(rect)
@@ -748,6 +755,9 @@ impl Screen for WinScreen {
     }
     fn window_at(&self, x: i32, y: i32) -> u64 {
         super::winops::window_at(x, y)
+    }
+    fn content(&self, handle: u64) -> Vec<u64> {
+        super::webview::content_windows(handle)
     }
     fn element_at(&self, x: i32, y: i32) -> Option<Element> {
         super::ui_snapshot::element_at(x, y)

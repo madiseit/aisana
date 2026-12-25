@@ -126,7 +126,17 @@ mod win {
             return None;
         }
         let a: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-        let root = a.ElementFromHandle(hwnd).ok()?;
+        // T73.15: the window and what shows its content.
+        let roots = super::super::ui_snapshot::roots(&a, hwnd)?;
+        let everywhere = |wanted: &IUIAutomationCondition| {
+            let mut out: Vec<(IUIAutomationElement, RECT)> = Vec::new();
+            for found in roots.iter().flat_map(|root| all(root, wanted)) {
+                if !out.iter().any(|(_, r)| *r == found.1) {
+                    out.push(found);
+                }
+            }
+            out
+        };
 
         // The message field stands in the row of the only Send button; without one it is what has the focus.
         let mut named: Option<IUIAutomationCondition> = None;
@@ -137,11 +147,11 @@ mod win {
                 Some(others) => a.CreateOrCondition(&others, &one).ok()?,
             });
         }
-        let sends = all(&root, &a.CreateAndCondition(&seen(&a, BUTTON)?, &named?).ok()?);
+        let sends = everywhere(&a.CreateAndCondition(&seen(&a, BUTTON)?, &named?).ok()?);
         let (field, at, right) = match sends.as_slice() {
             [(_, send)] => {
                 let middle = (send.top + send.bottom) / 2;
-                let mut row: Vec<_> = all(&root, &seen(&a, EDIT)?).into_iter().filter(|(_, r)| r.left < send.left && (r.top - 40..=r.bottom + 40).contains(&middle)).collect();
+                let mut row: Vec<_> = everywhere(&seen(&a, EDIT)?).into_iter().filter(|(_, r)| r.left < send.left && (r.top - 40..=r.bottom + 40).contains(&middle)).collect();
                 row.sort_by_key(|(_, r)| (send.left - r.right).abs());
                 let (field, r) = row.into_iter().next()?;
                 (field, r, send.right)
@@ -186,7 +196,7 @@ mod win {
         };
         let to = match &page {
             Some(page) => head(page).or(title),
-            None => title.or_else(|| head(&root)),
+            None => title.or_else(|| roots.iter().find_map(head)),
         }?;
         Some(super::Chat { to, draft })
     }

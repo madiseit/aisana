@@ -90,6 +90,7 @@ pub mod transcript;
 pub mod uia;
 pub mod uia_events;
 pub mod ui_snapshot;
+pub mod webview;
 pub mod winkeys;
 pub mod winops;
 
