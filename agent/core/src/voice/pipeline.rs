@@ -894,6 +894,12 @@ fn resolve(s: State, raw: &RawCall, now_ms: u64, env: &Env, from_model: bool) ->
     if negated(&s, raw, env) {
         return finish_key(s, Phase::Done(msg::WONT.into()), ReplyKey::plain(key::WONT));
     }
+    // T73.15: "the chat with someone" opens no program by the tables; the model reads the phrase.
+    if let Some(heard) = s.heard.clone().filter(|h| !from_model && !env.dictate && super::guard::chat_is_no_program(raw, h, env.ctx)) {
+        let mut s = s;
+        s.phase = Phase::Thinking;
+        return (s, vec![Effect::AskLlm(heard)]);
+    }
     proceed(s, validate(raw, env.ctx), now_ms, env, from_model)
 }
 
@@ -1158,7 +1164,8 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
     if !env.dictate && super::safety::asking(&text, env.table) != super::safety::Asking::World && !env.table.negated(&text, &[]) {
         if let Some(Match::Hit(intent)) = super::safety::request_rest(&text, env.table).map(|rest| env.table.matches(&rest)) {
             let raw = RawCall { tool: intent.tool, args: serde_json::Value::Object(intent.args) };
-            if let Resolved::Ready(v) = validate(&raw, env.ctx) {
+            let chat = super::guard::chat_is_no_program(&raw, &text, env.ctx);
+            if let (false, Resolved::Ready(v)) = (chat, validate(&raw, env.ctx)) {
                 if super::safety::request_allows(&v.call, &text, env.ctx, false) {
                     return proceed(s, Resolved::Ready(v), now_ms, env, false);
                 }
@@ -1539,6 +1546,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 // T47.5: the model reads "do not play anything" as playing: a negation is the same for it.
                 if negated(&s, &raw, env) {
                     return finish_key(s, Phase::Done(msg::WONT.into()), ReplyKey::plain(key::WONT));
+                }
+                // T73.15: nor by the model.
+                if s.heard.as_deref().is_some_and(|heard| super::guard::chat_is_no_program(&raw, heard, env.ctx)) {
+                    return finish_key(s, Phase::Failed(msg::DIDNT_GET.into()), ReplyKey::plain(key::DIDNT_GET));
                 }
                 let resolved = validate(&raw, env.ctx);
                 // T36.4: a thing no tool does is not done by a tool that sounds like it, and a second try would only
@@ -3122,6 +3133,22 @@ mod tests {
 
     fn said(text: &str) -> Event {
         Event::Transcript(Ok(text.into()))
+    }
+
+    /// T73.15: "the chat with someone" is no request for the program ChatGPT, by the tables and by the model.
+    #[test]
+    fn t7315_a_chat_with_someone_opens_no_program() {
+        for say in ["открой чат с асетом", "Открой переписку с мамой", "open the chat with Aset", "Асетпен чатты аш", "открой чат асета"] {
+            assert!(super::super::guard::chat_words(say).is_some(), "{say}");
+        }
+        for say in ["открой чат GPT", "открой ChatGPT", "открой чат джи пи ти", "открой чатгпт", "открой калькулятор"] {
+            assert!(super::super::guard::chat_words(say).is_none(), "{say}");
+        }
+        let gpt = || (RawCall { tool: "open_app".into(), args: json!({ "name": "ChatGPT" }) }, None);
+        let opens = |say: &str| run(vec![start(Source::Phone), Event::AudioEnd, said(say), Event::LlmAnswer(Some(gpt()))]).1.iter().any(|e| matches!(e, Effect::Execute(_)));
+        assert!(!opens("open the chat with Aset"));
+        assert!(!opens("open the chat"), "a program that the words do not name");
+        assert!(opens("could you get me chat GPT"));
     }
 
     /// T27.5: while a guide runs, "stop" and "next" are its controls (without the model); otherwise they are ordinary words.

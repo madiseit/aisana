@@ -125,6 +125,34 @@ fn dangers(call: &ToolCall, ctx: &Context) -> Vec<Danger> {
     }
 }
 
+/// T73.15: whether the phrase has the word "chat" (a conversation) and names no GPT, and whether it says with whom.
+/// "Open the chat with Aset" is no request for ChatGPT.
+pub fn chat_words(phrase: &str) -> Option<bool> {
+    const CHATS: &[&str] = &["переписка", "переписку", "переписке", "переписки", "диалог", "диалога", "диалоге", "диалогу", "chat", "conversation"];
+    let words = tokens(&phrase.to_lowercase());
+    // "чат GPT", "чат джи пи ти", "чатгпт" are the name of the program.
+    if words.iter().any(|w| w.contains("gpt") || w.contains("гпт") || w.starts_with("джи")) {
+        return None;
+    }
+    if !words.iter().any(|w| w.starts_with("чат") || CHATS.contains(&w.as_str())) {
+        return None;
+    }
+    // Russian and English say "with"; Kazakh says it by the end of the name ("Асетпен").
+    Some(words.iter().any(|w| matches!(w.as_str(), "с" | "со" | "with" | "мен" | "бен" | "пен") || w.chars().count() >= 6 && ["пен", "бен", "мен"].iter().any(|s| w.ends_with(s))))
+}
+
+/// T73.15: a program the helper must not open for such a phrase: any one for "the chat with someone"; for a phrase that
+/// only has the word "chat", one that the words do not name, only sound like.
+pub fn chat_is_no_program(raw: &RawCall, phrase: &str, ctx: &Context) -> bool {
+    if !matches!(raw.tool.as_str(), "open_app" | "switch_app" | "open_site") {
+        return false;
+    }
+    let Some(with_someone) = chat_words(phrase) else { return false };
+    let name = raw.args.get("name").or_else(|| raw.args.get("domain")).and_then(|n| n.as_str()).unwrap_or_default();
+    let lower = phrase.to_lowercase();
+    with_someone || name.to_lowercase().contains("gpt") || !lower.contains(&name.to_lowercase()) && super::tools::find_apps(name, ctx).1
+}
+
 /// A choice of the model that the phrase does not allow: a dangerous one without its word, or one on a phrase that
 /// negates or asks (T36.4).
 pub fn refused(v: &Validated, phrase: &str, ctx: &Context, table: &Table) -> bool {
