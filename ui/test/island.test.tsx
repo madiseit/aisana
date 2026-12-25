@@ -90,14 +90,21 @@ describe("T26.5b ParticlesOrb & Island", () => {
     expect(card("check")).toContain("Если текст не изменился — вставь Ctrl+V");
     expect(card("copied") + card("check")).not.toContain("е удалось вставить");
 
-    const soloHtml = renderToString(
+    const capsuleHtml = renderToString(
       <Island event={{ mode: "expanded", voice: { active: true, phase: "listening", level: 0.5 } }} />,
     );
-    expect(soloHtml).toContain("island-expanded is-solo");
-    expect(soloHtml).toContain("island-orb-slot is-solo");
-    expect(soloHtml).toContain("width:64px;height:64px");
-    expect(soloHtml).toContain("Слушаю…");
-    expect(soloHtml).not.toContain("island-content-col");
+    expect(capsuleHtml).toContain("island-expanded is-capsule");
+    expect(capsuleHtml).toContain("island-orb-slot is-capsule");
+    expect(capsuleHtml).toContain("width:64px;height:64px");
+    expect(capsuleHtml).toContain("Слушаю…");
+    expect(capsuleHtml).not.toContain("island-content-col");
+    expect(capsuleHtml).not.toContain("Русский");
+
+    const thinkingHtml = renderToString(
+      <Island event={{ mode: "expanded", voice: { active: true, phase: "thinking" } }} />,
+    );
+    expect(thinkingHtml).toContain("island-expanded is-capsule");
+    expect(thinkingHtml).toContain("Думаю…");
 
     const contentHtml = renderToString(
       <Island
@@ -109,21 +116,22 @@ describe("T26.5b ParticlesOrb & Island", () => {
     );
     expect(contentHtml).toContain("island-expanded is-content");
     expect(contentHtml).toContain("island-orb-slot is-content");
-    // DESIGN §10.7: 44 px ring inside an 84 px glow-buffer canvas so ripples never clip.
-    expect(contentHtml).toContain("width:84px;height:84px");
+    // DESIGN §14.17: 40 px ring inside a 64 px glow-buffer canvas so ripples never clip.
+    expect(contentHtml).toContain("width:64px;height:64px");
     expect(contentHtml).toContain("island-content-col");
-    expect(contentHtml).toContain("Что на экране?");
+    expect(contentHtml).toContain("island-progress-track");
 
-    // Owner 2026-12-08: "Heard nothing" offers "Retry" (listen again), not another variant.
+    // DESIGN §14.17: "Didn't catch that" is a short 64 px capsule with "Try again" on the right, no inner card.
     const noSpeech = renderToString(
-      <Island event={{ mode: "expanded", voice: { active: false, phase: "error", reply: "Ничего не услышала", replyKey: "voice.reply.no_speech" } }} />,
+      <Island event={{ mode: "expanded", voice: { active: false, phase: "error", reply: "Не услышала", replyKey: "voice.reply.no_speech" } }} />,
     );
-    expect(noSpeech).toContain("island-error-card");
-    expect(noSpeech).toContain(">Повторить<");
+    expect(noSpeech).toContain("is-capsule");
+    expect(noSpeech).not.toContain("island-error-card");
+    expect(noSpeech).toContain(">Ещё раз<");
     expect(noSpeech).not.toContain("Ещё вариант");
     // "Could not recognise": nothing to redo either.
     const unrecognised = renderToString(<Island event={{ mode: "expanded", voice: { active: false, phase: "error", reply: "Не удалось распознать" } }} />);
-    expect(unrecognised).toContain(">Повторить<");
+    expect(unrecognised).toContain(">Ещё раз<");
     expect(unrecognised).not.toContain("Ещё вариант");
     // An answer the PC can redo keeps "Another variant".
     const redo = renderToString(<Island event={{ mode: "expanded", voice: { active: false, phase: "error", heard: "переведи", reply: "Сбой", actions: ["copy", "again"] } }} />);
@@ -143,8 +151,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
       />,
     );
     expect(midHtml).toContain("is-transitioning");
-    expect(midHtml).toContain("width:488px");
-    expect(midHtml).toContain("width:240px;height:240px");
+    expect(midHtml).toContain("width:64px;height:64px");
   });
 
   it("renders hidden, tab, compact lyrics, and expanded action chips via t()", () => {
@@ -170,11 +177,11 @@ describe("T26.5b ParticlesOrb & Island", () => {
         event={{
           mode: "expanded",
           voice: {
-            active: true,
-            phase: "thinking",
+            active: false,
+            phase: "done",
             heard: "what is on screen?",
             reply: "Answer text",
-            slow: { etaSec: 12, elapsedSec: 4 },
+            understood: { text: "screen" },
             actions: ["copy", "insert", "speak", "again", "lang:en"],
             chips: [{ label: "Translate", command: "translate" }],
           },
@@ -182,7 +189,7 @@ describe("T26.5b ParticlesOrb & Island", () => {
       />,
     );
     expect(expandedHtml).toContain("island-expanded is-content");
-    expect(expandedHtml).toContain("island-slow-track");
+    expect(expandedHtml).not.toContain("island-understood");
     expect(expandedHtml).toContain("Answer text");
     expect(expandedHtml).toContain("Translate");
     expect(expandedHtml).toContain("ring-face");
@@ -203,7 +210,10 @@ describe("T26.5b ParticlesOrb & Island", () => {
     expect(expandedHtml).toContain('aria-label="Try again"');
     expect(expandedHtml).toContain("island-actions-sep");
     expect(expandedHtml).toContain(">EN<");
-    expect(expandedHtml).toContain("island-icon-spin");
+    const thinkingAgain = renderToString(
+      <Island event={{ mode: "expanded", voice: { active: true, phase: "thinking", reply: "Old", actions: ["again"] } }} />,
+    );
+    expect(thinkingAgain).toContain("island-icon-spin");
 
     expect(chipIconKind({ label: "Copy snippet", command: "copy" })).toBe("code");
     expect(chipIconKind({ label: "Перевести", command: "translate" })).toBe("translate");
@@ -484,7 +494,8 @@ describe("T26.5b ParticlesOrb & Island", () => {
         onAction={() => {}}
       />,
     );
-    expect(errHtml).toContain("island-error-card");
+    expect(errHtml).not.toContain("island-error-card");
+    expect(errHtml).toContain("island-error-text");
     expect(errHtml).toContain("Не удалось распознать");
 
     const actionHtml = renderToString(

@@ -168,13 +168,21 @@ export default function IslandApp() {
     ro.observe(el);
     const mo = new MutationObserver(report);
     mo.observe(el, { childList: true, subtree: true });
-    // The panel changes size during its 220 ms transition (the hover buttons widen it): report often while it runs.
+    // The panel changes size during its 180 ms morph (DESIGN §14.17): track it every frame so island_rect matches.
     const timer = window.setInterval(report, 250);
-    let fast: number | undefined;
+    let raf = 0;
+    let trackUntil = 0;
+    const tick = () => {
+      report();
+      if (performance.now() < trackUntil) {
+        raf = window.requestAnimationFrame(tick);
+      } else {
+        raf = 0;
+      }
+    };
     const onTransition = () => {
-      window.clearInterval(fast);
-      fast = window.setInterval(report, 40);
-      window.setTimeout(() => window.clearInterval(fast), 320);
+      trackUntil = performance.now() + 240;
+      if (!raf) raf = window.requestAnimationFrame(tick);
     };
     el.addEventListener("transitionrun", onTransition);
     document.addEventListener("visibilitychange", report);
@@ -183,7 +191,7 @@ export default function IslandApp() {
       ro.disconnect();
       mo.disconnect();
       window.clearInterval(timer);
-      window.clearInterval(fast);
+      if (raf) window.cancelAnimationFrame(raf);
       el.removeEventListener("transitionrun", onTransition);
     };
   }, []);
@@ -199,7 +207,15 @@ export default function IslandApp() {
   const orb = event.mode === "orb" ? event.orb : null;
   // T29.4: during a dictation the window is a small orb at the text cursor.
   return (
-    <div ref={host} className={event.mode === "tab" ? "island-bar-host" : undefined} style={{ width: "100%", boxSizing: "border-box", padding: orb ? 4 : event.mode === "tab" ? 0 : 1 }}>
+    <div
+      ref={host}
+      className={event.mode === "tab" ? "island-bar-host" : undefined}
+      style={{
+        width: "100%",
+        boxSizing: "border-box",
+        padding: orb ? 4 : event.mode === "tab" ? 0 : event.mode === "compact" ? "0 24px 24px 24px" : 24,
+      }}
+    >
       {orb && (
         <div className="island-orb-host">
           {/* T30.1: a recording stays visible while the island is the orb of a dictation. */}

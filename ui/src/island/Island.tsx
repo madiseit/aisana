@@ -8,7 +8,6 @@ import {
   Copy,
   HelpCircle,
   Languages,
-  Mic,
   Music,
   Pause,
   Pin,
@@ -20,9 +19,8 @@ import {
   SkipForward,
   Square,
   Volume2,
-  X,
 } from "lucide-react";
-import { LANGUAGE_NAMES, LANGUAGES, locale, t, type FaceInfo, type Language, type ShowState } from "@aisana/shared";
+import { LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey } from "@aisana/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
 import { compactWidth, currentWraps } from "./compactWidth";
@@ -62,8 +60,10 @@ export interface IslandProps {
   copiedPreview?: boolean;
   langMenuOpenPreview?: boolean;
   onAction?: (kind: string) => void;
-  /** "Retry" of the "Heard nothing" error: the PC starts listening again. */
+  /** "Try again" of the "Didn't catch that" error: the PC starts listening again. */
   onRetry?: () => void;
+  /** Called when the pointer hovers/leaves the island (lets host hold auto-dismiss on "Didn't catch that"). */
+  onHoldChange?: (held: boolean) => void;
   onChipClick?: (command: string) => void;
   onMediaControl?: (action: IslandMediaKind) => void;
   onSeek?: (positionSec: number) => void;
@@ -261,26 +261,151 @@ function formatRecTimer(sec: number): string {
 const ORB_FPS = 15;
 /** T34.4: the small orb of the compact island, which is on show for as long as a song plays. */
 export const COMPACT_ORB_FPS = 5;
-const FLIP_MS = 320;
+const FLIP_MS = 180;
 const COPY_FEEDBACK_MS = 1200;
-const ORB_SOLO_SIZE = 140;
 /**
  * The button of the error card: "Another variant" only when there is an answer to redo (the PC offers `again`);
- * otherwise ("Heard nothing", "Could not recognise" and the like) "Retry" listens again.
+ * otherwise ("Didn't catch that", "Could not recognise" and the like) "Try again" listens again.
  */
 export function errorButtonKind(voice: { actions?: string[] | null } | null | undefined): "again" | "retry" {
   return voice?.actions?.includes("again") ? "again" : "retry";
 }
-// DESIGN §10.7: the ring next to the island's cards is 44 px.
-const ORB_CONTENT_SIZE = 44;
-// Fallback distance from the solo orb centre to the content orb centre (panel padding 17, solo 260 wide, top 22).
-const FLIP_DX = 130 - 17 - ORB_CONTENT_SIZE / 2;
-const FLIP_DY = 22 + ORB_SOLO_SIZE / 2 - 17 - ORB_CONTENT_SIZE / 2;
+// DESIGN §14.17: the ring is 40 px in both the short capsule and the expanded island (64 px glow buffer canvas).
+const ORB_CONTENT_SIZE = 40;
+const ORB_GLOW_CANVAS_SIZE = 64;
+const SHORT_REPLY_MAX_CHARS = 48;
+const SHORT_ERROR_MAX_CHARS = 64;
+
+export interface ConfirmSpec {
+  /** Translation key for the primary action button (never derived from message content). */
+  actionKey: TranslationKey;
+  /** True only for irreversible actions (empty recycle bin, delete list, force close). */
+  destructive: boolean;
+  /** How header/meta/body are built strictly from `confirm.key` and `args`. */
+  layout: "send" | "enter_form" | "press" | "type" | "open" | "run" | "template";
+}
+
+/**
+ * Single authoritative table for every `voice.confirm.*` key (T73.17, DESIGN §14.5 & §14.17).
+ * Content (`what`, `text`, `name`) NEVER influences the button label or destructive color.
+ */
+export const CONFIRM_SPECS: Record<string, ConfirmSpec> = {
+  "voice.confirm.chat_send": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
+  "voice.confirm.screen_enter": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
+  "voice.confirm.screen_enter_form": { actionKey: "island.act_press", destructive: false, layout: "enter_form" },
+  "voice.confirm.screen_press": { actionKey: "island.act_press", destructive: false, layout: "press" },
+  "voice.confirm.screen_type": { actionKey: "island.act_type", destructive: false, layout: "type" },
+  "voice.confirm.screen_open": { actionKey: "common.open", destructive: false, layout: "open" },
+  "voice.confirm.screen_run": { actionKey: "island.act_run", destructive: false, layout: "run" },
+  "voice.confirm.agent_screen": { actionKey: "perm.allow", destructive: false, layout: "template" },
+  "voice.confirm.agent_question": { actionKey: "talk.answer_send", destructive: false, layout: "template" },
+  "voice.confirm.shutdown": { actionKey: "island.act_shutdown", destructive: false, layout: "template" },
+  "voice.confirm.shutdown_in": { actionKey: "island.act_shutdown", destructive: false, layout: "template" },
+  "voice.confirm.restart": { actionKey: "island.act_restart", destructive: false, layout: "template" },
+  "voice.confirm.sign_out": { actionKey: "island.act_sign_out", destructive: false, layout: "template" },
+  "voice.confirm.empty_bin": { actionKey: "island.act_empty", destructive: true, layout: "template" },
+  "voice.confirm.list_delete": { actionKey: "common.delete", destructive: true, layout: "template" },
+  "voice.confirm.close_force": { actionKey: "common.close", destructive: true, layout: "template" },
+  "voice.confirm.close_heavy": { actionKey: "common.close", destructive: false, layout: "template" },
+  "voice.confirm.close_window": { actionKey: "common.close", destructive: false, layout: "template" },
+  "voice.confirm.lock": { actionKey: "island.act_lock", destructive: false, layout: "template" },
+  "voice.confirm.sleep": { actionKey: "island.act_sleep", destructive: false, layout: "template" },
+  "voice.confirm.screen_pack": { actionKey: "island.act_download", destructive: false, layout: "template" },
+  "voice.confirm.screen_on": { actionKey: "island.act_enable", destructive: false, layout: "template" },
+  "voice.confirm.ask_web": { actionKey: "island.act_search", destructive: false, layout: "template" },
+  "voice.confirm.add_button": { actionKey: "island.act_add", destructive: false, layout: "template" },
+  "voice.confirm.save_button": { actionKey: "island.act_add", destructive: false, layout: "template" },
+  "voice.confirm.run": { actionKey: "island.act_exec", destructive: false, layout: "template" },
+  "voice.confirm.forget": { actionKey: "island.act_forget", destructive: false, layout: "template" },
+  "voice.confirm.ha": { actionKey: "island.act_toggle", destructive: false, layout: "template" },
+  "voice.confirm.guess": { actionKey: "talk.btn_confirm_action", destructive: false, layout: "template" },
+};
+
+const DEFAULT_CONFIRM_SPEC: ConfirmSpec = {
+  actionKey: "talk.btn_confirm_action",
+  destructive: false,
+  layout: "template",
+};
+
+export interface ConfirmView {
+  title: string;
+  meta: string;
+  body: string;
+  actionLabel: string;
+  destructive: boolean;
+}
+
+/** Resolves confirmation display strictly from `voice.confirm.key` and its structured `args`. */
+export function resolveConfirmView(voice: IslandEvent["voice"]): ConfirmView {
+  const key = voice?.confirm?.key;
+  const args = voice?.confirm?.args ?? {};
+  const spec = (key && Object.prototype.hasOwnProperty.call(CONFIRM_SPECS, key) ? CONFIRM_SPECS[key] : undefined) ?? DEFAULT_CONFIRM_SPEC;
+  const actionLabel = t(spec.actionKey);
+  const place = args.place ?? "";
+  const what = args.what ?? "";
+  switch (spec.layout) {
+    case "send":
+      return { title: t("island.ask_send"), meta: place, body: what, actionLabel, destructive: spec.destructive };
+    case "enter_form":
+      return { title: t("island.ask_enter"), meta: place, body: what, actionLabel, destructive: spec.destructive };
+    case "press":
+      return { title: t("island.ask_press", { what }), meta: place, body: "", actionLabel, destructive: spec.destructive };
+    case "type":
+      return { title: t("island.ask_type"), meta: place, body: what, actionLabel, destructive: spec.destructive };
+    case "open":
+      return { title: t("island.ask_open", { what }), meta: place, body: "", actionLabel, destructive: spec.destructive };
+    case "run":
+      return { title: t("island.ask_run", { what }), meta: place, body: "", actionLabel, destructive: spec.destructive };
+    case "template":
+    default: {
+      const title = key ? (tVoice(key, args, voice?.confirm?.text, voice?.lang) ?? voice?.confirm?.text ?? voice?.reply ?? "") : (voice?.confirm?.text ?? voice?.reply ?? "");
+      const body = !key && voice?.reply && voice.reply !== title ? voice.reply : "";
+      return { title, meta: "", body, actionLabel, destructive: spec.destructive };
+    }
+  }
+}
+
+function isChatQuestionKey(key: string | undefined): boolean {
+  return key === "voice.reply.chat_who" || key === "voice.reply.chat_which" || key === "voice.reply.chat_what";
+}
+
+function isShortLine(text: string | undefined, maxChars: number): boolean {
+  return Boolean(text && !text.includes("\n") && text.length <= maxChars);
+}
+
+/** True when `event` renders as the 64 px single-line capsule per DESIGN §14.17. */
+export function isShortCapsuleEvent(event: IslandEvent, memoryCount = 0): boolean {
+  const v = event.voice;
+  if (!v || memoryCount > 0) return false;
+  if (v.slow || v.download || v.confirm || v.phase === "confirm" || v.executing) return false;
+  if (v.replyKey === "voice.reply.task_paused" || isChatQuestionKey(v.replyKey)) return false;
+  if (v.chips && v.chips.length > 0) return false;
+  if (v.actions && v.actions.length > 0 && v.phase !== "error") return false;
+  if (v.pasteHint || v.followMs !== undefined || v.heard || v.speakingPart) return false;
+  if (v.phase === "error") {
+    return !v.reply || isShortLine(v.speakingPart ?? v.reply, SHORT_ERROR_MAX_CHARS);
+  }
+  if (v.phase === "done") {
+    return !v.reply || isShortLine(v.speakingPart ?? v.reply, SHORT_REPLY_MAX_CHARS);
+  }
+  return !v.reply && !v.understood;
+}
 
 export function hasVoiceContent(event: IslandEvent): boolean {
   const v = event.voice;
   if (!v) return false;
-  return Boolean(v.heard || v.reply || v.slow || v.download || v.confirm || v.phase === "confirm");
+  return Boolean(
+    v.heard ||
+      v.reply ||
+      v.slow ||
+      v.download ||
+      v.confirm ||
+      v.phase === "confirm" ||
+      v.executing ||
+      v.understood ||
+      v.replyKey === "voice.reply.task_paused" ||
+      isChatQuestionKey(v.replyKey),
+  );
 }
 
 export function expandedStatusText(phase?: IslandVoicePhase, loading?: { etaSec: number } | null): string {
@@ -395,6 +520,7 @@ export default function Island({
   langMenuOpenPreview = false,
   onAction,
   onRetry,
+  onHoldChange,
   onChipClick,
   onMediaControl,
   onSeek,
@@ -435,24 +561,19 @@ export default function Island({
   const confirmId = voice?.phase === "confirm" ? voice.confirmId : undefined;
   // T29.6: the button that is about to be made: its icon, caption and page.
   const draft = voice?.confirm?.args;
-  const rawHasContent = mode === "expanded" && hasVoiceContent(event);
+  const memCount = memoryProcesses?.length ?? 0;
+  const isCapsule = mode === "expanded" && isShortCapsuleEvent(event, memCount);
+  const rawHasContent = mode === "expanded" && !isCapsule && (hasVoiceContent(event) || memCount > 0);
   const [stickyContent, setStickyContent] = useState(rawHasContent);
-  const [maxWidthRank, setMaxWidthRank] = useState<0 | 1 | 2>(0);
   const prevModeRef = useRef(mode);
   const prevPhaseRef = useRef<IslandVoicePhase | undefined>(voice?.phase);
 
-  // Stay in content layout until leaving expanded OR starting a new voice request (listening/loading with no text).
+  // Stay in expanded content layout until leaving expanded OR switching back to a clean capsule state.
   if (mode !== "expanded") {
     if (stickyContent) setStickyContent(false);
-    if (maxWidthRank !== 0) setMaxWidthRank(0);
   } else if (rawHasContent) {
     if (!stickyContent) setStickyContent(true);
-  } else if (
-    stickyContent &&
-    (voice?.phase === "listening" || voice?.phase === "loading") &&
-    prevPhaseRef.current !== "listening" &&
-    prevPhaseRef.current !== "loading"
-  ) {
+  } else if (isCapsule && stickyContent) {
     setStickyContent(false);
   }
 
@@ -460,13 +581,11 @@ export default function Island({
   const gtZero = previewRatio > 0;
   const ltOne = previewRatio < 1;
   const isPreviewMid = mode === "expanded" && gtZero && ltOne;
-  const isContent = mode === "expanded" && (rawHasContent || Boolean(memoryProcesses && memoryProcesses.length > 0) || stickyContent || isPreviewMid);
+  const isContent = mode === "expanded" && (rawHasContent || (stickyContent && !isCapsule) || isPreviewMid);
 
   const panelRef = useRef<HTMLDivElement>(null);
-  const orbSlotRef = useRef<HTMLDivElement>(null);
-  const orbWrapRef = useRef<HTMLDivElement>(null);
+  const prevSizeRef = useRef<{ w: number; h: number; r: number } | null>(null);
   const prevIsContentRef = useRef(isContent);
-  const prevSoloOrbRectRef = useRef<DOMRect | null>(null);
   const flipTimerRef = useRef<number | null>(null);
   const [flipping, setFlipping] = useState(false);
   const [animateContent, setAnimateContent] = useState(false);
@@ -507,7 +626,7 @@ export default function Island({
     };
   }, [langMenuOpen]);
 
-  // Measure solo orb geometry and run 320 ms FLIP transition when switching solo -> content.
+  // DESIGN §14.17: single surface smoothly resizes in 180 ms when switching capsule <-> expanded.
   useLayoutEffect(() => {
     if (mode !== "expanded" || isPreviewMid) {
       prevIsContentRef.current = isContent;
@@ -517,67 +636,45 @@ export default function Island({
     }
 
     const panelEl = panelRef.current;
-    const slotEl = orbSlotRef.current;
-    const wrapEl = orbWrapRef.current;
+    if (!panelEl) return;
 
-    if (!isContent) {
-      if (wrapEl) prevSoloOrbRectRef.current = wrapEl.getBoundingClientRect();
-      prevIsContentRef.current = false;
+    const changed = prevIsContentRef.current !== isContent;
+    const prevSize = prevSizeRef.current;
+    prevIsContentRef.current = isContent;
+
+    const targetW = panelEl.offsetWidth;
+    const targetH = panelEl.offsetHeight;
+    const targetR = isContent ? 24 : 32;
+    prevSizeRef.current = { w: targetW, h: targetH, r: targetR };
+
+    if (!changed || !prevSize || prefersReducedMotion()) {
       if (flipping) setFlipping(false);
       if (animateContent) setAnimateContent(false);
       return;
     }
 
-    const justEnteredContent = !prevIsContentRef.current;
-    prevIsContentRef.current = true;
-    if (!justEnteredContent || !panelEl || !slotEl || !wrapEl) return;
-
-    if (prefersReducedMotion()) {
-      panelEl.style.width = "";
-      panelEl.style.height = "";
-      panelEl.style.transition = "";
-      wrapEl.style.transform = "";
-      wrapEl.style.transition = "";
-      setFlipping(false);
-      setAnimateContent(false);
-      return;
-    }
+    if (prevSize.w === targetW && prevSize.h === targetH && prevSize.r === targetR) return;
 
     if (flipTimerRef.current !== null) {
       window.clearTimeout(flipTimerRef.current);
       flipTimerRef.current = null;
     }
 
-    const targetHeight = Math.min(360, Math.max(112, panelEl.scrollHeight || 180));
-    const slotRect = slotEl.getBoundingClientRect();
-    const firstRect = prevSoloOrbRectRef.current;
-
-    let dx = FLIP_DX;
-    let dy = FLIP_DY;
-    if (firstRect && firstRect.width > 0 && slotRect.width > 0) {
-      dx = firstRect.left + firstRect.width / 2 - (slotRect.left + slotRect.width / 2);
-      dy = firstRect.top + firstRect.height / 2 - (slotRect.top + slotRect.height / 2);
-    }
-
     setFlipping(true);
-    setAnimateContent(true);
+    setAnimateContent(isContent);
 
     panelEl.style.transition = "none";
-    panelEl.style.width = "260px";
-    panelEl.style.height = "230px";
-
-    wrapEl.style.transition = "none";
-    wrapEl.style.transform = `translate(${dx}px, ${dy}px) scale(1)`;
+    panelEl.style.width = `${prevSize.w}px`;
+    panelEl.style.height = `${prevSize.h}px`;
+    panelEl.style.borderRadius = `${prevSize.r}px`;
 
     void panelEl.offsetWidth;
 
-    const easing = `cubic-bezier(0.2, 0.8, 0.2, 1)`;
-    panelEl.style.transition = `width ${FLIP_MS}ms ${easing}, height ${FLIP_MS}ms ${easing}, opacity 150ms ease`;
-    panelEl.style.width = "520px";
-    panelEl.style.height = `${targetHeight}px`;
-
-    wrapEl.style.transition = `transform ${FLIP_MS}ms ${easing}`;
-    wrapEl.style.transform = `translate(0px, 0px) scale(${ORB_CONTENT_SIZE / ORB_SOLO_SIZE})`;
+    const easing = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+    panelEl.style.transition = `width ${FLIP_MS}ms ${easing}, height ${FLIP_MS}ms ${easing}, border-radius ${FLIP_MS}ms ${easing}`;
+    panelEl.style.width = `${targetW}px`;
+    panelEl.style.height = `${targetH}px`;
+    panelEl.style.borderRadius = `${targetR}px`;
 
     flipTimerRef.current = window.setTimeout(() => {
       flipTimerRef.current = null;
@@ -585,14 +682,12 @@ export default function Island({
         panelRef.current.style.transition = "";
         panelRef.current.style.width = "";
         panelRef.current.style.height = "";
-      }
-      if (orbWrapRef.current) {
-        orbWrapRef.current.style.transition = "";
-        orbWrapRef.current.style.transform = "";
+        panelRef.current.style.borderRadius = "";
       }
       setFlipping(false);
+      setAnimateContent(false);
     }, FLIP_MS);
-  }, [mode, isContent, isPreviewMid]);
+  }, [mode, isContent, isPreviewMid, voice?.phase, voice?.reply]);
 
   useEffect(
     () => () => {
@@ -886,7 +981,9 @@ export default function Island({
     );
   }
 
-  // mode === "expanded": Solo (260x230, 140px orb) vs Content (520px, 72px orb left + right column).
+  // mode === "expanded": Single opaque surface (DESIGN §14.17).
+  // Short capsule (64 px, 240–560 px) for listening/thinking/heard-nothing/1-line done/1-line error.
+  // Expanded (560 px, r=24, p=20) for reply, working, confirm, choice, hint, paused, memory.
   const slow = voice?.slow;
   const slowOverdue = slow && (slow.elapsedSec ?? 0) > slow.etaSec * 2;
   const slowPct = slow ? Math.min(95, Math.round(((slow.elapsedSec ?? 0) / Math.max(1, slow.etaSec)) * 100)) : 0;
@@ -897,7 +994,6 @@ export default function Island({
   const hasAgain = actions.includes("again");
   const showLang = actions.some((a) => a === "lang" || a.startsWith("lang:"));
   const hasGroup1 = hasCopy || hasInsert || hasSpeak;
-  // T30.2: the button of the memory note.
   const hasMemoryButton = actions.includes("memory");
   const hasActions = hasGroup1 || hasAgain || showLang || hasMemoryButton;
   const stopRecording = onStopRecording && (
@@ -912,38 +1008,29 @@ export default function Island({
   const isAgainSpinning = Boolean(voiceActive && (voice?.phase === "thinking" || voice?.phase === "recognizing" || voice?.phase === "loading"));
   const menuOpen = langMenuOpen || langMenuOpenPreview;
 
-  const isListeningCapsule = !isContent && !flipping && !isPreviewMid && voice?.phase === "listening";
-  const orbCanvasSize = isListeningCapsule ? 40 : !isContent || flipping || isPreviewMid ? ORB_SOLO_SIZE : ORB_CONTENT_SIZE;
-  const orbRingDiameter = Math.round(orbCanvasSize * 0.86);
-  const orbGlowCanvasSize = orbCanvasSize === ORB_SOLO_SIZE ? 240 : orbCanvasSize === 40 ? 64 : 84;
-  const currentWidthRank: 0 | 1 | 2 = isContent ? 2 : isListeningCapsule ? 1 : 0;
-  if (mode === "expanded" && !isPreviewMid && currentWidthRank > maxWidthRank) {
-    setMaxWidthRank(currentWidthRank);
-  }
-  const effectiveWidthRank: 0 | 1 | 2 =
-    mode === "expanded" && !isPreviewMid ? (Math.max(maxWidthRank, currentWidthRank) as 0 | 1 | 2) : 0;
-  const widthLockClass =
-    effectiveWidthRank === 2 ? " is-w-560" : "";
+  const isPaused = voice?.replyKey === "voice.reply.task_paused";
+  const isChatWhich = voice?.replyKey === "voice.reply.chat_which";
+  const isChatHint = voice?.replyKey === "voice.reply.chat_who" || voice?.replyKey === "voice.reply.chat_what";
+  const isConfirmMode = Boolean((voice?.phase === "confirm" || voice?.confirm) && !isPaused && !isChatWhich && !isChatHint);
+  const isWorkingMode = Boolean(
+    !isConfirmMode && !isPaused && !isChatWhich && !isChatHint && voice?.phase !== "error" && (voice?.slow || voice?.download || voice?.executing),
+  );
+  const isReplyMode = Boolean(!isConfirmMode && !isPaused && !isChatWhich && !isChatHint && !isWorkingMode && voice?.phase !== "error" && voice?.reply);
 
   const easeOutCurve = (p: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3);
   const previewT = isPreviewMid ? previewRatio : 0;
   const previewEase = easeOutCurve(previewT);
-  const contentT = Math.max(0, Math.min(1, (previewT * FLIP_MS - 120) / 160));
+  const contentT = Math.max(0, Math.min(1, (previewT * FLIP_MS - 60) / 120));
   const previewPanelStyle = isPreviewMid
     ? {
-        width: `${Math.round(260 + (520 - 260) * previewEase)}px`,
-        height: `${Math.round(230 + (186 - 230) * previewEase)}px`,
-      }
-    : undefined;
-  const previewOrbWrapStyle = isPreviewMid
-    ? {
-        transform: `translate(${(FLIP_DX * (1 - previewEase)).toFixed(1)}px, ${(FLIP_DY * (1 - previewEase)).toFixed(1)}px) scale(${(1 + (ORB_CONTENT_SIZE / ORB_SOLO_SIZE - 1) * previewEase).toFixed(4)})`,
+        width: `${Math.round(240 + (560 - 240) * previewEase)}px`,
+        height: `${Math.round(64 + (140 - 64) * previewEase)}px`,
+        borderRadius: `${Math.round(32 + (24 - 32) * previewEase)}px`,
       }
     : undefined;
   const previewContentStyle = isPreviewMid
     ? {
         opacity: contentT,
-        transform: `translateX(${(8 * (1 - contentT)).toFixed(1)}px)`,
       }
     : undefined;
 
@@ -957,30 +1044,68 @@ export default function Island({
     onAction?.("copy");
   };
 
+  // Working state: single step title, single 2 px bar (never two), icon-only Stop on inline-end.
+  const workingTitle =
+    voice?.understood?.text ??
+    (voice?.download
+      ? t("m29.screen_pack_downloading", { pct: Math.round(voice.download.pct) })
+      : slow
+        ? slowOverdue
+          ? t("island.slow_almost")
+          : t("island.slow_eta", { s: Math.max(1, Math.round(slow.etaSec)) })
+        : statusLabel);
+  const workingPct = voice?.download
+    ? Math.max(4, Math.min(100, voice.download.pct))
+    : slow && typeof slow.elapsedSec === "number"
+      ? Math.max(8, slowPct)
+      : null;
+
+  // Confirm view derived strictly from confirm.key table (never from message content).
+  const confirmView = resolveConfirmView(voice);
+  // Real chat questions (`voice.reply.chat_who`, `chat_which`, `chat_what`): line 1 is header, rest is hint or names.
+  const chatRaw = voice?.reply ?? (voice?.replyKey ? (tVoice(voice.replyKey, voice.replyArgs, undefined, voice.lang) ?? "") : "");
+  const [chatTitle = "", ...chatRestLines] = chatRaw.split("\n");
+  const chatRest = chatRestLines.join("\n").trim();
+  const chatNames = isChatWhich
+    ? chatRest
+        .split(/,\s*/)
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .slice(0, 4)
+    : [];
+  const pausedTitle = voice?.reply || t("voice.reply.task_paused");
+
+  // Capsule text (15/600).
+  const capsuleText =
+    voice?.phase === "error"
+      ? (voice.speakingPart ?? voice.reply ?? statusLabel)
+      : voice?.phase === "done"
+        ? (voice.speakingPart ?? voice.reply ?? statusLabel)
+        : statusLabel;
+
   return (
-    <div className="island-host" data-island-theme={theme} data-style={windowStyle}>
+    <div
+      className="island-host"
+      data-island-theme={theme}
+      data-style={windowStyle}
+      onPointerEnter={() => onHoldChange?.(true)}
+      onPointerLeave={() => onHoldChange?.(false)}
+    >
       <div
         ref={panelRef}
-        className={`island-panel island-expanded ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}${widthLockClass}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
+        className={`island-panel island-expanded ${isContent ? "is-content is-w-560" : "is-capsule"}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
         style={previewPanelStyle}
         role="dialog"
         aria-label={t("orb.aria")}
       >
-        <div
-          ref={orbSlotRef}
-          className={`island-orb-slot ${isContent ? "is-content" : "is-solo"}${isListeningCapsule ? " is-capsule" : ""}`}
-        >
-          <div
-            ref={orbWrapRef}
-            className={`island-orb-wrap expanded${isError ? " is-error" : ""}`}
-            style={previewOrbWrapStyle}
-          >
+        <div className={`island-orb-slot ${isContent ? "is-content" : "is-capsule"}`}>
+          <div className={`island-orb-wrap expanded${isError ? " is-error" : ""}`}>
             <RingFace
               state={ringState}
               variant="widget"
               theme={theme}
-              size={orbGlowCanvasSize}
-              ringDiameterPx={orbRingDiameter}
+              size={ORB_GLOW_CANVAS_SIZE}
+              ringDiameterPx={ORB_CONTENT_SIZE}
               progress={ringProgress}
               level={ringLevel}
               levelSource={ringLevelSource}
@@ -990,183 +1115,199 @@ export default function Island({
         </div>
 
         {!isContent ? (
-          isListeningCapsule ? (
-            <>
-              <div className="island-capsule-copy">
-                {showState?.recording ? (
-                  (() => {
-                    const showTime = formatRecTimer(showState.seconds);
-                    const full = t("show.recording", { time: showTime, count: showState.steps });
-                    const label = full.length > 23 ? `${showTime} · ${showState.steps}` : full;
-                    return (
-                      <div
-                        className="island-capsule-title"
-                        style={{ display: "flex", alignItems: "center", gap: 7, whiteSpace: "nowrap", fontSize: 14.5 }}
-                      >
-                        <span className="island-rec-dot" aria-hidden="true" />
-                        <span>{label}</span>
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <>
-                    <div className="island-capsule-title">{statusLabel}</div>
-                    <div className="island-capsule-lang">{LANGUAGE_NAMES[currentLang as Language] ?? currentLang}</div>
-                  </>
-                )}
-              </div>
+          <>
+            <div className="island-capsule-copy">
+              {showState?.recording ? (
+                (() => {
+                  const showTime = formatRecTimer(showState.seconds);
+                  const full = t("show.recording", { time: showTime, count: showState.steps });
+                  const label = full.length > 23 ? `${showTime} · ${showState.steps}` : full;
+                  return (
+                    <div className="island-capsule-title" style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                      <span className="island-rec-dot" aria-hidden="true" />
+                      <span>{label}</span>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="island-capsule-title">{capsuleText}</div>
+              )}
               {recording?.active && (
-                <div className="island-rec-pill is-solo" aria-label={t("m30.rec_label")}>
+                <span className="island-rec-pill" aria-label={t("m30.rec_label")}>
                   <span className="island-rec-dot" aria-hidden="true" />
                   <span>{formatRecTimer(recording.elapsedSec)}</span>
                   {stopRecording}
-                </div>
+                </span>
               )}
-
-            </>
-          ) : (
-            <>
-              <div className="island-solo-status">{statusLabel}</div>
-              {recording?.active && (
-                <div className="island-rec-pill is-solo" aria-label={t("m30.rec_label")}>
-                  <span className="island-rec-dot" aria-hidden="true" />
-                  <span>{formatRecTimer(recording.elapsedSec)}</span>
-                  {stopRecording}
-                </div>
-              )}
-              {showState?.recording && (
-                <div className="island-rec-pill is-solo" aria-label={t("show.recording", { time: formatRecTimer(showState.seconds), count: showState.steps })}>
-                  <span className="island-rec-dot" aria-hidden="true" />
-                  <span>{t("show.recording", { time: formatRecTimer(showState.seconds), count: showState.steps })}</span>
-                </div>
-              )}
-            </>
-          )
+            </div>
+            {voice?.phase === "error" && (
+              errorButtonKind(voice) === "retry" ? (
+                <button type="button" className="island-capsule-action" onClick={() => onRetry?.()}>
+                  {t("island.retry")}
+                </button>
+              ) : (
+                <button type="button" className="island-capsule-action" onClick={() => onAction?.("again")}>
+                  {t("island.again")}
+                </button>
+              )
+            )}
+          </>
         ) : (
           <div
             className={`island-content-col${animateContent ? " is-entering" : ""}`}
             style={previewContentStyle}
           >
-            {slow ? (
-              <div className="island-slow island-slow-expanded">
-                <div className="island-slow-row">
-                  <span>{slowOverdue ? t("island.slow_almost") : t("island.slow_eta", { s: Math.max(1, Math.round(slow.etaSec)) })}</span>
+            {isWorkingMode ? (
+              <div className="island-work">
+                <div className="island-work-row">
+                  <div className="island-work-title">{workingTitle}</div>
                   {onStopSlow && (
-                    <button type="button" className="island-stop-btn" onClick={onStopSlow}>
-                      {t("island.stop")}
+                    <button
+                      type="button"
+                      className="island-work-stop"
+                      aria-label={t("island.stop")}
+                      title={t("island.stop")}
+                      onClick={onStopSlow}
+                    >
+                      <Square size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" />
                     </button>
                   )}
                 </div>
-                <div className="island-slow-track">
-                  <div className="island-slow-fill" style={{ width: `${Math.max(10, slowPct)}%` }} />
+                <div className="island-progress-track" role="progressbar" aria-valuenow={workingPct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+                  <div
+                    className={`island-progress-fill${workingPct === null ? " is-indeterminate" : ""}`}
+                    style={workingPct !== null ? { width: `${workingPct}%` } : undefined}
+                  />
                 </div>
               </div>
-            ) : (
-              voiceActive &&
-              !voice?.reply &&
-              !voice?.executing &&
-              voice?.phase !== "done" &&
-              voice?.phase !== "idle" && <div className="island-content-status">{statusLabel}</div>
-            )}
-
-            {voice?.heard && (
-              <div className="island-heard">
-                <Mic size={12} strokeWidth={1.75} className="island-heard-mic" aria-hidden="true" />
-                {/* T28.3: a command shows its stages, "Heard" -> "Understood" -> "Doing it". */}
-                <span className="island-heard-text">{voice.understood ? t("voice.stage.heard", { text: voice.heard }) : voice.heard}</span>
-              </div>
-            )}
-
-            {voice?.understood && <div className="island-understood">{t("voice.stage.understood", { what: voice.understood.text })}</div>}
-            {voice?.executing && <div className="island-content-status island-doing">{t("voice.stage.doing")}</div>}
-
-            {voice?.phase === "error" ? (
-              <div className="island-error-card" role="alert">
-                <div className="island-error-text">{voice.speakingPart ?? voice.reply ?? statusLabel}</div>
+            ) : isPaused ? (
+              <>
+                {voice?.heard && <div className="island-heard">{voice.heard}</div>}
+                <div className="island-confirm-title">{pausedTitle}</div>
+                <div className="island-confirm-row">
+                  <button
+                    type="button"
+                    className="island-confirm-btn is-yes"
+                    onClick={() => onConfirm?.(voice?.confirmId ?? "", true)}
+                  >
+                    {t("talk.btn_resume")}
+                  </button>
+                  <button
+                    type="button"
+                    className="island-confirm-btn is-no"
+                    onClick={() => (onStopSlow ? onStopSlow() : onConfirm?.(voice?.confirmId ?? "", false))}
+                  >
+                    {t("island.stop")}
+                  </button>
+                </div>
+              </>
+            ) : isChatWhich ? (
+              <>
+                <div className="island-choice-head">
+                  <div className="island-confirm-title">{chatTitle}</div>
+                </div>
+                {chatNames.length > 0 && (
+                  <div className="island-choice-list">
+                    {chatNames.map((name, idx) => (
+                      <div key={idx} className="island-choice-text">
+                        {name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : isChatHint ? (
+              <>
+                <div className="island-confirm-title">{chatTitle}</div>
+                {chatRest && <div className="island-hint-text">{chatRest}</div>}
+              </>
+            ) : isConfirmMode ? (
+              <>
+                <div className="island-confirm-head">
+                  <div className="island-confirm-title">{confirmView.title}</div>
+                  {confirmView.meta && <div className="island-confirm-app">{confirmView.meta}</div>}
+                </div>
+                {confirmView.body && <div className="island-confirm-body">{confirmView.body}</div>}
+                {confirmId && draft?.icon && (
+                  <div className="island-draft">
+                    <span className="island-draft-key">
+                      <Icon icon={draft.icon} size={20} />
+                      <span className="island-draft-label">{draft.label}</span>
+                    </span>
+                    <span className="island-draft-page">{draft.page}</span>
+                  </div>
+                )}
+                <div className="island-confirm-row">
+                  <button
+                    type="button"
+                    className={`island-confirm-btn is-yes${confirmView.destructive ? " is-destructive" : ""}`}
+                    onClick={() => onConfirm?.(voice?.confirmId ?? "", true)}
+                  >
+                    {confirmView.actionLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="island-confirm-btn is-no"
+                    onClick={() => onConfirm?.(voice?.confirmId ?? "", false)}
+                  >
+                    {t("common.cancel")}
+                  </button>
+                </div>
+              </>
+            ) : voice?.phase === "error" ? (
+              <>
+                {voice?.heard && <div className="island-heard">{voice.heard}</div>}
+                <div className="island-error-text" role="alert">{voice.speakingPart ?? voice.reply ?? statusLabel}</div>
                 <div>
                   {errorButtonKind(voice) === "retry" ? (
-                    // Nothing was heard: listen again instead of asking for another variant of nothing.
                     <button type="button" className="island-text-action" onClick={() => onRetry?.()}>
                       {t("island.retry")}
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      className="island-text-action"
-                      onClick={() => onAction?.("again")}
-                    >
+                    <button type="button" className="island-text-action" onClick={() => onAction?.("again")}>
                       {t("island.again")}
                     </button>
                   )}
                 </div>
-              </div>
+              </>
             ) : (
               <>
-                {voice?.reply && <AnswerText text={voice.reply} part={voice.speakingPart} paste={Boolean(voice.pasteHint)} />}
-                {voice?.pasteHint && <div className="island-paste-hint">{t(voice.pasteHint === "copied" ? "m34.paste_copied" : "m34.paste_check")}</div>}
-                {!voice?.reply && voice?.confirm?.text && (
-                  <div className="island-card">
-                    <div className="island-reply">{voice.confirm.text}</div>
+                {voice?.heard && <div className="island-heard">{voice.heard}</div>}
+                {isReplyMode && voice?.reply && (
+                  <AnswerText text={voice.reply} part={voice.speakingPart} paste={Boolean(voice.pasteHint)} />
+                )}
+                {!isReplyMode && voice?.understood && (
+                  <div className="island-confirm-title">{voice.understood.text}</div>
+                )}
+                {!isReplyMode && !voice?.understood && voiceActive && voice?.phase !== "done" && voice?.phase !== "idle" && (
+                  <div className="island-content-status">{statusLabel}</div>
+                )}
+                {voice?.pasteHint && (
+                  <div className="island-paste-hint">{t(voice.pasteHint === "copied" ? "m34.paste_copied" : "m34.paste_check")}</div>
+                )}
+                {voice?.phase === "listening" && voice.followMs !== undefined && (
+                  <div className="island-follow" role="timer" aria-label={t("m43.follow_wait")}>
+                    <div key={`${voice.followMs}:${voice.reply ?? ""}`} className="island-follow-fill" style={{ animationDuration: `${voice.followMs}ms` }} />
                   </div>
                 )}
               </>
             )}
 
-            {voice?.phase === "listening" && voice.followMs !== undefined && (
-              <div className="island-follow" role="timer" aria-label={t("m43.follow_wait")}>
-                <div key={`${voice.followMs}:${voice.reply ?? ""}`} className="island-follow-fill" style={{ animationDuration: `${voice.followMs}ms` }} />
-              </div>
-            )}
-
-            {voice?.download && (
-              <div className="island-slow island-slow-expanded">
-                <div className="island-slow-row">
-                  <span>{t("m29.screen_pack_downloading", { pct: Math.round(voice.download.pct) })}</span>
-                </div>
-                <div className="island-slow-track">
-                  <div className="island-slow-fill" style={{ width: `${Math.max(2, Math.min(100, voice.download.pct))}%` }} />
-                </div>
-              </div>
-            )}
-
-            {confirmId && draft?.icon && (
-              <div className="island-draft">
-                <span className="island-draft-key">
-                  <Icon icon={draft.icon} size={20} />
-                  <span className="island-draft-label">{draft.label}</span>
-                </span>
-                <span className="island-draft-page">{draft.page}</span>
-              </div>
-            )}
-
-            {recording?.active && (
-              <div className="island-rec-pill" style={{ marginBottom: 6 }} aria-label={t("m30.rec_label")}>
+            {recording?.active && !isWorkingMode && (
+              <div className="island-rec-pill" aria-label={t("m30.rec_label")}>
                 <span className="island-rec-dot" aria-hidden="true" />
                 <span>{t("m30.rec_label")} {formatRecTimer(recording.elapsedSec)}</span>
                 {stopRecording}
               </div>
             )}
-            {showState?.recording && (
-              <div className="island-rec-pill" style={{ marginBottom: 6 }} aria-label={t("show.recording", { time: formatRecTimer(showState.seconds), count: showState.steps })}>
+            {showState?.recording && !isWorkingMode && (
+              <div className="island-rec-pill" aria-label={t("show.recording", { time: formatRecTimer(showState.seconds), count: showState.steps })}>
                 <span className="island-rec-dot" aria-hidden="true" />
                 <span>{t("show.recording", { time: formatRecTimer(showState.seconds), count: showState.steps })}</span>
               </div>
             )}
 
-            {/* T29.2: inside the panel - a click outside it passes through the window. */}
-            {(voice?.phase === "confirm" || Boolean(voice?.confirm)) && (
-              <div className="island-confirm-row">
-                <button type="button" className="island-confirm-btn is-yes" onClick={() => onConfirm?.(voice?.confirmId ?? "", true)}>
-                  <Check size={14} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{t("island.yes")}</span>
-                </button>
-                <button type="button" className="island-confirm-btn is-no" onClick={() => onConfirm?.(voice?.confirmId ?? "", false)}>
-                  <X size={14} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{t("island.no")}</span>
-                </button>
-              </div>
-            )}
-            {visibleChips(voice?.chips, voice?.reply).length > 0 && (
+            {!isWorkingMode && !isChatWhich && !isPaused && !isConfirmMode && !isChatHint && visibleChips(voice?.chips, voice?.reply).length > 0 && (
               <div className="island-chips">
                 {visibleChips(voice?.chips, voice?.reply).map((chip, idx) => (
                   <button
@@ -1201,7 +1342,7 @@ export default function Island({
               </div>
             )}
 
-            {hasActions && (
+            {hasActions && !isWorkingMode && !isConfirmMode && !isPaused && !isChatWhich && !isChatHint && voice?.phase !== "error" && (
               <div className="island-actions">
                 {hasMemoryButton && (
                   <button type="button" className="island-text-action" onClick={() => onAction?.("memory")}>
@@ -1216,7 +1357,7 @@ export default function Island({
                     aria-label={isCopied ? t("island.copied") : t("island.copy")}
                     onClick={handleCopy}
                   >
-                    {isCopied ? <Check size={18} strokeWidth={1.75} aria-hidden="true" /> : <Copy size={18} strokeWidth={1.75} aria-hidden="true" />}
+                    {isCopied ? <Check size={16} strokeWidth={1.75} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.75} aria-hidden="true" />}
                   </button>
                 )}
                 {hasInsert && (
@@ -1227,7 +1368,7 @@ export default function Island({
                     aria-label={t("island.insert")}
                     onClick={() => onAction?.("insert")}
                   >
-                    <ClipboardPaste size={18} strokeWidth={1.75} aria-hidden="true" />
+                    <ClipboardPaste size={16} strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 )}
                 {hasSpeak && (
@@ -1238,7 +1379,7 @@ export default function Island({
                     aria-label={isSpeaking ? t("island.stop_speaking") : t("island.speak")}
                     onClick={() => onAction?.("speak")}
                   >
-                    {isSpeaking ? <Square size={18} strokeWidth={1.75} aria-hidden="true" /> : <Volume2 size={18} strokeWidth={1.75} aria-hidden="true" />}
+                    {isSpeaking ? <Square size={16} strokeWidth={1.75} aria-hidden="true" /> : <Volume2 size={16} strokeWidth={1.75} aria-hidden="true" />}
                   </button>
                 )}
 
@@ -1253,7 +1394,7 @@ export default function Island({
                     onClick={() => onAction?.("again")}
                   >
                     <RefreshCw
-                      size={18}
+                      size={16}
                       strokeWidth={1.75}
                       className={isAgainSpinning ? "island-icon-spin" : undefined}
                       aria-hidden="true"
@@ -1271,7 +1412,7 @@ export default function Island({
                       aria-expanded={menuOpen}
                       onClick={() => setLangMenuOpen((v) => !v)}
                     >
-                      <Languages size={18} strokeWidth={1.75} aria-hidden="true" />
+                      <Languages size={16} strokeWidth={1.75} aria-hidden="true" />
                       <span className="island-lang-code">{currentLang.toUpperCase()}</span>
                       <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
                     </button>
