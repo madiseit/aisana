@@ -664,6 +664,7 @@ mod tests {
             heavy: vec![],
             memory: vec![],
         weather_place: None,
+        chat_waits: false,
         guide_running: false,
         folder_front: false,
         show_recording: false,

@@ -199,9 +199,11 @@ export default function IslandApp() {
   const shown = localized(event);
   // T29.8: an answer that appears is handed to the PC to be spoken; the PC decides whether it is.
   const answer = shown.voice?.phase === "done" || shown.voice?.phase === "error" ? (shown.voice.reply ?? "") : "";
+  // T73.16: a question of a chat is said short; the example under it is only on the screen.
+  const aloud = shown.voice?.replyKey?.startsWith("voice.reply.chat_") ? (answer.split("\n")[0] ?? "") : answer;
   useEffect(() => {
-    if (answer) void call("voice_speak_reply", { text: answer }).catch(() => {});
-  }, [answer]);
+    if (aloud) void call("voice_speak_reply", { text: aloud }).catch(() => {});
+  }, [aloud]);
   const orb = event.mode === "orb" ? event.orb : null;
   // T29.4: during a dictation the window is a small orb at the text cursor.
   return (

@@ -342,6 +342,109 @@ pub(super) fn roots(
     Some(out)
 }
 
+/// T73.16: the chats of the list of the messenger in front: the name of each alone, and where to press it. WhatsApp: a
+/// data item of the grid, whose first text is the name; Telegram: an item of the list of dialogs with a part "name".
+pub fn chat_rows() -> Vec<super::chats::Row> {
+    chats_read(None).0
+}
+
+/// T73.16: the search box of the list of chats (`search`), else the message field: the lowest field that searches nothing.
+pub fn chat_field(search: bool) -> Option<Rect> {
+    chats_read(Some(search)).1
+}
+
+fn chats_read(field: Option<bool>) -> (Vec<super::chats::Row>, Option<Rect>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_chats(field));
+    });
+    rx.recv_timeout(EVERYTHING_TIMEOUT).unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+fn read_chats(_: Option<bool>) -> (Vec<super::chats::Row>, Option<Rect>) {
+    (Vec::new(), None)
+}
+
+#[cfg(windows)]
+fn read_chats(field: Option<bool>) -> (Vec<super::chats::Row>, Option<Rect>) {
+    use super::chats::Row;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId};
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    const EDIT: i32 = 50004;
+    const LIST_ITEM: i32 = 50007;
+    const TEXT: i32 = 50020;
+    const DATA_GRID: i32 = 50028;
+    const DATA_ITEM: i32 = 50029;
+
+    fn rect_of(e: &IUIAutomationElement) -> Rect {
+        // SAFETY: a COM call on the thread that initialised COM.
+        let r = unsafe { e.CurrentBoundingRectangle() }.unwrap_or_default();
+        Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
+    }
+
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `read` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let read = || -> Option<(Vec<Row>, Option<Rect>)> {
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let roots = roots(&automation, GetForegroundWindow())?;
+            let shown = automation.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false)).ok()?;
+            let all = |root: &IUIAutomationElement, kind: i32| -> Vec<IUIAutomationElement> {
+                let Ok(of_kind) = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)) else { return Vec::new() };
+                let Ok(wanted) = automation.CreateAndCondition(&of_kind, &shown) else { return Vec::new() };
+                let Ok(found) = root.FindAll(TreeScope_Descendants, &wanted) else { return Vec::new() };
+                (0..found.Length().unwrap_or(0)).filter_map(|i| found.GetElement(i).ok()).filter(|e| rect_of(e).width > 0 && rect_of(e).height > 0).collect()
+            };
+            let name = |e: &IUIAutomationElement| e.CurrentName().map(|s| s.to_string()).unwrap_or_default().trim().to_string();
+            if let Some(search) = field {
+                let edits: Vec<(String, Rect)> = roots.iter().flat_map(|r| all(r, EDIT)).map(|e| (name(&e).to_lowercase(), rect_of(&e))).collect();
+                let searches = |n: &str| ["search", "поиск", "іздеу"].iter().any(|w| n.contains(w));
+                let found = if search {
+                    edits.iter().filter(|e| searches(&e.0)).min_by_key(|e| (e.1.y, e.1.x))
+                } else {
+                    edits.iter().filter(|e| !searches(&e.0)).max_by_key(|e| e.1.y)
+                };
+                return Some((Vec::new(), found.map(|e| e.1)));
+            }
+            let mut rows: Vec<Row> = Vec::new();
+            let mut add = |title: String, rect: Rect| {
+                if !title.is_empty() && !rows.iter().any(|r| r.rect.y == rect.y) {
+                    rows.push(Row { title, rect });
+                }
+            };
+            for root in &roots {
+                // Telegram.
+                for item in all(root, LIST_ITEM) {
+                    let dialog = item.CurrentClassName().is_ok_and(|c| c.to_string().contains("Dialogs")) || item.CurrentAutomationId().is_ok_and(|c| c.to_string().contains("Dialogs"));
+                    if dialog {
+                        let title = all(&item, DATA_ITEM).into_iter().find(|d| d.CurrentAutomationId().is_ok_and(|i| i.to_string() == "name")).map(|d| name(&d));
+                        add(title.unwrap_or_default(), rect_of(&item));
+                    }
+                }
+                // WhatsApp: the rows of the grid; what lies inside a row has the same place or is lower than a row.
+                for grid in all(root, DATA_GRID) {
+                    for row in all(&grid, DATA_ITEM) {
+                        let at = rect_of(&row);
+                        if at.height >= 60 {
+                            let title = all(&row, TEXT).first().map(&name).unwrap_or_default();
+                            add(title, at);
+                        }
+                    }
+                }
+            }
+            Some((rows, None))
+        };
+        let out = read().unwrap_or_default();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
 /// How long the reading for an agent may take (T73.1): it also asks for texts and values.
 const EVERYTHING_TIMEOUT: Duration = Duration::from_millis(3000);
 /// A value longer than this is cut.

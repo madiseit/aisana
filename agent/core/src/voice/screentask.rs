@@ -302,6 +302,7 @@ impl Ask {
             "open" => "open",
             "run" => "run",
             "form" => "form",
+            "send" => "send",
             _ => "press",
         };
         Some(Ask { kind, what: s("what"), place: s("place"), press_only: v.get("pressOnly").and_then(Value::as_bool).unwrap_or(true), slot: v.get("slot").and_then(Value::as_u64).unwrap_or(0) })
@@ -331,21 +332,23 @@ pub enum Planned {
 pub struct TaskData {
     /// T73.13: the card the task belongs to: "continue" of a card goes on with this one.
     pub(super) card: String,
-    goal: String,
+    pub(super) goal: String,
     lang_name: String,
-    done: Vec<String>,
+    pub(super) done: Vec<String>,
     typed: String,
     /// The action that waits for the yes, and where it was asked about (T73.5).
-    planned: Option<Planned>,
-    process: String,
-    window: u64,
-    mark: Option<Mark>,
+    pub(super) planned: Option<Planned>,
+    pub(super) process: String,
+    pub(super) window: u64,
+    pub(super) mark: Option<Mark>,
     /// T72.12: the window in front when the phrase began (handle, whether it is a File Explorer folder): what "here" means.
     front: Option<(u64, bool)>,
     /// T73.10: the mark of the input taken right after our own action: what the person does while we wait is theirs.
     acted: u64,
     /// T73.4: the task is this search in the folder in front, understood by the model already.
-    search: Option<super::screensearch::Search>,
+    pub(super) search: Option<super::screensearch::Search>,
+    /// T73.16: the chat this task is about, kept for "continue" and for the "yes" to sending.
+    pub(super) chat: Option<super::chats::Talk>,
     /// T73.14: the item that was just opened has its window behind.
     behind: bool,
 }
@@ -396,6 +399,8 @@ pub enum Outcome {
     OpenedBehind { name: String },
     Which { names: Vec<String> },
     NotThere { folder: bool, name: String },
+    /// T73.16: how a chat ends or what it asks: the key of the reply and the name it speaks of.
+    Chat { key: &'static str, name: String },
 }
 
 /// The reply of a task for the island and the card: the key of `shared/src/i18n`, its arguments and the English text.
@@ -444,6 +449,7 @@ pub fn reply_of(outcome: Outcome) -> TaskReply {
             let list = names.join(", ");
             of("voice.reply.task_which", vec![("names", list.clone())], format!("Several are called so: {list}. Which one?"))
         }
+        Outcome::Chat { key, name } => of(key, vec![("name", name.clone())], format!("{} {name}", key.trim_start_matches("voice.reply."))),
         Outcome::NotThere { folder: true, name } => of("voice.reply.task_no_folder", vec![("name", name.clone())], format!("No folder called {name}")),
         Outcome::NotThere { folder: false, name } => of("voice.reply.task_no_file", vec![("name", name.clone())], format!("No file called {name}")),
         Outcome::Failed(why) => {
@@ -805,7 +811,7 @@ impl ScreenRun {
         slot
     }
 
-    fn keep_asked(&self, pending: Pending, mut ask: Ask) -> Ask {
+    pub(super) fn keep_asked(&self, pending: Pending, mut ask: Ask) -> Ask {
         ask.slot = self.keep(pending);
         ask
     }
@@ -1017,7 +1023,7 @@ impl ScreenRun {
     }
 
     pub fn new_task(goal: &str, lang_name: &str) -> TaskData {
-        TaskData { card: String::new(), goal: goal.to_string(),lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, acted: 0, search: None, behind: false }
+        TaskData { card: String::new(), goal: goal.to_string(),lang_name: lang_name.to_string(), done: Vec::new(), typed: String::new(), planned: None, process: String::new(), window: 0, mark: None, front: None, acted: 0, search: None, behind: false, chat: None }
     }
 
     /// T72.12: the window that was in front when the phrase began.
@@ -1046,7 +1052,7 @@ impl ScreenRun {
         out
     }
 
-    fn pause(&self, mut data: TaskData) -> Outcome {
+    pub(super) fn pause(&self, mut data: TaskData) -> Outcome {
         data.planned = None;
         self.keep(Pending::Task(data));
         Outcome::Paused
@@ -1074,6 +1080,9 @@ impl ScreenRun {
                 return Outcome::Failed("The window changed, nothing was pressed".into());
             }
             let (now, chat) = self.mark_of(&planned);
+            if (now.is_none() || now != data.mark) && data.chat.is_some() {
+                return Outcome::Chat { key: "voice.reply.chat_changed", name: String::new() };
+            }
             if now.is_none() || now != data.mark {
                 // Not what was asked about: nothing is done, the question comes again with what is there now.
                 let Some(ask) = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()) else {
@@ -1088,9 +1097,19 @@ impl ScreenRun {
                 Ok(false) => return self.pause(data),
                 Err(e) => return Outcome::Failed(e),
             }
+            if data.chat.is_some() {
+                tokio::time::sleep(self.settle * 2).await;
+                // Sent: the field is empty again.
+                let key = if self.screen.chat().is_some_and(|c| c.draft.trim().is_empty()) { "voice.reply.chat_sent" } else { "voice.reply.chat_failed" };
+                return Outcome::Chat { key, name: String::new() };
+            }
             if let Planned::OpenItem { path } = &planned {
                 return opened(super::shellguard::file_name(path), data.behind);
             }
+        }
+        // T73.16: a chat of a messenger: the steps are code, the model only reads the request.
+        if self.is_chat(&data) {
+            return self.chat_task(data, installed, asker).await;
         }
         // T73.7: "open the folder X", "open the file X": found and opened by the PC, no model.
         if data.done.is_empty() && data.search.is_none() {

@@ -11,6 +11,18 @@ use crate::voice::highlight::{Highlighter, Recorder};
 use crate::voice::screenrun::{BoxFut, NoGuideSink, Screen};
 use crate::voice::shellguard::ShellView;
 
+/// T73.16: the list of chats, what a search finds, the open chat and its field.
+#[derive(Default)]
+struct Messenger {
+    listed: Vec<&'static str>,
+    found: Vec<&'static str>,
+    searched: std::sync::atomic::AtomicBool,
+    open: Mutex<Option<String>>,
+    draft: Mutex<String>,
+    /// A press of a row opens this chat instead: the list moved under the finger.
+    opens_other: Option<&'static str>,
+}
+
 #[derive(Default)]
 struct World {
     behind: std::sync::atomic::AtomicBool,
@@ -51,6 +63,8 @@ struct World {
     /// T73.15: the person presses a key right as ours of this log line is sent; Esc goes down as a program opens.
     touch_on: &'static str,
     esc_on_open: bool,
+    /// T73.16: a messenger, when the test is about one.
+    messenger: Option<Messenger>,
     /// T73.13: watches of the person's input that are held now.
     watching: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -122,6 +136,9 @@ impl Screen for World {
         Some(snap)
     }
     fn chat(&self) -> Option<Chat> {
+        if let Some(m) = &self.messenger {
+            return m.open.lock().unwrap().clone().map(|to| Chat { to, draft: m.draft.lock().unwrap().clone() });
+        }
         self.chat.lock().unwrap().map(|(to, draft)| Chat { to: to.into(), draft: draft.into() })
     }
     fn folder_names(&self, _handle: u64) -> Option<Vec<String>> {
@@ -133,7 +150,29 @@ impl Screen for World {
     fn foreground(&self) -> u64 {
         1
     }
+    fn chat_rows(&self) -> Vec<crate::voice::chats::Row> {
+        let Some(m) = &self.messenger else { return Vec::new() };
+        let shown = if m.searched.load(std::sync::atomic::Ordering::SeqCst) { &m.found } else { &m.listed };
+        shown.iter().enumerate().map(|(i, t)| crate::voice::chats::Row { title: t.to_string(), rect: Rect { x: i as i32, y: 500, width: 10, height: 60 } }).collect()
+    }
+    fn chat_search_box(&self) -> Option<Rect> {
+        self.messenger.as_ref().map(|_| Rect { x: 0, y: 40, width: 10, height: 10 })
+    }
+    fn chat_message_box(&self) -> Option<Rect> {
+        self.messenger.as_ref().map(|_| Rect { x: 0, y: 900, width: 10, height: 10 })
+    }
     fn perform(&self, rect: Rect, action: UiAction) -> Result<String, String> {
+        if let Some(m) = &self.messenger {
+            let mut focused = self.focused.lock().unwrap();
+            if rect.y == 500 {
+                let shown = if m.searched.load(std::sync::atomic::Ordering::SeqCst) { &m.found } else { &m.listed };
+                let name = m.opens_other.unwrap_or(shown[rect.x as usize]);
+                *m.open.lock().unwrap() = Some(name.to_string());
+                self.log.lock().unwrap().push(format!("chat {name}"));
+            }
+            *focused = Focused { name: if rect.y == 40 { "Search".into() } else { "Message".into() }, editable: true, ..Focused::default() };
+            return Ok("Pressed".into());
+        }
         let name = self.targets().unwrap().elements[(rect.x / 100) as usize].name.clone();
         self.log.lock().unwrap().push(format!("{} {name}", action.name()));
         if self.touch_during_input {
@@ -160,6 +199,13 @@ impl Screen for World {
     }
     fn type_text(&self, text: &str) -> Result<(), String> {
         self.log.lock().unwrap().push(format!("type {text}"));
+        if let Some(m) = &self.messenger {
+            if self.focused.lock().unwrap().name == "Search" {
+                m.searched.store(true, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                *m.draft.lock().unwrap() = text.to_string();
+            }
+        }
         self.arm();
         if self.esc_on_type {
             *self.esc.lock().unwrap() = true;
@@ -168,6 +214,9 @@ impl Screen for World {
     }
     fn key(&self, key: &str) -> Result<(), String> {
         self.sent(format!("key {key}"));
+        if let (Some(m), "enter") = (&self.messenger, key) {
+            m.draft.lock().unwrap().clear();
+        }
         Ok(())
     }
     fn open_app(&self, name: &str) -> Result<(), String> {
@@ -762,6 +811,9 @@ mod t7313;
 
 #[path = "screentask_t7315_tests.rs"]
 mod t7315;
+
+#[path = "screentask_chats_tests.rs"]
+mod chats_flow;
 
 /// A File Explorer window on a folder of the disk with these folders and files.
 fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {
