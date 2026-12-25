@@ -575,9 +575,19 @@ fn mouse_other((x, y): (i32, i32), right: bool) {
 /// front refuses our input).
 #[cfg(windows)]
 fn place_cursor(x: i32, y: i32) {
+    if !send_move(x, y) {
+        super::inputwatch::own_cursor(x, y);
+        // SAFETY: a plain call.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) };
+    }
+}
+
+/// An absolute move of the mouse with our mark; `true` when the cursor is on that pixel after it.
+#[cfg(windows)]
+fn send_move(x: i32, y: i32) -> bool {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT};
-    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
     // SAFETY: plain queries and input calls of this process.
     unsafe {
         let dx = normalized(x, GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN));
@@ -586,10 +596,7 @@ fn place_cursor(x: i32, y: i32) {
         let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN } } };
         let sent = SendInput(&[input], std::mem::size_of::<INPUT>() as i32) == 1;
         let mut at = POINT::default();
-        if !(sent && GetCursorPos(&mut at).is_ok() && (at.x, at.y) == (x, y)) {
-            super::inputwatch::own_cursor(x, y);
-            let _ = SetCursorPos(x, y);
-        }
+        sent && GetCursorPos(&mut at).is_ok() && (at.x, at.y) == (x, y)
     }
 }
 
@@ -674,6 +681,46 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T73.13: Windows cuts the fraction of an absolute move; every pixel of a desktop, wherever it starts, comes back.
+    #[cfg(windows)]
+    #[test]
+    fn t7313_an_absolute_move_names_every_pixel() {
+        for (from, len) in [(0, 1920), (0, 2560), (-1920, 3840), (-2560, 6400), (0, 2048)] {
+            for v in from..from + len {
+                let back = (i64::from(normalized(v, from, len)) * i64::from(len) / 65536) as i32 + from;
+                assert_eq!(back, v, "from {from} len {len}");
+            }
+        }
+    }
+
+    /// Moves the real cursor: every column and every row of the desktop, without `SetCursorPos`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "moves the real mouse: run by hand on an idle desktop with -- --ignored --test-threads=1"]
+    fn t7313_live_the_marked_move_lands_on_the_very_pixel() {
+        use windows::Win32::Foundation::POINT;
+        #[link(name = "user32")]
+        extern "system" {
+            fn SetProcessDpiAwarenessContext(context: isize) -> i32;
+        }
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+        // SAFETY: plain queries and calls of the test process.
+        unsafe {
+            // As the agent: coordinates are physical pixels, whatever the scale.
+            // -4: per monitor, version 2.
+            SetProcessDpiAwarenessContext(-4);
+            let mut before = POINT::default();
+            GetCursorPos(&mut before).unwrap();
+            let (left, top) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+            let (width, height) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+            let points: Vec<(i32, i32)> = (left..left + width).map(|x| (x, top + height / 2)).chain((top..top + height).map(|y| (left + width / 2, y))).collect();
+            let missed: Vec<(i32, i32)> = points.iter().copied().filter(|&(x, y)| !send_move(x, y)).collect();
+            let _ = SetCursorPos(before.x, before.y);
+            println!("desktop {left},{top} {width}x{height}: {} points, {} missed {:?}", points.len(), missed.len(), &missed[..missed.len().min(5)]);
+            assert!(missed.is_empty());
+        }
+    }
 
     fn button(name: &str) -> RawNode {
         RawNode { role: "button".into(), name: name.into(), rect: Rect { x: 10, y: 10, width: 80, height: 24 }, visible: true, enabled: true, interactive: true, ..Default::default() }
