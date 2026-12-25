@@ -1634,6 +1634,11 @@ impl Host {
         Ok(())
     }
 
+    /// T73.17: whether the task of this card is on pause and still kept: its card stays on the island.
+    pub fn card_waits(&self, id: &str) -> bool {
+        self.inner.screen.get().is_some_and(|s| s.has_paused_task_of(id))
+    }
+
     /// `voice_confirm` of the pill (IPC).
     /// `ask`: the number of the question that was answered (PROTOCOL 11).
     pub fn confirm(&self, id: &str, yes: bool, ask: Option<&str>) {

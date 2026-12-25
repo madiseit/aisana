@@ -160,6 +160,64 @@ pub struct Inputs {
     pub recording: bool,
 }
 
+/// T73.17: a task on pause arrives as a finished answer with this key; its two buttons need the id of the card.
+fn is_paused_card(v: &Value) -> bool {
+    v.get("replyKey").and_then(Value::as_str) == Some("voice.reply.task_paused")
+}
+
+/// T73.17: the card the island keeps on show when the voice host has taken it away: a task on pause for as long as it
+/// waits, and an answer the pointer rests on. Nothing new is asked of the page: the pointer is what the loop knows from
+/// `island_rect`.
+#[derive(Debug, Default)]
+pub struct Keep {
+    paused: Option<Value>,
+    last: Option<Value>,
+}
+
+impl Keep {
+    /// Once at each step. `on_show`: the panel on the screen is the card of a request (not the words of a song);
+    /// `hovered`: the pointer is on it; `waits`: the task of this card is on pause and still kept.
+    pub fn step(&mut self, mut input: VoiceInput, mut voice: Option<Value>, hovered: bool, on_show: bool, waits: impl Fn(&str) -> bool) -> (VoiceInput, Option<Value>) {
+        let id = |v: &Value| v.get("confirmId").and_then(Value::as_str).map(str::to_string);
+        if let Some(v) = voice.as_ref().filter(|v| is_paused_card(v) && id(v).is_some()) {
+            self.paused = Some(v.clone());
+        }
+        // Stopped, resumed or forgotten: the card goes at once, not with its time.
+        if let Some(gone) = self.paused.as_ref().and_then(id).filter(|card| !waits(card)) {
+            self.paused = None;
+            if voice.as_ref().is_some_and(|v| is_paused_card(v) && id(v).as_deref() == Some(gone.as_str())) {
+                (input, voice) = (VoiceInput::Idle, None);
+                self.last = None;
+            }
+        }
+        match input {
+            VoiceInput::Active => self.last = None,
+            VoiceInput::Answer { .. } => {
+                if voice.as_ref().is_some_and(is_paused_card) && self.paused.is_some() {
+                    // Held like a request that goes on: it does not fold with time.
+                    return (VoiceInput::Active, voice);
+                }
+                self.last = voice.clone().map(|mut v| {
+                    if let Some(o) = v.as_object_mut() {
+                        o.remove("followMs");
+                    }
+                    v
+                });
+            }
+            VoiceInput::Idle => {
+                if let Some(paused) = &self.paused {
+                    return (VoiceInput::Active, Some(paused.clone()));
+                }
+                if hovered && on_show && self.last.is_some() {
+                    return (VoiceInput::Answer { actions: true }, self.last.clone());
+                }
+                self.last = None;
+            }
+        }
+        (input, voice)
+    }
+}
+
 /// The voice part of the event `island_state` (shared `IslandVoiceState`) and what the machine needs to know of it, made of
 /// the payload the voice host sends to the PC window (`host::pill_payload`). `None` payload: nothing is going on.
 pub fn voice_view(payload: Option<&Value>, slow: Option<Progress>, download: Option<u8>, loading_sec: Option<u32>, chips: &[Value]) -> (VoiceInput, Option<Value>) {
@@ -176,8 +234,8 @@ pub fn voice_view(payload: Option<&Value>, slow: Option<Progress>, download: Opt
     let o = v.as_object_mut().expect("an object");
     for (from, to) in [("level", "level"), ("heard", "heard"), ("understood", "understood"), ("executing", "executing"), ("reply", "reply"), ("replyKey", "replyKey"), ("replyArgs", "replyArgs"), ("confirm", "confirm"), ("id", "confirmId"), ("pasteHint", "pasteHint"), ("followMs", "followMs"), ("lang", "lang")] {
         match p.get(from) {
-            // The id is only a handle of the confirmation.
-            Some(_) if to == "confirmId" && phase != "confirm" => {}
+            // The id is only a handle of the confirmation: of a question, or of a card on pause.
+            Some(_) if to == "confirmId" && phase != "confirm" && !is_paused_card(p) => {}
             Some(x) => {
                 o.insert(to.into(), x.clone());
             }
@@ -621,5 +679,56 @@ mod tests {
         add_stop_hint(reading.as_mut(), false);
         assert_eq!(reading.unwrap()["stopHint"], "esc");
         add_stop_hint(None, true);
+    }
+
+    fn paused_card(id: &str) -> Value {
+        json!({ "state": "done", "id": id, "replyKey": "voice.reply.task_paused", "reply": "You have the mouse, waiting" })
+    }
+
+    #[test]
+    fn t7317_a_card_on_pause_names_its_task() {
+        let (input, view) = voice_view(Some(&paused_card("c1")), None, None, None, &[]);
+        assert_eq!(view.unwrap()["confirmId"], "c1", "Continue and Stop of the card are about its own task");
+        assert_eq!(input, VoiceInput::Answer { actions: false });
+        let done = json!({ "state": "done", "id": "c2", "replyKey": "voice.reply.task_done", "reply": "Done" });
+        assert!(voice_view(Some(&done), None, None, None, &[]).1.unwrap().get("confirmId").is_none());
+    }
+
+    #[test]
+    fn t7317_the_card_on_pause_stays_while_its_task_waits() {
+        let mut keep = Keep::default();
+        let view = |p: &Value| voice_view(Some(p), None, None, None, &[]);
+        let (input, voice) = view(&paused_card("c1"));
+        assert_eq!(keep.step(input, voice, false, false, |c| c == "c1").0, VoiceInput::Active, "it does not fold with time");
+        // The host has taken the pill away.
+        let (input, voice) = keep.step(VoiceInput::Idle, None, false, true, |c| c == "c1");
+        assert_eq!((input, voice.unwrap()["confirmId"].clone()), (VoiceInput::Active, json!("c1")));
+        // Another request and its answer are shown, and the card comes back after them.
+        let other = json!({ "state": "done", "reply": "Volume 40" });
+        let (input, voice) = view(&other);
+        assert_eq!(keep.step(input, voice, false, true, |_| true).1.unwrap()["reply"], "Volume 40");
+        assert_eq!(keep.step(VoiceInput::Idle, None, false, true, |_| true).1.unwrap()["confirmId"], "c1");
+        // Stopped, resumed or forgotten: gone at once, also when the host still shows it.
+        let (input, voice) = view(&paused_card("c1"));
+        assert_eq!(keep.step(input, voice, true, true, |_| false), (VoiceInput::Idle, None));
+        assert_eq!(keep.step(VoiceInput::Idle, None, true, true, |_| false), (VoiceInput::Idle, None));
+    }
+
+    #[test]
+    fn t7317_an_answer_under_the_pointer_does_not_go() {
+        let mut keep = Keep::default();
+        let shown = json!({ "state": "done", "reply": "It is about cats.", "actions": ["copy"], "followMs": 5000 });
+        let (input, voice) = voice_view(Some(&shown), None, None, None, &[]);
+        keep.step(input, voice, false, false, |_| false);
+        let (input, voice) = keep.step(VoiceInput::Idle, None, true, true, |_| false);
+        let voice = voice.expect("held by the pointer");
+        assert_eq!((input, voice["reply"].clone()), (VoiceInput::Answer { actions: true }, json!("It is about cats.")));
+        assert!(voice.get("followMs").is_none() && voice.get("actions").is_some(), "{voice}");
+        assert_eq!(keep.step(VoiceInput::Idle, None, false, true, |_| false), (VoiceInput::Idle, None), "the pointer left");
+        assert_eq!(keep.step(VoiceInput::Idle, None, true, true, |_| false), (VoiceInput::Idle, None), "and it does not come back");
+        // The pointer on the words of a song brings no old answer back.
+        let (input, voice) = voice_view(Some(&shown), None, None, None, &[]);
+        keep.step(input, voice, false, false, |_| false);
+        assert_eq!(keep.step(VoiceInput::Idle, None, true, false, |_| false), (VoiceInput::Idle, None));
     }
 }

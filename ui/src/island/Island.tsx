@@ -1195,7 +1195,7 @@ export default function Island({
                   <button
                     type="button"
                     className="island-confirm-btn is-no"
-                    onClick={() => (onStopSlow ? onStopSlow() : onConfirm?.(voice?.confirmId ?? "", false))}
+                    onClick={() => (voice?.confirmId ? onConfirm?.(voice.confirmId, false) : onStopSlow?.())}
                   >
                     {t("island.stop")}
                   </button>

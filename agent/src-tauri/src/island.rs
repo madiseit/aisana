@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aisana_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Machine, Mode, Reopen, Settings, VoiceInput};
+use aisana_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Keep, Machine, Mode, Reopen, Settings, VoiceInput};
 use aisana_core::lyrics_overlay::{foreground_is_fullscreen, island_lyrics, ms_until_first_line, previous_line, song_stays, synced_lines, two_lines, visible, Inputs as LyricsInputs, Words};
 use aisana_core::model::MediaInfo;
 use aisana_core::overlay;
@@ -535,6 +535,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
     tauri::async_runtime::spawn(async move {
         let mut machine = Machine::default();
         let mut reopen = Reopen::default();
+        let mut keep = Keep::default();
         let meter = aisana_core::audio::PeakMeter::start();
         let (mut shown, mut ignoring, mut paused_since) = (false, true, None);
         let (mut last_event, mut fresh_until): (Option<Value>, Option<Instant>) = (None, None);
@@ -605,9 +606,11 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 let chips = host.as_ref().map(|h| h.context_chips()).unwrap_or_default();
                 voice_view(payload.as_ref(), slow, host.as_ref().and_then(|h| h.download_progress()), host.as_ref().and_then(|h| h.loading_eta_sec()), &chips)
             };
+            // T73.17: a task on pause and an answer under the pointer stay on show after the host has taken them away.
+            let (voice, kept_json) = keep.step(voice, voice_json, on_panel, live_mode == Mode::Expanded, |card| host.as_ref().is_some_and(|h| h.card_waits(card)));
             // T53.7: the answer opened from the panel by the clock is shown whole, also while it is read aloud.
             let asked = loop_shared.answer_asked.swap(false, std::sync::atomic::Ordering::Relaxed);
-            let (voice, shown_voice, opened) = reopen.step(voice, voice_json, asked);
+            let (voice, shown_voice, opened) = reopen.step(voice, kept_json, asked);
             voice_json = shown_voice;
             let speaking = aisana_core::voice::speak::is_speaking();
             // It is held from the click, and from the end of the reading.
