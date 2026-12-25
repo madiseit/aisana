@@ -120,8 +120,10 @@
   box-sizing: border-box;
   box-shadow: none;
 }
-[data-theme="studio"] .tile.panel .media-times {
-  display: flex;
+@container tile (min-height: 110px) {
+  [data-theme="studio"] .tile.panel .media-times {
+    display: flex;
+  }
 }
 [data-theme="studio"] .tile.panel .media-keys .key {
   background: linear-gradient(180deg, #4a4a50 0%, #38383d 100%);
@@ -146,12 +148,22 @@
   min-height: 23px;
   overflow: hidden;
 }
-@container tile (max-height: 105px) {
-  [data-theme="studio"] .media-progress { min-height: 18px; }
+@container tile (max-height: 195px) {
+  [data-theme="studio"] .media-progress { min-height: 16px; }
   [data-theme="studio"] .media-eq-col .media-eq-dot:first-child { display: none; }
 }
+@container tile (max-height: 105px) {
+  [data-theme="studio"] .tile.panel .media-times { display: none; }
+  [data-theme="studio"] .media-progress { min-height: 0; height: 13px; align-items: flex-end; margin-top: 2px; }
+  [data-theme="studio"] .media-eq-col .media-eq-dot:nth-child(-n+2) { display: none; }
+}
+@container tile (max-height: 76px) {
+  [data-theme="studio"] .media-progress { height: 8px; margin-top: 1px; }
+  [data-theme="studio"] .media-eq-col .media-eq-dot:nth-child(-n+3) { display: none; }
+}
 [data-theme="studio"] .media-progress-wave,
-[data-theme="studio"] .media-progress-straight {
+[data-theme="studio"] .media-progress-straight,
+[data-theme="studio"][data-reduced="1"] .media-progress-straight {
   display: none !important;
 }
 [data-theme="studio"] .media-progress-dots {

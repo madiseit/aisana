@@ -111,8 +111,10 @@
   color: #9aa3b5;
   opacity: 1;
 }
-[data-theme="moon"] .tile.panel .media-times {
-  display: flex;
+@container tile (min-height: 110px) {
+  [data-theme="moon"] .tile.panel .media-times {
+    display: flex;
+  }
 }
 [data-theme="moon"] .tile.panel .media-progress {
   height: auto;

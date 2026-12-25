@@ -167,11 +167,8 @@
   gap: 12px;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-art {
-  width: 38% !important;
-  max-width: 40%;
   max-height: 100%;
-  height: auto !important;
-  aspect-ratio: 1;
+  object-fit: cover;
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-bg {
   display: none;
@@ -192,24 +189,24 @@
 }
 @container tile (min-height: 110px) {
   [data-theme="glass"] .tile.panel:has(.media) {
-    padding: 11px 14px;
+    padding: 10px 12px;
   }
   [data-theme="glass"] .tile.panel:has(.media) .media-times {
     display: flex;
-    font-size: 12px;
+    font-size: 11px;
   }
   [data-theme="glass"] .tile.panel:has(.media) .media-title {
-    font-size: max(16px, calc(0.16 * var(--side, 96px)));
+    font-size: max(15px, calc(0.15 * var(--side, 96px)));
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 1.15;
   }
   [data-theme="glass"] .tile.panel:has(.media) .media-artist,
   [data-theme="glass"] .tile.panel:has(.media) .media-album {
-    font-size: max(13px, calc(0.13 * var(--side, 96px)));
+    font-size: max(12px, calc(0.125 * var(--side, 96px)));
     opacity: 0.72;
   }
   [data-theme="glass"] .tile.panel:has(.media) .media-text {
-    gap: 2px;
+    gap: 1px;
   }
 }
 [data-theme="glass"] .volume-inside {
@@ -237,12 +234,26 @@
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2),
 [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:only-child {
-  width: 52px !important;
-  height: 52px !important;
+  width: 44px !important;
+  height: 44px !important;
   background: #1d1d1f;
   color: #ffffff;
   --ink: #ffffff;
   --label-shadow: none;
+}
+@container tile (min-height: 200px) {
+  [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2),
+  [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:only-child {
+    width: 52px !important;
+    height: 52px !important;
+  }
+}
+@container tile (max-height: 105px) {
+  [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2),
+  [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:only-child {
+    width: 34px !important;
+    height: 34px !important;
+  }
 }
 [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:nth-child(2) .key-icon,
 [data-theme="glass"] .tile.panel:has(.media) .media-keys .key:only-child .key-icon {

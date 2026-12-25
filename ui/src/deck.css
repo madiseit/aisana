@@ -224,7 +224,7 @@
 /* "Now playing" widget (DATA_MODEL.md 6.2, DESIGN.md 4.16) */
 .media-bg { position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; }
 .tile.panel:has(.media-bg) .tile-head { color: #ffffff; opacity: 0.72; }
-.media { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; width: 100%; height: 100%; box-sizing: border-box; min-width: 0; }
+.media { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; width: 100%; flex: 1 1 auto; min-height: 0; box-sizing: border-box; min-width: 0; overflow: hidden; }
 .media.has-cover-bg { color: #ffffff; }
 .media.has-cover-bg .media-artist,
 .media.has-cover-bg .media-album,
@@ -234,7 +234,7 @@
 .media.stacked .media-keys { justify-content: center; }
 .media-art { flex: none; border-radius: 12%; opacity: 0.94; object-fit: cover; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
 .media-art-empty { display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, 0.16); color: #e5e5e5; opacity: 1; box-shadow: none; }
-.media-text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.media-text { flex: 1; min-width: 0; min-height: 0; max-height: 100%; overflow: hidden; display: flex; flex-direction: column; justify-content: safe center; gap: 2px; }
 .media-title { font-size: 14px; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .media-title.two-lines { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .media-artist, .media-album { font-size: 13px; opacity: 0.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -256,14 +256,23 @@
 .media-keys { display: flex; align-items: center; gap: 6px; flex: none; }
 .media-keys .key { border-radius: 50%; overflow: visible; }
 .media-keys .key::before { content: ""; position: absolute; inset: -4px; }
+@container tile (max-height: 195px) {
+  .media-album, .media-album.w-l { display: none; }
+}
 @container tile (max-height: 105px) {
+  .tile.panel:has(.media) { padding: 8px 10px; }
   .tile-head { margin-bottom: 2px; }
   .media { gap: 8px; }
   .media-art { max-height: 100%; }
   .media-text { gap: 1px; }
-  .media-title { font-size: 13px; line-height: 1.1; }
-  .media-artist { font-size: 11px; line-height: 1.1; }
+  .media-title { font-size: 13px; line-height: 1.15; }
+  .media-artist { font-size: 11px; line-height: 1.15; }
+  .media-times { display: none; }
   .media-progress { height: 6px; }
+}
+/* Glass/compact themes with 40-44px circular play button on 1-row tiles */
+@container tile (max-height: 105px) {
+  .media-keys .key { width: 34px !important; height: 34px !important; }
 }
 /* Lyrics split view inside media L (DESIGN.md 4.17) */
 .media.has-lyrics { align-items: stretch; gap: 12px; }
