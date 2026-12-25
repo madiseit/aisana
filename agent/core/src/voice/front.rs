@@ -83,6 +83,7 @@ mod win {
     /// Moves the mouse by nothing: this process has then had the last input.
     fn nudge() {
         let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: inputwatch::OWN } } };
+        inputwatch::before_ours();
         // SAFETY: one fully set INPUT and its size. A refusal (a window of an administrator in front) changes nothing.
         let _ = unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
     }

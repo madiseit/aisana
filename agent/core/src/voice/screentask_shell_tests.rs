@@ -134,12 +134,12 @@ async fn t736_what_runs_is_opened_only_by_hand_with_its_full_name() {
         let asked = Ask::decode(&run.act(Some(name), UiAction::Click).unwrap()).expect("asked");
         assert!(asked.press_only && log(&w).is_empty(), "{name}");
     }
-    // What it opens cannot be told: asked.
+    // T73.15: what it opens cannot be told: it could be a protected program, so it is refused.
     for view in [None, Some(ShellView::default())] {
         let (run, w, _d) = explorer(item("something"));
         *w.shell.lock().unwrap() = view;
-        let Outcome::Confirm(ask) = go(&run, "open it", &model(&[ENTER]), &[]).await else { panic!("no question") };
-        assert!(ask.press_only && log(&w).is_empty());
+        let out = go(&run, "open it", &model(&[ENTER]), &[]).await;
+        assert!(!matches!(out, Outcome::Confirm(_) | Outcome::Done(_)) && log(&w).is_empty(), "{out:?}");
     }
 }
 

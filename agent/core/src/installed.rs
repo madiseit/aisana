@@ -146,7 +146,7 @@ pub fn stem_of(path: &str) -> String {
 /// executable its package names for that app. `None`: it cannot be told.
 pub fn exe_of(target: &str) -> Option<String> {
     match final_target(target) {
-        Target::Program(exe) => Some(exe),
+        Target::Program(exe) | Target::Store { exe, .. } => Some(exe),
         Target::Other | Target::Unknown => None,
     }
 }
@@ -156,6 +156,8 @@ pub fn exe_of(target: &str) -> Option<String> {
 pub enum Target {
     /// The file name of the exe that runs.
     Program(String),
+    /// T73.15: an app of Store: its exe and its own name (`STORE_PREFIX` + id); "Do not touch" may hold either.
+    Store { exe: String, app: String },
     /// A folder or a file that is no program.
     Other,
     /// A shortcut or a package that does not say what it runs.
@@ -193,7 +195,12 @@ fn follow(target: &str, hops: u8) -> Target {
     };
     let file = name_of(&path);
     let lower = file.to_ascii_lowercase();
-    if [".exe", ".com", ".scr"].iter().any(|x| lower.ends_with(x)) { Target::Program(file) } else { Target::Other }
+    let program = [".exe", ".com", ".scr"].iter().any(|x| lower.ends_with(x));
+    match (program, prefixed) {
+        (true, true) => Target::Store { exe: file, app: target.to_string() },
+        (true, false) => Target::Program(file),
+        (false, _) => Target::Other,
+    }
 }
 
 /// Whether this must not be opened by the helper: its final target is protected, listed by the owner or cannot be told.
@@ -202,6 +209,7 @@ pub fn forbidden(target: &str, blocked: &[String]) -> bool {
     let listed = |name: &str| blocked.iter().any(|b| b.eq_ignore_ascii_case(name));
     match final_target(target) {
         Target::Program(exe) => is_protected(&exe) || listed(&exe) || listed(target),
+        Target::Store { exe, app } => is_protected(&exe) || listed(&exe) || listed(&app) || listed(target),
         Target::Other => false,
         Target::Unknown => true,
     }

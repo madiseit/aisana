@@ -218,6 +218,14 @@ mod win {
         HOOKED.load(Ordering::SeqCst) > 0
     }
 
+    /// T73.15: called just before every input of ours. An event the hooks skipped must be found now: once our own event
+    /// reaches them, they look up to date again.
+    pub fn before_ours() {
+        if live() {
+            mark();
+        }
+    }
+
     /// Changes with the person's input while somebody watches; else with any input of the session.
     pub fn mark() -> u64 {
         if !live() {
@@ -245,6 +253,25 @@ mod win {
             let script = "Add-Type -Name K -Namespace T -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'; [T.K]::keybd_event(0x10,0,0,[UIntPtr]::Zero); [T.K]::keybd_event(0x10,0,2,[UIntPtr]::Zero)";
             let status = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", script]).status().unwrap();
             assert!(status.success());
+        }
+
+        /// T73.15: a hook skipped the person's event, then ours arrives: the skip is seen before ours hides it.
+        #[test]
+        fn t7315_a_skipped_event_is_found_before_our_own_input() {
+            let _watching = watch();
+            assert!(live());
+            let last = || {
+                let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+                // SAFETY: a plain query into a struct of our own.
+                unsafe { GetLastInputInfo(&mut info) }.unwrap();
+                info.dwTime
+            };
+            let before = SEEN.load(Ordering::SeqCst);
+            // The hooks last heard something a second before the last input of the session: that input was skipped.
+            HEARD.store(last().wrapping_sub(1000), Ordering::SeqCst);
+            before_ours();
+            seen(true, None);
+            assert!(SEEN.load(Ordering::SeqCst) > before);
         }
 
         #[test]
@@ -275,7 +302,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{live, mark, own_cursor, pressed, presses, watch, Watching};
+pub use win::{before_ours, live, mark, own_cursor, pressed, presses, watch, Watching};
 
 #[cfg(test)]
 mod tests {

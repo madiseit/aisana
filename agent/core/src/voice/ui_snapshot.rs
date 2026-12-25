@@ -537,6 +537,7 @@ pub fn click_centre(rect: Rect) -> Result<String, String> {
 
 #[cfg(windows)]
 fn mouse_click((x, y): (i32, i32)) {
+    super::inputwatch::before_ours();
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
@@ -554,6 +555,7 @@ fn mouse_click((x, y): (i32, i32)) {
 /// M50: a right click (the menu opens there, so the cursor stays) or a double click in the centre of `rect`.
 #[cfg(windows)]
 fn mouse_other((x, y): (i32, i32), right: bool) {
+    super::inputwatch::before_ours();
     use windows::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP};
     // SAFETY: plain input calls of this process.
     unsafe {
@@ -635,6 +637,7 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction) -> Result<String
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
     let (cx, cy) = (rect.x + rect.width / 2, rect.y + rect.height / 2);
+    super::inputwatch::before_ours();
     // SAFETY: plain input calls of this process; COM is initialised and released on this thread.
     unsafe {
         match action {

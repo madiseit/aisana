@@ -52,6 +52,15 @@ pub fn latest_wanted(goal: &str) -> bool {
     newest && file
 }
 
+/// A claimed task that runs: the claim and the watch of the person's input end when this is dropped.
+struct Running<'a>(&'a ScreenRun);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.release_task();
+    }
+}
+
 /// How the opening of an item ended.
 fn opened(name: String, behind: bool) -> Outcome {
     if behind { Outcome::OpenedBehind { name } } else { Outcome::Opened { name } }
@@ -208,6 +217,17 @@ fn browser_exe_of_process(process: &str) -> bool {
 /// Fields where Enter only searches or opens an address.
 const SEARCH_WORDS: &[&str] = &["search", "address", "url", "find", "поиск", "найти", "адрес", "іздеу", "мекенжай"];
 
+/// T73.15: the identifier of a file or a field for a mark: when there is none, a text that never comes again, so that
+/// two unknown ones are not equal and the target is asked about again.
+pub(super) fn told_apart(id: &str) -> std::borrow::Cow<'_, str> {
+    static UNKNOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if id.is_empty() {
+        std::borrow::Cow::Owned(format!("unknown {}", UNKNOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
+    } else {
+        std::borrow::Cow::Borrowed(id)
+    }
+}
+
 /// What has the keyboard focus.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Focused {
@@ -229,7 +249,7 @@ pub struct Focused {
 impl Focused {
     /// T73.13: the same field as `other`, whatever it says by now (typing changes that).
     pub fn same_field(&self, other: &Focused) -> bool {
-        Focused { value: None, ..self.clone() } == Focused { value: None, ..other.clone() }
+        !self.id.is_empty() && Focused { value: None, ..self.clone() } == Focused { value: None, ..other.clone() }
     }
 }
 
@@ -810,6 +830,21 @@ impl ScreenRun {
         self.take_where(|_, p| matches!(p, Pending::Task(t) if t.planned.is_none() && card.is_none_or(|c| t.card == c)))
     }
 
+    /// T73.15: claims the screen and takes the paused task for "continue" (of `card`, else the newest one). `None`: there
+    /// is none, or a task runs, and then the paused one is left where it is.
+    pub fn claim_paused(&self, card: Option<&str>) -> Option<TaskData> {
+        if !self.claim_task() {
+            return None;
+        }
+        match self.take_paused(card) {
+            Some(Pending::Task(data)) => Some(data),
+            _ => {
+                self.release_task();
+                None
+            }
+        }
+    }
+
     /// Whether the task of this card is on pause and still kept.
     pub(super) fn has_paused_task_of(&self, card: &str) -> bool {
         self.pending.lock().unwrap().iter().any(|(at, _, p)| matches!(p, Pending::Task(t) if t.planned.is_none() && t.card == card) && at.elapsed() < PENDING_FOR)
@@ -886,7 +921,7 @@ impl ScreenRun {
 
     fn field_mark(&self) -> Mark {
         let f = self.screen.focused();
-        Mark::of(self.screen.foreground(), &[&without_counts(&self.screen.title()), &f.label, &f.role, &f.class, &f.id])
+        Mark::of(self.screen.foreground(), &[&without_counts(&self.screen.title()), &f.label, &f.role, &f.class, &told_apart(&f.id)])
     }
 
     /// T73.13: the one mark of what a press or an Enter would open: asked about, seen again and compared with this.
@@ -937,11 +972,20 @@ impl ScreenRun {
                 let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
                 // T73.6: the press was asked about for what it opens: another file selected meanwhile is not opened.
                 if action.presses() && self.opens(&again).is_some_and(|what| mark != Some(self.target_mark(window, &what, &again))) {
+                    // T73.15: the file has no identifier: it cannot be confirmed, so it is asked about again.
+                    if self.unidentified(&again) {
+                        return self.guard_press(e, action, false)?.ok_or_else(|| CHANGED.into());
+                    }
                     return Err(CHANGED.into());
                 }
                 self.screen.perform(e.rect, action)
             }
             Pending::Type { text, process, mark } => {
+                let field = self.screen.focused();
+                // T73.15: a password field with no identifier cannot be confirmed: asked again, nothing is typed.
+                if field.id.is_empty() && field.password && self.screen.process() == process {
+                    return self.guard_typing(&text).unwrap_or_else(|| Err("The window changed, nothing was typed".into()));
+                }
                 if self.field_mark() != mark || self.screen.process() != process || !self.screen.focused().password && !self.screen.focused().editable || self.refusal(&Planned::Type { text: String::new() }).is_some() {
                     return Err("The window changed, nothing was typed".into());
                 }
@@ -991,8 +1035,10 @@ impl ScreenRun {
     /// Runs a claimed task until it ends or needs the person. `installed` are the names `open_app` may choose from.
     pub async fn run_task(&self, data: TaskData, installed: &[String], asker: &dyn StepAsker) -> Outcome {
         let goal = data.goal.clone();
+        // T73.15: also when the task panics or is cut off: the watch of the input goes and the screen is free.
+        let running = Running(self);
         let out = self.task_loop(data, installed, asker).await;
-        self.release_task();
+        drop(running);
         if !matches!(out, Outcome::Shown(_)) {
             self.highlighter.clear();
         }
@@ -1096,7 +1142,10 @@ impl ScreenRun {
                 if self.screen.input_mark() != mark {
                     return self.pause(data);
                 }
-                return self.folder_search(&search, handle, &data.goal, asker).await.unwrap_or_else(Outcome::Failed);
+                return match self.folder_search(&search, handle, &data.goal, mark, asker).await {
+                    Err(why) if why == super::screensearch::PERSON_CAME => self.pause(data),
+                    end => end.unwrap_or_else(Outcome::Failed),
+                };
             }
         }
         let mut bad = 0;
@@ -1311,13 +1360,14 @@ impl ScreenRun {
         if !self.sends(planned) {
             return (Some(Mark::of(window, &[&without_counts(&self.screen.title())])), None);
         }
-        let focused = if matches!(planned, Planned::Key { .. }) { self.screen.focused() } else { Focused::default() };
+        // A press has no field of its own; an Enter goes to the field, which must be told apart (T73.15).
+        let focused = matches!(planned, Planned::Key { .. }).then(|| self.screen.focused());
+        let field = focused.as_ref().map_or_else(|| " ".to_string(), |f| format!("{} {}", f.name, told_apart(&f.id)));
         let chat = self.screen.chat();
         let mark = match &chat {
-            Some(c) => Some(Mark::of_chat(window, c, &format!("{} {}", focused.name, focused.id))),
+            Some(c) => Some(Mark::of_chat(window, c, &field)),
             // T73.6: a form has no recipient: the window, the field and its text must stay.
-            None if matches!(planned, Planned::Key { .. }) && !self.chat_like() => Some(Mark::of(window, &[&without_counts(&self.screen.title()), &focused.name, &focused.id, focused.value.as_deref().unwrap_or_default()])),
-            None => None,
+            None => focused.filter(|_| !self.chat_like()).map(|f| Mark::of(window, &[&without_counts(&self.screen.title()), &f.name, &told_apart(&f.id), f.value.as_deref().unwrap_or_default()])),
         };
         (mark, chat)
     }
@@ -1403,6 +1453,10 @@ impl ScreenRun {
     pub(super) async fn typed_into_address_bar(&self, mark: u64) -> Result<Option<u64>, String> {
         if browser_exe_of_process(&self.screen.process()) && ADDRESS_WORDS.iter().any(|w| self.screen.focused().name.to_lowercase().contains(w)) {
             tokio::time::sleep(self.settle * 2).await;
+            // T73.15: "stop" may have been said while it was waited.
+            if self.stop.load(Ordering::SeqCst) || self.screen.esc_down() {
+                return Err("Stopped".into());
+            }
             if self.screen.input_mark() != mark {
                 return Ok(None);
             }
@@ -1493,7 +1547,7 @@ impl ScreenRun {
                     return Err(PROTECTED_PROGRAM.into());
                 }
                 data.behind = self.screen.open_path(path)?;
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 format!("opened {}", super::shellguard::file_name(path))
             }
             Planned::Key { key } => {
@@ -1510,9 +1564,11 @@ impl ScreenRun {
             }
             Planned::OpenApp { name } => {
                 self.screen.open_app(name)?;
-                data.acted = self.screen.input_mark();
+                // T73.15: the mark from before: what the person did while it started still shows.
+                data.acted = self.after_own(begun);
                 // T72.11: a browser gets typed into only when its window is in front and the address bar is there.
                 if browser_exe(name).is_some() && !self.browser_ready(name).await {
+                    halted()?;
                     // T73.13: the person took over while it was waited for: it is not started again.
                     if self.screen.input_mark() != data.acted {
                         return Ok(false);
@@ -1527,12 +1583,12 @@ impl ScreenRun {
             }
             Planned::OpenFolder { folder } => {
                 self.screen.open_folder(folder)?;
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 format!("opened the folder {folder} in File Explorer")
             }
             Planned::ShowLatest { folder } => {
                 self.screen.show_latest(folder)?;
-                data.acted = self.screen.input_mark();
+                data.acted = self.after_own(begun);
                 format!("opened the folder {folder} in File Explorer with its newest file selected")
             }
             Planned::Wait => {

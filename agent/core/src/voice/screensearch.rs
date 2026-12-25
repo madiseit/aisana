@@ -393,16 +393,33 @@ pub fn results(_: u64) -> Option<(usize, Vec<String>)> {
     None
 }
 
+/// The error of a search that stopped because the person touched the mouse or the keyboard.
+pub(super) const PERSON_CAME: &str = "The person is using the mouse or the keyboard";
+
 impl ScreenRun {
     /// The recipe itself; the File Explorer window `handle` is already in front.
     /// `phrase` is what the owner said: the model compares it with the names of the files when the search finds nothing.
-    pub(super) async fn folder_search(&self, search: &Search, handle: u64, phrase: &str, asker: &dyn StepAsker) -> Result<Outcome, String> {
+    /// T73.15: `begun` is the mark of the person's input when the task began; once it moves, nothing more is typed or
+    /// pressed and the task is on pause.
+    pub(super) async fn folder_search(&self, search: &Search, handle: u64, phrase: &str, begun: u64, asker: &dyn StepAsker) -> Result<Outcome, String> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let mark = AtomicU64::new(begun);
+        let untouched = || self.screen.input_mark() == mark.load(Ordering::SeqCst);
+        // After input of ours: see `after_own`.
+        let own = |done: Result<(), String>| {
+            done?;
+            mark.store(self.after_own(mark.load(Ordering::SeqCst)), Ordering::SeqCst);
+            Ok::<(), String>(())
+        };
         let check = || {
             if self.screen.foreground() != handle {
                 return Err(super::screentask::OPEN_FOLDER_FIRST.to_string());
             }
             if self.stop.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err("Stopped".to_string());
+            }
+            if !untouched() {
+                return Err(PERSON_CAME.to_string());
             }
             Ok(())
         };
@@ -422,7 +439,7 @@ impl ScreenRun {
         let found = |names: Vec<String>| Outcome::Found { count: names.len(), names: names.into_iter().take(3).collect(), query: search.said.clone() };
         let put = |text: String| async move {
             check()?;
-            self.screen.key("ctrl+e")?;
+            own(self.screen.key("ctrl+e"))?;
             tokio::time::sleep(self.settle * 3).await;
             // Without this the words would be typed into the list and the whole folder would be told as found.
             let focused = self.screen.focused().name.to_lowercase();
@@ -431,12 +448,12 @@ impl ScreenRun {
             }
             // A search that is already in the box would be continued, not replaced.
             check()?;
-            self.screen.key("ctrl+a")?;
+            own(self.screen.key("ctrl+a"))?;
             check()?;
-            self.screen.type_text(&text)?;
+            own(self.screen.type_text(&text))?;
             tokio::time::sleep(self.settle * 2).await;
             check()?;
-            self.screen.key("enter")
+            own(self.screen.key("enter"))
         };
         // T73.7: particular files of a kind, or files of a kind and a time: chosen among the names, the filter of Windows
         // would show every file of the kind and call it found.
@@ -495,11 +512,10 @@ impl ScreenRun {
         }
         let dated: Vec<String> = files.iter().filter(|f| agrees(f)).cloned().collect();
         if count == 0 && !dated.is_empty() {
-            let mark = self.screen.input_mark();
             let Some(picked) = self.pick(phrase, &dated, asker).await else { return Ok(Outcome::Stopped) };
             if !picked.is_empty() {
                 // Shown in the window too, unless the person took over meanwhile: then they are only told.
-                if self.screen.input_mark() == mark && self.screen.foreground() == handle {
+                if untouched() && self.screen.foreground() == handle {
                     put(names_query(&picked)).await?;
                 }
                 return Ok(Outcome::Found { count: picked.len(), names: picked.into_iter().take(3).collect(), query: search.said.clone() });

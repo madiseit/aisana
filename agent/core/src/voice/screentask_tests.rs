@@ -46,6 +46,11 @@ struct World {
     touch_during_input: bool,
     looks: Mutex<Option<u32>>,
     stays: bool,
+    /// T73.15: Windows tells no identifier of the field.
+    no_ids: bool,
+    /// T73.15: the person presses a key right as ours of this log line is sent; Esc goes down as a program opens.
+    touch_on: &'static str,
+    esc_on_open: bool,
     /// T73.13: watches of the person's input that are held now.
     watching: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -59,6 +64,12 @@ impl Drop for Watched {
 }
 
 impl World {
+    fn sent(&self, line: String) {
+        if !self.touch_on.is_empty() && line == self.touch_on {
+            *self.touched.lock().unwrap() += 1;
+        }
+        self.log.lock().unwrap().push(line);
+    }
     fn arm(&self) {
         if self.touch_during_input {
             *self.touched.lock().unwrap() += 1;
@@ -140,7 +151,12 @@ impl Screen for World {
         self.title.lock().unwrap().clone()
     }
     fn focused(&self) -> Focused {
-        self.focused.lock().unwrap().clone()
+        let mut focused = self.focused.lock().unwrap().clone();
+        // As Windows does, the field has an identifier unless a test says it has none (T73.15).
+        if focused.id.is_empty() && !self.no_ids {
+            focused.id = "1.".into();
+        }
+        focused
     }
     fn type_text(&self, text: &str) -> Result<(), String> {
         self.log.lock().unwrap().push(format!("type {text}"));
@@ -151,12 +167,15 @@ impl Screen for World {
         Ok(())
     }
     fn key(&self, key: &str) -> Result<(), String> {
-        self.log.lock().unwrap().push(format!("key {key}"));
+        self.sent(format!("key {key}"));
         Ok(())
     }
     fn open_app(&self, name: &str) -> Result<(), String> {
-        self.log.lock().unwrap().push(format!("open {name}"));
+        self.sent(format!("open {name}"));
         self.arm();
+        if self.esc_on_open {
+            *self.esc.lock().unwrap() = true;
+        }
         if !self.stays {
             *self.process.lock().unwrap() = "chrome.exe".into();
         }
@@ -197,7 +216,7 @@ impl Screen for World {
         Some(Box::new(Watched(self.watching.clone())))
     }
     fn tells_own_input(&self) -> bool {
-        self.touch_during_input
+        self.touch_during_input || !self.touch_on.is_empty()
     }
     fn app_id(&self) -> String {
         self.app.lock().unwrap().clone()
@@ -740,6 +759,9 @@ mod shell;
 
 #[path = "screentask_t7313_tests.rs"]
 mod t7313;
+
+#[path = "screentask_t7315_tests.rs"]
+mod t7315;
 
 /// A File Explorer window on a folder of the disk with these folders and files.
 fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {

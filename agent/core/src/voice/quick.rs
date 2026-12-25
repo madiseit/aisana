@@ -494,6 +494,7 @@ mod win {
         // SAFETY: plain input calls of this process.
         unsafe {
             // T73.13: ours, a running task does not take it for the person's.
+            crate::voice::inputwatch::before_ours();
             keybd_event(VK_MEDIA_STOP.0 as u8, 0, Default::default(), crate::voice::inputwatch::OWN);
             keybd_event(VK_MEDIA_STOP.0 as u8, 0, KEYEVENTF_KEYUP, crate::voice::inputwatch::OWN);
         }

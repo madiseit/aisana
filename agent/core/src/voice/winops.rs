@@ -398,6 +398,7 @@ pub fn type_text(text: &str) -> Result<(), String> {
             }
         }
         typed.push(c);
+        crate::voice::inputwatch::before_ours();
         // The Notepad of Windows 11 sometimes drops a character altogether: it is sent once more.
         for again in [false, true] {
             if let Err(e) = enigo.text(c.encode_utf8(&mut one)) {

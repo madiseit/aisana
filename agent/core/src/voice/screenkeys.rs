@@ -109,6 +109,7 @@ fn codes(chord: &str) -> Option<Vec<u8>> {
 pub fn press(chord: &str) -> Result<(), String> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP};
     let keys = codes(chord).ok_or("Unknown key")?;
+    super::inputwatch::before_ours();
     // SAFETY: plain input calls of this process.
     unsafe {
         for k in &keys {

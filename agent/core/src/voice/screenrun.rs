@@ -416,7 +416,7 @@ impl ScreenRun {
 
     /// T73.10: the one admission to a press by name or by number, with the same questions as a step of a task.
     /// T73.6: a press that would give a command line is refused; one that starts something waits for a press by hand.
-    fn guard_press(&self, e: &Element, action: UiAction, pays_said: bool) -> Result<Option<String>, String> {
+    pub(super) fn guard_press(&self, e: &Element, action: UiAction, pays_said: bool) -> Result<Option<String>, String> {
         let planned = screentask::Planned::Click { step: RecipeStep::of(e), id: 0 };
         if let Some(why) = self.refusal(&planned) {
             return Err(why.into());

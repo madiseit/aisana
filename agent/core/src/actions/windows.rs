@@ -61,6 +61,7 @@ mod keyboard {
         let mut own = Enigo::new(&marked).map_err(|e| e.to_string());
         for job in rx {
             if let Keys::OwnClick(key) = job.keys {
+                crate::voice::inputwatch::before_ours();
                 let result = match &mut own {
                     Ok(enigo) => enigo.key(key, Direction::Click).map_err(|e| e.to_string()),
                     Err(e) => Err(format!("keyboard unavailable: {e}")),

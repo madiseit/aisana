@@ -210,7 +210,8 @@ impl ScreenRun {
         }
         // T73.13: a shortcut in a folder is judged by what it leads to, with or without a "yes".
         let opens = matches!(planned, Planned::Key { .. } | Planned::Click { .. }) && process == "explorer.exe" && self.opens(planned).is_some();
-        (opens && self.paths_of(planned).iter().any(|p| self.forbidden_target(p))).then_some(super::screentask::PROTECTED_PROGRAM)
+        // T73.15: what is recognised as a launch and leads to no known file is refused too.
+        (opens && (self.launched(planned).is_empty() || self.paths_of(planned).iter().any(|p| self.forbidden_target(p)))).then_some(super::screentask::PROTECTED_PROGRAM)
     }
 
     /// T73.13: the one check of the final target of a path that is to be opened: a shortcut is followed to its end; a
@@ -300,6 +301,26 @@ impl ScreenRun {
         }
     }
 
+    /// The files an Enter or a press in File Explorer would start: the item itself, or what is selected.
+    fn launched(&self, planned: &Planned) -> Vec<PathBuf> {
+        let view = self.screen.shell_view(self.screen.foreground()).unwrap_or_default();
+        let item = |step: &crate::voice::guides::RecipeStep| !matches!(step.role.as_str(), "menuitem" | "button" | "splitbutton");
+        match planned {
+            Planned::Click { step, .. } if item(step) => named(&view, &step.name),
+            _ if !view.selected.is_empty() => view.selected,
+            // The desktop tells no selection: the focused icon says it.
+            _ => {
+                let focused = self.screen.focused();
+                if focused.role == "listitem" { named(&view, &focused.label) } else { Vec::new() }
+            }
+        }
+    }
+
+    /// Whether a file this step would open has no identifier of its own.
+    pub(super) fn unidentified(&self, planned: &Planned) -> bool {
+        self.paths_of(planned).iter().any(|p| file_id(p).is_none())
+    }
+
     /// The files a step would open.
     fn paths_of(&self, planned: &Planned) -> Vec<PathBuf> {
         let view = || self.screen.shell_view(self.screen.foreground()).unwrap_or_default();
@@ -322,7 +343,8 @@ impl ScreenRun {
             .iter()
             .map(|p| {
                 let about = std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
-                format!("{}|{about:?}|{:?};", p.display(), file_id(p))
+                let id = file_id(p).map(|id| format!("{id:?}")).unwrap_or_default();
+                format!("{}|{about:?}|{};", p.display(), super::screentask::told_apart(&id))
             })
             .collect()
     }
