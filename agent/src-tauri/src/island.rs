@@ -63,9 +63,9 @@ const RECORDING_BAR: u32 = 18;
 /// The window starts at this size and then follows the visible panel (`island_rect`) plus its margin, logical pixels.
 const WIDTH: f64 = 480.0;
 const HEIGHT: f64 = 460.0;
-/// The margin around the panel: 1 px under its edge (the island casts no shadow, T35.7). The page pads its host by the
-/// same amount (`IslandApp`).
-pub const PAD: f64 = 1.0;
+/// The margin around the panel for its soft shadow (matches `IslandApp` padding; compact notch has no top margin).
+/// Transparent margin pixels let clicks pass through to the window behind (`cursor_on_panel` uses reported panel rect).
+pub const PAD: f64 = 24.0;
 /// The free space a bar or a notch that stands at a side keeps to the edge of the screen.
 const SIDE_INSET: f64 = 24.0;
 /// From the top edge of the main monitor.
@@ -121,9 +121,17 @@ impl Default for Shared {
     }
 }
 
-/// The window size for a panel of this size: the panel plus its margin on every side.
+/// The window size for a floating panel of this size: the panel plus its shadow margin on every side.
 pub fn window_size(panel_width: f64, panel_height: f64) -> (f64, f64) {
     (panel_width + 2.0 * PAD, panel_height + 2.0 * PAD)
+}
+
+/// The window size for the current spot (`Spot::Words` notch sits flush at top edge, so no top margin).
+fn window_size_for(spot: Spot, panel_width: f64, panel_height: f64) -> (f64, f64) {
+    match spot {
+        Spot::Words(_) => (panel_width + 2.0 * PAD, panel_height + PAD),
+        _ => window_size(panel_width, panel_height),
+    }
 }
 
 impl Shared {
@@ -401,11 +409,11 @@ fn place(app: &AppHandle, window: &tauri::WebviewWindow, spot: Spot, size: (f64,
     let (size, at) = match spot {
         Spot::Panel | Spot::Words(_) => {
             let width = size.0.min(screen.0 / scale);
-            let (align, gap) = match spot {
-                Spot::Words(align) => (align, 0.0),
-                _ => (Align::Center, TOP_GAP),
+            let (align, gap, y_pad) = match spot {
+                Spot::Words(align) => (align, 0.0, 0.0),
+                _ => (Align::Center, TOP_GAP, PAD),
             };
-            ((width, size.1), (aligned(align, left, screen.0, width * scale, (SIDE_INSET - PAD) * scale), top + (gap - PAD) * scale))
+            ((width, size.1), (aligned(align, left, screen.0, width * scale, (SIDE_INSET - PAD) * scale), top + (gap - y_pad) * scale))
         }
         Spot::Bar(align, height) => ((BAR_WIDTH, f64::from(height)), (aligned(align, left, screen.0, BAR_WIDTH * scale, SIDE_INSET * scale), top)),
         Spot::Orb(anchor) => {
@@ -433,7 +441,7 @@ pub fn fit(app: &AppHandle, rect: Rect) {
     if matches!(spot, Spot::Bar(..) | Spot::Orb(_)) {
         return;
     }
-    let size = window_size(rect.width.ceil(), rect.height.ceil());
+    let size = window_size_for(spot, rect.width.ceil(), rect.height.ceil());
     let old = shared.size();
     if (size.0 - old.0).abs() < 1.0 && (size.1 - old.1).abs() < 1.0 {
         return;
@@ -814,8 +822,9 @@ mod tests {
 
     #[test]
     fn window_is_the_panel_plus_its_margin() {
-        assert_eq!(window_size(520.0, 230.0), (522.0, 232.0), "1 px, no shadow");
-        assert_eq!(window_size(440.0, 116.0), (442.0, 118.0));
+        assert_eq!(window_size(520.0, 230.0), (568.0, 278.0), "24 px shadow margin on all 4 sides");
+        assert_eq!(window_size_for(Spot::Words(Align::Center), 440.0, 116.0), (488.0, 140.0), "notch flush at top, 24 px side/bottom margin");
+        assert_eq!(window_size_for(Spot::Panel, 520.0, 230.0), (568.0, 278.0));
     }
 
     /// T35.1b: the cover of the track reaches the page; a player without one sends no field.

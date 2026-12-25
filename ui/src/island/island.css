@@ -14,7 +14,7 @@
   --island-faint: #8b9099;
   --island-border: rgba(255, 255, 255, 0.06);
   --island-divider: rgba(255, 255, 255, 0.06);
-  --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  --island-glass-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
   --island-btn-hover: rgba(255, 255, 255, 0.08);
   --island-surface: rgba(255, 255, 255, 0.08);
   --island-surface-hover: rgba(255, 255, 255, 0.14);
@@ -39,7 +39,7 @@
   --island-muted: #525a6a;
   --island-faint: #5f6672;
   --island-border: rgba(15, 23, 42, 0.06);
-  --island-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --island-glass-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
   --island-surface: rgba(15, 23, 42, 0.06);
   --island-surface-hover: rgba(15, 23, 42, 0.11);
   --island-card: transparent;
@@ -59,7 +59,7 @@
   --island-faint: #8e8e98;
   --island-border: rgba(255, 255, 255, 0.06);
   --island-divider: rgba(255, 255, 255, 0.06);
-  --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --island-glass-shadow: 0 6px 18px rgba(0, 0, 0, 0.40);
   --island-accent: var(--accent-chosen, #7fd8ff);
   --island-accent-ink: #04121a;
 }
@@ -72,7 +72,7 @@
   --island-faint: #5c5c66;
   --island-border: rgba(15, 23, 42, 0.06);
   --island-divider: rgba(15, 23, 42, 0.06);
-  --island-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --island-glass-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
   --island-accent: var(--accent-chosen, #05648a);
   --island-accent-ink: #ffffff;
 }
@@ -87,7 +87,7 @@
   --island-faint: #8b9099;
   --island-border: rgba(255, 255, 255, 0.06);
   --island-divider: rgba(255, 255, 255, 0.06);
-  --island-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --island-glass-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
   --island-accent: var(--accent-chosen, #49c9f4);
   --island-accent-ink: #04121a;
 }
@@ -100,7 +100,7 @@
   --island-faint: #636a76;
   --island-border: rgba(15, 23, 42, 0.06);
   --island-divider: rgba(15, 23, 42, 0.06);
-  --island-glass-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  --island-glass-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
   --island-accent: var(--accent-chosen, #0a7da8);
   --island-accent-ink: #ffffff;
 }
@@ -1135,41 +1135,25 @@
 }
 
 .island-choice-list {
-  width: calc(100% + 24px);
-  margin-inline: -12px;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.island-choice-row {
+.island-choice-text {
   width: 100%;
   height: 40px;
-  padding-inline: 12px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
   color: var(--island-text);
-  font: inherit;
   font-size: 15px;
   font-weight: 400;
   text-align: start;
   display: flex;
   align-items: center;
-  cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.island-choice-row:hover {
-  background: var(--island-btn-hover);
-}
-
-.island-choice-row:focus-visible {
-  outline: 2px solid var(--island-accent);
-  outline-offset: -2px;
+  user-select: text;
 }
 
 .island-hint-text {

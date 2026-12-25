@@ -207,7 +207,15 @@ export default function IslandApp() {
   const orb = event.mode === "orb" ? event.orb : null;
   // T29.4: during a dictation the window is a small orb at the text cursor.
   return (
-    <div ref={host} className={event.mode === "tab" ? "island-bar-host" : undefined} style={{ width: "100%", boxSizing: "border-box", padding: orb ? 4 : event.mode === "tab" ? 0 : 1 }}>
+    <div
+      ref={host}
+      className={event.mode === "tab" ? "island-bar-host" : undefined}
+      style={{
+        width: "100%",
+        boxSizing: "border-box",
+        padding: orb ? 4 : event.mode === "tab" ? 0 : event.mode === "compact" ? "0 24px 24px 24px" : 24,
+      }}
+    >
       {orb && (
         <div className="island-orb-host">
           {/* T30.1: a recording stays visible while the island is the orb of a dictation. */}

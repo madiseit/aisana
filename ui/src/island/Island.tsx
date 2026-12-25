@@ -20,7 +20,7 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { LANGUAGE_NAMES, LANGUAGES, locale, t, type FaceInfo, type Language, type ShowState } from "@aisana/shared";
+import { LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey } from "@aisana/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
 import { compactWidth, currentWraps } from "./compactWidth";
@@ -276,24 +276,97 @@ const ORB_GLOW_CANVAS_SIZE = 64;
 const SHORT_REPLY_MAX_CHARS = 48;
 const SHORT_ERROR_MAX_CHARS = 64;
 
-/** Extracts a verb + object label for confirm primary button (DESIGN §14.5 & §14.17, never "Yes"). */
-function confirmButtonLabel(args: Record<string, string> | undefined, title: string, body: string): string {
-  if (args?.actionLabel) return args.actionLabel;
-  const hay = `${title} ${body}`;
-  const btn = hay.match(/(?:кнопку|button|нажать|press|click)\s+[«“"]([^»”"]{2,40})[»”"]/i);
-  if (btn?.[1]) return btn[1].trim();
-  const quoted = hay.match(/«([^»]{2,40})»|“([^”]{2,40})”|"([^"]{2,40})"/);
-  if (quoted) {
-    const picked = (quoted[1] ?? quoted[2] ?? quoted[3] ?? "").trim();
-    if (picked) return picked;
-  }
-  const cleanTitle = title.replace(/[?.!]+$/, "").trim();
-  if (cleanTitle && cleanTitle.length <= 36) return cleanTitle;
-  return t("talk.btn_confirm_action");
+export interface ConfirmSpec {
+  /** Translation key for the primary action button (never derived from message content). */
+  actionKey: TranslationKey;
+  /** True only for irreversible actions (empty recycle bin, delete list, force close). */
+  destructive: boolean;
+  /** How header/meta/body are built strictly from `confirm.key` and `args`. */
+  layout: "send" | "enter_form" | "press" | "type" | "open" | "run" | "template";
 }
 
-function isDestructiveConfirm(label: string, text?: string): boolean {
-  return /\b(delete|remove|erase|clear|wipe)\b|удалить|удали|очистить|сбросить|жою/i.test(`${label} ${text ?? ""}`);
+/**
+ * Single authoritative table for every `voice.confirm.*` key (T73.17, DESIGN §14.5 & §14.17).
+ * Content (`what`, `text`, `name`) NEVER influences the button label or destructive color.
+ */
+export const CONFIRM_SPECS: Record<string, ConfirmSpec> = {
+  "voice.confirm.chat_send": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
+  "voice.confirm.screen_enter": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
+  "voice.confirm.screen_enter_form": { actionKey: "island.act_press", destructive: false, layout: "enter_form" },
+  "voice.confirm.screen_press": { actionKey: "island.act_press", destructive: false, layout: "press" },
+  "voice.confirm.screen_type": { actionKey: "island.act_type", destructive: false, layout: "type" },
+  "voice.confirm.screen_open": { actionKey: "common.open", destructive: false, layout: "open" },
+  "voice.confirm.screen_run": { actionKey: "island.act_run", destructive: false, layout: "run" },
+  "voice.confirm.agent_screen": { actionKey: "perm.allow", destructive: false, layout: "template" },
+  "voice.confirm.agent_question": { actionKey: "talk.answer_send", destructive: false, layout: "template" },
+  "voice.confirm.shutdown": { actionKey: "island.act_shutdown", destructive: false, layout: "template" },
+  "voice.confirm.shutdown_in": { actionKey: "island.act_shutdown", destructive: false, layout: "template" },
+  "voice.confirm.restart": { actionKey: "island.act_restart", destructive: false, layout: "template" },
+  "voice.confirm.sign_out": { actionKey: "island.act_sign_out", destructive: false, layout: "template" },
+  "voice.confirm.empty_bin": { actionKey: "island.act_empty", destructive: true, layout: "template" },
+  "voice.confirm.list_delete": { actionKey: "common.delete", destructive: true, layout: "template" },
+  "voice.confirm.close_force": { actionKey: "common.close", destructive: true, layout: "template" },
+  "voice.confirm.close_heavy": { actionKey: "common.close", destructive: false, layout: "template" },
+  "voice.confirm.close_window": { actionKey: "common.close", destructive: false, layout: "template" },
+  "voice.confirm.lock": { actionKey: "island.act_lock", destructive: false, layout: "template" },
+  "voice.confirm.sleep": { actionKey: "island.act_sleep", destructive: false, layout: "template" },
+  "voice.confirm.screen_pack": { actionKey: "island.act_download", destructive: false, layout: "template" },
+  "voice.confirm.screen_on": { actionKey: "island.act_enable", destructive: false, layout: "template" },
+  "voice.confirm.ask_web": { actionKey: "island.act_search", destructive: false, layout: "template" },
+  "voice.confirm.add_button": { actionKey: "island.act_add", destructive: false, layout: "template" },
+  "voice.confirm.save_button": { actionKey: "island.act_add", destructive: false, layout: "template" },
+  "voice.confirm.run": { actionKey: "island.act_exec", destructive: false, layout: "template" },
+  "voice.confirm.forget": { actionKey: "island.act_forget", destructive: false, layout: "template" },
+  "voice.confirm.ha": { actionKey: "island.act_toggle", destructive: false, layout: "template" },
+  "voice.confirm.guess": { actionKey: "talk.btn_confirm_action", destructive: false, layout: "template" },
+};
+
+const DEFAULT_CONFIRM_SPEC: ConfirmSpec = {
+  actionKey: "talk.btn_confirm_action",
+  destructive: false,
+  layout: "template",
+};
+
+export interface ConfirmView {
+  title: string;
+  meta: string;
+  body: string;
+  actionLabel: string;
+  destructive: boolean;
+}
+
+/** Resolves confirmation display strictly from `voice.confirm.key` and its structured `args`. */
+export function resolveConfirmView(voice: IslandEvent["voice"]): ConfirmView {
+  const key = voice?.confirm?.key;
+  const args = voice?.confirm?.args ?? {};
+  const spec = (key && Object.prototype.hasOwnProperty.call(CONFIRM_SPECS, key) ? CONFIRM_SPECS[key] : undefined) ?? DEFAULT_CONFIRM_SPEC;
+  const actionLabel = t(spec.actionKey);
+  const place = args.place ?? "";
+  const what = args.what ?? "";
+  switch (spec.layout) {
+    case "send":
+      return { title: t("island.ask_send"), meta: place, body: what, actionLabel, destructive: spec.destructive };
+    case "enter_form":
+      return { title: t("island.ask_enter"), meta: place, body: what, actionLabel, destructive: spec.destructive };
+    case "press":
+      return { title: t("island.ask_press", { what }), meta: place, body: "", actionLabel, destructive: spec.destructive };
+    case "type":
+      return { title: t("island.ask_type"), meta: place, body: what, actionLabel, destructive: spec.destructive };
+    case "open":
+      return { title: t("island.ask_open", { what }), meta: place, body: "", actionLabel, destructive: spec.destructive };
+    case "run":
+      return { title: t("island.ask_run", { what }), meta: place, body: "", actionLabel, destructive: spec.destructive };
+    case "template":
+    default: {
+      const title = key ? (tVoice(key, args, voice?.confirm?.text, voice?.lang) ?? voice?.confirm?.text ?? voice?.reply ?? "") : (voice?.confirm?.text ?? voice?.reply ?? "");
+      const body = !key && voice?.reply && voice.reply !== title ? voice.reply : "";
+      return { title, meta: "", body, actionLabel, destructive: spec.destructive };
+    }
+  }
+}
+
+function isChatQuestionKey(key: string | undefined): boolean {
+  return key === "voice.reply.chat_who" || key === "voice.reply.chat_which" || key === "voice.reply.chat_what";
 }
 
 function isShortLine(text: string | undefined, maxChars: number): boolean {
@@ -305,6 +378,7 @@ export function isShortCapsuleEvent(event: IslandEvent, memoryCount = 0): boolea
   const v = event.voice;
   if (!v || memoryCount > 0) return false;
   if (v.slow || v.download || v.confirm || v.phase === "confirm" || v.executing) return false;
+  if (v.replyKey === "voice.reply.task_paused" || isChatQuestionKey(v.replyKey)) return false;
   if (v.chips && v.chips.length > 0) return false;
   if (v.actions && v.actions.length > 0 && v.phase !== "error") return false;
   if (v.pasteHint || v.followMs !== undefined || v.heard || v.speakingPart) return false;
@@ -320,7 +394,18 @@ export function isShortCapsuleEvent(event: IslandEvent, memoryCount = 0): boolea
 export function hasVoiceContent(event: IslandEvent): boolean {
   const v = event.voice;
   if (!v) return false;
-  return Boolean(v.heard || v.reply || v.slow || v.download || v.confirm || v.phase === "confirm" || v.executing || v.understood);
+  return Boolean(
+    v.heard ||
+      v.reply ||
+      v.slow ||
+      v.download ||
+      v.confirm ||
+      v.phase === "confirm" ||
+      v.executing ||
+      v.understood ||
+      v.replyKey === "voice.reply.task_paused" ||
+      isChatQuestionKey(v.replyKey),
+  );
 }
 
 export function expandedStatusText(phase?: IslandVoicePhase, loading?: { etaSec: number } | null): string {
@@ -923,15 +1008,14 @@ export default function Island({
   const isAgainSpinning = Boolean(voiceActive && (voice?.phase === "thinking" || voice?.phase === "recognizing" || voice?.phase === "loading"));
   const menuOpen = langMenuOpen || langMenuOpenPreview;
 
-  const confirmArgs = voice?.confirm?.args as Record<string, string> | undefined;
-  const isPaused = confirmArgs?.state === "paused" || confirmArgs?.kind === "paused";
-  const isChoice = confirmArgs?.kind === "choice";
-  const isHint = confirmArgs?.kind === "hint" || Boolean(confirmArgs?.hint && !isPaused);
-  const isConfirmMode = Boolean((voice?.phase === "confirm" || voice?.confirm) && !isPaused && !isChoice && !isHint);
+  const isPaused = voice?.replyKey === "voice.reply.task_paused";
+  const isChatWhich = voice?.replyKey === "voice.reply.chat_which";
+  const isChatHint = voice?.replyKey === "voice.reply.chat_who" || voice?.replyKey === "voice.reply.chat_what";
+  const isConfirmMode = Boolean((voice?.phase === "confirm" || voice?.confirm) && !isPaused && !isChatWhich && !isChatHint);
   const isWorkingMode = Boolean(
-    !isConfirmMode && !isPaused && !isChoice && !isHint && voice?.phase !== "error" && (voice?.slow || voice?.download || voice?.executing),
+    !isConfirmMode && !isPaused && !isChatWhich && !isChatHint && voice?.phase !== "error" && (voice?.slow || voice?.download || voice?.executing),
   );
-  const isReplyMode = Boolean(!isConfirmMode && !isPaused && !isChoice && !isHint && !isWorkingMode && voice?.phase !== "error" && voice?.reply);
+  const isReplyMode = Boolean(!isConfirmMode && !isPaused && !isChatWhich && !isChatHint && !isWorkingMode && voice?.phase !== "error" && voice?.reply);
 
   const easeOutCurve = (p: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3);
   const previewT = isPreviewMid ? previewRatio : 0;
@@ -976,19 +1060,20 @@ export default function Island({
       ? Math.max(8, slowPct)
       : null;
 
-  // Confirm / Choice / Hint / Paused metadata.
-  const confirmTitle = confirmArgs?.title ?? voice?.confirm?.text ?? voice?.reply ?? "";
-  const confirmApp = confirmArgs?.app ?? confirmArgs?.place ?? "";
-  const rawBody = confirmArgs?.title
-    ? (voice?.confirm?.text ?? "")
-    : !voice?.confirm?.text
-      ? ""
-      : voice?.reply && voice.reply !== voice.confirm.text
-        ? voice.reply
-        : "";
-  const confirmBody = rawBody && rawBody !== confirmTitle ? rawBody : "";
-  const confirmAction = confirmButtonLabel(confirmArgs, confirmTitle, confirmBody);
-  const confirmDestructive = isDestructiveConfirm(confirmAction, `${confirmTitle} ${confirmBody}`);
+  // Confirm view derived strictly from confirm.key table (never from message content).
+  const confirmView = resolveConfirmView(voice);
+  // Real chat questions (`voice.reply.chat_who`, `chat_which`, `chat_what`): line 1 is header, rest is hint or names.
+  const chatRaw = voice?.reply ?? (voice?.replyKey ? (tVoice(voice.replyKey, voice.replyArgs, undefined, voice.lang) ?? "") : "");
+  const [chatTitle = "", ...chatRestLines] = chatRaw.split("\n");
+  const chatRest = chatRestLines.join("\n").trim();
+  const chatNames = isChatWhich
+    ? chatRest
+        .split(/,\s*/)
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .slice(0, 4)
+    : [];
+  const pausedTitle = voice?.reply || t("voice.reply.task_paused");
 
   // Capsule text (15/600).
   const capsuleText =
@@ -1098,11 +1183,7 @@ export default function Island({
             ) : isPaused ? (
               <>
                 {voice?.heard && <div className="island-heard">{voice.heard}</div>}
-                <div className="island-confirm-head">
-                  <div className="island-confirm-title">{confirmTitle}</div>
-                  {confirmApp && <div className="island-confirm-app">{confirmApp}</div>}
-                </div>
-                {confirmBody && <div className="island-confirm-body">{confirmBody}</div>}
+                <div className="island-confirm-title">{pausedTitle}</div>
                 <div className="island-confirm-row">
                   <button
                     type="button"
@@ -1120,37 +1201,33 @@ export default function Island({
                   </button>
                 </div>
               </>
-            ) : isChoice ? (
+            ) : isChatWhich ? (
               <>
                 <div className="island-choice-head">
-                  <div className="island-confirm-title">{confirmTitle}</div>
+                  <div className="island-confirm-title">{chatTitle}</div>
                 </div>
-                {confirmApp && <div className="island-confirm-app">{confirmApp}</div>}
-                <div className="island-choice-list" role="group" aria-label={confirmTitle}>
-                  {(voice?.chips ?? []).slice(0, 4).map((chip, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      className="island-choice-row"
-                      onClick={() => onChipClick?.(chip.command)}
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
+                {chatNames.length > 0 && (
+                  <div className="island-choice-list">
+                    {chatNames.map((name, idx) => (
+                      <div key={idx} className="island-choice-text">
+                        {name}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
-            ) : isHint ? (
+            ) : isChatHint ? (
               <>
-                <div className="island-confirm-title">{confirmTitle}</div>
-                {confirmArgs?.hint && <div className="island-hint-text">{confirmArgs.hint}</div>}
+                <div className="island-confirm-title">{chatTitle}</div>
+                {chatRest && <div className="island-hint-text">{chatRest}</div>}
               </>
             ) : isConfirmMode ? (
               <>
                 <div className="island-confirm-head">
-                  <div className="island-confirm-title">{confirmTitle}</div>
-                  {confirmApp && <div className="island-confirm-app">{confirmApp}</div>}
+                  <div className="island-confirm-title">{confirmView.title}</div>
+                  {confirmView.meta && <div className="island-confirm-app">{confirmView.meta}</div>}
                 </div>
-                {confirmBody && <div className="island-confirm-body">{confirmBody}</div>}
+                {confirmView.body && <div className="island-confirm-body">{confirmView.body}</div>}
                 {confirmId && draft?.icon && (
                   <div className="island-draft">
                     <span className="island-draft-key">
@@ -1163,10 +1240,10 @@ export default function Island({
                 <div className="island-confirm-row">
                   <button
                     type="button"
-                    className={`island-confirm-btn is-yes${confirmDestructive ? " is-destructive" : ""}`}
+                    className={`island-confirm-btn is-yes${confirmView.destructive ? " is-destructive" : ""}`}
                     onClick={() => onConfirm?.(voice?.confirmId ?? "", true)}
                   >
-                    {confirmAction}
+                    {confirmView.actionLabel}
                   </button>
                   <button
                     type="button"
@@ -1230,7 +1307,7 @@ export default function Island({
               </div>
             )}
 
-            {!isWorkingMode && !isChoice && !isPaused && !isConfirmMode && !isHint && visibleChips(voice?.chips, voice?.reply).length > 0 && (
+            {!isWorkingMode && !isChatWhich && !isPaused && !isConfirmMode && !isChatHint && visibleChips(voice?.chips, voice?.reply).length > 0 && (
               <div className="island-chips">
                 {visibleChips(voice?.chips, voice?.reply).map((chip, idx) => (
                   <button
@@ -1265,7 +1342,7 @@ export default function Island({
               </div>
             )}
 
-            {hasActions && !isWorkingMode && !isConfirmMode && !isPaused && !isChoice && !isHint && voice?.phase !== "error" && (
+            {hasActions && !isWorkingMode && !isConfirmMode && !isPaused && !isChatWhich && !isChatHint && voice?.phase !== "error" && (
               <div className="island-actions">
                 {hasMemoryButton && (
                   <button type="button" className="island-text-action" onClick={() => onAction?.("memory")}>
