@@ -474,12 +474,12 @@ mod win {
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows::Win32::System::Threading::{
-        AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Shell::{AssocQueryStringW, ASSOCF_NONE, ASSOCSTR_EXECUTABLE};
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, ASFW_ANY, GetClassNameW, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
-        SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
+        SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
     };
 
     use super::{monitor_of, monitor_text, move_window, next_monitor, order_monitors, same_program, Rect};
@@ -600,20 +600,8 @@ mod win {
         let Some(hwnd) = windows_of(program).into_iter().next() else {
             return Err(format!("{name} is not running"));
         };
-        // SAFETY: Win32 calls on a handle just listed; the input queues are detached again before returning.
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            // Windows lets only the foreground thread give the focus away: join its input queue for a moment.
-            let (fore, me) = (GetWindowThreadProcessId(GetForegroundWindow(), None), GetCurrentThreadId());
-            let attached = fore != 0 && fore != me && AttachThreadInput(me, fore, true).as_bool();
-            let ok = SetForegroundWindow(hwnd).as_bool();
-            if attached {
-                let _ = AttachThreadInput(me, fore, false);
-            }
-            if ok { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
-        }
+        // T73.15: the one way to the front (`front`): it comes forward just after a request, else its button blinks.
+        if crate::voice::front::bring(hwnd.0 as isize) { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
     }
 
     /// The title of the window with this handle; empty when it is gone.
@@ -658,8 +646,7 @@ mod win {
         let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     }
 
-    /// 0.81.0: the window of `program` that is highest, brought to the front the way Windows allows: no joining of
-    /// input queues, no made-up key presses.
+    /// 0.81.0: the window of `program` that is highest, brought to the front (T73.15: by `front`, as every window is).
     pub fn bring_forward(program: &str) -> Forward {
         let shell = |h: &HWND| {
             let mut class = [0u16; 64];
@@ -668,13 +655,7 @@ mod win {
             super::is_shell_window(&String::from_utf16_lossy(&class[..n.max(0) as usize]))
         };
         let Some(hwnd) = windows_of(program).into_iter().find(|h| !shell(h)) else { return Forward::NoWindow };
-        // SAFETY: Win32 calls on a handle just listed.
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            if SetForegroundWindow(hwnd).as_bool() { Forward::Shown } else { Forward::Refused }
-        }
+        if crate::voice::front::bring(hwnd.0 as isize) { Forward::Shown } else { Forward::Refused }
     }
 
     /// 0.81.0: the exe that opens a web page on this PC.
