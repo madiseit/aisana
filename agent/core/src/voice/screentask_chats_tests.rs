@@ -153,6 +153,11 @@ fn t7316_what_was_not_said_is_not_taken_from_the_model() {
     assert_eq!((r.to.as_str(), r.text.as_str(), r.send, r.app), ("мама", "я еду", false, Some(App::Telegram)));
     assert!(parse(&read("мама", "я еду"), "отправь маме я еду").send);
     assert_eq!(parse("not json", "открой чат с мамой").to, "");
+    // A nominative that was never heard gives way to the name as said.
+    let strayed = r#"{"said":"Асету","text":"","to":"Марат"}"#;
+    assert_eq!(parse(strayed, "открой чат Асету").to, "Асету");
+    let invented = r#"{"said":"Марат","text":"","to":"Марат"}"#;
+    assert_eq!(parse(invented, "открой чат Асету").to, "");
 }
 
 #[test]
@@ -168,4 +173,40 @@ fn t7316_which_phrases_are_about_a_chat() {
     assert!(matches!(pick(&[row("Асет Нурланов"), row("Асет")], "асет"), Pick::One(r) if r.title == "Асет"));
     assert_eq!(pick(&[row("Асет")], "Асету"), Pick::Which(vec!["Асет".into()]));
     assert_eq!(pick(&[row("Мама")], "Асет"), Pick::Nobody);
+}
+
+/// T73.16 acceptance, by hand: the reading of ten requests by the real model. AISANA_LLM=<port of a llama-server>.
+#[tokio::test]
+#[ignore]
+async fn t7316_live_ten_requests_read_by_the_model() {
+    const ASKED: &[(&str, &str, &str, bool)] = &[
+        ("напиши в телеграме Санжару что машина готова", "Санжар", "машина готова", false),
+        ("открой ватсап найди чат с Динарой напиши ей спасибо за помощь и отправь", "Динара", "спасибо за помощь", true),
+        ("скинь в ватсапе коллеге ссылку пришлю вечером", "коллега", "ссылку пришлю вечером", false),
+        ("открой переписку с дедушкой в телеграме", "дедушка", "", false),
+        ("отправь Арману в телеграме я освободился", "Арман", "я освободился", true),
+        ("ответь в ватсапе Ольге, что завтра не смогу", "Ольга", "завтра не смогу", false),
+        ("передай жене в ватсапе, что я заеду за детьми, и отправь", "жена", "я заеду за детьми", true),
+        ("напиши Максиму в ватсапе где ты", "Максим", "где ты", false),
+        ("message Peter on whatsapp that the meeting moved to Friday and send it", "Peter", "the meeting moved to Friday", true),
+        ("напиши в ватсапе что буду поздно", "", "буду поздно", false),
+    ];
+    let port = std::env::var("AISANA_LLM").unwrap();
+    let client = reqwest::Client::new();
+    let norm = |s: &str| s.to_lowercase().replace('ё', "е").split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut right = 0;
+    for (phrase, to, text, send) in ASKED {
+        assert!(chats::wanted(phrase), "not taken as a chat: {phrase}");
+        let answer = client.post(format!("http://127.0.0.1:{port}/v1/chat/completions")).header("Content-Type", "application/json").body(serde_json::to_vec(&chats::request_body(phrase)).unwrap()).send().await.unwrap();
+        let v: serde_json::Value = serde_json::from_str(&answer.text().await.unwrap()).unwrap();
+        let raw = v["choices"][0]["message"]["content"].as_str().unwrap_or_default();
+        let got = parse(raw, phrase);
+        let ok = norm(&got.to) == norm(to) && norm(&got.text) == norm(text) && got.send == *send;
+        right += usize::from(ok);
+        println!("{} | {phrase} | to={} | text={} | send={}", if ok { "OK" } else { "NO" }, got.to, got.text, got.send);
+        if !ok {
+            println!("RAW {raw}");
+        }
+    }
+    println!("RIGHT {right}/{}", ASKED.len());
 }

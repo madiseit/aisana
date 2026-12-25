@@ -111,18 +111,24 @@ pub fn wanted(phrase: &str) -> bool {
 }
 
 pub fn request_body(phrase: &str) -> Value {
+    // The name is asked for twice: as said, then as a contact list writes it. A small model gets the case right
+    // far more often when it has the said form in front of it. (The keys go out sorted: said, text, to.)
     let schema = json!({
         "type": "object",
-        "properties": { "to": { "type": "string", "maxLength": 60 }, "text": { "type": "string", "maxLength": 500 } },
-        "required": ["to", "text"],
+        "properties": { "said": { "type": "string", "maxLength": 60 }, "text": { "type": "string", "maxLength": 500 }, "to": { "type": "string", "maxLength": 60 } },
+        "required": ["said", "text", "to"],
         "additionalProperties": false,
     });
-    let system = "You read a request to a messenger and answer with JSON only. \"to\" is who the chat is with, the name or the word as it would be written in a contact list, in the nominative case (\"Асету\" -> \"Асет\", \"с мамой\" -> \"мама\"). \"text\" is the message to write, exactly the words of the person, without \"что\", \"that\" and without the command itself. What is not said is an empty string. Never invent a name or a text.";
+    let system = "You read a request to a messenger and answer with JSON only. \"said\" is the name or the word for who the chat is with, exactly as it stands in the request. \"text\" is the message to write, exactly the words of the person, without \"что\", \"that\" and without the command itself. \"to\" is \"said\" put in the nominative case, as it would be written in a contact list (\"Асету\" -> \"Асет\", \"мамой\" -> \"мама\", \"директору\" -> \"директор\", \"Жанне\" -> \"Жанна\"). What is not said is an empty string. Never invent a name or a text.";
     let shots = [
-        ("открой ватсап, найди там чат с Дамиром, напиши ему буду через час и отправь", r#"{"to":"Дамир","text":"буду через час"}"#),
-        ("открой чат с бабушкой", r#"{"to":"бабушка","text":""}"#),
-        ("напиши в телеграме что я опаздываю", r#"{"to":"","text":"я опаздываю"}"#),
-        ("message Kate on telegram that the report is ready and send it", r#"{"to":"Kate","text":"the report is ready"}"#),
+        ("открой ватсап, найди там чат с Дамиром, напиши ему буду через час и отправь", r#"{"said":"Дамиром","text":"буду через час","to":"Дамир"}"#),
+        ("открой чат с бабушкой", r#"{"said":"бабушкой","text":"","to":"бабушка"}"#),
+        ("ответь Жанне в ватсапе что договорились", r#"{"said":"Жанне","text":"договорились","to":"Жанна"}"#),
+        ("напиши директору что отпуск согласован", r#"{"said":"директору","text":"отпуск согласован","to":"директор"}"#),
+        ("передай брату, пусть купит молоко", r#"{"said":"брату","text":"пусть купит молоко","to":"брат"}"#),
+        ("напиши в телеграме что я опаздываю", r#"{"said":"","text":"я опаздываю","to":""}"#),
+        ("message Kate on telegram that the report is ready and send it", r#"{"said":"Kate","text":"the report is ready","to":"Kate"}"#),
+        ("write to Bob that I am on my way", r#"{"said":"Bob","text":"I am on my way","to":"Bob"}"#),
     ];
     let mut messages = vec![json!({ "role": "system", "content": system })];
     for (said, answer) in shots {
@@ -153,8 +159,10 @@ pub fn parse(content: &str, phrase: &str) -> Request {
     let get = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().trim().to_string();
     let heard = words(phrase);
     let (mut to, mut text) = (get("to"), get("text"));
-    if !words(&to).iter().all(|w| said(w, &heard)) || App::said_in(&to).is_some() {
-        to.clear();
+    let names = |name: &str| !words(name).is_empty() && words(name).iter().all(|w| said(w, &heard)) && App::said_in(name).is_none();
+    // A nominative that strays from what was heard is dropped for the name as it was said.
+    if !names(&to) {
+        to = Some(get("said")).filter(|s| names(s)).unwrap_or_default();
     }
     if !words(&text).iter().all(|w| heard.contains(w)) {
         text.clear();
