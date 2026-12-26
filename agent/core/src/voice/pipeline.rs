@@ -786,7 +786,11 @@ fn no_answer(s: State, env: &Env, otherwise: &str, now_ms: u64) -> (State, Vec<E
         _ => None,
     });
     match table_reject {
-        Some(why) => finish_key(s, Phase::Failed(format!("Can't do that: {why}")), ReplyKey::with(key::CANT, "why", &why)),
+        // T73.24: the refusal is an English sentence, so the reply is a key without it.
+        Some(why) => {
+            let key = failure_key(&why);
+            finish_key(s, Phase::Failed(format!("Can't do that: {why}")), key)
+        }
         None => no_guess(s, env, otherwise, now_ms),
     }
 }
@@ -1010,7 +1014,10 @@ fn proceed(mut s: State, resolved: Resolved, now_ms: u64, env: &Env, from_model:
             Some(name) => no_app(s, &name),
             None => no_guess(s, env, msg::DIDNT_GET, now_ms),
         },
-        Resolved::Reject(why) => finish_key(s, Phase::Failed(format!("Can't do that: {why}")), ReplyKey::with(key::CANT, "why", &why)),
+        Resolved::Reject(why) => {
+            let key = failure_key(&why);
+            finish_key(s, Phase::Failed(format!("Can't do that: {why}")), key)
+        }
     }
 }
 
@@ -3649,6 +3656,14 @@ mod tests {
         for dictionary in dictionaries {
             assert!(dictionary.contains("\"voice.reply.task_failed\":"));
         }
+        // A command of the table whose arguments are refused: the refusal is English, so it is never put into the reply.
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
+        let (asked, _) = step(&State::idle(), Event::Typed { id: "1".into(), text: "таймер на 500 минут".into() }, 0, &env);
+        let (s, _) = step(&asked, Event::LlmAnswer(None), 1, &env);
+        let info = s.info();
+        assert_eq!((info.reply_key, info.reply_args.is_empty()), (Some("voice.reply.task_failed"), true), "{:?}", info.reply);
     }
 
     /// T73.24: an order to type is typed as it was said, with no model; what has another meaning keeps it.
