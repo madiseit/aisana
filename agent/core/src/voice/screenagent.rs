@@ -209,6 +209,9 @@ impl ScreenRun {
             return fail("stale", "it cannot be read where the message goes, so it is not sent; ask the user to send it");
         }
         let Some(ask) = self.question(planned, under, view, chat.as_ref()) else { return fail("stale", STALE) };
+        if !super::screentask::says_what_is_there(&ask, chat.as_ref()) {
+            return fail("stale", STALE);
+        }
         if self.screen.foreground() != front.window {
             return fail("stale", STALE);
         }

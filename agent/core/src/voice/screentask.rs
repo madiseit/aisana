@@ -288,6 +288,12 @@ pub struct Ask {
 
 const ASK_MARK: &str = "\u{1}screen-ask\u{1}";
 
+/// T73.19: whether a question about sending says what the field says in the reading of the chat its mark is taken from.
+/// Without that the text in the question could be another than the one the Enter sends.
+pub(super) fn says_what_is_there(ask: &Ask, chat: Option<&Chat>) -> bool {
+    ask.kind != "enter" || chat.is_none_or(|c| ask.what == c.draft.trim().chars().take(80).collect::<String>())
+}
+
 impl Ask {
     pub fn encode(&self) -> String {
         format!("{ASK_MARK}{}", json!({ "kind": self.kind, "what": self.what, "place": self.place, "pressOnly": self.press_only, "slot": self.slot }))
@@ -1107,6 +1113,9 @@ impl ScreenRun {
                 let Some(ask) = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()) else {
                     return Outcome::Failed("The window changed, nothing was pressed".into());
                 };
+                if !says_what_is_there(&ask, chat.as_ref()) {
+                    return Outcome::Chat { key: "voice.reply.chat_changed", name: String::new() };
+                }
                 data.mark = now;
                 data.planned = Some(planned);
                 return Outcome::Confirm(self.keep_asked(Pending::Task(data), ask));
@@ -1309,6 +1318,9 @@ impl ScreenRun {
                 let (mark, chat) = self.mark_of(&planned);
                 let ask = self.must_ask(&planned, &data.typed, pays(&data.goal), chat.as_ref()).or_else(|| strange.map(|what| Ask { kind: "open", what, place: self.place(), press_only: true, slot: 0 }));
                 let Some(ask) = ask else { return self.pause(data) };
+                if !says_what_is_there(&ask, chat.as_ref()) {
+                    return Outcome::Chat { key: "voice.reply.chat_changed", name: String::new() };
+                }
                 if self.screen.foreground() != front {
                     return self.pause(data);
                 }

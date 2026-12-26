@@ -429,9 +429,14 @@ impl ScreenRun {
         }
         // Sending is always asked about, with the name of the head of the chat and the whole text.
         let planned = Planned::Key { key: "enter".into() };
-        let (now, _) = self.mark_of(&planned);
+        let (now, seen) = self.mark_of(&planned);
         if now.is_none() {
             return said_of("voice.reply.chat_typed", &name);
+        }
+        // T73.19: the question says what the very reading of the mark says: a chat or a draft that changed after the text
+        // was typed is not asked about, so the "yes" cannot send another text than the one in the question.
+        if !seen.is_some_and(|c| same(&c.to, &name) && c.draft.trim() == request.text.trim()) {
+            return said_of("voice.reply.chat_changed", "");
         }
         go_on!();
         let ask = Ask { kind: "send", what: request.text.clone(), place: format!("{name} · {}", app.name()), press_only: false, slot: 0 };

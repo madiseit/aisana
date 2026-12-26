@@ -72,6 +72,38 @@ async fn t7316_another_chat_or_another_text_after_the_question_is_not_sent() {
     }
 }
 
+/// T73.19: the text was seen in the field, then the field or the chat changed before the mark of the question was read:
+/// there is no question with another text than the one an Enter would send, and nothing is sent.
+#[tokio::test]
+async fn t7319_a_draft_that_changes_between_the_check_and_the_mark_is_not_asked_about() {
+    for (to, draft) in [("Асет", "другое"), ("Мама", "буду в пять")] {
+        let (run, w, _d) = messenger(listed(&["Асет"]));
+        *w.messenger.as_ref().unwrap().changes.lock().unwrap() = Some((to, draft));
+        let out = say(&run, SEND, &[&read("Асет", "буду в пять")]).await;
+        assert_eq!(key_of(&out).0, "voice.reply.chat_changed", "{to} {draft}");
+        assert_eq!(sent(&w), 0);
+    }
+}
+
+/// T73.19: the same for a step of the screen helper: its question would show the text it typed, the field shows none.
+#[tokio::test]
+async fn t7319_a_question_never_shows_a_text_the_field_does_not_hold() {
+    let world = Arc::new(World::default());
+    *world.process.lock().unwrap() = "telegram.exe".into();
+    *world.names.lock().unwrap() = vec!["Message"];
+    *world.chat.lock().unwrap() = Some(("Aset", ""));
+    {
+        let mut f = world.focused.lock().unwrap();
+        (f.name, f.editable) = ("Message".into(), true);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let run = ScreenRun::new(world.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), Arc::new(NoGuideSink), vec![])
+        .with_timing(Duration::from_millis(1), Duration::from_millis(1));
+    let out = go(&run, "type a note and finish", &model(&[&type_("hello"), ENTER, DONE]), &[]).await;
+    assert_eq!(key_of(&out).0, "voice.reply.chat_changed");
+    assert_eq!(sent(&world), 0);
+}
+
 #[tokio::test]
 async fn t7316_only_one_chat_of_this_very_name_is_opened() {
     // The list, what the search finds, and what is asked or said.

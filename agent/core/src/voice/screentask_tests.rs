@@ -22,6 +22,8 @@ struct Messenger {
     draft: Mutex<String>,
     /// A press of a row opens this chat instead: the list moved under the finger.
     opens_other: Option<&'static str>,
+    /// T73.19: right after the first reading that sees a written message, the open chat and its field become these.
+    changes: Mutex<Option<(&'static str, &'static str)>>,
 }
 
 #[derive(Default)]
@@ -150,7 +152,14 @@ impl Screen for World {
     }
     fn chat(&self) -> Option<Chat> {
         if let Some(m) = &self.messenger {
-            return m.open.lock().unwrap().clone().map(|to| Chat { to, draft: m.draft.lock().unwrap().clone() });
+            let now = m.open.lock().unwrap().clone().map(|to| Chat { to, draft: m.draft.lock().unwrap().clone() });
+            if now.as_ref().is_some_and(|c| !c.draft.is_empty()) {
+                if let Some((to, draft)) = m.changes.lock().unwrap().take() {
+                    *m.open.lock().unwrap() = Some(to.into());
+                    *m.draft.lock().unwrap() = draft.into();
+                }
+            }
+            return now;
         }
         self.chat.lock().unwrap().map(|(to, draft)| Chat { to: to.into(), draft: draft.into() })
     }

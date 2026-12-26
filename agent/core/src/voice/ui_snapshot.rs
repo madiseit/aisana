@@ -702,9 +702,7 @@ fn read_window(_: Option<isize>) -> Option<Snapshot> {
 pub fn click_centre(rect: Rect, gate: &dyn Fn() -> Result<(), String>) -> Result<String, String> {
     #[cfg(windows)]
     {
-        super::inputwatch::before_ours();
-        gate()?;
-        mouse_click((rect.x + rect.width / 2, rect.y + rect.height / 2));
+        press(Press::Left, (rect.x + rect.width / 2, rect.y + rect.height / 2), gate)?;
         Ok("Pressed".into())
     }
     #[cfg(not(windows))]
@@ -714,71 +712,85 @@ pub fn click_centre(rect: Rect, gate: &dyn Fn() -> Result<(), String>) -> Result
     }
 }
 
+/// One press of the mouse; the wheel with its turn.
 #[cfg(windows)]
-fn mouse_click((x, y): (i32, i32)) {
-    super::inputwatch::before_ours();
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-    // SAFETY: plain input calls of this process.
-    unsafe {
-        let mut before = POINT::default();
-        let _ = GetCursorPos(&mut before);
-        place_cursor(x, y);
-        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, OWN);
-        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, OWN);
-        place_cursor(before.x, before.y);
-    }
+#[derive(Debug, Clone, Copy)]
+enum Press {
+    Left,
+    Double,
+    /// M50: the menu opens there, so the cursor stays.
+    Right,
+    Wheel(i32),
 }
 
-/// M50: a right click (the menu opens there, so the cursor stays) or a double click in the centre of `rect`.
+/// T73.19: a press is one call of Windows: the cursor goes to the place, the button or the wheel, and the cursor goes back
+/// (after a right click it stays). Everything is read and made ready before `gate`, so that nothing is read and nothing
+/// moves on its own between the last check and the press. A move with our mark is known to the watch of the person's input
+/// in the order of the events (T73.13).
 #[cfg(windows)]
-fn mouse_other((x, y): (i32, i32), right: bool) {
+fn press(what: Press, (x, y): (i32, i32), gate: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
     super::inputwatch::before_ours();
-    use windows::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP};
-    // SAFETY: plain input calls of this process.
-    unsafe {
-        place_cursor(x, y);
-        if right {
-            mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, OWN);
-            mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, OWN);
-        } else {
+    let mut before = POINT::default();
+    // SAFETY: a plain query.
+    let back = unsafe { GetCursorPos(&mut before) }.is_ok().then_some((before.x, before.y));
+    let mut inputs = vec![move_to(x, y)];
+    match what {
+        Press::Left => inputs.extend([mouse(MOUSEEVENTF_LEFTDOWN, 0), mouse(MOUSEEVENTF_LEFTUP, 0)]),
+        Press::Double => {
             for _ in 0..2 {
-                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, OWN);
-                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, OWN);
+                inputs.extend([mouse(MOUSEEVENTF_LEFTDOWN, 0), mouse(MOUSEEVENTF_LEFTUP, 0)]);
             }
         }
+        Press::Right => inputs.extend([mouse(MOUSEEVENTF_RIGHTDOWN, 0), mouse(MOUSEEVENTF_RIGHTUP, 0)]),
+        Press::Wheel(turn) => inputs.push(mouse(MOUSEEVENTF_WHEEL, turn)),
+    }
+    if !matches!(what, Press::Right) {
+        inputs.extend(back.map(|(x, y)| move_to(x, y)));
+    }
+    gate()?;
+    // Not all taken: a window of an administrator came in front.
+    if send(&inputs) {
+        Ok(())
+    } else {
+        Err(super::permit::CHANGED.into())
     }
 }
 
-/// T73.13: our own move of the cursor, as marked input, so that the watch of the person's input knows it in the order of
-/// the events. `SetCursorPos` follows only when the move did not land on the very pixel (a window of an administrator in
-/// front refuses our input).
+/// One event of the mouse with our mark, where the cursor is.
 #[cfg(windows)]
-fn place_cursor(x: i32, y: i32) {
-    if !send_move(x, y) {
-        super::inputwatch::own_cursor(x, y);
-        // SAFETY: a plain call.
-        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) };
-    }
+fn mouse(flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS, data: i32) -> windows::Win32::UI::Input::KeyboardAndMouse::INPUT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEINPUT};
+    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: OWN } } }
 }
 
-/// An absolute move of the mouse with our mark; `true` when the cursor is on that pixel after it.
+/// An absolute move of the mouse with our mark.
 #[cfg(windows)]
-fn send_move(x: i32, y: i32) -> bool {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT};
-    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
-    // SAFETY: plain queries and input calls of this process.
+fn move_to(x: i32, y: i32) -> windows::Win32::UI::Input::KeyboardAndMouse::INPUT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+    let mut input = mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, 0);
+    // SAFETY: plain queries; the union holds the mouse member that was just written.
     unsafe {
-        let dx = normalized(x, GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN));
-        let dy = normalized(y, GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
-        let flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-        let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN } } };
-        let sent = SendInput(&[input], std::mem::size_of::<INPUT>() as i32) == 1;
-        let mut at = POINT::default();
-        sent && GetCursorPos(&mut at).is_ok() && (at.x, at.y) == (x, y)
+        input.Anonymous.mi.dx = normalized(x, GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN));
+        input.Anonymous.mi.dy = normalized(y, GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
     }
+    input
+}
+
+/// All of `inputs` with one call; `false` when Windows did not take them all.
+#[cfg(windows)]
+fn send(inputs: &[windows::Win32::UI::Input::KeyboardAndMouse::INPUT]) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
+    #[cfg(test)]
+    if tests::recorded(inputs) {
+        return true;
+    }
+    // SAFETY: fully set INPUT structs and the size of one.
+    unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) as usize == inputs.len() }
 }
 
 /// The place of pixel `v` of a desktop of `len` pixels from `from` on the scale of 0 to 65535 of an absolute move.
@@ -813,8 +825,7 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, UIA_InvokePatternId};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, mouse_event, KEYEVENTF_KEYUP, MOUSEEVENTF_WHEEL, VK_CONTROL};
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_CONTROL};
 
     let (cx, cy) = (rect.x + rect.width / 2, rect.y + rect.height / 2);
     super::inputwatch::before_ours();
@@ -830,18 +841,11 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
                 Ok("Tab closed".into())
             }
             UiAction::ScrollDown | UiAction::ScrollUp => {
-                let mut before = POINT::default();
-                let _ = GetCursorPos(&mut before);
-                gate()?;
-                place_cursor(cx, cy);
-                let delta: i32 = if action == UiAction::ScrollDown { -360 } else { 360 };
-                mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, OWN);
-                place_cursor(before.x, before.y);
+                press(Press::Wheel(if action == UiAction::ScrollDown { -360 } else { 360 }), (cx, cy), gate)?;
                 Ok("Scrolled".into())
             }
             UiAction::RightClick | UiAction::DoubleClick => {
-                gate()?;
-                mouse_other((cx, cy), action == UiAction::RightClick);
+                press(if action == UiAction::RightClick { Press::Right } else { Press::Double }, (cx, cy), gate)?;
                 Ok("Pressed".into())
             }
             UiAction::Click => {
@@ -855,8 +859,7 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
                     })();
                     gate()?;
                     if pattern.and_then(|p| p.Invoke().ok()).is_none() {
-                        gate()?;
-                        mouse_click((cx, cy));
+                        press(Press::Left, (cx, cy), gate)?;
                     }
                     Ok::<_, String>("Pressed".to_string())
                 })();
@@ -906,10 +909,62 @@ mod tests {
             let (left, top) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
             let (width, height) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
             let points: Vec<(i32, i32)> = (left..left + width).map(|x| (x, top + height / 2)).chain((top..top + height).map(|y| (left + width / 2, y))).collect();
-            let missed: Vec<(i32, i32)> = points.iter().copied().filter(|&(x, y)| !send_move(x, y)).collect();
+            let lands = |x: i32, y: i32| {
+                let mut at = POINT::default();
+                send(&[move_to(x, y)]) && GetCursorPos(&mut at).is_ok() && (at.x, at.y) == (x, y)
+            };
+            let missed: Vec<(i32, i32)> = points.iter().copied().filter(|&(x, y)| !lands(x, y)).collect();
             let _ = SetCursorPos(before.x, before.y);
             println!("desktop {left},{top} {width}x{height}: {} points, {} missed {:?}", points.len(), missed.len(), &missed[..missed.len().min(5)]);
             assert!(missed.is_empty());
+        }
+    }
+
+    /// What one test records instead of sending it: the flags of every event, call by call, and "gate" as an empty call.
+    #[cfg(windows)]
+    type Calls = Vec<Vec<u32>>;
+
+    #[cfg(windows)]
+    thread_local!(static CALLS: std::cell::RefCell<Option<Calls>> = const { std::cell::RefCell::new(None) });
+
+    #[cfg(windows)]
+    pub(super) fn recorded(inputs: &[windows::Win32::UI::Input::KeyboardAndMouse::INPUT]) -> bool {
+        CALLS.with_borrow_mut(|calls| {
+            // SAFETY: every INPUT made here is a mouse input.
+            calls.as_mut().map(|c| c.push(inputs.iter().map(|i| unsafe { i.Anonymous.mi.dwFlags.0 }).collect())).is_some()
+        })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn t7319_after_the_last_check_a_press_is_one_call() {
+        use super::super::screenhelp::UiAction;
+        let rect = Rect { x: 100, y: 100, width: 20, height: 10 };
+        // MOVE|ABSOLUTE|VIRTUALDESK, then the buttons (left 2, 4; right 8, 16; wheel 2048), then the way back.
+        let to = 0xC001;
+        let cases: [(Option<UiAction>, Vec<u32>); 5] = [
+            (None, vec![to, 2, 4, to]),
+            (Some(UiAction::DoubleClick), vec![to, 2, 4, 2, 4, to]),
+            (Some(UiAction::RightClick), vec![to, 8, 16]),
+            (Some(UiAction::ScrollDown), vec![to, 2048, to]),
+            (Some(UiAction::ScrollUp), vec![to, 2048, to]),
+        ];
+        for (action, events) in cases {
+            for refuses in [false, true] {
+                CALLS.set(Some(Vec::new()));
+                let gate = || {
+                    CALLS.with_borrow_mut(|c| c.as_mut().unwrap().push(Vec::new()));
+                    if refuses { Err("no".to_string()) } else { Ok(()) }
+                };
+                let done = match action {
+                    None => click_centre(rect, &gate),
+                    Some(a) => perform(rect, a, &gate),
+                };
+                let calls = CALLS.take().unwrap();
+                assert_eq!(done.is_err(), refuses, "{action:?}");
+                let expected = if refuses { vec![vec![]] } else { vec![vec![], events.clone()] };
+                assert_eq!(calls, expected, "{action:?}: the check, then exactly one call");
+            }
         }
     }
 

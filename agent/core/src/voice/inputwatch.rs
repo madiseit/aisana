@@ -75,10 +75,7 @@ mod win {
 
     use super::{counts, is_press, missed, windows_itself, OPENING_MS, OWN, SLACK};
 
-    /// T73.19: the mark of the empty move that proves the mouse hook alive; our own input like [`OWN`].
-    const PROBE: usize = OWN + 1;
-
-    /// Empty moves of ours the mouse hook has heard.
+    /// T73.19: moves of ours the mouse hook has heard; one more after an empty move proves the hook alive.
     static PROBED: AtomicU64 = AtomicU64::new(0);
     /// The tick count when a folder or a file of ours was last opened; `u64::MAX`: never.
     static OPENED: AtomicU64 = AtomicU64::new(u64::MAX);
@@ -143,9 +140,9 @@ mod win {
         if code >= 0 {
             // SAFETY: for WH_MOUSE_LL `lparam` points to a MSLLHOOKSTRUCT that is valid during the call.
             let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-            let own = info.dwExtraInfo == OWN || info.dwExtraInfo == PROBE;
+            let own = info.dwExtraInfo == OWN;
             seen(own, (wparam.0 as u32 == WM_MOUSEMOVE).then_some((info.pt.x, info.pt.y)));
-            if info.dwExtraInfo == PROBE {
+            if own && wparam.0 as u32 == WM_MOUSEMOVE {
                 PROBED.fetch_add(1, Ordering::SeqCst);
             }
             if !own && is_press(wparam.0 as u32) {
@@ -297,7 +294,7 @@ mod win {
             return false;
         }
         let before = PROBED.load(Ordering::SeqCst);
-        let probe = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: PROBE } } };
+        let probe = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: OWN } } };
         // SAFETY: one fully set INPUT and its size. A refusal (the secure desktop, a window of an administrator) is doubt.
         if unsafe { SendInput(&[probe], std::mem::size_of::<INPUT>() as i32) } != 1 {
             return false;
