@@ -8,7 +8,7 @@ import { tVoice, setLanguage, CATALOG, LANGUAGES, LANGUAGE_NAMES, SETS, TABLES, 
 const TRANSLATED: Language[] = ["ru", "es", "kk", "zh", "ja", "hi", "ar", "fr", "pt", "de"];
 
 /** Strings that may be the same in every language: product and technology names, units that are written the same. */
-const SAME_IN_ALL = new Set<string>(["USB", "Wi-Fi", "QR", "Aisana", "AMOLED", "Studio", "Material", "Glass", "Phosphor", "OK", "Windows", "Aisana {version}", "Aisana", "Aisana {version}", "{value} {from} = {result} {to}", "OBS", "OBS Studio", "Claude", "Codex", "Claude Code", "Twitch", "YouTube", "REC", "LIVE", "Weather data by Open-Meteo.com (CC BY 4.0)", "{what}?"]);
+const SAME_IN_ALL = new Set<string>(["USB", "Wi-Fi", "QR", "Aisana", "AMOLED", "Studio", "Material", "Glass", "Phosphor", "OK", "Windows", "Aisana {version}", "Aisana", "Aisana {version}", "{value} {from} = {result} {to}", "OBS", "OBS Studio", "Claude", "Codex", "Claude Code", "Twitch", "YouTube", "REC", "LIVE", "Weather data by Open-Meteo.com (CC BY 4.0)", "{what}?", ", "]);
 /** Short strings of letters that are the same in many languages (a unit, a code, a brand): not counted as untranslated. */
 const looksUniversal = (s: string) => SAME_IN_ALL.has(s) || (/^[\d\s{}\w.+:×/%-]*$/.test(s) && !/[A-Za-z]{4,}/.test(s.replace(/\{\w+\}/g, "")));
 
