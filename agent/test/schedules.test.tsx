@@ -245,6 +245,88 @@ describe("T75.4 SchedulesTab", () => {
     expect(clarifyHtml.split("sched-talk-card")).toHaveLength(2);
   });
 
+  test("failed step label uses phrase builder when last.step is valid, falls back cleanly otherwise", () => {
+    setLanguage("ru");
+    const items: Automation[] = [
+      {
+        id: "f1",
+        name: "",
+        on: true,
+        createdAt: "2026-12-20T09:00:00Z",
+        trigger: { type: "time", at: "09:00", days: [1, 2, 3, 4, 5] },
+        steps: [
+          { do: "open_app", app: "outlook" },
+          { do: "say", what: "weather" },
+        ],
+        last: { key: "k1", at: "2026-12-26T09:00:00", result: "failed", step: 1 },
+      },
+      {
+        id: "f2",
+        name: "",
+        on: true,
+        createdAt: "2026-12-20T09:00:00Z",
+        trigger: { type: "time", at: "10:00", days: [1] },
+        steps: [{ do: "music_play" }],
+        last: { key: "k2", at: "2026-12-26T10:00:00", result: "failed", step: 9 },
+      },
+      {
+        id: "f3",
+        name: "",
+        on: true,
+        createdAt: "2026-12-20T09:00:00Z",
+        trigger: { type: "time", at: "11:00", days: [1] },
+        steps: [{ do: "say", what: "brief" }],
+        last: { key: "k3", at: "2026-12-26T11:00:00", result: "failed" },
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <SchedulesTab initialItems={items} initialApps={APPS} initialModes={MODES} initialAudioDevices={AUDIO} now={NOW} />,
+    );
+    expect(html).toContain("Не получилось: открыть Outlook");
+    expect(html.split(">Не получилось</span>")).toHaveLength(3); // f2 (out-of-range) and f3 (missing)
+  });
+
+  test("music_play hint mentions headphones only for audio trigger", () => {
+    setLanguage("ru");
+    const timeItem: Automation = {
+      id: "m1",
+      name: "",
+      on: true,
+      createdAt: "2026-12-20T09:00:00Z",
+      trigger: { type: "time", at: "09:00", days: [1, 2, 3, 4, 5] },
+      steps: [{ do: "music_play" }],
+    };
+    const timeHtml = renderToStaticMarkup(
+      <SchedulesTab
+        initialItems={[timeItem]}
+        initialApps={APPS}
+        initialModes={MODES}
+        initialAudioDevices={AUDIO}
+        initialEditingId="m1"
+        now={NOW}
+      />,
+    );
+    expect(timeHtml).toContain("Продолжит, только если плеер уже открыт.");
+    expect(timeHtml).not.toContain("эти наушники");
+
+    const audioItem: Automation = {
+      ...timeItem,
+      id: "m2",
+      trigger: { type: "audio", deviceId: "sony", deviceName: "Sony WH-1000XM5" },
+    };
+    const audioHtml = renderToStaticMarkup(
+      <SchedulesTab
+        initialItems={[audioItem]}
+        initialApps={APPS}
+        initialModes={MODES}
+        initialAudioDevices={AUDIO}
+        initialEditingId="m2"
+        now={NOW}
+      />,
+    );
+    expect(audioHtml).toContain("Продолжит, только если плеер уже открыт и выбраны эти наушники.");
+  });
+
   test("memory transport supports get / upsert / runNow / remove", async () => {
     const tr = createMemorySchedulesTransport();
     const created = await tr.upsert({

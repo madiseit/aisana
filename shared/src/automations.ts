@@ -33,6 +33,8 @@ export interface AutomationLast {
   key: string;
   at: string;
   result: AutomationResult;
+  /** 1-based step number (1..5) that failed, when result === "failed" (DATA_MODEL.md §25). */
+  step?: number;
 }
 
 export interface Automation {

@@ -6,6 +6,7 @@ import {
   clampVolume,
   createEmptyScheduleDraft,
   formatAutomationPhrase,
+  formatStepPhrase,
   isAutomationUnsupported,
   MAX_AUTOMATION_STEPS,
   MAX_AUTOMATION_TEXT,
@@ -532,10 +533,18 @@ export default function SchedulesTab({
       return <span className="sched-last">{t("sched.never_run")}</span>;
     }
     if (item.last.result === "failed") {
+      const stepNum = item.last.step;
+      const failedStep =
+        typeof stepNum === "number" && Number.isInteger(stepNum) && stepNum >= 1 && stepNum <= item.steps.length
+          ? item.steps[stepNum - 1]
+          : undefined;
+      const label = failedStep
+        ? t("sched.failed_step", { step: formatStepPhrase(failedStep, { appName, modeName }) })
+        : t("sched.failed");
       return (
-        <span className="sched-last">
+        <span className="sched-last sched-last-failed" title={label}>
           <span className="talk-status-dot" aria-hidden="true" />
-          <span>{t("sched.failed")}</span>
+          <span className="sched-last-text">{label}</span>
         </span>
       );
     }
@@ -813,7 +822,9 @@ export default function SchedulesTab({
                     )}
 
                     {step.do === "music_play" && (
-                      <span className="sched-hint sched-step-inline-hint">{t("sched.music_hint")}</span>
+                      <span className="sched-hint sched-step-inline-hint">
+                        {draft.trigger.type === "audio" ? t("sched.music_hint") : t("sched.music_hint_no_audio")}
+                      </span>
                     )}
 
                     {step.do === "volume" && (

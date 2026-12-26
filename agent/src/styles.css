@@ -5935,6 +5935,16 @@ button.commands-row:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+.sched-last-failed {
+  max-width: 260px;
+}
+.sched-last-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .sched-meta {
   font-size: 13px;
@@ -6283,6 +6293,15 @@ button.commands-row:hover {
   }
   .sched-row-right {
     justify-content: flex-end;
+    min-width: 0;
+  }
+  .sched-last-failed {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .sched-last-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .sched-cal-grid {
     grid-template-columns: minmax(0, 1fr);
