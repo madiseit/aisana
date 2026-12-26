@@ -1250,6 +1250,7 @@ export const zh: Dictionary = {
   "voice.reply.task_blind": "I cannot see any buttons in this window",
   "voice.reply.task_blocked": "I do not touch this window: {text}",
   "voice.reply.task_failed": "没能完成",
+  "voice.reply.task_protected": "这个程序我不碰",
   "voice.reply.task_ask": "需要我做什么？",
   "voice.reply.task_shown": "应该点这里",
   "voice.reply.task_started": "正在处理",

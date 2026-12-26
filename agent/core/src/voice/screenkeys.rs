@@ -30,7 +30,7 @@ pub fn focused() -> Focused {
                 let role = super::ui_snapshot::role_of(kind);
                 // T73.6: an item of a list says it has a value one may change (its name). It is no text: Delete there
                 // removes the file, Enter opens it.
-                let item = matches!(role, "listitem" | "treeitem" | "button" | "splitbutton" | "menuitem" | "tab" | "checkbox" | "radiobutton" | "link");
+                let item = super::screentask::is_item(role);
                 Some(Focused {
                     id: super::target::runtime_id(&element).iter().map(|n| format!("{n}.")).collect(),
                     name:format!("{} {}", element.CurrentName().map(|s| s.to_string()).unwrap_or_default(), element.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default()),

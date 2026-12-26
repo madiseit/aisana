@@ -68,6 +68,24 @@ async fn t736_the_address_bar_takes_only_an_existing_folder() {
     refused(&run, &w, ENTER).await;
 }
 
+/// T73.24: a single command is told what the focus is instead of being refused; a phrase of several commands, a task and
+/// the yes to a question are refused as before, and a console stays closed to all.
+#[test]
+fn t7324_a_single_command_is_told_that_no_field_is_told_of() {
+    use crate::voice::target::Field;
+    let (run, w, _d) = up(&["Name"], "game.exe");
+    let cases = [("", false, Field::NotTold), ("button", false, Field::Item), ("listitem", false, Field::Item), ("edit", true, Field::Text)];
+    for (role, editable, expected) in cases {
+        *w.focused.lock().unwrap() = Focused { role: role.into(), editable, ..Focused::default() };
+        assert_eq!(run.guard_command_typing("привет", true), Ok(expected), "{role}");
+        let phrase = run.guard_command_typing("привет", false);
+        assert_eq!(phrase.is_err(), !editable, "{role}: a phrase as before");
+        assert_eq!(run.guard_typing("привет").map(|r| r.is_err()), (!editable).then_some(true), "{role}: elsewhere as before");
+    }
+    *w.class.lock().unwrap() = "ConsoleWindowClass".into();
+    assert!(run.guard_command_typing("dir", true).unwrap_err().is_err() && log(&w).is_empty());
+}
+
 #[test]
 fn t736_a_new_line_in_the_address_bar_is_an_enter() {
     let (run, w, _d) = explorer(address(""));

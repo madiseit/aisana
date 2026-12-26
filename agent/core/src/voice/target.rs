@@ -63,6 +63,28 @@ pub fn route(before: Option<&Spot>, now: Option<&Spot>) -> Route {
     }
 }
 
+/// What the screen helper tells of the focused element before a text goes (T73.24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// Text is edited there, or nothing was asked.
+    Text,
+    /// A button, an item of a list: letters are commands there.
+    Item,
+    /// No text field is told of (a game, an editor of its own).
+    NotTold,
+}
+
+/// T73.24: the route of the text of a single command or a dictation, and whether it goes through the clipboard only
+/// (`Ctrl+V`): where the program does not tell what is focused, letters typed one by one could be its commands.
+pub fn route_single(before: Option<&Spot>, now: Option<&Spot>, field: Field) -> (Route, bool) {
+    let untold = now.is_some_and(|n| n.edit == Edit::Unknown);
+    // Not told and nothing remembered: it cannot be said that the user was there.
+    if field == Field::Item || field == Field::NotTold && untold && before.is_none() {
+        return (Route::Clipboard, false);
+    }
+    (route(before, now), untold)
+}
+
 /// The route of a rewritten selection: it replaces the selection only where that selection still has the focus.
 pub fn route_replace(before: Option<&Spot>, now: Option<&Spot>) -> Route {
     match (before, now) {
@@ -401,6 +423,26 @@ mod tests {
 
     fn spot(window: isize, element: &[i32], edit: Edit) -> Spot {
         Spot { window, element: element.to_vec(), edit }
+    }
+
+    /// T73.24: a single command where the program does not tell of a field: `Ctrl+V` where the user was, else the clipboard;
+    /// never letters where they are commands.
+    #[test]
+    fn t7324_a_single_text_goes_by_ctrl_v_where_no_field_is_told_of() {
+        let game = spot(1, &[7], Edit::Unknown);
+        for field in [Field::NotTold, Field::Text] {
+            assert_eq!(route_single(Some(&game), Some(&game), field), (Route::Field, true), "{field:?}");
+            assert_eq!(route_single(Some(&game), Some(&spot(1, &[8], Edit::Unknown)), field).0, Route::Clipboard, "another element");
+            assert_eq!(route_single(Some(&game), Some(&spot(2, &[7], Edit::Unknown)), field).0, Route::Clipboard, "another window");
+            assert_eq!(route_single(Some(&game), Some(&spot(1, &[7], Edit::No)), field).0, Route::Clipboard);
+            assert_eq!(route_single(Some(&game), None, field).0, Route::Clipboard, "no focus");
+        }
+        let box_ = spot(1, &[7], Edit::Yes);
+        assert_eq!(route_single(Some(&box_), Some(&box_), Field::Text), (Route::Field, false), "a field: as before");
+        // An item of a list says that its value may be changed: letters there are commands.
+        assert_eq!(route_single(Some(&box_), Some(&box_), Field::Item), (Route::Clipboard, false));
+        assert_eq!(route_single(None, Some(&game), Field::NotTold).0, Route::Clipboard, "nothing remembered");
+        assert_eq!(route_single(None, Some(&game), Field::Text), (Route::Field, true), "nothing remembered: as before");
     }
 
     #[test]

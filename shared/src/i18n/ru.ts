@@ -1287,6 +1287,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.task_blind": "Не вижу кнопок в этом окне",
   "voice.reply.task_blocked": "Это окно я не трогаю: {text}",
   "voice.reply.task_failed": "Не получилось это сделать",
+  "voice.reply.task_protected": "Эту программу я не трогаю",
   "voice.reply.task_ask": "Уточни, что сделать",
   "voice.reply.task_shown": "Вот куда нажать",
   "voice.reply.task_started": "Делаю",

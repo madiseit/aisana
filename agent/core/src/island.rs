@@ -172,12 +172,15 @@ fn is_paused_card(v: &Value) -> bool {
 pub struct Keep {
     paused: Option<Value>,
     last: Option<Value>,
+    /// T73.24: the request that listens for a continuation of `last`.
+    follow: Option<String>,
 }
 
 impl Keep {
-    /// Once at each step. `on_show`: the panel on the screen is the card of a request (not the words of a song);
-    /// `hovered`: the pointer is on it; `waits`: the task of this card is on pause and still kept.
-    pub fn step(&mut self, mut input: VoiceInput, mut voice: Option<Value>, hovered: bool, on_show: bool, waits: impl Fn(&str) -> bool) -> (VoiceInput, Option<Value>) {
+    /// Once at each step. `request`: the id of the request of `voice`; `on_show`: the panel on the screen is the card of
+    /// a request (not the words of a song); `hovered`: the pointer is on it; `waits`: the task of this card is on pause
+    /// and still kept.
+    pub fn step(&mut self, mut input: VoiceInput, mut voice: Option<Value>, request: Option<&str>, hovered: bool, on_show: bool, waits: impl Fn(&str) -> bool) -> (VoiceInput, Option<Value>) {
         let id = |v: &Value| v.get("confirmId").and_then(Value::as_str).map(str::to_string);
         if let Some(v) = voice.as_ref().filter(|v| is_paused_card(v) && id(v).is_some()) {
             self.paused = Some(v.clone());
@@ -190,9 +193,20 @@ impl Keep {
                 self.last = None;
             }
         }
+        // T73.24: listening for a continuation is no new request: the answer is forgotten when words are recognised, or
+        // when a request begins anew. A silence leaves it to the pointer.
+        if voice.as_ref().is_some_and(|v| v.get("followMs").is_some() && v.get("phase").and_then(Value::as_str) == Some("listening")) {
+            self.follow = request.map(str::to_string);
+        }
         match input {
-            VoiceInput::Active => self.last = None,
+            VoiceInput::Active => {
+                if self.follow.is_none() || self.follow.as_deref() != request || voice.as_ref().is_some_and(|v| v.get("heard").is_some()) {
+                    self.last = None;
+                    self.follow = None;
+                }
+            }
             VoiceInput::Answer { .. } => {
+                self.follow = None;
                 if voice.as_ref().is_some_and(is_paused_card) && self.paused.is_some() {
                     // Held like a request that goes on: it does not fold with time.
                     return (VoiceInput::Active, voice);
@@ -205,6 +219,7 @@ impl Keep {
                 });
             }
             VoiceInput::Idle => {
+                self.follow = None;
                 if let Some(paused) = &self.paused {
                     return (VoiceInput::Active, Some(paused.clone()));
                 }
@@ -699,19 +714,19 @@ mod tests {
         let mut keep = Keep::default();
         let view = |p: &Value| voice_view(Some(p), None, None, None, &[]);
         let (input, voice) = view(&paused_card("c1"));
-        assert_eq!(keep.step(input, voice, false, false, |c| c == "c1").0, VoiceInput::Active, "it does not fold with time");
+        assert_eq!(keep.step(input, voice, None, false, false, |c| c == "c1").0, VoiceInput::Active, "it does not fold with time");
         // The host has taken the pill away.
-        let (input, voice) = keep.step(VoiceInput::Idle, None, false, true, |c| c == "c1");
+        let (input, voice) = keep.step(VoiceInput::Idle, None, None, false, true, |c| c == "c1");
         assert_eq!((input, voice.unwrap()["confirmId"].clone()), (VoiceInput::Active, json!("c1")));
         // Another request and its answer are shown, and the card comes back after them.
         let other = json!({ "state": "done", "reply": "Volume 40" });
         let (input, voice) = view(&other);
-        assert_eq!(keep.step(input, voice, false, true, |_| true).1.unwrap()["reply"], "Volume 40");
-        assert_eq!(keep.step(VoiceInput::Idle, None, false, true, |_| true).1.unwrap()["confirmId"], "c1");
+        assert_eq!(keep.step(input, voice, None, false, true, |_| true).1.unwrap()["reply"], "Volume 40");
+        assert_eq!(keep.step(VoiceInput::Idle, None, None, false, true, |_| true).1.unwrap()["confirmId"], "c1");
         // Stopped, resumed or forgotten: gone at once, also when the host still shows it.
         let (input, voice) = view(&paused_card("c1"));
-        assert_eq!(keep.step(input, voice, true, true, |_| false), (VoiceInput::Idle, None));
-        assert_eq!(keep.step(VoiceInput::Idle, None, true, true, |_| false), (VoiceInput::Idle, None));
+        assert_eq!(keep.step(input, voice, None, true, true, |_| false), (VoiceInput::Idle, None));
+        assert_eq!(keep.step(VoiceInput::Idle, None, None, true, true, |_| false), (VoiceInput::Idle, None));
     }
 
     #[test]
@@ -719,16 +734,44 @@ mod tests {
         let mut keep = Keep::default();
         let shown = json!({ "state": "done", "reply": "It is about cats.", "actions": ["copy"], "followMs": 5000 });
         let (input, voice) = voice_view(Some(&shown), None, None, None, &[]);
-        keep.step(input, voice, false, false, |_| false);
-        let (input, voice) = keep.step(VoiceInput::Idle, None, true, true, |_| false);
+        keep.step(input, voice, None, false, false, |_| false);
+        let (input, voice) = keep.step(VoiceInput::Idle, None, None, true, true, |_| false);
         let voice = voice.expect("held by the pointer");
         assert_eq!((input, voice["reply"].clone()), (VoiceInput::Answer { actions: true }, json!("It is about cats.")));
         assert!(voice.get("followMs").is_none() && voice.get("actions").is_some(), "{voice}");
-        assert_eq!(keep.step(VoiceInput::Idle, None, false, true, |_| false), (VoiceInput::Idle, None), "the pointer left");
-        assert_eq!(keep.step(VoiceInput::Idle, None, true, true, |_| false), (VoiceInput::Idle, None), "and it does not come back");
+        assert_eq!(keep.step(VoiceInput::Idle, None, None, false, true, |_| false), (VoiceInput::Idle, None), "the pointer left");
+        assert_eq!(keep.step(VoiceInput::Idle, None, None, true, true, |_| false), (VoiceInput::Idle, None), "and it does not come back");
         // The pointer on the words of a song brings no old answer back.
         let (input, voice) = voice_view(Some(&shown), None, None, None, &[]);
-        keep.step(input, voice, false, false, |_| false);
-        assert_eq!(keep.step(VoiceInput::Idle, None, true, false, |_| false), (VoiceInput::Idle, None));
+        keep.step(input, voice, None, false, false, |_| false);
+        assert_eq!(keep.step(VoiceInput::Idle, None, None, true, false, |_| false), (VoiceInput::Idle, None));
+    }
+
+    /// T73.24: the listening for a continuation that ends in silence leaves the answer to the pointer on it.
+    #[test]
+    fn t7324_the_answer_under_the_pointer_outlives_the_silent_follow_up() {
+        let mut keep = Keep::default();
+        let mut step = |payload: Option<Value>, request: &str, hovered: bool| {
+            let (input, voice) = voice_view(payload.as_ref(), None, None, None, &[]);
+            keep.step(input, voice, Some(request), hovered, true, |_| false)
+        };
+        let answer = json!({ "state": "done", "reply": "It is 14:05" });
+        let listening = json!({ "state": "listening", "reply": "It is 14:05", "followMs": 4000 });
+        step(Some(answer.clone()), "1", true);
+        step(Some(listening.clone()), "2", true);
+        // A sound that is taken for speech: the countdown and the answer leave the card, the request is the same.
+        step(Some(json!({ "state": "listening" })), "2", true);
+        step(Some(json!({ "state": "recognizing" })), "2", true);
+        let (input, voice) = step(None, "", true);
+        assert_eq!((input, voice.map(|v| v["reply"].clone())), (VoiceInput::Answer { actions: true }, Some(json!("It is 14:05"))));
+        // Words are recognised: a new request, the old answer is gone with it.
+        step(Some(listening.clone()), "3", true);
+        step(Some(json!({ "state": "thinking", "heard": "louder" })), "3", true);
+        assert_eq!(step(None, "", true), (VoiceInput::Idle, None));
+        // A request begun anew while the continuation is waited for forgets it too.
+        step(Some(answer), "4", true);
+        step(Some(listening), "5", true);
+        step(Some(json!({ "state": "listening" })), "6", true);
+        assert_eq!(step(None, "", true), (VoiceInput::Idle, None));
     }
 }

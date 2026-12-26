@@ -267,6 +267,38 @@ pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
     }
 }
 
+/// T73.24: the key of a command that did not work. Every known reason has words in the language of the user, so that no
+/// English sentence of the agent is shown or read aloud; an unknown one is "that did not work".
+pub(crate) fn failure_key(why: &str) -> ReplyKey {
+    use super::shellguard as shell;
+    if let Some(key) = executor_key(why) {
+        return ReplyKey::plain(key);
+    }
+    if let Some(name) = why.strip_prefix(shell::NO_SUCH_FOLDER) {
+        return ReplyKey::with("voice.reply.task_no_folder", "name", name);
+    }
+    if let Some(names) = why.strip_prefix(shell::WHICH_FOLDER) {
+        return ReplyKey::with("voice.reply.task_which", "names", names);
+    }
+    if let Some(name) = why.strip_suffix(" did not open") {
+        return ReplyKey::with("voice.reply.task_not_opened", "name", name);
+    }
+    ReplyKey::plain(match why {
+        shell::NO_FIELD => "voice.reply.task_no_field",
+        shell::NO_COMMAND_LINE => "voice.reply.task_no_command",
+        shell::PROTECTED_WINDOW | super::screentask::PROTECTED_PROGRAM => "voice.reply.task_protected",
+        "The window changed, nothing was read" => "voice.reply.task_window_changed",
+        "Nothing to scroll" => "voice.reply.task_no_scroll",
+        "The numbers are gone: say \"show numbers\" again" => "voice.reply.task_gone",
+        "There is no such number" => "voice.reply.not_found_screen",
+        "Only showing: say \"you may press\" to let me type" => "voice.reply.show_only_on",
+        "Nothing to read: select some text first" => key::SELECT_FIRST,
+        "A task is already running" => "voice.reply.task_busy",
+        "The screen help is not ready" => "voice.reply.task_not_ready",
+        _ => "voice.reply.task_failed",
+    })
+}
+
 /// A fixed phrase as an i18n key with its arguments (PROTOCOL.md 3: `replyKey` / `replyArgs`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplyKey {
@@ -1140,6 +1172,55 @@ fn into_this_window(text: &str) -> Option<String> {
     (!rest.is_empty()).then(|| rest.to_string())
 }
 
+/// T73.24: the orders to type: the imperative the tables know, and its frequent forms.
+const ORDERS: [(&str, [&str; 3]); 4] = [
+    ("напечатай", ["напечатай", "напечатайте", "напечатать"]),
+    ("напиши", ["напиши", "напишите", "написать"]),
+    ("введи", ["введи", "введите", "ввести"]),
+    ("набери", ["набери", "наберите", "набрать"]),
+];
+
+/// T73.24: "напиши-ка ..." is "напиши ..." for the tables too, which would take "ка" for a part of the text.
+fn without_particle(text: &str) -> Option<String> {
+    let words = words_at(text);
+    let stem = words.first()?.1.strip_suffix("-ка")?;
+    ORDERS.iter().any(|(_, forms)| forms.contains(&stem)).then(|| {
+        let rest = words.get(1).map_or("", |w| text[w.0..].trim_end());
+        format!("{stem} {rest}")
+    })
+}
+
+/// T73.24: the words of a phrase that begins with an order to type ("напечатай ...", also "напечатать" and
+/// "напечатай:"), cut out of it as said. A phrase the tables or a chat read otherwise is not one.
+fn typed_as_said(text: &str, table: &Table) -> Option<String> {
+    let words = words_at(text);
+    let first = words.first()?.1.as_str();
+    let (order, _) = ORDERS.iter().find(|(_, forms)| forms.contains(&first))?;
+    let mut rest = text[words.get(1)?.0..].trim();
+    // A dash or a colon that stands apart belongs to the order, not to the text ("-5" keeps its sign).
+    while let Some(after) = rest.strip_prefix(['—', '–', '-', ':', ',']).filter(|after| after.starts_with(char::is_whitespace)) {
+        rest = after.trim_start();
+    }
+    if rest.is_empty() || super::chats::ON && super::chats::wanted(text) {
+        return None;
+    }
+    let other = |said: &str| match table.matches(said) {
+        Match::Hit(intent) => intent.tool != "type_text",
+        Match::Ambiguous(_) => true,
+        Match::None => false,
+    };
+    (!other(text) && !other(&format!("{order} {rest}"))).then(|| rest.to_string())
+}
+
+/// T73.24: an order to type is obeyed as said: a question inside the text is a part of it, not a question to answer.
+fn type_as_said(s: State, words: &str, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    let raw = RawCall { tool: "type_text".into(), args: serde_json::json!({ "text": words }) };
+    match validate(&raw, env.ctx) {
+        Resolved::Ready(v) => executing(s, &v),
+        _ => resolve(s, &raw, now_ms, env, false),
+    }
+}
+
 /// T73.14: `text` is "do it for me: open X" and "open X" alone is done without the model: then "open X". More than one
 /// thing to do ("... and ...") stays a task.
 fn single_open(s: &State, text: &str, now_ms: u64, env: &Env) -> Option<String> {
@@ -1503,10 +1584,15 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     return (State::idle(), Vec::new());
                 }
             }
+            let text = without_particle(&text).unwrap_or(text);
             // T73.14: "type in this window ..." is typing into the active window, not something about a folder.
             if let Some(words) = (!env.dictate).then(|| into_this_window(&text)).flatten() {
                 s.heard = Some(words.clone());
-                return resolve(s, &RawCall { tool: "type_text".into(), args: serde_json::json!({ "text": words }) }, now_ms, env, false);
+                return type_as_said(s, &words, now_ms, env);
+            }
+            // T73.24: an order to type is not read by the model, which leaves the order itself in the text.
+            if let Some(words) = (!env.dictate && !env.ctx.chat_waits).then(|| typed_as_said(&text, env.table)).flatten() {
+                return type_as_said(s, &words, now_ms, env);
             }
             // T73.14: "do it for me: open X" with one thing to open is "open X" and goes its way, with no model.
             let text = match (!env.dictate).then(|| single_open(&s, &text, now_ms, env)).flatten() {
@@ -1757,10 +1843,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 None => finish_key(s, Phase::Failed(e), ReplyKey::with(key::NO_MODE, "name", &name)),
             }
         }
-        (Phase::Executing, Event::Executed(Err(e))) => match executor_key(&e) {
-            Some(k) => finish_key(s, Phase::Failed(e), ReplyKey::plain(k)),
-            None => finish(s, Phase::Failed(e)),
-        },
+        (Phase::Executing, Event::Executed(Err(e))) => {
+            let key = failure_key(&e);
+            finish_key(s, Phase::Failed(e), key)
+        }
         _ => (s, Vec::new()),
     }
 }
@@ -3498,7 +3584,99 @@ mod tests {
         let mut s = State::idle();
         s.phase = Phase::Executing;
         let (s, _) = step(&s, Event::Executed(Err("something else".into())), 5, &env);
-        assert_eq!(s.info().reply_key, None, "free text has no key");
+        assert_eq!(s.info().reply_key, Some("voice.reply.task_failed"), "T73.24: free text is not shown as it is");
+    }
+
+    /// T73.24: every reason a single command can end with has words of its own in all the dictionaries.
+    #[test]
+    fn t7324_no_single_command_ends_with_an_english_sentence() {
+        use crate::voice::shellguard as shell;
+        let dictionaries = [
+            include_str!("../../../../shared/src/i18n/ar.ts"),
+            include_str!("../../../../shared/src/i18n/de.ts"),
+            include_str!("../../../../shared/src/i18n/en.ts"),
+            include_str!("../../../../shared/src/i18n/es.ts"),
+            include_str!("../../../../shared/src/i18n/fr.ts"),
+            include_str!("../../../../shared/src/i18n/hi.ts"),
+            include_str!("../../../../shared/src/i18n/ja.ts"),
+            include_str!("../../../../shared/src/i18n/kk.ts"),
+            include_str!("../../../../shared/src/i18n/pt.ts"),
+            include_str!("../../../../shared/src/i18n/ru.ts"),
+            include_str!("../../../../shared/src/i18n/zh.ts"),
+        ];
+        let known = [
+            shell::NO_FIELD.to_string(),
+            shell::NO_COMMAND_LINE.to_string(),
+            shell::PROTECTED_WINDOW.to_string(),
+            crate::voice::screentask::PROTECTED_PROGRAM.to_string(),
+            format!("{}Reports", shell::NO_SUCH_FOLDER),
+            format!("{}a, b", shell::WHICH_FOLDER),
+            "Notepad did not open".to_string(),
+            "The window changed, nothing was pressed".to_string(),
+            "The window changed, nothing was typed".to_string(),
+            "The window changed, nothing was read".to_string(),
+            "Cannot read this window".to_string(),
+            "No window to look at".to_string(),
+            "Cannot see any buttons in this window".to_string(),
+            "It is not on the screen any more".to_string(),
+            "Did not find it on the screen".to_string(),
+            "Not found on the screen".to_string(),
+            "No other candidates".to_string(),
+            "Nothing to scroll".to_string(),
+            "The numbers are gone: say \"show numbers\" again".to_string(),
+            "There is no such number".to_string(),
+            "Only showing: say \"you may press\" to let me type".to_string(),
+            "Nothing to read: select some text first".to_string(),
+            "A task is already running".to_string(),
+            "The screen help is not ready".to_string(),
+            "No guide is running".to_string(),
+            "There is no active window".to_string(),
+            crate::voice::permit::STOPPED.to_string(),
+            crate::voice::permit::PERSON.to_string(),
+        ];
+        let (t, c) = (table(), ctx());
+        let env = Env { table: &t, ctx: &c, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
+        for why in &known {
+            let mut s = State::idle();
+            s.phase = Phase::Executing;
+            let (s, _) = step(&s, Event::Executed(Err(why.clone())), 5, &env);
+            let key = s.info().reply_key.unwrap_or_else(|| panic!("{why}: shown as it is"));
+            assert_ne!(key, "voice.reply.task_failed", "{why}: a known reason says what it is");
+            for dictionary in dictionaries {
+                assert!(dictionary.contains(&format!("\"{key}\":")), "{why}: {key} is missing in a dictionary");
+            }
+        }
+        for dictionary in dictionaries {
+            assert!(dictionary.contains("\"voice.reply.task_failed\":"));
+        }
+    }
+
+    /// T73.24: an order to type is typed as it was said, with no model; what has another meaning keeps it.
+    #[test]
+    fn t7324_an_order_to_type_is_typed_as_said() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env).1;
+        for (say, words) in [
+            ("Напечатай привет, как дела?", "привет, как дела?"),
+            ("напечатать Буду в семь.", "Буду в семь."),
+            ("Напечатай-ка: сдам отчёт в 5", "сдам отчёт в 5"),
+            ("Напечатайте, пожалуйста, это письмо", "пожалуйста, это письмо"),
+            ("напиши Асету привет", "Асету привет"),
+            ("Введите — Мади Сеит", "Мади Сеит"),
+            ("набери +7 700 000 00 00", "+7 700 000 00 00"),
+            ("написать -5 градусов и открой дверь", "-5 градусов и открой дверь"),
+        ] {
+            let effects = typed(say);
+            assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::TypeText { text })] if text == words), "{say}: {effects:?}");
+        }
+        for say in ["напиши вежливее", "напечатай документ", "напиши-ка вежливее", "напиши ответ"] {
+            assert!(!typed(say).iter().any(|e| matches!(e, Effect::Execute(ToolCall::TypeText { .. }))), "{say}: {:?}", typed(say));
+        }
+        for say in ["напиши в ватсапе что я еду", "напиши в телеграме Асету буду в пять"] {
+            assert!(matches!(typed(say).as_slice(), [Effect::Execute(ToolCall::ScreenTask { .. })]), "{say}: {:?}", typed(say));
+        }
     }
 
     /// T34.3: a result that was not pasted is shown whole on the PC, cut for the protocol, without a phrase over it.

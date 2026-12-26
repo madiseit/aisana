@@ -1250,6 +1250,7 @@ export const de: Dictionary = {
   "voice.reply.task_blind": "I cannot see any buttons in this window",
   "voice.reply.task_blocked": "I do not touch this window: {text}",
   "voice.reply.task_failed": "Das hat nicht geklappt",
+  "voice.reply.task_protected": "Dieses Programm fasse ich nicht an",
   "voice.reply.task_ask": "Was soll ich tun?",
   "voice.reply.task_shown": "Hier musst du klicken",
   "voice.reply.task_started": "Ich bin dran",

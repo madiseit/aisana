@@ -601,13 +601,15 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             // T29.4: a dictation is the orb at the caret, not the panel.
             let orb = host.as_ref().and_then(|h| h.orb());
             let level = loop_shared.voice.lock().unwrap().as_ref().and_then(|p| p.get("level").and_then(Value::as_f64)).unwrap_or(0.0);
-            let (voice, mut voice_json) = {
+            let (voice, mut voice_json, request) = {
                 let payload = loop_shared.voice.lock().unwrap().clone().filter(|_| orb.is_none());
                 let chips = host.as_ref().map(|h| h.context_chips()).unwrap_or_default();
-                voice_view(payload.as_ref(), slow, host.as_ref().and_then(|h| h.download_progress()), host.as_ref().and_then(|h| h.loading_eta_sec()), &chips)
+                let request = payload.as_ref().and_then(|p| p.get("id").and_then(Value::as_str)).map(str::to_string);
+                let (voice, json) = voice_view(payload.as_ref(), slow, host.as_ref().and_then(|h| h.download_progress()), host.as_ref().and_then(|h| h.loading_eta_sec()), &chips);
+                (voice, json, request)
             };
             // T73.17: a task on pause and an answer under the pointer stay on show after the host has taken them away.
-            let (voice, kept_json) = keep.step(voice, voice_json, on_panel, live_mode == Mode::Expanded, |card| host.as_ref().is_some_and(|h| h.card_waits(card)));
+            let (voice, kept_json) = keep.step(voice, voice_json, request.as_deref(), on_panel, live_mode == Mode::Expanded, |card| host.as_ref().is_some_and(|h| h.card_waits(card)));
             // T53.7: the answer opened from the panel by the clock is shown whole, also while it is read aloud.
             let asked = loop_shared.answer_asked.swap(false, std::sync::atomic::Ordering::Relaxed);
             let (voice, shown_voice, opened) = reopen.step(voice, kept_json, asked);

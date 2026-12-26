@@ -1302,6 +1302,7 @@ export const ar: Dictionary = {
   "voice.reply.task_blind": "I cannot see any buttons in this window",
   "voice.reply.task_blocked": "I do not touch this window: {text}",
   "voice.reply.task_failed": "لم ينجح ذلك",
+  "voice.reply.task_protected": "لا ألمس هذا البرنامج",
   "voice.reply.task_ask": "ماذا أفعل؟",
   "voice.reply.task_shown": "هنا موضع الضغط",
   "voice.reply.task_started": "أعمل على ذلك",

@@ -17,6 +17,7 @@ use super::permit::{Aim, Files, Grant, Permit, Scene, CHANGED, PERSON, STOPPED};
 use super::highlight::Highlight;
 use super::screenhelp::{self, UiAction};
 use super::screenrun::{GuideEvent, ScreenRun, StepAsker};
+use super::target::Field;
 use super::ui_snapshot::{Element, Rect, Snapshot};
 
 /// Most steps of one task (architect, T72.5).
@@ -226,6 +227,11 @@ pub(super) fn told_apart(id: &str) -> std::borrow::Cow<'_, str> {
     } else {
         std::borrow::Cow::Borrowed(id)
     }
+}
+
+/// T73.6: an item of a list, a button and the like: no text, even where it says its value may be changed.
+pub(super) fn is_item(role: &str) -> bool {
+    matches!(role, "listitem" | "treeitem" | "button" | "splitbutton" | "menuitem" | "tab" | "checkbox" | "radiobutton" | "link")
 }
 
 /// What has the keyboard focus.
@@ -936,20 +942,41 @@ impl ScreenRun {
 
     /// Before "type this": in "only show" nothing is typed, and a password field is asked about. `None`: type it.
     pub fn guard_typing(&self, text: &str) -> Option<Result<String, String>> {
+        match self.typing_focus(text) {
+            Err(held) => Some(held),
+            // T73.6: letters are commands outside a text, and a space presses the focused button.
+            Ok(focus) => (focus != Field::Text).then(|| Err(super::shellguard::NO_FIELD.into())),
+        }
+    }
+
+    /// T73.24: the same for a command of the voice. `alone`: a single command or a dictation, which is not refused where no
+    /// text field is told of (`target::route_single` decides where its text goes); a phrase of several commands is.
+    pub(super) fn guard_command_typing(&self, text: &str, alone: bool) -> Result<Field, Result<String, String>> {
+        match self.typing_focus(text)? {
+            focus if focus != Field::Text && !alone => Err(Err(super::shellguard::NO_FIELD.into())),
+            focus => Ok(focus),
+        }
+    }
+
+    /// What the focus is for a text. `Err`: the answer of the request as it is.
+    fn typing_focus(&self, text: &str) -> Result<Field, Result<String, String>> {
         if self.show_only() {
-            return Some(Err("Only showing: say \"you may press\" to let me type".into()));
+            return Err(Err("Only showing: say \"you may press\" to let me type".into()));
         }
         if self.shielded(&self.screen.process(), &self.screen.title()).is_some() || self.refusal(&Planned::Type { text: text.to_string() }).is_some() {
-            return Some(Err(super::shellguard::NO_COMMAND_LINE.into()));
+            return Err(Err(super::shellguard::NO_COMMAND_LINE.into()));
         }
         let focused = self.screen.focused();
         if !focused.password {
-            // T73.6: letters are commands outside a text, and a space presses the focused button.
-            return (!focused.editable).then(|| Err(super::shellguard::NO_FIELD.into()));
+            return Ok(match focused.editable {
+                true => Field::Text,
+                false if is_item(&focused.role) => Field::Item,
+                false => Field::NotTold,
+            });
         }
         // The password itself is not put on the card.
         let ask = Ask { kind: "type", what: "••••".into(), place: self.place(), press_only: true, slot: 0 };
-        Some(Ok(self.keep_asked(Pending::Type { text: text.to_string(), process: self.screen.process(), mark: self.field_mark(), scene: self.scene() }, ask).encode()))
+        Err(Ok(self.keep_asked(Pending::Type { text: text.to_string(), process: self.screen.process(), mark: self.field_mark(), scene: self.scene() }, ask).encode()))
     }
 
     fn field_mark(&self) -> Mark {
@@ -1603,7 +1630,7 @@ impl ScreenRun {
                 format!("pressed {key}")
             }
             Planned::Scroll { down } => {
-                let at = self.screen.snapshot().and_then(|s| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or("Nothing to scroll")?;
+                let at = self.screen.scroll_snapshot().and_then(|s| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or("Nothing to scroll")?;
                 let aim = self.aim_at(scene, at)?;
                 self.screen.perform(&permit().on(aim), at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp })?;
                 "scrolled".into()

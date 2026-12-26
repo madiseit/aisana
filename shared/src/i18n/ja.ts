@@ -1250,6 +1250,7 @@ export const ja: Dictionary = {
   "voice.reply.task_blind": "I cannot see any buttons in this window",
   "voice.reply.task_blocked": "I do not touch this window: {text}",
   "voice.reply.task_failed": "うまくできませんでした",
+  "voice.reply.task_protected": "このプログラムは操作しません",
   "voice.reply.task_ask": "何をすればいいですか？",
   "voice.reply.task_shown": "押す場所はここです",
   "voice.reply.task_started": "実行しています",

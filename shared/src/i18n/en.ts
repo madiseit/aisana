@@ -1259,6 +1259,7 @@ export const en = {
   "voice.reply.task_blind": "I cannot see any buttons in this window",
   "voice.reply.task_blocked": "I do not touch this window: {text}",
   "voice.reply.task_failed": "That did not work",
+  "voice.reply.task_protected": "I do not touch this program",
   "voice.reply.task_ask": "What should I do?",
   "voice.reply.task_shown": "Here is what to press",
   "voice.reply.task_started": "Working on it",

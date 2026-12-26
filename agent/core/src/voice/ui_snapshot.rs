@@ -178,11 +178,25 @@ pub fn window(handle: Option<isize>) -> Option<Snapshot> {
 }
 
 fn window_once(handle: Option<isize>) -> Option<Snapshot> {
+    let started = std::time::Instant::now();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(read_window(handle));
     });
-    rx.recv_timeout(TIMEOUT + Duration::from_millis(200)).ok().flatten()
+    let out = rx.recv_timeout(TIMEOUT + Duration::from_millis(200)).ok().flatten();
+    log_read("window", handle, out.as_ref().map(|s| s.elements.len()), started.elapsed());
+    out
+}
+
+/// T73.24: how one reading of a window went: what was read for, the class of the window, how many elements and how long.
+/// Never a name or a text.
+fn log_read(what: &str, handle: Option<isize>, elements: Option<usize>, took: Duration) {
+    if cfg!(test) {
+        return;
+    }
+    let window = handle.unwrap_or_else(|| super::winops::foreground_handle() as isize);
+    let elements = elements.map_or_else(|| "no answer".into(), |n| n.to_string());
+    super::mic::log_line(&format!("read {what}: class={} elements={elements} in {} ms", super::target::window_class(window), took.as_millis()));
 }
 
 /// The name of a control type and whether a person can press it, type into it or choose it.
@@ -224,19 +238,28 @@ const PRESSABLE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// A provider-side filter avoids the depth and time limits of a full tree walk.
 pub fn pressable() -> Option<Snapshot> {
-    twice(|| filtered(false), |s: &Snapshot| says_enough(s.elements.iter()), AGAIN)
+    twice(|| filtered(false, PRESSABLE_TIMEOUT), |s: &Snapshot| says_enough(s.elements.iter()), AGAIN)
 }
 
 pub(super) fn send_buttons() -> Option<Snapshot> {
-    filtered(true)
+    patient(|wait| filtered(true, wait))
 }
 
-fn filtered(send_only: bool) -> Option<Snapshot> {
+/// T73.24: a window of Chromium (WhatsApp) builds its tree when it is first asked for it and may answer too late: it is
+/// asked once more, with more time. "No Send button here" is an answer and is not asked again.
+fn patient<T>(read: impl Fn(Duration) -> Option<T>) -> Option<T> {
+    read(PRESSABLE_TIMEOUT).or_else(|| read(EVERYTHING_TIMEOUT))
+}
+
+fn filtered(send_only: bool, wait: Duration) -> Option<Snapshot> {
+    let started = std::time::Instant::now();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(read_pressable(send_only));
     });
-    rx.recv_timeout(PRESSABLE_TIMEOUT).ok().flatten()
+    let out = rx.recv_timeout(wait).ok().flatten();
+    log_read(if send_only { "send" } else { "press" }, None, out.as_ref().map(|s| s.elements.len()), started.elapsed());
+    out
 }
 
 #[cfg(not(windows))]
@@ -875,6 +898,22 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T73.24: the Send button of a window that answered too late is asked for once more, with more time.
+    #[test]
+    fn t7324_a_reading_that_did_not_answer_is_made_again() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let read = |answers_at: usize| {
+            asked.borrow_mut().clear();
+            patient(|wait| {
+                asked.borrow_mut().push(wait);
+                (asked.borrow().len() == answers_at).then_some("read")
+            })
+        };
+        assert_eq!((read(1), asked.borrow().len()), (Some("read"), 1));
+        assert_eq!((read(2), asked.borrow().clone()), (Some("read"), vec![PRESSABLE_TIMEOUT, EVERYTHING_TIMEOUT]));
+        assert_eq!((read(3), asked.borrow().len()), (None, 2));
+    }
 
     /// T73.13: Windows cuts the fraction of an absolute move; every pixel of a desktop, wherever it starts, comes back.
     #[cfg(windows)]

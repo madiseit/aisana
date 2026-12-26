@@ -25,6 +25,10 @@ pub type BoxFut<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// The windows, the mouse and the clock as the screen help sees them.
 pub trait Screen: Send + Sync {
     fn snapshot(&self) -> Option<Snapshot>;
+    /// T73.24: what a scroll reads for its place: a window that says little is not waited for and read once more.
+    fn scroll_snapshot(&self) -> Option<Snapshot> {
+        self.snapshot()
+    }
     /// T73.4: everything that can be pressed in the active window, however deep in its tree (for a press by name).
     fn send_buttons(&self) -> Option<Snapshot> {
         self.targets()
@@ -412,7 +416,7 @@ impl ScreenRun {
         let snap = self
             .guarded_read(|| {
                 if scrolls {
-                    self.screen.snapshot()
+                    self.screen.scroll_snapshot()
                 } else if target.is_some_and(screenhelp::is_send) {
                     self.screen.send_buttons()
                 } else {
@@ -786,6 +790,9 @@ impl Screen for WinScreen {
     fn snapshot(&self) -> Option<Snapshot> {
         or_picture(super::ui_snapshot::active_window())
     }
+    fn scroll_snapshot(&self) -> Option<Snapshot> {
+        or_picture(super::ui_snapshot::active_window_once())
+    }
     fn targets(&self) -> Option<Snapshot> {
         // A window that says almost nothing about itself is read as before (from its picture).
         super::ui_snapshot::pressable().filter(|s| s.elements.len() >= super::ocr::FEW).or_else(|| or_picture(super::ui_snapshot::active_window_once()))
@@ -968,6 +975,7 @@ mod tests {
         announces: AtomicBool,
         news: Mutex<Option<mpsc::UnboundedSender<()>>>,
         looks: AtomicUsize,
+        scroll_looks: AtomicUsize,
     }
 
     impl Fake {
@@ -980,7 +988,7 @@ mod tests {
         }
 
         fn new(shots: Vec<Snapshot>) -> Arc<Fake> {
-            Arc::new(Fake { shots, at: AtomicUsize::new(0), performed: Mutex::new(vec![]), clicks: Mutex::new(vec![]), clock: AtomicUsize::new(0), fore: AtomicUsize::new(1), announces: AtomicBool::new(false), news: Mutex::new(None), looks: AtomicUsize::new(0) })
+            Arc::new(Fake { shots, at: AtomicUsize::new(0), performed: Mutex::new(vec![]), clicks: Mutex::new(vec![]), clock: AtomicUsize::new(0), fore: AtomicUsize::new(1), announces: AtomicBool::new(false), news: Mutex::new(None), looks: AtomicUsize::new(0), scroll_looks: AtomicUsize::new(0) })
         }
     }
 
@@ -994,6 +1002,11 @@ mod tests {
         }
         fn snapshot(&self) -> Option<Snapshot> {
             self.looks.fetch_add(1, Ordering::Relaxed);
+            let i = self.at.load(Ordering::Relaxed).min(self.shots.len() - 1);
+            self.shots.get(i).cloned()
+        }
+        fn scroll_snapshot(&self) -> Option<Snapshot> {
+            self.scroll_looks.fetch_add(1, Ordering::Relaxed);
             let i = self.at.load(Ordering::Relaxed).min(self.shots.len() - 1);
             self.shots.get(i).cloned()
         }
@@ -1051,6 +1064,16 @@ mod tests {
         assert!(sr.find(None).is_err(), "no third candidate");
         assert_eq!(rec.shown.lock().unwrap().len(), 2);
         assert_eq!(sr.find(Some("zebra")).unwrap_err(), "Did not find it on the screen");
+    }
+
+    /// T73.24: a scroll does not wait for a window that says little; a press by name still does.
+    #[test]
+    fn t7324_a_scroll_reads_the_window_without_the_second_wait() {
+        let (sr, fake, _, _d) = run(vec![snap(&["Help"])]);
+        sr.act(None, UiAction::ScrollDown).unwrap();
+        assert_eq!((fake.scroll_looks.load(Ordering::Relaxed), fake.looks.load(Ordering::Relaxed)), (1, 0));
+        sr.act(Some("help"), UiAction::Click).unwrap();
+        assert_eq!((fake.scroll_looks.load(Ordering::Relaxed), fake.looks.load(Ordering::Relaxed)), (1, 1));
     }
 
     #[test]

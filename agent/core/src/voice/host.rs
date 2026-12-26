@@ -607,14 +607,19 @@ fn browser() -> Option<String> {
 }
 
 /// T29.1: a dictated or inserted text goes where the user was; into the new place only when that is a field; else to the
-/// clipboard, and the answer says so.
-fn deliver(focus: &FocusMemory, text: &str, paste: bool, gate: Gate) -> Result<String, String> {
+/// clipboard, and the answer says so. `single`: what the focus is for a single command or a dictation (T73.24); `None`
+/// for a phrase of several commands and an inserted answer.
+fn deliver(focus: &FocusMemory, text: &str, paste: bool, single: Option<target::Field>, gate: Gate) -> Result<String, String> {
     let before = focus.remembered();
     let now = focus.current();
-    let route = target::route(before.as_ref(), now.as_ref());
+    let (route, only_paste) = match single {
+        Some(field) => target::route_single(before.as_ref(), now.as_ref(), field),
+        None => (target::route(before.as_ref(), now.as_ref()), false),
+    };
+    let paste = paste || only_paste;
     // The kind of the place only, never what is in it.
     mic::log_line(&format!(
-        "deliver {route:?}: field={:?} same={} class={}",
+        "deliver {route:?}: field={:?} same={} paste={paste} single={single:?} class={}",
         now.as_ref().map(|n| n.edit),
         before.as_ref().zip(now.as_ref()).is_some_and(|(b, n)| b.same(n)),
         now.as_ref().map(|n| target::window_class(n.window)).unwrap_or_default(),
@@ -999,7 +1004,7 @@ async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemo
         }
         Kind::Insert => {
             let (text, focus) = (answer.result, focus.clone());
-            tokio::task::spawn_blocking(move || deliver(&focus, &text, true, gate.as_ref())).await.map_err(blocking)?
+            tokio::task::spawn_blocking(move || deliver(&focus, &text, true, None, gate.as_ref())).await.map_err(blocking)?
         }
         Kind::Speak => {
             let (text, hint) = (answer.result, answer.ui_lang);
@@ -3693,22 +3698,27 @@ impl Ports for Inner {
             }
             // M72: typing waits in "only show", and a password field is asked about.
             let mut call = call;
+            // T73.24: a command of its own (a dictation is one) is not refused where no text field is told of.
+            let alone = !consent.is_some_and(|c| c.in_phrase());
+            let mut field = target::Field::Text;
             if let (ToolCall::TypeText { text } | ToolCall::PasteText { text }, Some(screen)) = (&mut call, &screen) {
                 let (screen, said) = (screen.clone(), text.clone());
                 // T73.7: in an address bar a name alone becomes the full path of that folder, or nothing is typed.
-                let (held, words) = tokio::task::spawn_blocking(move || match screen.guard_typing(&said) {
-                    Some(held) => (Some(held), Ok(None)),
-                    None => (None, screen.address_words(&said)),
+                let (focus, words) = tokio::task::spawn_blocking(move || match screen.guard_command_typing(&said, alone) {
+                    Err(held) => (Err(held), Ok(None)),
+                    Ok(focus) => (Ok(focus), screen.address_words(&said)),
                 })
                 .await
                 .map_err(|e| format!("The action did not finish: {e}"))?;
-                if let Some(held) = held {
-                    return held;
+                match focus {
+                    Err(held) => return held,
+                    Ok(focus) => field = focus,
                 }
                 if let Some(path) = words? {
                     *text = path;
                 }
             }
+            let single = alone.then_some(field);
             match &call {
                 ToolCall::ScreenNumbers => {
                     let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
@@ -4001,7 +4011,7 @@ impl Ports for Inner {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
                     let gate = typing_gate(command);
-                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, false, gate.as_ref()))
+                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, false, single, gate.as_ref()))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
                     return done.map(|said| not_translated(said, missed));
@@ -4072,7 +4082,7 @@ impl Ports for Inner {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
                     let gate = typing_gate(command);
-                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, true, gate.as_ref()))
+                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, true, single, gate.as_ref()))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
                     return done.map(|said| not_translated(said, missed));

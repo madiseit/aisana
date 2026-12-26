@@ -1257,6 +1257,7 @@ export const kk: Dictionary = {
   "voice.reply.task_blind": "Бұл терезеден түймелерді көре алмай тұрмын",
   "voice.reply.task_blocked": "Бұл терезеге тимеймін: {text}",
   "voice.reply.task_failed": "Бұл орындалмады",
+  "voice.reply.task_protected": "Бұл бағдарламаға тиіспеймін",
   "voice.reply.task_ask": "Не істеу керегін нақтылаңыз",
   "voice.reply.task_shown": "Басатын жер осында",
   "voice.reply.task_started": "Орындап жатырмын",
