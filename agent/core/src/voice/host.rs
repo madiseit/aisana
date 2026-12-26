@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::check::{CheckPorts, CheckStep, Recording, StepError};
+use super::commandgate::{CommandGate, GatedRunner};
 use super::dictation::{self, DictationSettings, Mode, Trigger};
 use super::target::{self, FocusMemory, Route};
 use super::endpoint::Verdict;
@@ -2791,6 +2792,10 @@ impl Inner {
             return self.start_dictation(true);
         }
         if p == Pressed::Esc {
+            // T73.22: the Esc a button of ours sends is not the person's.
+            if super::commandgate::was_our_esc() {
+                return;
+            }
             super::speak::stop();
         }
         // T70.12: a key is a request of its own: a silent one is given up first.
@@ -3640,6 +3645,13 @@ impl Ports for Inner {
                 }
             }
             let command = screen.clone().zip(consent);
+            // T73.22: whatever the command does goes through this gate: the runner of its actions, a button's steps and
+            // what is done around the runner.
+            let gate = {
+                let agent = agent.clone();
+                CommandGate::new(command.clone(), Box::new(move |action| with_places(&agent, |places| super::play::button_opens(action, places))))
+            };
+            let hands: Arc<dyn ActionRunner> = Arc::new(GatedRunner::new(agent.runner().clone(), gate.clone()));
             // T29.P: while the model loads, the PC is busy and a window is read only in part ("did not find it"): the
             // search on the screen waits for the model, and the island says so.
             if matches!(call, ToolCall::FindOnScreen { .. }) && !sup.is_up(Server::Llm) && sup.can_start(Server::Llm) {
@@ -3649,7 +3661,7 @@ impl Ports for Inner {
                 driver.handle_event(Event::ModelReady);
             }
             if let ToolCall::RunAction { action_id } = &call {
-                return agent.execute(action_id).await.map(|_| String::new()).map_err(|(_, m)| m);
+                return agent.execute_gated(action_id, gate).await.map(|_| String::new()).map_err(|(_, m)| m);
             }
             // Any command but a continuation ends the context of the last answer (T26.3).
             if !matches!(call, ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. }) {
@@ -3736,6 +3748,7 @@ impl Ports for Inner {
                     if !agent.ha_voice_entities().iter().any(|e| e.0 == *entity_id) {
                         return Err("That device is not chosen for voice control".into());
                     }
+                    gate.go()?;
                     agent.ha_call(entity_id, *service).await?;
                     return Ok(super::status::encode(&answer("voice.reply.ha_done", Some(name), &format!("Done: {name}"))));
                 }
@@ -3754,6 +3767,7 @@ impl Ports for Inner {
                     let (exe, name, force) = (exe.clone(), name.clone(), *force);
                     return tokio::task::spawn_blocking(move || {
                         use super::heavy::Closed;
+                        gate.go()?;
                         Ok::<_, String>(match super::heavy::close(&super::heavy::WinOps, &exe, force)? {
                             Closed::Yes => super::status::encode(&answer("voice.reply.closed", Some(&name), &format!("Closed {name}"))),
                             Closed::Still => super::heavy::force_reply(&exe, &name),
@@ -3769,6 +3783,7 @@ impl Ports for Inner {
                             VolumeOp::Set(v) => v,
                             _ => winops::voice_step(crate::audio::read_state().volume.ok_or("No audio output")?, op == VolumeOp::Up),
                         };
+                        gate.go()?;
                         crate::audio::set_volume(v).map(|_| winops::volume_text(v))
                     })
                         .await
@@ -3777,6 +3792,7 @@ impl Ports for Inner {
                 ToolCall::SwitchApp { name, program } | ToolCall::CloseApp { name, program } => {
                     let (name, program, close) = (name.clone(), program.clone(), matches!(call, ToolCall::CloseApp { .. }));
                     return tokio::task::spawn_blocking(move || {
+                        gate.go()?;
                         let done = if close { winops::close_app(&program, &name) } else { winops::switch_app(&program, &name) };
                         done.map(|_| if close { format!("Closing {name}") } else { format!("Switched to {name}") })
                     })
@@ -3784,7 +3800,12 @@ impl Ports for Inner {
                     .map_err(|e| format!("The action did not finish: {e}"))?;
                 }
                 ToolCall::WindowOtherMonitor => {
-                    return tokio::task::spawn_blocking(winops::move_to_other_monitor).await.map_err(|e| format!("The action did not finish: {e}"))?;
+                    return tokio::task::spawn_blocking(move || {
+                        gate.press()?;
+                        winops::move_to_other_monitor()
+                    })
+                    .await
+                    .map_err(|e| format!("The action did not finish: {e}"))?;
                 }
                 ToolCall::WhichMonitor => {
                     return tokio::task::spawn_blocking(winops::which_monitor).await.map_err(|e| format!("The action did not finish: {e}"))?;
@@ -3842,7 +3863,11 @@ impl Ports for Inner {
                         }
                         // T27.10 (modes) is run by the application: it knows the windows.
                         ToolCall::ModeRun { name } => {
-                            let (mode, started) = super::modes::run(&slow_dir, &name)?;
+                            let (dir, asked) = (slow_dir.clone(), name.clone());
+                            let gate = gate.clone();
+                            let (mode, started) = tokio::task::spawn_blocking(move || super::modes::run_gated(&dir, &asked, &|| gate.go()))
+                                .await
+                                .map_err(|e| format!("The action did not finish: {e}"))??;
                             let done = said(&reply, Said::Mode(&mode, started));
                             // T30.4: a mode with focus minutes starts the focus timer; its end is a note on the island and
                             // a notification (a toast on the phone).
@@ -3874,7 +3899,7 @@ impl Ports for Inner {
                     return Ok(String::new());
                 }
                 ToolCall::Window(_) | ToolCall::Mic(_) | ToolCall::MediaSeek { .. } => {
-                    let (runner, call) = (agent.runner().clone(), call.clone());
+                    let (runner, call) = (hands.clone(), call.clone());
                     return tokio::task::spawn_blocking(move || run_control(runner.as_ref(), &call, || crate::audio::read_state().mic_muted).unwrap_or_else(|| Err("not an action of its own".into())))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
@@ -3892,9 +3917,11 @@ impl Ports for Inner {
                         // text under the mouse.
                         #[cfg(windows)]
                         let found = {
-                            use super::clipboard::{SystemClipboard, SystemKeys};
+                            use super::clipboard::SystemClipboard;
                             let before = focus.remembered();
-                            target::text_to_read(&focus, before.as_ref(), &|w| target::copy_stops_programs(&target::window_class(w)), &SystemClipboard, &SystemKeys, &std::thread::sleep, &super::uia::text_at_cursor)
+                            // T73.22: Ctrl+C is a key into the window in front like any other.
+                            let press = |_first: bool| gate.press();
+                            target::text_to_read(&focus, before.as_ref(), &|w| target::copy_stops_programs(&target::window_class(w)), &SystemClipboard, &GatedKeys(&press), &std::thread::sleep, &super::uia::text_at_cursor)
                         };
                         #[cfg(not(windows))]
                         let found = super::uia::selected_text().or_else(super::uia::text_at_cursor).map(|t| (t, "uia"));
@@ -3904,14 +3931,16 @@ impl Ports for Inner {
                         };
                         // How it was found and how long it is, never the text.
                         mic::log_line(&format!("read: by={by} chars={}", text.chars().count()));
+                        gate.go()?;
                         super::speak::read_aloud(&text, lang, style).map(|_| String::new())
                     })
                     .await
                     .map_err(|e| format!("The action did not finish: {e}"))?;
                 }
                 ToolCall::MediaPlay => {
-                    let runner = agent.runner().clone();
+                    let runner = hands.clone();
                     return tokio::task::spawn_blocking(move || {
+                        gate.go()?;
                         let outcome = crate::media_control::resume();
                         if outcome == crate::media_control::SessionOutcome::Done {
                             return Ok(String::new());
@@ -3927,7 +3956,7 @@ impl Ports for Inner {
                     .map_err(|e| format!("The action did not finish: {e}"))?;
                 }
                 ToolCall::AppPlay { .. } | ToolCall::YoutubePlay { .. } => {
-                    let (runner, call) = (agent.runner().clone(), call.clone());
+                    let (runner, call) = (hands.clone(), call.clone());
                     return tokio::task::spawn_blocking(move || match &call {
                         ToolCall::AppPlay { name, program, query } => super::play::app_play(runner.as_ref(), name, program, query.as_deref()),
                         ToolCall::YoutubePlay { query } => super::play::youtube_play(runner.as_ref(), query),
@@ -4079,13 +4108,17 @@ impl Ports for Inner {
                     return Ok(winops::timer_set_text(minutes));
                 }
                 ToolCall::Extra(extra) => {
-                    let (runner, extra) = (agent.runner().clone(), extra.clone());
-                    return tokio::task::spawn_blocking(move || run_extra(runner.as_ref(), &extra, &alarms, &stopwatch))
+                    let (runner, extra) = (hands.clone(), extra.clone());
+                    return tokio::task::spawn_blocking(move || {
+                        // The sound of a program and a radio are switched without the runner.
+                        gate.go()?;
+                        run_extra(runner.as_ref(), &extra, &alarms, &stopwatch)
+                    })
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
                 }
                 ToolCall::Quick(q) => {
-                    let (runner, q) = (agent.runner().clone(), *q);
+                    let (runner, q) = (hands.clone(), *q);
                     return tokio::task::spawn_blocking(move || {
                         // The program in front decides whether a browser command may be sent; read only for those.
                         let front = if matches!(q, super::quick::Quick::Browser(_) | super::quick::Quick::Edit(super::quick::EditKey::NewFolder)) { crate::collectors::focus::foreground_app() } else { None };
@@ -4134,7 +4167,7 @@ impl Ports for Inner {
             if let ToolCall::OpenApp { name, .. } = &call {
                 text = said(&reply, Said::Opened(name));
             }
-            let runner = agent.runner().clone();
+            let runner = hands;
             // 0.81.0: "open <program>" of one that is open shows it; it is started only when there is nothing to show.
             let open_already = match &call {
                 ToolCall::OpenApp { program, .. } => Some(program.clone()),
@@ -4163,7 +4196,7 @@ impl Ports for Inner {
                 // T73.20: what was opened is in front, and the person has done nothing meanwhile.
                 command.map_or(Ok(()), |(screen, consent)| {
                     let opened = with_places(&agent, |places| super::play::opened_by(&call, places));
-                    screen.chain_settle(consent, opened.as_ref())
+                    screen.chain_settle(consent, opened.as_ref(), matches!(call, ToolCall::UiAct { .. }))
                 })
             })
             .await

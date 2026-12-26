@@ -52,6 +52,7 @@ pub mod wake;
 pub mod wake_engine;
 pub mod wake_host;
 pub mod chain;
+pub mod commandgate;
 mod asked;
 pub mod chatmark;
 pub mod chats;

@@ -140,6 +140,10 @@ impl ActionRunner for WindowsRunner {
         crate::voice::play::run_step(step)
     }
 
+    fn media_gated(&self, step: &crate::voice::play::Step, go: crate::voice::play::Go) -> bool {
+        crate::voice::play::run_step_gated(step, go)
+    }
+
     fn to_front(&self, program: &str) -> bool {
         crate::voice::winops::bring_forward(program) == crate::voice::winops::Forward::Shown
     }

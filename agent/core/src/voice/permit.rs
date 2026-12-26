@@ -76,6 +76,8 @@ pub(super) struct Held {
     id: u64,
     grant: Grant,
     front: WindowId,
+    /// T73.22: the program of that window (exe and app of Store): after "press" another window of it counts too.
+    program: (String, String),
     /// T73.21: a command opened something that cannot be named: nothing is typed or pressed after it.
     lost: bool,
     watch: Option<Box<dyn Send>>,
@@ -102,6 +104,20 @@ pub struct Consent {
 impl Consent {
     pub fn in_phrase(&self) -> bool {
         self.phrase.is_some()
+    }
+
+    /// How many "cancel"s had come when the command began.
+    pub fn cancels(&self) -> u64 {
+        self.cancels
+    }
+}
+
+/// The same program: the same app of Store, or for a plain program the same exe. Nothing known is never the same.
+fn same_program(a: &(String, String), b: &(String, String)) -> bool {
+    if !a.1.is_empty() || !b.1.is_empty() {
+        a.1.eq_ignore_ascii_case(&b.1)
+    } else {
+        !a.0.is_empty() && a.0.eq_ignore_ascii_case(&b.0)
     }
 }
 
@@ -228,17 +244,25 @@ impl ScreenRun {
         self.hold_chain_for(self.cancels());
     }
 
-    /// The same for a phrase that was decided on when `cancels` "cancel"s had come.
+    /// The same for a phrase that was decided on when `cancels` "cancel"s had come. A phrase that goes on (a "yes"
+    /// inside it) keeps its window and whether that window is known at all: the "yes" is a new consent of the person, it
+    /// says nothing about the window in front (T73.22).
     pub fn hold_chain_for(&self, cancels: u64) {
-        let before = self.chain.lock().unwrap().take();
-        let watch = before.and_then(|held| held.watch).or_else(|| self.screen.watch_input());
+        let (kept, watch) = match self.chain.lock().unwrap().take() {
+            Some(held) => ((held.grant.cancels == Some(cancels)).then_some((held.front, held.program, held.lost)), held.watch),
+            None => (None, None),
+        };
+        let watch = watch.or_else(|| self.screen.watch_input());
         let grant = Grant { cancels: Some(cancels), ..self.grant() };
-        let front = self.screen.identity(self.screen.foreground());
+        let (front, program, lost) = kept.unwrap_or_else(|| {
+            let handle = self.screen.foreground();
+            (self.screen.identity(handle), self.screen.program_of(handle), false)
+        });
         let id = self.consents.fetch_add(1, Ordering::SeqCst) + 1;
         let mut chain = self.chain.lock().unwrap();
         // Cancelled while it was being taken: there is no phrase to hold it for.
         if self.cancels() == cancels {
-            *chain = Some(Held { id, grant, front, lost: false, watch });
+            *chain = Some(Held { id, grant, front, program, lost, watch });
         }
     }
 
@@ -306,6 +330,17 @@ impl ScreenRun {
         }
     }
 
+    /// T73.22: for what types and presses nothing in the window in front (a program that starts, the sound, a result in
+    /// a window that was found): the command was not taken back, and in a phrase the person has done nothing.
+    pub fn check_taken_back(&self, consent: Consent) -> Result<(), String> {
+        match self.held_by(consent)? {
+            None => {
+                if self.screen.esc_down() { Err(STOPPED.into()) } else { Ok(()) }
+            }
+            Some((grant, _, _)) => self.untouched(&grant),
+        }
+    }
+
     /// Whether the person has done nothing since the consent; the window in front is not looked at.
     fn untouched(&self, grant: &Grant) -> Result<(), String> {
         let cancelled = grant.cancels.is_some_and(|was| self.cancels() != was);
@@ -319,9 +354,13 @@ impl ScreenRun {
     }
 
     /// Between two commands of a phrase: waits until what the last one opened is in front (else the window in front has
-    /// stopped changing), and takes it as the window of the next one. The consent is not taken again. What cannot be named
-    /// leaves the phrase without a window: the next command types and presses nothing (T73.21).
-    pub fn chain_settle(&self, consent: Consent, opened: Option<&Opened>) -> Result<(), String> {
+    /// stopped changing), and takes it as the window of the next one. The consent is not taken again.
+    ///
+    /// The next command types or presses only into a window that is known to be the right one (T73.22): the window of
+    /// what was opened; after a command that opens nothing, the window that was there before; after "press" (`pressed`)
+    /// also another window of the same program. Anything else, and what cannot be named (T73.21), leaves the phrase
+    /// without a window.
+    pub fn chain_settle(&self, consent: Consent, opened: Option<&Opened>, pressed: bool) -> Result<(), String> {
         let Some((grant, before, _)) = self.held_by(consent)? else { return Ok(()) };
         if opened == Some(&Opened::Unknown) {
             self.with_held(consent, |held| held.lost = true);
@@ -352,14 +391,18 @@ impl ScreenRun {
             }
             std::thread::sleep(self.tick.min(std::time::Duration::from_millis(50)));
         };
-        let front = self.screen.identity(front);
-        self.with_held(consent, |held| {
-            if opened.is_some() {
-                (held.front, held.lost) = (front, false);
-            } else if !held.lost {
-                held.front = front;
-            }
-        });
+        let (handle, front) = (front, self.screen.identity(front));
+        if opened.is_some() {
+            let program = self.screen.program_of(handle);
+            self.with_held(consent, |held| (held.front, held.program, held.lost) = (front, program, false));
+        } else if front != before {
+            // Only "press" may have brought up another window of its own program: a dialog, a new window.
+            let program = pressed.then(|| self.screen.program_of(handle));
+            self.with_held(consent, |held| match program {
+                Some(program) if front.handle != 0 && same_program(&held.program, &program) => held.front = front,
+                _ => held.lost = true,
+            });
+        }
         self.held_by(consent)?;
         self.untouched(&grant)
     }

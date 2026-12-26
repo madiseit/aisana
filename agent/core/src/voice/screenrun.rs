@@ -145,6 +145,10 @@ pub trait Screen: Send + Sync {
     fn shows(&self, _handle: u64, _opened: &super::play::Opened, _by_title: bool) -> bool {
         false
     }
+    /// T73.22: the program of a window: the name of its exe and its app of Store; both empty when it cannot be told.
+    fn program_of(&self, _handle: u64) -> (String, String) {
+        (String::new(), String::new())
+    }
     /// Changes when the person (or a program) touched the mouse or the keyboard.
     fn input_mark(&self) -> u64 {
         0
@@ -900,6 +904,10 @@ impl Screen for WinScreen {
     fn opening(&self) {
         #[cfg(windows)]
         super::inputwatch::opened();
+    }
+    fn program_of(&self, handle: u64) -> (String, String) {
+        let program = super::winops::program_of(handle);
+        (program.exe, program.app)
     }
     fn shows(&self, handle: u64, opened: &super::play::Opened, by_title: bool) -> bool {
         use super::play::Opened;

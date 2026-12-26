@@ -208,6 +208,27 @@ pub const NO_MODE: &str = "No mode called ";
 
 /// Opens what is missing and puts the windows in place.
 pub fn run(dir: &Path, name: &str) -> Result<(String, usize), String> {
+    run_gated(dir, name, &|| Ok(()))
+}
+
+/// The pause between starting the programs of a mode and placing their windows.
+const NEW_WINDOWS: std::time::Duration = std::time::Duration::from_millis(2_500);
+
+/// T73.22: the pause of a mode, ended at once when `go` says no.
+pub fn pause(long: std::time::Duration, go: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+    let began = std::time::Instant::now();
+    loop {
+        go()?;
+        let left = long.saturating_sub(began.elapsed());
+        if left.is_zero() {
+            return Ok(());
+        }
+        std::thread::sleep(left.min(std::time::Duration::from_millis(30)));
+    }
+}
+
+/// The same as a spoken command: `go` is asked before each program is started and each window is placed (T73.22).
+pub fn run_gated(dir: &Path, name: &str, go: &dyn Fn() -> Result<(), String>) -> Result<(String, usize), String> {
     let modes = load(dir);
     let mode = find(&modes, name).ok_or_else(|| format!("{NO_MODE}{name}"))?.clone();
     let steps = plan(&mode, &running_programs());
@@ -217,6 +238,7 @@ pub fn run(dir: &Path, name: &str) -> Result<(String, usize), String> {
             if !launchable(&a.exe) {
                 continue;
             }
+            go()?;
             if std::process::Command::new(&a.exe).spawn().is_ok() {
                 launched += 1;
             }
@@ -224,11 +246,12 @@ pub fn run(dir: &Path, name: &str) -> Result<(String, usize), String> {
     }
     if launched > 0 {
         // The new windows need a moment to appear.
-        std::thread::sleep(std::time::Duration::from_millis(2_500));
+        pause(NEW_WINDOWS, go)?;
     }
     for s in &steps {
         let (Step::Launch(a) | Step::Place(a)) = s;
         if let Some(r) = a.rect {
+            go()?;
             place(&a.exe, r);
         }
     }

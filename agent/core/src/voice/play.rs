@@ -52,6 +52,9 @@ impl Step {
     }
 }
 
+/// T73.22: whether the command a step belongs to may still press: asked right before the press.
+pub type Go = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// How a program of the list is started.
 pub fn open_action(name: &str, program: &str) -> Result<Action, String> {
     let call = super::tools::ToolCall::OpenApp { name: name.to_string(), program: program.to_string() };
@@ -195,6 +198,11 @@ fn action_opens(action: &Action, places: &Places, depth: u8) -> Option<Opened> {
     }
 }
 
+/// T73.22: what one action of a button opens.
+pub fn button_opens(action: &Action, places: &Places) -> Option<Opened> {
+    action_opens(action, places, 0)
+}
+
 /// T73.20: what a command opens.
 pub fn opened_by(call: &super::tools::ToolCall, places: &Places) -> Option<Opened> {
     use super::extra::Extra;
@@ -299,7 +307,7 @@ pub fn is_search_title(title: &str, query: &str) -> bool {
 }
 
 #[cfg(windows)]
-pub use win::run_step;
+pub use win::{run_step, run_step_gated};
 
 #[cfg(windows)]
 mod win {
@@ -336,6 +344,19 @@ mod win {
     }
 
     pub fn run_step(step: &Step) -> bool {
+        run_step_gated(step, std::sync::Arc::new(|| true))
+    }
+
+    /// Looks as `until` does; a request that was taken back ends the looking.
+    fn until_pressed(go: &Go, mut pressed: impl FnMut() -> bool) -> bool {
+        let mut gone = false;
+        until(RESULT_WAIT_MS, || {
+            gone = !go();
+            gone || pressed()
+        }) && !gone
+    }
+
+    pub fn run_step_gated(step: &Step, go: Go) -> bool {
         match step {
             Step::IsRunning { program } => !winops::program_windows(program).is_empty(),
             Step::WaitWindow { program, name, before } => {
@@ -355,12 +376,12 @@ mod win {
                 let program = program.clone();
                 // The table of the search before this one is still there for a moment.
                 std::thread::sleep(Duration::from_millis(SITE_WAIT_MS));
-                on_com_thread(move |ui| until(RESULT_WAIT_MS, || winops::program_windows(&program).iter().any(|w| press_spotify(ui, *w))))
+                on_com_thread(move |ui| until_pressed(&go, || winops::program_windows(&program).iter().any(|w| press_spotify(ui, *w, &go))))
             }
             Step::FirstVideo { query } => {
                 let query = query.clone();
                 on_com_thread(move |ui| {
-                    until(RESULT_WAIT_MS, || winops::titled_windows().iter().filter(|w| is_search_title(&w.1, &query)).any(|w| press_video(ui, w.0)))
+                    until_pressed(&go, || winops::titled_windows().iter().filter(|w| is_search_title(&w.1, &query)).any(|w| press_video(ui, w.0, &go)))
                 })
             }
         }
@@ -413,8 +434,8 @@ mod win {
         row.map_or_else(Vec::new, |row| all(ui, &row, UIA_ControlTypePropertyId, VARIANT::from(UIA_ButtonControlTypeId.0)))
     }
 
-    fn press_spotify(ui: &IUIAutomation, window: isize) -> bool {
-        spotify_buttons(ui, window).iter().rev().any(invoke)
+    fn press_spotify(ui: &IUIAutomation, window: isize, go: &Go) -> bool {
+        spotify_buttons(ui, window).iter().rev().any(|button| go() && invoke(button))
     }
 
     /// The name of the button that `press_spotify` would try first; nothing is pressed (for the check on a real screen).
@@ -434,7 +455,7 @@ mod win {
     }
 
     /// The first link with the id of a video title that leads to a video (not to a short or an advertisement).
-    fn press_video(ui: &IUIAutomation, window: isize) -> bool {
+    fn press_video(ui: &IUIAutomation, window: isize, go: &Go) -> bool {
         // SAFETY: a handle that was just listed.
         let Ok(root) = (unsafe { ui.ElementFromHandle(HWND(window as *mut _)) }) else { return false };
         all(ui, &root, UIA_AutomationIdPropertyId, VARIANT::from(BSTR::from("video-title")))
@@ -443,7 +464,7 @@ mod win {
                 // SAFETY: plain queries.
                 unsafe { e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentValue().ok()) }.is_none_or(|v| v.to_string().contains("/watch?"))
             })
-            .is_some_and(invoke)
+            .is_some_and(|video| go() && invoke(video))
     }
 }
 

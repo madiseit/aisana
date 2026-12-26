@@ -18,6 +18,11 @@ pub trait ActionRunner: Send + Sync {
     fn seek(&self, seconds: i32) -> Result<(), String>;
     /// T43.1: a step of "play in a program" or "play on YouTube" that touches or looks at the PC; whether it succeeded.
     fn media(&self, step: &crate::voice::play::Step) -> bool;
+    /// T73.22: the same step, with a question asked right before it presses something in a window it found: a request
+    /// that was taken back meanwhile presses nothing.
+    fn media_gated(&self, step: &crate::voice::play::Step, _go: crate::voice::play::Go) -> bool {
+        self.media(step)
+    }
     /// 0.81.0: shows the window of a program that is open already; `false`: there is none to show, so it is started.
     fn to_front(&self, _program: &str) -> bool {
         false
@@ -26,6 +31,16 @@ pub trait ActionRunner: Send + Sync {
     fn layout(&self, _windows: &[crate::model::WindowSpec]) -> usize {
         0
     }
+}
+
+/// T73.22: what a button pressed by voice asks before each of its steps.
+pub trait StepGate: Send + Sync {
+    /// The request was taken back ("cancel", Esc): a pause of the button ends at once.
+    fn cancelled(&self) -> bool;
+    /// Right before a step; an error stops the button. It may block: a window that a step opened is waited for.
+    fn before(&self, action: &Action) -> Result<(), String>;
+    /// After a step that ran.
+    fn after(&self, action: &Action);
 }
 
 /// Prints `DRY <id> <type>` instead of doing anything (headless tests, `--dry-run`).

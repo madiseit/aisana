@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
-use crate::actions::ActionRunner;
+use crate::actions::{ActionRunner, StepGate};
 use crate::auth::{Devices, Pairing};
 use crate::safety::{DangerGate, PhoneCtx};
 use crate::config::{self, json_text, save_text_atomic, Loaded};
@@ -3199,27 +3199,37 @@ impl Agent {
     /// `execute` for a press from a phone: the dangerous system actions are held back right after connecting and rate limited
     /// (DATA_MODEL.md 11.4). `None` = the PC itself (the window's test button, HTTP), without those limits.
     pub async fn execute_for(&self, action_id: &str, phone: Option<&PhoneCtx>) -> Result<(), (ErrorCode, String)> {
-        let done = self.execute_action(action_id, phone).await;
+        let done = self.execute_action(action_id, phone, None).await;
         if done.is_ok() {
             self.show_note_action(action_id);
         }
         done
     }
 
-    async fn execute_action(&self, action_id: &str, phone: Option<&PhoneCtx>) -> Result<(), (ErrorCode, String)> {
+    /// T73.22: `execute` for a button pressed by voice: `gate` is asked before each step, a pause ends when the request
+    /// is taken back.
+    pub async fn execute_gated(&self, action_id: &str, gate: Arc<dyn StepGate>) -> Result<(), (ErrorCode, String)> {
+        let done = self.execute_action(action_id, None, Some(&gate)).await;
+        if done.is_ok() {
+            self.show_note_action(action_id);
+        }
+        done
+    }
+
+    async fn execute_action(&self, action_id: &str, phone: Option<&PhoneCtx>, gate: Option<&Arc<dyn StepGate>>) -> Result<(), (ErrorCode, String)> {
         let action = self.inner.actions.lock().unwrap().actions.get(action_id).cloned();
         let Some(action) = action else {
             // T32.2: "Join" of an event of the calendar. The phone names the event; the address is known here only.
             if action_id.starts_with(crate::calendar::JOIN_PREFIX) {
                 let link = self.inner.calendar_links.lock().unwrap().get(action_id).cloned();
                 return match link {
-                    Some(url) => self.run_action(action_id, Action::OpenUrl { name: "Join".into(), toggle_var: None, url }, phone).await,
+                    Some(url) => self.run_action(action_id, Action::OpenUrl { name: "Join".into(), toggle_var: None, url }, phone, gate).await,
                     None => Err((ErrorCode::UnknownAction, "this event is over".to_string())),
                 };
             }
             // Not in actions.json: a key of the app strip shown now still runs (it comes from the built-in template).
             return match action_id.starts_with("tpl-").then(|| self.strip_action(action_id)).flatten() {
-                Some(from_template) => self.run_action(action_id, from_template, phone).await,
+                Some(from_template) => self.run_action(action_id, from_template, phone, gate).await,
                 None => Err((ErrorCode::UnknownAction, format!("action '{action_id}' is not defined"))),
             };
         };
@@ -3230,20 +3240,32 @@ impl Agent {
             }
             let _guard = RunningGuard { inner: self.inner.clone(), id: action_id.to_string() };
             for (index, step) in steps.iter().enumerate() {
-                self.run_step(step, phone).await.map_err(|(code, message)| (code, format!("Step {}: {message}", index + 1)))?;
+                self.run_step(step, phone, gate).await.map_err(|(code, message)| {
+                    // Why the gate stopped the button is said as it is.
+                    let gated = gate.is_some() && [crate::voice::permit::STOPPED, crate::voice::permit::PERSON, crate::voice::permit::CHANGED].contains(&message.as_str());
+                    (code, if gated { message } else { format!("Step {}: {message}", index + 1) })
+                })?;
             }
             self.toggle_var(toggle);
             return Ok(());
         }
-        self.run_action(action_id, action, phone).await
+        self.run_action(action_id, action, phone, gate).await
     }
 
     /// One step of a sequence: wait, or run the action and wait for its result.
-    async fn run_step(&self, step: &SequenceStep, phone: Option<&PhoneCtx>) -> Result<(), (ErrorCode, String)> {
+    async fn run_step(&self, step: &SequenceStep, phone: Option<&PhoneCtx>, gate: Option<&Arc<dyn StepGate>>) -> Result<(), (ErrorCode, String)> {
         match step {
             SequenceStep::Wait { delay_ms } => {
-                tokio::time::sleep(std::time::Duration::from_millis((*delay_ms).max(0) as u64)).await;
-                Ok(())
+                let pause = std::time::Duration::from_millis((*delay_ms).max(0) as u64);
+                let Some(gate) = gate else {
+                    tokio::time::sleep(pause).await;
+                    return Ok(());
+                };
+                let began = std::time::Instant::now();
+                while !gate.cancelled() && began.elapsed() < pause {
+                    tokio::time::sleep(pause.saturating_sub(began.elapsed()).min(std::time::Duration::from_millis(30))).await;
+                }
+                if gate.cancelled() { Err((ErrorCode::ActionFailed, crate::voice::permit::STOPPED.to_string())) } else { Ok(()) }
             }
             SequenceStep::Run { action_id } => {
                 let action = self.inner.actions.lock().unwrap().actions.get(action_id).cloned();
@@ -3251,14 +3273,19 @@ impl Agent {
                     None => Err((ErrorCode::UnknownAction, format!("action '{action_id}' is not defined"))),
                     // The file was edited after it was validated; a sequence never starts another one.
                     Some(Action::Sequence { .. }) => Err((ErrorCode::ActionFailed, "a sequence cannot contain another sequence".to_string())),
-                    Some(action) => self.run_action(action_id, action, phone).await,
+                    Some(action) => self.run_action(action_id, action, phone, gate).await,
                 }
             }
         }
     }
 
     /// The runner on the blocking pool, then `toggleVar` on success.
-    async fn run_action(&self, action_id: &str, action: Action, phone: Option<&PhoneCtx>) -> Result<(), (ErrorCode, String)> {
+    async fn run_action(&self, action_id: &str, action: Action, phone: Option<&PhoneCtx>, gate: Option<&Arc<dyn StepGate>>) -> Result<(), (ErrorCode, String)> {
+        // T73.22: what the agent does itself is asked about here; a key or a launch of the runner right before it.
+        if let Some(gate) = gate.filter(|_| matches!(action, Action::Youtube { .. } | Action::Twitch { .. } | Action::Ha { .. } | Action::NotesRecord { .. } | Action::WindowsLayout { .. } | Action::Obs { .. })) {
+            let (gate, asked) = (gate.clone(), action.clone());
+            tokio::task::spawn_blocking(move || gate.before(&asked)).await.map_err(|e| (ErrorCode::Internal, format!("action task failed: {e}")))?.map_err(|m| (ErrorCode::ActionFailed, m))?;
+        }
         // T73.18: a press on the phone that shows a program is a request of the person, as their words are: its window may
         // come forward until they type or click.
         if phone.is_some() && matches!(action, Action::Launch { .. } | Action::OpenUrl { .. }) {
@@ -3317,9 +3344,16 @@ impl Agent {
         let runner = self.inner.opts.runner.clone();
         let id = action_id.to_string();
         let toggle = action.toggle_var().map(str::to_string);
-        let result = tokio::task::spawn_blocking(move || runner.run(&id, &action))
-            .await
-            .map_err(|e| (ErrorCode::Internal, format!("action task failed: {e}")))?;
+        let gate = gate.cloned();
+        let result = tokio::task::spawn_blocking(move || {
+            let Some(gate) = gate else { return runner.run(&id, &action) };
+            gate.before(&action)?;
+            runner.run(&id, &action)?;
+            gate.after(&action);
+            Ok(())
+        })
+        .await
+        .map_err(|e| (ErrorCode::Internal, format!("action task failed: {e}")))?;
         result.map_err(|msg| (ErrorCode::ActionFailed, msg))?;
         self.toggle_var(toggle);
         Ok(())

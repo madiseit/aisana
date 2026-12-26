@@ -18,7 +18,14 @@ use crate::voice::matcher::Table;
 use crate::voice::pipeline::{step, Effect, Env, Event, Phase, Source, State as Voice};
 use crate::voice::tools::{AppRef, Context, ToolCall};
 use crate::voice::permit::{LookFor, Looked, Permit, Ticket, WindowId, CHANGED, STOPPED};
-use crate::voice::play::{Opened, Places};
+use crate::actions::testing::RecordingRunner;
+use crate::actions::ActionRunner;
+use crate::model::{Action, SequenceStep};
+use crate::safety::PhoneCtx;
+use crate::voice::commandgate::{CommandGate, GatedRunner};
+use crate::voice::winops::WindowOp;
+use crate::voice::play::{Go, Opened, Places, Step};
+use crate::{Agent, AgentOptions};
 use crate::voice::screenagent::{AgentView, Call, Patience, Person, Reply, Seen, Shot};
 use crate::voice::screensearch::{Kind, Search};
 use crate::voice::shellguard::ShellView;
@@ -84,6 +91,8 @@ struct Probe {
     front_changed: AtomicBool,
     /// T73.20: the program of the first command of a phrase has been opened: its window is in front.
     app_open: AtomicBool,
+    /// T73.22: the window a test puts in front (0: as the rest says).
+    front_to: AtomicU64,
     swapped: AtomicBool,
     generation: AtomicU64,
     state: Mutex<State>,
@@ -191,7 +200,10 @@ impl Probe {
     }
 
     fn front(&self) -> u64 {
-        if self.front_changed.load(Ordering::SeqCst) {
+        let other = self.front_to.load(Ordering::SeqCst);
+        if other != 0 {
+            other
+        } else if self.front_changed.load(Ordering::SeqCst) {
             99
         } else if self.app_open.load(Ordering::SeqCst) {
             2
@@ -273,6 +285,12 @@ impl Screen for Probe {
     fn app_id(&self) -> String {
         self.step("app_id");
         self.inner.app_id()
+    }
+    fn program_of(&self, handle: u64) -> (String, String) {
+        self.step("program_of");
+        let windows = self.windows.lock().unwrap();
+        let exe = windows.get(&handle).map(|(exe, _)| exe.rsplit('\\').next().unwrap_or_default().to_string());
+        (exe.unwrap_or_default(), String::new())
     }
     fn foreground(&self) -> u64 {
         self.step("foreground");
@@ -525,6 +543,9 @@ enum Case {
     /// T73.20: phrases of two commands, through the pipeline: the second one types or presses.
     ChainType,
     ChainPress,
+    /// T73.22: the first command opens nothing: "press ..., then type" and "louder, then type".
+    ChainPressType,
+    ChainLouderType,
 }
 
 const CASES: &[Case] = &[
@@ -532,8 +553,11 @@ const CASES: &[Case] = &[
     Case::TaskClick, Case::TaskTypeLong, Case::TaskAddressBar, Case::TaskFolderSearch, Case::TaskOpenProgram, Case::TaskOpenProgramSlow,
     Case::TaskOpenFile, Case::TaskLatestFile, Case::TaskExplorerEnter, Case::TaskFolderThenClick, Case::ChatSend, Case::ChatSendOpensProgram,
     Case::AgentClick, Case::AgentClickXy, Case::AgentKey, Case::AgentType, Case::AgentScroll, Case::AgentOpen,
-    Case::ChainType, Case::ChainPress,
+    Case::ChainType, Case::ChainPress, Case::ChainPressType, Case::ChainLouderType,
 ];
+
+/// The cases that are phrases of two commands.
+const CHAINS: &[Case] = &[Case::ChainType, Case::ChainPress, Case::ChainPressType, Case::ChainLouderType];
 
 struct Rig {
     run: Arc<ScreenRun>,
@@ -614,6 +638,14 @@ fn rig(case: Case, hooks: bool, at: usize, trouble: Trouble) -> Rig {
             field("Text");
         }
         Case::ChainPress => set(&["Save"], "notepad.exe"),
+        Case::ChainPressType => {
+            set(&["Save"], "notepad.exe");
+            field("Text");
+        }
+        Case::ChainLouderType => {
+            set(&["Text"], "notepad.exe");
+            field("Text");
+        }
     }
     let probe = Arc::new(Probe {
         inner: Arc::new(world),
@@ -624,6 +656,7 @@ fn rig(case: Case, hooks: bool, at: usize, trouble: Trouble) -> Rig {
         run: Mutex::new(Weak::new()),
         front_changed: AtomicBool::new(false),
         app_open: AtomicBool::new(false),
+        front_to: AtomicU64::new(0),
         swapped: AtomicBool::new(false),
         generation: AtomicU64::new(0),
         state: Mutex::default(),
@@ -695,7 +728,10 @@ impl Rig {
                 Effect::Execute(call) => Event::Executed(self.carry_out(call, ticket)),
                 Effect::Settle(call) => {
                     let opened = crate::voice::play::opened_by(&call, &Places { browser: &|| None, action: &|_| None, mode: &|_| Vec::new() });
-                    Event::Settled(self.run.chain_settle(self.run.consent(ticket), opened.as_ref()))
+                    let pressed = matches!(call, ToolCall::UiAct { .. });
+                    // The next command decides on what it reads itself: a press changes the content of its program.
+                    self.probe.state.lock().unwrap().decided = None;
+                    Event::Settled(self.run.chain_settle(self.run.consent(ticket), opened.as_ref(), pressed))
                 }
                 _ => continue,
             };
@@ -740,6 +776,10 @@ impl Rig {
             ToolCall::UiAct { target, action } => {
                 self.run.check_start(consent, true)?;
                 self.run.act_for(consent, target.as_deref(), action)
+            }
+            ToolCall::Volume(_) => {
+                self.run.check_start(consent, false)?;
+                Ok(String::new())
             }
             other => panic!("not of these phrases: {other:?}"),
         }
@@ -868,6 +908,8 @@ async fn play(case: Case, rig: &Rig) {
         }
         Case::ChainType => rig.phrase("open notepad and type hello"),
         Case::ChainPress => rig.phrase("open notepad and press save"),
+        Case::ChainPressType => rig.phrase("press save and type hello"),
+        Case::ChainLouderType => rig.phrase("louder and type hello"),
         Case::AgentOpen => {
             rig.agent(|n, _| match n {
                 0 => Some(Call::OpenApp("Google Chrome".into())),
@@ -889,8 +931,11 @@ async fn t7318_every_case_of_the_probe_types_presses_or_opens_something() {
         if case == Case::TaskFolderThenClick {
             assert_eq!(sent.len(), 2, "T73.19: the step after the folder went on: {sent:?}");
         }
-        if matches!(case, Case::ChainType | Case::ChainPress) {
-            let all = if case == Case::ChainType { 3 } else { 2 };
+        if CHAINS.contains(&case) {
+            let all = match case {
+                Case::ChainType | Case::ChainPressType => 3,
+                _ => 2,
+            };
             assert_eq!(sent.len(), all, "T73.20: both commands of the phrase were carried out: {sent:?}");
         }
         println!("{case:?}: {} calls, {sent:?}", rig.probe.count.load(Ordering::SeqCst));
@@ -908,7 +953,7 @@ async fn t7318_after_trouble_anywhere_nothing_is_typed_pressed_or_opened() {
             play(case, &dry).await;
             let calls = dry.probe.count.load(Ordering::SeqCst);
             for trouble in [Trouble::Mouse, Trouble::Stop, Trouble::Front, Trouble::Content, Trouble::File, Trouble::Unheard, Trouble::Cancel] {
-                if trouble == Trouble::Cancel && !matches!(case, Case::ChainType | Case::ChainPress) {
+                if trouble == Trouble::Cancel && !CHAINS.contains(&case) {
                     continue;
                 }
                 // Without the hooks every input counts anyway.
@@ -1013,7 +1058,7 @@ async fn t7321_a_tab_named_after_the_program_is_not_its_window() {
     let rig = browser_in_front();
     rig.run.hold_chain();
     let consent = rig.run.consent(rig.run.ticket(true));
-    assert_eq!(rig.run.chain_settle(consent, Some(&discord)), Err(CHANGED.to_string()));
+    assert_eq!(rig.run.chain_settle(consent, Some(&discord), false), Err(CHANGED.to_string()));
     // It opens later: the next command goes into its window.
     let rig = browser_in_front();
     rig.run.hold_chain();
@@ -1023,7 +1068,7 @@ async fn t7321_a_tab_named_after_the_program_is_not_its_window() {
         std::thread::sleep(Duration::from_millis(80));
         probe.app_open.store(true, Ordering::SeqCst);
     });
-    assert_eq!(rig.run.chain_settle(consent, Some(&discord)), Ok(()));
+    assert_eq!(rig.run.chain_settle(consent, Some(&discord), false), Ok(()));
     opens.join().unwrap();
     assert_eq!((rig.run.front_of(consent), rig.run.check_command(consent, true)), (2, Ok(())));
 }
@@ -1035,13 +1080,13 @@ async fn t7321_after_what_cannot_be_named_nothing_is_typed_or_pressed() {
     let run = &rig.run;
     run.hold_chain();
     let consent = run.consent(run.ticket(true));
-    assert_eq!(run.chain_settle(consent, Some(&Opened::Unknown)), Ok(()));
+    assert_eq!(run.chain_settle(consent, Some(&Opened::Unknown), false), Ok(()));
     assert_eq!(run.check_start(consent, false), Ok(()), "louder");
     assert_eq!(run.check_start(consent, true), Err(CHANGED.to_string()));
     assert_eq!(run.check_command(consent, true), Err(CHANGED.to_string()));
     assert_eq!(run.act_for(consent, Some("save"), UiAction::Click), Err(CHANGED.to_string()));
     // A command that opens nothing does not give the window back.
-    assert_eq!(run.chain_settle(consent, None), Ok(()));
+    assert_eq!(run.chain_settle(consent, None, false), Ok(()));
     assert_eq!(run.check_command(consent, true), Err(CHANGED.to_string()));
     assert!(rig.probe.state.lock().unwrap().sent.is_empty());
 }
@@ -1054,6 +1099,158 @@ async fn t7321_louder_and_then_typing_goes_on() {
     run.hold_chain();
     let consent = run.consent(run.ticket(true));
     assert_eq!(run.check_start(consent, false), Ok(()));
-    assert_eq!(run.chain_settle(consent, None), Ok(()));
+    assert_eq!(run.chain_settle(consent, None, false), Ok(()));
     assert_eq!((run.check_start(consent, true), run.check_command(consent, true)), (Ok(()), Ok(())));
+}
+
+/// A phrase that holds its consent, on a screen with a text editor, its dialog and another program.
+fn held() -> Rig {
+    let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+    let mut windows = rig.probe.windows.lock().unwrap();
+    windows.insert(1, (r"C:\p\winword.exe".into(), "letter - word".into()));
+    windows.insert(7, (r"C:\p\winword.exe".into(), "save as".into()));
+    windows.insert(99, (r"C:\p\telegram.exe".into(), "a call".into()));
+    drop(windows);
+    rig.run.hold_chain();
+    rig
+}
+
+fn goes_to(rig: &Rig, window: u64) {
+    rig.probe.front_to.store(window, Ordering::SeqCst);
+}
+
+/// T73.22: after a command that opens nothing only the window that was there is typed into; after "press" also another
+/// window of the same program.
+#[tokio::test]
+async fn t7322_another_window_is_not_taken_for_the_one_of_the_phrase() {
+    for (window, pressed, typed) in [(1, false, true), (1, true, true), (7, true, true), (7, false, false), (99, true, false), (99, false, false), (3, false, false)] {
+        let rig = held();
+        let consent = rig.run.consent(rig.run.ticket(true));
+        goes_to(&rig, window);
+        assert_eq!(rig.run.chain_settle(consent, None, pressed), Ok(()), "window {window}, pressed {pressed}");
+        let expected = if typed { Ok(()) } else { Err(CHANGED.to_string()) };
+        assert_eq!(rig.run.check_start(consent, true), expected, "window {window}, pressed {pressed}");
+        assert_eq!(rig.run.check_command(consent, true), expected, "window {window}, pressed {pressed}");
+        // What types nothing goes on.
+        assert_eq!(rig.run.check_taken_back(consent), Ok(()));
+    }
+}
+
+/// T73.22: a "yes" inside a phrase gives the consent anew; it says nothing about the window in front.
+#[tokio::test]
+async fn t7322_a_yes_inside_a_phrase_keeps_what_is_not_known() {
+    let rig = held();
+    let consent = rig.run.consent(rig.run.ticket(true));
+    assert_eq!(rig.run.chain_settle(consent, Some(&Opened::Unknown), false), Ok(()));
+    rig.run.hold_chain();
+    let consent = rig.run.consent(rig.run.ticket(true));
+    assert_eq!(rig.run.check_command(consent, true), Err(CHANGED.to_string()));
+    // Another window at the moment of the "yes" does not become the phrase's.
+    let rig = held();
+    goes_to(&rig, 99);
+    rig.run.hold_chain();
+    let consent = rig.run.consent(rig.run.ticket(true));
+    assert_eq!(rig.run.check_command(consent, true), Err(CHANGED.to_string()));
+    // A phrase that is over leaves nothing to the next one.
+    rig.run.release_chain();
+    rig.run.hold_chain();
+    let consent = rig.run.consent(rig.run.ticket(true));
+    assert_eq!(rig.run.check_command(consent, true), Ok(()));
+}
+
+/// An agent with a button "paste" and a button that waits and then pastes.
+async fn buttons(runner: Arc<RecordingRunner>) -> (Agent, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = Agent::start(AgentOptions { config_dir: Some(dir.path().to_path_buf()), port_override: Some(0), bind_override: Some("127.0.0.1".into()), client_dist: None, runner, fixed_pair_code: None }).await.unwrap();
+    let mut actions = agent.actions();
+    actions.actions.insert("t-paste".into(), Action::Hotkey { name: "Paste".into(), toggle_var: None, keys: vec!["ctrl".into(), "v".into()] });
+    let steps = vec![SequenceStep::Wait { delay_ms: 400 }, SequenceStep::Run { action_id: "t-paste".into() }];
+    actions.actions.insert("t-later".into(), Action::Sequence { name: "Later".into(), toggle_var: None, steps });
+    assert_eq!(agent.save_actions(actions), crate::SaveResult::Saved);
+    (agent, dir)
+}
+
+fn command_gate(rig: &Rig, phrase: bool) -> Arc<CommandGate> {
+    let consent = rig.run.consent(rig.run.ticket(phrase));
+    CommandGate::new(Some((rig.run.clone(), consent)), Box::new(|_| None))
+}
+
+/// T73.22: a button pressed by voice stops in its pause: by "cancel" alone and in a phrase; in a phrase also when
+/// another window came meanwhile. From a phone it runs to its end.
+#[tokio::test(flavor = "multi_thread")]
+async fn t7322_a_button_pressed_by_voice_asks_again_after_its_pause() {
+    let runner = Arc::new(RecordingRunner::new());
+    let (agent, _dir) = buttons(runner.clone()).await;
+    for (phrase, cancel, why) in [(false, true, STOPPED), (true, true, STOPPED), (true, false, CHANGED)] {
+        let rig = held();
+        let gate = command_gate(&rig, phrase);
+        let (run, probe) = (rig.run.clone(), rig.probe.clone());
+        let meanwhile = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            if cancel {
+                run.cancel_commands();
+            }
+            probe.front_to.store(99, Ordering::SeqCst);
+        });
+        let began = std::time::Instant::now();
+        let out = agent.execute_gated("t-later", gate).await;
+        meanwhile.join().unwrap();
+        assert_eq!(out.map_err(|(_, m)| m), Err(why.to_string()), "phrase={phrase} cancel={cancel}");
+        assert!(!cancel || began.elapsed() < Duration::from_millis(350), "the pause ends at once: {:?}", began.elapsed());
+        assert!(runner.calls().is_empty(), "no key was sent: {:?}", runner.calls());
+    }
+    // Alone, another window is where the button was made to press.
+    let rig = held();
+    let gate = command_gate(&rig, false);
+    goes_to(&rig, 99);
+    assert_eq!(agent.execute_gated("t-later", gate).await, Ok(()));
+    let phone = PhoneCtx { device_name: "test".into(), connected_for: Duration::from_secs(60) };
+    assert_eq!(agent.execute_for("t-later", Some(&phone)).await, Ok(()));
+    assert_eq!(runner.calls(), ["t-paste", "t-paste"]);
+    agent.shutdown().await;
+}
+
+/// Spotify whose search is open when "cancel" comes: what the press of its result then asks.
+struct Cancelling {
+    run: Arc<ScreenRun>,
+    pressed: Mutex<Vec<String>>,
+}
+
+impl ActionRunner for Cancelling {
+    fn run(&self, _: &str, _: &Action) -> Result<(), String> {
+        self.pressed.lock().unwrap().push("run".into());
+        Ok(())
+    }
+    fn window(&self, _: WindowOp) -> Result<(), String> {
+        Ok(())
+    }
+    fn seek(&self, _: i32) -> Result<(), String> {
+        Ok(())
+    }
+    fn media(&self, step: &Step) -> bool {
+        self.pressed.lock().unwrap().push(step.name().into());
+        true
+    }
+    fn media_gated(&self, step: &Step, go: Go) -> bool {
+        if matches!(step, Step::FirstSpotify { .. } | Step::FirstVideo { .. }) {
+            self.run.cancel_commands();
+        }
+        let may = go();
+        if may {
+            self.media(step);
+        }
+        may
+    }
+}
+
+/// T73.22: "play ..." asks right before it presses the first result.
+#[tokio::test]
+async fn t7322_after_cancel_no_first_result_is_pressed() {
+    let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+    for video in [false, true] {
+        let runner = Arc::new(Cancelling { run: rig.run.clone(), pressed: Mutex::default() });
+        let hands = GatedRunner::new(runner.clone(), command_gate(&rig, false));
+        let _ = if video { crate::voice::play::youtube_play(&hands, "lofi") } else { crate::voice::play::app_play(&hands, "Spotify", r"C:\p\Spotify.exe", Some("queen")) };
+        assert_eq!(*runner.pressed.lock().unwrap(), ["run"], "the search opened, nothing in it was pressed");
+    }
 }
