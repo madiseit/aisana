@@ -754,3 +754,22 @@ async fn t7318_after_trouble_anywhere_nothing_is_typed_pressed_or_opened() {
     }
     assert!(broken.is_empty(), "{} kinds of trouble got through", broken.len());
 }
+
+/// T73.18: bringing a window of ours forward types nothing: a move of the mouse (or Windows moving the time of the last
+/// input by itself, as Explorer makes it do) does not keep it behind; "stop" and another window in front do.
+#[tokio::test]
+async fn t7318_a_move_of_the_mouse_stops_every_action_but_not_the_switch_to_our_window() {
+    let rig = rig(Case::PressByName, true, 0, Trouble::Mouse);
+    let (run, probe) = (&rig.run, rig.probe.as_ref());
+    let grant = run.grant();
+    let permit = run.permit(&grant, &run.scene());
+    assert_eq!((permit.check(probe), permit.check_switch(probe)), (Ok(()), Ok(())));
+    probe.state.lock().unwrap().moved += 1;
+    assert_eq!(permit.check(probe), Err(crate::voice::permit::PERSON.to_string()));
+    assert_eq!(permit.check_switch(probe), Ok(()));
+    probe.front_changed.store(true, Ordering::SeqCst);
+    assert_eq!(permit.check_switch(probe), Err(crate::voice::permit::CHANGED.to_string()));
+    probe.front_changed.store(false, Ordering::SeqCst);
+    run.stop_task();
+    assert_eq!(permit.check_switch(probe), Err(crate::voice::permit::STOPPED.to_string()));
+}

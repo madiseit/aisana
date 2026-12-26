@@ -237,7 +237,7 @@ pub fn known_folders() -> Vec<Known> {
 /// Opens a folder or a file as a double click would. The caller has asked about anything that runs. `true`: it is open,
 /// but its window stayed behind (T73.14).
 #[cfg(windows)]
-pub fn open_path(path: &Path, gate: &dyn Fn() -> Result<(), String>) -> Result<bool, String> {
+pub fn open_path(path: &Path, gate: &dyn Fn() -> Result<(), String>, switch: &dyn Fn() -> Result<(), String>) -> Result<bool, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::{w, PCWSTR};
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -251,13 +251,13 @@ pub fn open_path(path: &Path, gate: &dyn Fn() -> Result<(), String>) -> Result<b
     if done.0 as usize <= 32 {
         return Err("Windows did not open it".into());
     }
-    Ok(bring_up(path, &before, gate))
+    Ok(bring_up(path, &before, switch))
 }
 
 /// A program that is not in front may open its window behind the active one, and the owner sees nothing. The window that
 /// appeared, or took the name, is brought forward; one that was open already counts after a moment without a new one.
 #[cfg(windows)]
-fn bring_up(path: &Path, before: &[(isize, String, String)], gate: &dyn Fn() -> Result<(), String>) -> bool {
+fn bring_up(path: &Path, before: &[(isize, String, String)], switch: &dyn Fn() -> Result<(), String>) -> bool {
     let name = if path.is_dir() { path.file_name() } else { path.file_stem() };
     let Some(name) = name.map(|n| n.to_string_lossy().to_lowercase()) else { return false };
     for turn in 0..20 {
@@ -269,14 +269,14 @@ fn bring_up(path: &Path, before: &[(isize, String, String)], gate: &dyn Fn() -> 
         let found = found.or_else(|| (turn >= 12).then(|| now.iter().find(|(_, title, _)| title.to_lowercase().starts_with(&name))).flatten());
         if let Some((handle, _, _)) = found {
             // Refused: the window stays where it is, the item is open all the same, and the answer says so.
-            return !super::front::bring(*handle, &|| gate().is_ok());
+            return !super::front::bring(*handle, &|| switch().inspect_err(|why| tracing::info!("front: the window stays behind: {why}")).is_ok());
         }
     }
     false
 }
 
 #[cfg(not(windows))]
-pub fn open_path(_: &Path, _: &dyn Fn() -> Result<(), String>) -> Result<bool, String> {
+pub fn open_path(_: &Path, _: &dyn Fn() -> Result<(), String>, _: &dyn Fn() -> Result<(), String>) -> Result<bool, String> {
     Err("unsupported platform".into())
 }
 

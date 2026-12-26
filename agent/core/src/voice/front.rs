@@ -109,7 +109,13 @@ mod win {
         if in_front() && !iconic {
             return true;
         }
-        let may = || way(request().as_ref().map(|r| (r.then, r.since.elapsed())), inputwatch::pressed()) == Way::Bring && allowed();
+        let may = || {
+            let way = way(request().as_ref().map(|r| (r.then, r.since.elapsed())), inputwatch::pressed());
+            if way != Way::Bring {
+                tracing::info!("front: the window stays behind: {way:?}");
+            }
+            way == Way::Bring && allowed()
+        };
         if !may() {
             flash(hwnd);
             return false;

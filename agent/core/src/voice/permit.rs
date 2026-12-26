@@ -121,6 +121,13 @@ impl Permit {
         self.compare(screen, self.grant.hooked)
     }
 
+    /// Before a window of ours is brought to the front, which types and presses nothing. The mark is not looked at: the
+    /// keys and clicks of the person are counted by `front` itself, a move of their mouse is no reason to stay behind
+    /// (T73.14), and Windows moves the time of the last input by itself when Explorer opens a window of a folder.
+    pub fn check_switch<S: Screen + ?Sized>(&self, screen: &S) -> Result<(), String> {
+        self.compare(screen, false)
+    }
+
     fn compare<S: Screen + ?Sized>(&self, screen: &S, marked: bool) -> Result<(), String> {
         // The files first: this reads the disk, and nothing that can be looked at quickly should be older than it.
         let other_file = self.files.iter().any(|(path, was)| super::shellguard::identity_of(path) != *was);

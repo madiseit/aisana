@@ -790,7 +790,7 @@ impl Screen for WinScreen {
         super::openitem::known_folders()
     }
     fn open_path(&self, permit: &Permit, path: &std::path::Path) -> Result<bool, String> {
-        super::openitem::open_path(path, &|| permit.check(self))
+        super::openitem::open_path(path, &|| permit.check(self), &|| permit.check_switch(self))
     }
     fn window_class(&self) -> String {
         super::shellguard::window_class()
