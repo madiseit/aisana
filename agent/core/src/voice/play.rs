@@ -2,6 +2,8 @@
 //! PC goes through the runner (`ActionRunner::run` and `ActionRunner::media`), so a copy with `--dry-run` touches
 //! nothing. The Windows side of the steps is at the end: media sessions, windows and UI Automation.
 
+use std::path::PathBuf;
+
 use super::status;
 use super::tools::percent_encode;
 use crate::actions::ActionRunner;
@@ -23,8 +25,9 @@ pub const SITE_WAIT_MS: u64 = 1_500;
 pub enum Step {
     /// Whether the program has a window now.
     IsRunning { program: String },
-    /// Waits for a window of a program that was just opened.
-    WaitWindow { program: String, name: String },
+    /// Waits for a window of a program that was just opened. `before`: the window that was in front before the command,
+    /// whose title says nothing about it (T73.21).
+    WaitWindow { program: String, name: String, before: u64 },
     /// Waits for the music session of the program and starts playing in it.
     PlayIn { program: String, name: String },
     /// A moment for a site that was just opened.
@@ -98,35 +101,165 @@ pub fn youtube_play(runner: &dyn ActionRunner, query: &str) -> Result<String, St
 /// T73.20: what has to be in front before the next command of a phrase goes on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opened {
-    /// A window of this program (`name` also counts in the title; empty: the title says nothing).
+    /// A window of this program (`name` also counts in the title of a window that was not in front before; empty: the
+    /// title says nothing).
     Program { program: String, name: String },
-    /// A window that is not the one that was in front: the program behind it cannot be named.
-    Window,
+    /// The Settings of Windows.
+    Settings,
+    /// A File Explorer window that shows this folder.
+    Folder(PathBuf),
+    /// Something is opened that cannot be named: nothing is typed or pressed after it (T73.21).
+    Unknown,
 }
 
-/// T73.20: what a command opens; `browser` gives the exe that opens a web page.
-pub fn opened_by(call: &super::tools::ToolCall, browser: impl FnOnce() -> Option<String>) -> Option<Opened> {
-    use super::quick::{Open, Quick};
-    use super::tools::ToolCall;
-    let program = |program: String| Opened::Program { program, name: String::new() };
-    match call {
-        ToolCall::OpenApp { name, program } => Some(Opened::Program { program: program.clone(), name: name.clone() }),
-        ToolCall::OpenUrl { .. } => Some(browser().map_or(Opened::Window, program)),
-        ToolCall::Quick(Quick::OpenSystem(target)) => Some(match super::quick::open_of(*target) {
-            Open::System32(file) => program(file.into()),
-            Open::DefaultBrowser => browser().map_or(Opened::Window, program),
-            Open::Uri(_) | Open::Folder(_) | Open::Keys(_) | Open::Terminal => Opened::Window,
-        }),
+/// T73.21: what the names in a call stand for on this PC.
+pub struct Places<'a> {
+    /// The exe that opens a web page.
+    pub browser: &'a dyn Fn() -> Option<String>,
+    /// The saved button with this id.
+    pub action: &'a dyn Fn(&str) -> Option<Action>,
+    /// The programs of the saved mode with this name.
+    pub mode: &'a dyn Fn(&str) -> Vec<String>,
+}
+
+fn program(program: impl Into<String>) -> Opened {
+    Opened::Program { program: program.into(), name: String::new() }
+}
+
+impl Places<'_> {
+    fn browser_window(&self) -> Opened {
+        (self.browser)().map_or(Opened::Unknown, program)
+    }
+
+    /// A web page is shown by the browser; any other link by a program that the link does not name.
+    fn link(&self, url: &str) -> Opened {
+        let url = url.trim_start().to_ascii_lowercase();
+        if url.starts_with("http://") || url.starts_with("https://") { self.browser_window() } else { Opened::Unknown }
+    }
+}
+
+/// Programs that only run something else: what comes up is not theirs.
+const HOSTS: &[&str] = &["cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "conhost.exe", "wt.exe", "python.exe", "pythonw.exe", "py.exe", "node.exe", "java.exe", "javaw.exe"];
+
+/// What a "launch" button brings up.
+fn launched(path: &str, aumid: Option<&str>, args: Option<&[String]>, hidden: bool) -> Opened {
+    if let Some(aumid) = aumid.filter(|a| !a.is_empty()) {
+        return program(format!("{}{aumid}", crate::installed::STORE_PREFIX));
+    }
+    if crate::installed::store_family(path).is_some() {
+        return program(path);
+    }
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase();
+    if file == "explorer.exe" {
+        return match args.and_then(<[String]>::first) {
+            Some(a) if crate::installed::store_family(a).is_some() => program(a.clone()),
+            Some(a) if a.starts_with(super::winops::SETTINGS) => Opened::Settings,
+            Some(a) if std::path::Path::new(a).is_dir() => Opened::Folder(a.into()),
+            _ => Opened::Unknown,
+        };
+    }
+    // A script, a document or a shortcut is not a program whose window could be waited for.
+    if hidden || !file.ends_with(".exe") || HOSTS.contains(&file.as_str()) {
+        return Opened::Unknown;
+    }
+    program(path)
+}
+
+fn system_opens(op: crate::model::SystemOp) -> Option<Opened> {
+    use crate::model::SystemOp;
+    match op {
+        SystemOp::TaskManager => Some(program("Taskmgr.exe")),
+        SystemOp::Settings => Some(Opened::Settings),
+        SystemOp::Explorer => Some(Opened::Unknown),
         _ => None,
     }
 }
 
+/// What a saved button opens; a sequence: what its last step that opens something does, unless one cannot be named.
+fn action_opens(action: &Action, places: &Places, depth: u8) -> Option<Opened> {
+    match action {
+        Action::Launch { program, args, hidden, aumid, .. } => Some(launched(program, aumid.as_deref(), args.as_deref(), *hidden == Some(true))),
+        Action::OpenUrl { url, .. } => Some(places.link(url)),
+        Action::Hotkey { .. } | Action::WindowsLayout { .. } => Some(Opened::Unknown),
+        Action::Screenshot { area: crate::model::ShotArea::Region, .. } => Some(Opened::Unknown),
+        Action::System { op, .. } => system_opens(*op),
+        Action::Sequence { .. } if depth >= 3 => Some(Opened::Unknown),
+        Action::Sequence { steps, .. } => steps
+            .iter()
+            .filter_map(|step| match step {
+                crate::model::SequenceStep::Run { action_id } => (places.action)(action_id).and_then(|a| action_opens(&a, places, depth + 1)),
+                crate::model::SequenceStep::Wait { .. } => None,
+            })
+            .reduce(|before, after| if before == Opened::Unknown { before } else { after }),
+        _ => None,
+    }
+}
+
+/// T73.20: what a command opens.
+pub fn opened_by(call: &super::tools::ToolCall, places: &Places) -> Option<Opened> {
+    use super::extra::Extra;
+    use super::quick::{Open, Quick};
+    use super::tools::ToolCall;
+    match call {
+        ToolCall::OpenApp { name, program } | ToolCall::SwitchApp { name, program } | ToolCall::AppPlay { name, program, .. } => Some(Opened::Program { program: program.clone(), name: name.clone() }),
+        ToolCall::OpenUrl { url } => Some(places.link(url)),
+        ToolCall::YoutubePlay { .. } => Some(places.browser_window()),
+        ToolCall::Quick(Quick::OpenSystem(target)) => Some(match super::quick::open_of(*target) {
+            Open::System32(file) => program(file),
+            Open::DefaultBrowser => places.browser_window(),
+            Open::Uri(uri) if uri.starts_with(super::winops::SETTINGS) => Opened::Settings,
+            Open::Folder(folder) => super::quick::folder_path(folder).map_or(Opened::Unknown, |path| Opened::Folder(path.into())),
+            Open::Uri(_) | Open::Keys(_) | Open::Terminal => Opened::Unknown,
+        }),
+        ToolCall::Extra(Extra::Drive(letter)) => Some(Opened::Folder(format!("{letter}:\\").into())),
+        ToolCall::Extra(Extra::AudioOutput) => Some(Opened::Settings),
+        ToolCall::Quick(Quick::WindowSwitch) | ToolCall::Extra(Extra::Desktop(_)) | ToolCall::ShowDesktop | ToolCall::Help | ToolCall::AppearanceSettings | ToolCall::SetupButton { .. } | ToolCall::ScreenTask { .. } | ToolCall::FolderSearch(_) => Some(Opened::Unknown),
+        ToolCall::System(op) => system_opens(*op),
+        ToolCall::RunAction { action_id } => (places.action)(action_id).and_then(|a| action_opens(&a, places, 0)),
+        ToolCall::ModeRun { name } => match (places.mode)(name).as_slice() {
+            [] => None,
+            [only] => Some(program(only.clone())),
+            _ => Some(Opened::Unknown),
+        },
+        _ => None,
+    }
+}
+
+/// T73.21: whether a command types, presses or sends keys into the window in front, so it must not run when that window
+/// cannot be told. Whatever is not named here as harmless does.
+pub fn goes_into_front(call: &super::tools::ToolCall, places: &Places) -> bool {
+    use super::extra::Extra;
+    use super::quick::{Open, Quick};
+    use super::tools::ToolCall as T;
+    match call {
+        T::Volume(_) | T::Media(_) | T::MediaPlay | T::MediaSeek { .. } | T::Mic(_) | T::Status { .. } | T::Timer { .. } | T::Calc { .. } => false,
+        T::Remind { .. } | T::RemindersShow | T::ListAdd { .. } | T::ListShow { .. } | T::ListRemove { .. } | T::MemoryAdd { .. } | T::MemoryRemove { .. } | T::MemoryTop => false,
+        T::Calendar { .. } | T::DayBrief | T::Ask { .. } | T::ReplyVoice(_) | T::StopReading | T::NotesRecord { .. } | T::Ha { .. } => false,
+        T::DictationTranslate { .. } | T::LyricsWindow { .. } | T::GoPage { .. } | T::SystemTheme(_) | T::CloseHeavy { .. } => false,
+        T::OpenApp { .. } | T::SwitchApp { .. } | T::CloseApp { .. } | T::OpenUrl { .. } | T::AppPlay { .. } | T::YoutubePlay { .. } => false,
+        T::Quick(Quick::OpenSystem(target)) => matches!(super::quick::open_of(*target), Open::Keys(_)),
+        T::Quick(Quick::MediaStop | Quick::Brightness(_) | Quick::TimerList | Quick::TimerCancel | Quick::Talk(_) | Quick::ShutdownIn(_) | Quick::CancelShutdown) => false,
+        T::Extra(extra) => matches!(extra, Extra::Desktop(_)),
+        T::RunAction { action_id } => !matches!(
+            (places.action)(action_id),
+            Some(Action::Media { .. } | Action::Audio { .. } | Action::Obs { .. } | Action::Twitch { .. } | Action::Youtube { .. } | Action::Http { .. } | Action::NotesRecord { .. } | Action::Ha { .. } | Action::Launch { .. } | Action::OpenUrl { .. })
+        ),
+        _ => true,
+    }
+}
+
+/// T73.21: whether the name of a program (lower case) in the title says that it has opened its window: only in a window
+/// that was not in front before the command.
+pub fn named_window(window: u64, title: &str, name: &str, before: u64) -> bool {
+    !name.is_empty() && window != before && title.to_lowercase().contains(name)
+}
+
 /// What a command of a chain waits for before the next one: the window of a program it opened, a moment for a site.
-pub fn settle(runner: &dyn ActionRunner, call: &super::tools::ToolCall) -> Result<(), String> {
+pub fn settle(runner: &dyn ActionRunner, call: &super::tools::ToolCall, before: u64) -> Result<(), String> {
     use super::tools::ToolCall;
     match call {
         ToolCall::OpenApp { name, program } => {
-            if runner.media(&Step::WaitWindow { program: program.clone(), name: name.clone() }) {
+            if runner.media(&Step::WaitWindow { program: program.clone(), name: name.clone(), before }) {
                 Ok(())
             } else {
                 Err(format!("{name} did not open"))
@@ -205,10 +338,10 @@ mod win {
     pub fn run_step(step: &Step) -> bool {
         match step {
             Step::IsRunning { program } => !winops::program_windows(program).is_empty(),
-            Step::WaitWindow { program, name } => {
+            Step::WaitWindow { program, name, before } => {
                 let name = name.to_lowercase();
                 // A program that starts another one to show its window is known by the name in the title.
-                until(WINDOW_WAIT_MS, || !winops::program_windows(program).is_empty() || winops::titled_windows().iter().any(|w| w.1.to_lowercase().contains(&name)))
+                until(WINDOW_WAIT_MS, || !winops::program_windows(program).is_empty() || winops::titled_windows().iter().any(|w| named_window(w.0 as u64, &w.1, &name, *before)))
             }
             Step::PlayIn { program, name } => {
                 let hints = session_hints(program, name);
@@ -396,25 +529,121 @@ mod tests {
 
 #[cfg(test)]
 mod opened_tests {
-    use super::*;
-    use crate::voice::quick::{Quick, SysTarget};
-    use crate::voice::tools::ToolCall;
-    use crate::voice::winops::is_window_of;
+    use std::collections::HashMap;
 
-    /// T73.20: every command that opens something says what has to be in front before the next one of its phrase.
-    #[test]
-    fn t7320_every_command_that_opens_says_what_has_to_be_in_front() {
-        let browser = || Some(r"C:\b\chrome.exe".to_string());
-        let program = |program: &str, name: &str| Some(Opened::Program { program: program.into(), name: name.into() });
-        let open = |target| opened_by(&ToolCall::Quick(Quick::OpenSystem(target)), browser);
-        assert_eq!(open(SysTarget::Notepad), program("notepad.exe", ""));
-        assert_eq!(open(SysTarget::Settings), Some(Opened::Window));
-        let app = ToolCall::OpenApp { name: "Discord".into(), program: r"C:\p\Discord.exe".into() };
-        assert_eq!(opened_by(&app, browser), program(r"C:\p\Discord.exe", "Discord"));
-        assert_eq!(opened_by(&ToolCall::OpenUrl { url: "https://example.org".into() }, browser), program(r"C:\b\chrome.exe", ""));
-        assert_eq!(opened_by(&ToolCall::TypeText { text: "a".into() }, browser), None);
+    use super::*;
+    use crate::model::{MediaOp, SequenceStep, SystemOp};
+    use crate::voice::quick::{Folder, Quick, SysTarget};
+    use crate::voice::tools::{ToolCall, VolumeOp};
+    use crate::voice::winops::{is_window_of, SETTINGS};
+
+    fn program(program: &str) -> Option<Opened> {
+        Some(Opened::Program { program: program.into(), name: String::new() })
     }
 
+    fn launch(path: &str, args: Option<Vec<String>>, hidden: bool) -> Action {
+        Action::Launch { name: "b".into(), toggle_var: None, program: path.into(), args, cwd: None, hidden: hidden.then_some(true), aumid: None }
+    }
+
+    fn buttons() -> HashMap<&'static str, Action> {
+        let run = |id: &str| SequenceStep::Run { action_id: id.into() };
+        let sequence = |steps| Action::Sequence { name: "b".into(), toggle_var: None, steps };
+        HashMap::from([
+            ("slow", launch(r"C:\p\slow.exe", None, false)),
+            ("store", Action::Launch { name: "b".into(), toggle_var: None, program: String::new(), args: None, cwd: None, hidden: None, aumid: Some("Pub.App_abc!App".into()) }),
+            ("shell", launch(r"C:\Windows\System32\cmd.exe", Some(vec!["/c".into(), "x.bat".into()]), false)),
+            ("script", launch(r"C:\x\do.ps1", None, false)),
+            ("quiet", launch(r"C:\p\quiet.exe", None, true)),
+            ("web", Action::OpenUrl { name: "b".into(), toggle_var: None, url: "https://example.org".into() }),
+            ("steam", Action::OpenUrl { name: "b".into(), toggle_var: None, url: "steam://run/1".into() }),
+            ("keys", Action::Hotkey { name: "b".into(), toggle_var: None, keys: vec!["ctrl".into(), "t".into()] }),
+            ("mute", Action::Media { name: "b".into(), toggle_var: None, op: MediaOp::Mute }),
+            ("manager", Action::System { name: "b".into(), toggle_var: None, op: SystemOp::TaskManager }),
+            ("both", sequence(vec![run("mute"), SequenceStep::Wait { delay_ms: 10 }, run("slow")])),
+            ("typed", sequence(vec![run("keys"), run("slow")])),
+            ("sounds", sequence(vec![run("mute")])),
+        ])
+    }
+
+    fn with<T>(browser: Option<&str>, look: impl FnOnce(&Places) -> T) -> T {
+        let buttons = buttons();
+        let browser = browser.map(str::to_string);
+        look(&Places {
+            browser: &|| browser.clone(),
+            action: &|id| buttons.get(id).cloned(),
+            mode: &|name| match name {
+                "one" => vec![r"C:\p\one.exe".to_string()],
+                "two" => vec![r"C:\p\one.exe".to_string(), r"C:\p\two.exe".to_string()],
+                _ => Vec::new(),
+            },
+        })
+    }
+
+    fn opened(call: ToolCall) -> Option<Opened> {
+        with(Some(r"C:\b\chrome.exe"), |places| opened_by(&call, places))
+    }
+
+    fn button(id: &str) -> ToolCall {
+        ToolCall::RunAction { action_id: id.into() }
+    }
+
+    /// T73.20, T73.21: every command that opens something says what has to be in front before the next one of its phrase.
+    #[test]
+    fn t7321_every_command_that_opens_says_what_has_to_be_in_front() {
+        let system = |target| opened(ToolCall::Quick(Quick::OpenSystem(target)));
+        assert_eq!(system(SysTarget::Notepad), program("notepad.exe"));
+        assert_eq!(system(SysTarget::Settings), Some(Opened::Settings));
+        assert_eq!(system(SysTarget::Terminal), Some(Opened::Unknown));
+        assert_eq!(system(SysTarget::RunDialog), Some(Opened::Unknown));
+        if let Some(downloads) = crate::voice::quick::folder_path(Folder::Downloads) {
+            assert_eq!(system(SysTarget::Downloads), Some(Opened::Folder(downloads.into())));
+        }
+        let discord = ToolCall::OpenApp { name: "Discord".into(), program: r"C:\p\Discord.exe".into() };
+        assert_eq!(opened(discord), Some(Opened::Program { program: r"C:\p\Discord.exe".into(), name: "Discord".into() }));
+        let music = ToolCall::AppPlay { name: "Spotify".into(), program: r"C:\p\Spotify.exe".into(), query: None };
+        assert_eq!(opened(music), Some(Opened::Program { program: r"C:\p\Spotify.exe".into(), name: "Spotify".into() }));
+        let url = ToolCall::OpenUrl { url: "https://example.org".into() };
+        assert_eq!(opened(url.clone()), program(r"C:\b\chrome.exe"));
+        assert_eq!(with(None, |places| opened_by(&url, places)), Some(Opened::Unknown), "no browser known");
+        assert_eq!(opened(button("slow")), program(r"C:\p\slow.exe"));
+        assert_eq!(opened(button("store")), program(&format!("{}Pub.App_abc!App", crate::installed::STORE_PREFIX)));
+        assert_eq!(opened(button("web")), program(r"C:\b\chrome.exe"));
+        assert_eq!(opened(button("manager")), program("Taskmgr.exe"));
+        assert_eq!(opened(button("both")), program(r"C:\p\slow.exe"));
+        for unnamed in ["shell", "script", "quiet", "steam", "keys", "typed"] {
+            assert_eq!(opened(button(unnamed)), Some(Opened::Unknown), "{unnamed}");
+        }
+        for nothing in ["mute", "sounds", "gone"] {
+            assert_eq!(opened(button(nothing)), None, "{nothing}");
+        }
+        assert_eq!(opened(ToolCall::ModeRun { name: "one".into() }), program(r"C:\p\one.exe"));
+        assert_eq!(opened(ToolCall::ModeRun { name: "two".into() }), Some(Opened::Unknown));
+        assert_eq!(opened(ToolCall::Volume(VolumeOp::Up)), None);
+        assert_eq!(opened(ToolCall::TypeText { text: "a".into() }), None);
+    }
+
+    /// T73.21: what may still run when the window in front cannot be told.
+    #[test]
+    fn t7321_what_types_or_presses_is_told_from_what_does_not() {
+        let into = |call: ToolCall| with(None, |places| goes_into_front(&call, places));
+        for call in [ToolCall::TypeText { text: "a".into() }, ToolCall::PasteText { text: "a".into() }, button("keys"), button("typed"), button("gone")] {
+            assert!(into(call.clone()), "{call:?}");
+        }
+        for call in [ToolCall::Volume(VolumeOp::Up), button("mute"), button("slow"), ToolCall::Quick(Quick::OpenSystem(SysTarget::Notepad))] {
+            assert!(!into(call.clone()), "{call:?}");
+        }
+    }
+
+    /// T73.21: the window that was in front is not the program's because of its title.
+    #[test]
+    fn t7321_a_title_counts_only_for_a_window_that_was_not_in_front() {
+        assert!(!named_window(7, "Discord - Google Chrome", "discord", 7));
+        assert!(named_window(8, "Friends - Discord", "discord", 7));
+        assert!(!named_window(8, "Untitled", "discord", 7));
+        assert!(is_window_of(r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe", "settings", "", SETTINGS, ""));
+        assert!(is_window_of(r"C:\Windows\System32\ApplicationFrameHost.exe", "settings", r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", SETTINGS, ""));
+        assert!(!is_window_of(r"C:\p\chrome.exe", "settings - google chrome", "", SETTINGS, ""));
+    }
     #[test]
     fn t7320_a_window_of_a_program_is_told_by_its_exe_its_app_or_its_name() {
         let of = |exe: &str, title: &str, app_id: &str, program: &str, name: &str| is_window_of(exe, title, app_id, program, name);

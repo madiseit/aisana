@@ -140,8 +140,9 @@ pub trait Screen: Send + Sync {
     /// T73.20: called just before a command of a phrase starts a program or a page: what Windows does by itself then is
     /// not the person's (T73.19).
     fn opening(&self) {}
-    /// T73.20: whether this window is one of the program.
-    fn shows(&self, _handle: u64, _program: &str, _name: &str) -> bool {
+    /// T73.20: whether this window is what was opened. `by_title`: the name of a program in its title counts (only for a
+    /// window that was not in front before the command, T73.21).
+    fn shows(&self, _handle: u64, _opened: &super::play::Opened, _by_title: bool) -> bool {
         false
     }
     /// Changes when the person (or a program) touched the mouse or the keyboard.
@@ -254,6 +255,9 @@ pub struct ScreenRun {
     pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
     /// T73.20: the consent of a phrase of several commands, while it is carried out.
     pub(super) chain: Mutex<Option<super::permit::Held>>,
+    /// T73.21: goes up with every "cancel"; and the number of the last consent of a phrase.
+    pub(super) cancels: Arc<std::sync::atomic::AtomicU64>,
+    pub(super) consents: std::sync::atomic::AtomicU64,
     /// T73.16: the question of a chat that waits for its answer.
     pub(super) asked: Mutex<Option<(std::time::Instant, super::chats::Talk)>>,
     pub(super) stop: Arc<AtomicBool>,
@@ -302,6 +306,8 @@ impl ScreenRun {
             task_running: Arc::default(),
             input_watch: Mutex::new(None),
             chain: Mutex::new(None),
+            cancels: Arc::default(),
+            consents: Default::default(),
             asked: Mutex::new(None),
             stop: Arc::default(),
             stops: Arc::default(),
@@ -376,13 +382,18 @@ impl ScreenRun {
     /// Presses, scrolls or closes a tab. "This" is the element highlighted last. What is dangerous is found first and then asked about
     /// (`ask_press`); the press comes from `confirmed` after the "yes".
     pub fn act(&self, target: Option<&str>, action: UiAction) -> Result<String, String> {
+        self.act_for(self.consent(self.ticket(false)), target, action)
+    }
+
+    /// The same as a command that carries its consent (T73.21).
+    pub fn act_for(&self, consent: super::permit::Consent, target: Option<&str>, action: UiAction) -> Result<String, String> {
         // T73.18: the request begins here; what the person does from now on stops the press.
         let _watching = self.watch_one();
         // T73.20: inside a phrase of several commands its one consent holds, and the window it was given for.
-        let held = self.held();
-        let grant = held.map_or_else(|| self.grant(), |(grant, _)| grant);
+        let held = self.held_by(consent)?;
+        let grant = held.map_or_else(|| self.command_grant(consent), |(grant, _, _)| grant);
         let scene = self.scene();
-        if held.is_some_and(|(_, front)| front != scene.front) {
+        if held.is_some_and(|(_, front, lost)| lost || front != scene.front) {
             return Err(super::permit::CHANGED.into());
         }
         if action == UiAction::CloseTab {
@@ -890,8 +901,14 @@ impl Screen for WinScreen {
         #[cfg(windows)]
         super::inputwatch::opened();
     }
-    fn shows(&self, handle: u64, program: &str, name: &str) -> bool {
-        super::winops::window_of(handle, program, name, &self.app_id())
+    fn shows(&self, handle: u64, opened: &super::play::Opened, by_title: bool) -> bool {
+        use super::play::Opened;
+        match opened {
+            Opened::Program { program, name } => super::winops::window_of(handle, program, if by_title { name } else { "" }, &self.app_id()),
+            Opened::Settings => super::winops::window_of(handle, super::winops::SETTINGS, "", &self.app_id()),
+            Opened::Folder(folder) => super::screensearch::shows_folder(handle, folder),
+            Opened::Unknown => false,
+        }
     }
     fn input_mark(&self) -> u64 {
         #[cfg(windows)]

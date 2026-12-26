@@ -212,10 +212,16 @@ pub fn same_program(window_exe: &str, program: &str) -> bool {
     !a.is_empty() && a == b
 }
 
+/// T73.21: what names the Settings of Windows where a program is asked for.
+pub const SETTINGS: &str = "ms-settings:";
+
 /// T73.20: whether a window with this exe, title (lower case) and app of Store inside is one of `program`.
 pub fn is_window_of(exe: &str, title: &str, app_id: &str, program: &str, name: &str) -> bool {
     let store = crate::installed::store_family(program);
     let file = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or(p).to_ascii_lowercase();
+    if program == SETTINGS {
+        return file(exe) == "systemsettings.exe" || app_id.to_ascii_lowercase().contains("immersivecontrolpanel");
+    }
     // `calc.exe` of Windows only starts the Calculator of the Store.
     let calculator = file(program) == "calc.exe" && (file(exe) == "calculatorapp.exe" || app_id.to_ascii_lowercase().contains("windowscalculator"));
     // An app of the Store inside the frame of Windows is told by its id, not by the exe of the frame.

@@ -245,6 +245,20 @@ pub fn folder_names(_: u64) -> Option<Vec<String>> {
     None
 }
 
+/// T73.21: whether the window `handle` is a File Explorer window that shows `folder`.
+pub fn shows_folder(handle: u64, folder: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        let plain = |p: &std::path::Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+        super::winops::is_explorer_folder(handle) && shown_folder(handle).is_some_and(|shown| plain(&shown) == plain(folder))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (handle, folder);
+        false
+    }
+}
+
 /// The folder of the visible tab of the File Explorer window `handle`; `None` for a place that is no folder of the disk.
 #[cfg(windows)]
 fn shown_folder(handle: u64) -> Option<std::path::PathBuf> {

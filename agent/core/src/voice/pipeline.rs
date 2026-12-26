@@ -11,6 +11,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::matcher::{Intent, Match, Table};
+use super::permit::Ticket;
 use super::tools::{validate, Context, RawCall, Resolved, ToolCall, Validated};
 
 /// A risky call waits this long for `voice_confirm` (or a spoken yes/no), then it is cancelled.
@@ -1824,6 +1825,24 @@ pub trait Ports: Send + Sync + 'static {
     fn chain_begin(&self) {}
     /// T73.20: the phrase of several commands is over (default: nothing is held).
     fn chain_end(&self) {}
+    /// T73.21: how many times "cancel" has come (default: it is not counted).
+    fn cancels(&self) -> u64 {
+        0
+    }
+    /// T73.21: "cancel" or Esc: what the commands in flight would still type or press is not theirs any more.
+    fn cancelled(&self) {}
+    /// T73.21: [`Ports::chain_begin`] for a phrase decided on with this ticket.
+    fn chain_begin_for(&self, _ticket: Ticket) {
+        self.chain_begin();
+    }
+    /// T73.21: [`Ports::execute`] of a command of the pipeline, which carries what was so when it was decided on.
+    fn execute_for(&self, call: ToolCall, _ticket: Ticket) -> BoxFut<Result<String, String>> {
+        self.execute(call)
+    }
+    /// T73.21: [`Ports::settle`] of the same command.
+    fn settle_for(&self, call: ToolCall, _ticket: Ticket) -> BoxFut<Result<(), String>> {
+        self.settle(call)
+    }
     /// The PC microphone on (`true`) or off.
     fn capture(&self, on: bool);
     /// T54.2: a new request begins to listen (the wake word, the key, a phone): the recognition may load meanwhile, so
@@ -2197,6 +2216,8 @@ impl Driver {
         let chain_over;
         // T73.20: the question the recording that goes to be recognised was made for.
         let question;
+        // T73.21: what the commands decided on now carry.
+        let ticket;
         let (info, effects, pcm, begins) = {
             let mut sh = self.shared.lock().unwrap();
             let before = phase_name(&sh.state.phase);
@@ -2210,6 +2231,10 @@ impl Driver {
                 event if sh.state.is_hearing() => audio_end_or_no_speech(event, sh.speech_ms),
                 event => event,
             };
+            // T73.21: counted under the same lock as the commands are decided on, so none is decided on in between.
+            if matches!(event, Event::Cancel) {
+                self.ports.cancelled();
+            }
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
             if matches!(next.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_) | Phase::Listening) {
                 next.chain = false;
@@ -2236,6 +2261,7 @@ impl Driver {
                 sh.asked_at = Some(std::time::Instant::now());
             }
             sh.state = next;
+            ticket = Ticket { cancels: self.ports.cancels(), phrase: sh.state.chain };
             partials = (begins && sh.state.listen.is_some()).then(|| sh.state.id.clone()).flatten();
             (changed.then(|| sh.state.info()), effects, pcm, begins)
         };
@@ -2252,7 +2278,7 @@ impl Driver {
             self.ports.publish(info);
         }
         for effect in effects {
-            self.run(effect, &ctx, pcm.clone(), question.clone());
+            self.run(effect, &ctx, pcm.clone(), question.clone(), ticket);
         }
     }
 
@@ -2265,7 +2291,7 @@ impl Driver {
         });
     }
 
-    fn run(&self, effect: Effect, ctx: &Context, pcm: Vec<u8>, question: Option<String>) {
+    fn run(&self, effect: Effect, ctx: &Context, pcm: Vec<u8>, question: Option<String>, ticket: Ticket) {
         let me = self.clone();
         // T32.H.3: the steps of a request, by their names and sizes only.
         let who = tag(&self.state());
@@ -2280,7 +2306,7 @@ impl Driver {
             }
         }
         match effect {
-            Effect::HoldChain => self.ports.chain_begin(),
+            Effect::HoldChain => self.ports.chain_begin_for(ticket),
             Effect::StartCapture => self.ports.capture(true),
             Effect::StopCapture => self.ports.capture(false),
             Effect::SpeechHeard => self.ports.speech_heard(),
@@ -2310,14 +2336,19 @@ impl Driver {
             Effect::AskAgain { text, tool, action } => self.ask(text, second_try(ctx, tool, action)),
             Effect::Execute(call) => {
                 self.handle.spawn(async move {
-                    let r = me.ports.execute(call).await;
-                    me.handle_event(Event::Executed(r));
+                    let r = me.ports.execute_for(call, ticket).await;
+                    // T73.21: what a cancelled command says is not taken for the answer of the one that came after it.
+                    if me.ports.cancels() == ticket.cancels {
+                        me.handle_event(Event::Executed(r));
+                    }
                 });
             }
             Effect::Settle(call) => {
                 self.handle.spawn(async move {
-                    let r = me.ports.settle(call).await;
-                    me.handle_event(Event::Settled(r));
+                    let r = me.ports.settle_for(call, ticket).await;
+                    if me.ports.cancels() == ticket.cancels {
+                        me.handle_event(Event::Settled(r));
+                    }
                 });
             }
             Effect::ScheduleTick(ms) => {
@@ -4206,6 +4237,67 @@ mod tests {
         (d, gate)
     }
 
+    /// Commands that are carried out when the test lets them.
+    #[derive(Default)]
+    struct Gated {
+        cancels: std::sync::atomic::AtomicU64,
+        tickets: Mutex<Vec<Ticket>>,
+        gates: Mutex<Vec<Arc<tokio::sync::Notify>>>,
+    }
+
+    impl Ports for Gated {
+        fn env(&self) -> (Arc<Table>, Context) {
+            (Arc::new(table()), ctx())
+        }
+        fn transcribe(&self, _: Vec<u8>) -> BoxFut<Result<String, String>> {
+            Box::pin(async { Ok(String::new()) })
+        }
+        fn ask_llm(&self, _: String, _: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
+            Box::pin(async { None })
+        }
+        fn execute(&self, _: ToolCall) -> BoxFut<Result<String, String>> {
+            Box::pin(async { Ok(String::new()) })
+        }
+        fn cancels(&self) -> u64 {
+            self.cancels.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn cancelled(&self) {
+            self.cancels.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn execute_for(&self, _: ToolCall, ticket: Ticket) -> BoxFut<Result<String, String>> {
+            let gate = Arc::new(tokio::sync::Notify::new());
+            self.tickets.lock().unwrap().push(ticket);
+            self.gates.lock().unwrap().push(gate.clone());
+            Box::pin(async move {
+                gate.notified().await;
+                Ok("Done".to_string())
+            })
+        }
+        fn capture(&self, _: bool) {}
+        fn publish(&self, _: VoiceInfo) {}
+    }
+
+    /// T73.21: "cancel" is counted when the driver hears it, every command carries the count it was decided with, and
+    /// what a cancelled one says does not answer for the next.
+    #[tokio::test]
+    async fn t7321_what_a_cancelled_command_says_is_not_the_answer_of_the_next_one() {
+        let fake = Arc::new(Gated::default());
+        let d = Driver::new(tokio::runtime::Handle::current(), fake.clone());
+        let typed = |id: &str, text: &str| Event::Typed { id: id.into(), text: text.into() };
+        d.handle_event(typed("0011223344556677", "type hello"));
+        waits_until("the first command", || fake.gates.lock().unwrap().len() == 1).await;
+        d.handle_event(Event::Cancel);
+        d.handle_event(typed("1122334455667788", "type world"));
+        waits_until("the second command", || fake.gates.lock().unwrap().len() == 2).await;
+        fake.gates.lock().unwrap()[0].notify_one();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(d.state().phase, Phase::Executing, "the late answer of the cancelled command is dropped");
+        assert_eq!(d.state().id.as_deref(), Some("1122334455667788"));
+        d.handle_event(Event::Cancel);
+        d.handle_event(typed("2233445566778899", "open telegram and type hello"));
+        waits_until("the phrase", || fake.gates.lock().unwrap().len() == 3).await;
+        assert_eq!(*fake.tickets.lock().unwrap(), [Ticket { cancels: 0, phrase: false }, Ticket { cancels: 1, phrase: false }, Ticket { cancels: 2, phrase: true }]);
+    }
     /// T73.20: a "yes" said to one question, recognised when another stands on the screen, answers nothing.
     #[tokio::test]
     async fn t7320_a_spoken_yes_answers_only_the_question_that_was_seen() {

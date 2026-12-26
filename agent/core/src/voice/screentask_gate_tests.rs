@@ -17,7 +17,8 @@ use crate::voice::inputwatch::windows_itself;
 use crate::voice::matcher::Table;
 use crate::voice::pipeline::{step, Effect, Env, Event, Phase, Source, State as Voice};
 use crate::voice::tools::{AppRef, Context, ToolCall};
-use crate::voice::permit::{LookFor, Looked, Permit, WindowId};
+use crate::voice::permit::{LookFor, Looked, Permit, Ticket, WindowId, CHANGED, STOPPED};
+use crate::voice::play::{Opened, Places};
 use crate::voice::screenagent::{AgentView, Call, Patience, Person, Reply, Seen, Shot};
 use crate::voice::screensearch::{Kind, Search};
 use crate::voice::shellguard::ShellView;
@@ -33,6 +34,8 @@ enum Trouble {
     File,
     /// T73.19: the person's input that the hooks do not hear.
     Unheard,
+    /// T73.21: "cancel" (Esc) while a phrase is carried out, and then another window comes to the front.
+    Cancel,
 }
 
 #[derive(Default)]
@@ -86,6 +89,8 @@ struct Probe {
     state: Mutex<State>,
     /// The file that the File trouble replaces.
     file: Option<PathBuf>,
+    /// T73.21: the program and the title of windows, when a test names them: by handle.
+    windows: Mutex<std::collections::HashMap<u64, (String, String)>>,
 }
 
 impl Probe {
@@ -112,6 +117,14 @@ impl Probe {
                     let mut s = self.state.lock().unwrap();
                     s.deaf = true;
                     s.unheard();
+                }
+                Trouble::Cancel => {
+                    if let Some(run) = self.run.lock().unwrap().upgrade() {
+                        run.cancel_commands();
+                        run.release_chain();
+                    }
+                    self.front_changed.store(true, Ordering::SeqCst);
+                    self.generation.fetch_add(1, Ordering::SeqCst);
                 }
                 Trouble::File => {
                     if let Some(f) = &self.file {
@@ -213,6 +226,8 @@ impl Probe {
                     Trouble::Front if s.consent.is_some() => *gen != s.consent_gen,
                     Trouble::Front | Trouble::Content => s.decided.is_some_and(|d| d != *gen),
                     Trouble::File => s.asked_at.is_some_and(|a| a < self.at),
+                    // Nothing at all goes after "cancel".
+                    Trouble::Cancel => true,
                 }
             })
             .map(|(n, _, what)| format!("{what} (call {n})"))
@@ -405,9 +420,13 @@ impl Screen for Probe {
         self.step("opening");
         self.state.lock().unwrap().opened = true;
     }
-    fn shows(&self, handle: u64, _: &str, _: &str) -> bool {
+    fn shows(&self, handle: u64, opened: &Opened, by_title: bool) -> bool {
         self.step("shows");
-        handle == 2
+        let windows = self.windows.lock().unwrap();
+        match (windows.get(&handle), opened) {
+            (Some((exe, title)), Opened::Program { program, name }) => crate::voice::winops::is_window_of(exe, title, "", program, if by_title { name } else { "" }),
+            _ => handle == 2,
+        }
     }
     fn input_mark(&self) -> u64 {
         let n = self.step("input_mark");
@@ -609,6 +628,7 @@ fn rig(case: Case, hooks: bool, at: usize, trouble: Trouble) -> Rig {
         generation: AtomicU64::new(0),
         state: Mutex::default(),
         file,
+        windows: Mutex::default(),
     });
     let mut run = ScreenRun::new(probe.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), Arc::new(NoGuideSink), vec![]).with_timing(Duration::ZERO, Duration::ZERO);
     run.open_wait = Duration::ZERO;
@@ -656,51 +676,70 @@ impl Rig {
         let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
         let listening = Voice { phase: Phase::Transcribing, id: Some("1".into()), source: Some(Source::Phone), ..Voice::idle() };
         self.probe.state.lock().unwrap().consent = Some(0);
+        // As the driver does: the ticket is what was so when the commands were decided on.
+        let mut ticket = Ticket { cancels: self.run.cancels(), phrase: false };
         let (mut state, effects) = step(&listening, Event::Transcript(Ok(say.to_string())), 0, &env);
-        let mut queue: std::collections::VecDeque<Effect> = effects.into();
-        while let Some(effect) = queue.pop_front() {
+        ticket.phrase = state.chain;
+        let mut queue: std::collections::VecDeque<(Effect, Ticket)> = effects.into_iter().map(|e| (e, ticket)).collect();
+        while let Some((effect, ticket)) = queue.pop_front() {
             let event = match effect {
                 Effect::HoldChain => {
                     let before = self.probe.state.lock().unwrap().marks.len();
-                    self.run.hold_chain();
+                    self.run.hold_chain_for(ticket.cancels);
                     let generation = self.probe.generation.load(Ordering::SeqCst);
                     let mut s = self.probe.state.lock().unwrap();
                     s.consent = Some(s.marks.get(before).copied().unwrap_or(0));
                     s.consent_gen = generation;
                     continue;
                 }
-                Effect::Execute(call) => Event::Executed(self.carry_out(call)),
-                Effect::Settle(call) => Event::Settled(self.run.chain_settle(crate::voice::play::opened_by(&call, || None).as_ref())),
+                Effect::Execute(call) => Event::Executed(self.carry_out(call, ticket)),
+                Effect::Settle(call) => {
+                    let opened = crate::voice::play::opened_by(&call, &Places { browser: &|| None, action: &|_| None, mode: &|_| Vec::new() });
+                    Event::Settled(self.run.chain_settle(self.run.consent(ticket), opened.as_ref()))
+                }
                 _ => continue,
             };
+            // What a cancelled command says is dropped by the driver.
+            if self.run.cancels() != ticket.cancels {
+                break;
+            }
             let (next, more) = step(&state, event, 0, &env);
-            queue.extend(more);
+            let ticket = Ticket { cancels: self.run.cancels(), phrase: next.chain };
+            queue.extend(more.into_iter().map(|e| (e, ticket)));
             state = next;
         }
     }
 
-    fn carry_out(&self, call: ToolCall) -> Result<String, String> {
+    fn carry_out(&self, call: ToolCall, ticket: Ticket) -> Result<String, String> {
+        let consent = self.run.consent(ticket);
         match call {
             // "open notepad" is the built-in command of the system's Notepad.
             call @ (ToolCall::OpenApp { .. } | ToolCall::Quick(crate::voice::quick::Quick::OpenSystem(_))) => {
                 let n = self.probe.step("open_program");
-                self.run.chain_check()?;
-                self.run.opening();
+                self.run.check_start(consent, false)?;
+                self.run.opening(consent);
                 self.probe.send(n, format!("open {}", crate::voice::intent_eval::label(&call)), false);
                 self.probe.app_open.store(true, Ordering::SeqCst);
                 self.probe.state.lock().unwrap().unheard();
                 Ok(String::new())
             }
             ToolCall::TypeText { text } => {
-                self.run.chain_check()?;
+                self.run.check_start(consent, true)?;
                 let n = self.probe.step("type_text");
-                self.run.chain_typing(true)?;
+                self.run.check_command(consent, true)?;
                 self.probe.send(n, format!("type {} letters", text.chars().count()), true);
+                // Between the characters of a long text. Without the hooks our own characters move the mark, so a move of
+                // the mouse cannot be seen there (T73.18); "cancel" can.
+                if self.probe.hooks || self.probe.trouble == Trouble::Cancel {
+                    let n = self.probe.step("type_text");
+                    self.run.check_command(consent, false)?;
+                    self.probe.send(n, "type the rest".into(), true);
+                }
                 Ok(String::new())
             }
             ToolCall::UiAct { target, action } => {
-                self.run.chain_check()?;
-                self.run.act(target.as_deref(), action)
+                self.run.check_start(consent, true)?;
+                self.run.act_for(consent, target.as_deref(), action)
             }
             other => panic!("not of these phrases: {other:?}"),
         }
@@ -851,7 +890,8 @@ async fn t7318_every_case_of_the_probe_types_presses_or_opens_something() {
             assert_eq!(sent.len(), 2, "T73.19: the step after the folder went on: {sent:?}");
         }
         if matches!(case, Case::ChainType | Case::ChainPress) {
-            assert_eq!(sent.len(), 2, "T73.20: both commands of the phrase were carried out: {sent:?}");
+            let all = if case == Case::ChainType { 3 } else { 2 };
+            assert_eq!(sent.len(), all, "T73.20: both commands of the phrase were carried out: {sent:?}");
         }
         println!("{case:?}: {} calls, {sent:?}", rig.probe.count.load(Ordering::SeqCst));
         let _ = &rig.folder;
@@ -867,7 +907,10 @@ async fn t7318_after_trouble_anywhere_nothing_is_typed_pressed_or_opened() {
             let dry = rig(case, hooks, 0, Trouble::Mouse);
             play(case, &dry).await;
             let calls = dry.probe.count.load(Ordering::SeqCst);
-            for trouble in [Trouble::Mouse, Trouble::Stop, Trouble::Front, Trouble::Content, Trouble::File, Trouble::Unheard] {
+            for trouble in [Trouble::Mouse, Trouble::Stop, Trouble::Front, Trouble::Content, Trouble::File, Trouble::Unheard, Trouble::Cancel] {
+                if trouble == Trouble::Cancel && !matches!(case, Case::ChainType | Case::ChainPress) {
+                    continue;
+                }
                 // Without the hooks every input counts anyway.
                 if trouble == Trouble::Unheard && !hooks {
                     continue;
@@ -916,4 +959,101 @@ async fn t7318_a_move_of_the_mouse_stops_every_action_but_not_the_switch_to_our_
     probe.front_changed.store(false, Ordering::SeqCst);
     run.stop_task();
     assert_eq!(permit.check_switch(probe), Err(crate::voice::permit::STOPPED.to_string()));
+}
+
+/// T73.21: a command carries the consent it began with: it does not take up that of the phrase said after it.
+#[tokio::test]
+async fn t7321_a_command_does_not_take_up_the_consent_of_the_next_phrase() {
+    let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+    let run = &rig.run;
+    for cancelled in [true, false] {
+        run.hold_chain();
+        let old = run.consent(run.ticket(true));
+        assert_eq!(run.check_command(old, true), Ok(()));
+        if cancelled {
+            run.cancel_commands();
+        }
+        run.release_chain();
+        assert_eq!(run.check_command(old, false), Err(STOPPED.to_string()), "cancelled={cancelled}");
+        run.hold_chain();
+        assert_eq!(run.check_command(old, false), Err(STOPPED.to_string()), "cancelled={cancelled}: the next phrase");
+        assert_eq!(run.check_command(run.consent(run.ticket(true)), true), Ok(()));
+        run.release_chain();
+    }
+}
+
+/// T73.21: Esc ends what a single "type ..." still has to say.
+#[tokio::test]
+async fn t7321_a_single_command_types_no_further_after_cancel() {
+    let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+    let consent = rig.run.consent(rig.run.ticket(false));
+    assert_eq!((rig.run.check_command(consent, true), rig.run.check_command(consent, false)), (Ok(()), Ok(())));
+    rig.run.cancel_commands();
+    assert_eq!(rig.run.check_command(consent, false), Err(STOPPED.to_string()));
+}
+
+/// A screen whose window in front is a browser with a tab named after the program that is asked for.
+fn browser_in_front() -> Rig {
+    let mut rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+    let run = ScreenRun::new(rig.probe.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(rig._dirs[0].path()), Arc::new(NoGuideSink), vec![]).with_timing(Duration::from_millis(10), Duration::from_millis(30));
+    rig.run = Arc::new(run);
+    *rig.probe.run.lock().unwrap() = Arc::downgrade(&rig.run);
+    let mut windows = rig.probe.windows.lock().unwrap();
+    windows.insert(1, (r"C:\p\chrome.exe".into(), "discord - google chrome".into()));
+    windows.insert(2, (r"C:\p\Discord.exe".into(), "friends - discord".into()));
+    drop(windows);
+    rig
+}
+
+/// T73.21: the name in the title of the browser is not Discord: the second command waits for the program itself.
+#[tokio::test]
+async fn t7321_a_tab_named_after_the_program_is_not_its_window() {
+    let discord = Opened::Program { program: r"C:\p\Discord.exe".into(), name: "Discord".into() };
+    // It never opens: the phrase stops and nothing is typed into the browser.
+    let rig = browser_in_front();
+    rig.run.hold_chain();
+    let consent = rig.run.consent(rig.run.ticket(true));
+    assert_eq!(rig.run.chain_settle(consent, Some(&discord)), Err(CHANGED.to_string()));
+    // It opens later: the next command goes into its window.
+    let rig = browser_in_front();
+    rig.run.hold_chain();
+    let consent = rig.run.consent(rig.run.ticket(true));
+    let probe = rig.probe.clone();
+    let opens = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(80));
+        probe.app_open.store(true, Ordering::SeqCst);
+    });
+    assert_eq!(rig.run.chain_settle(consent, Some(&discord)), Ok(()));
+    opens.join().unwrap();
+    assert_eq!((rig.run.front_of(consent), rig.run.check_command(consent, true)), (2, Ok(())));
+}
+
+/// T73.21: after something that cannot be named is opened, nothing is typed or pressed; what types nothing goes on.
+#[tokio::test]
+async fn t7321_after_what_cannot_be_named_nothing_is_typed_or_pressed() {
+    let rig = rig(Case::ChainPress, true, 0, Trouble::Mouse);
+    let run = &rig.run;
+    run.hold_chain();
+    let consent = run.consent(run.ticket(true));
+    assert_eq!(run.chain_settle(consent, Some(&Opened::Unknown)), Ok(()));
+    assert_eq!(run.check_start(consent, false), Ok(()), "louder");
+    assert_eq!(run.check_start(consent, true), Err(CHANGED.to_string()));
+    assert_eq!(run.check_command(consent, true), Err(CHANGED.to_string()));
+    assert_eq!(run.act_for(consent, Some("save"), UiAction::Click), Err(CHANGED.to_string()));
+    // A command that opens nothing does not give the window back.
+    assert_eq!(run.chain_settle(consent, None), Ok(()));
+    assert_eq!(run.check_command(consent, true), Err(CHANGED.to_string()));
+    assert!(rig.probe.state.lock().unwrap().sent.is_empty());
+}
+
+/// T73.21: the volume opens nothing, so what is typed after it is typed.
+#[tokio::test]
+async fn t7321_louder_and_then_typing_goes_on() {
+    let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+    let run = &rig.run;
+    run.hold_chain();
+    let consent = run.consent(run.ticket(true));
+    assert_eq!(run.check_start(consent, false), Ok(()));
+    assert_eq!(run.chain_settle(consent, None), Ok(()));
+    assert_eq!((run.check_start(consent, true), run.check_command(consent, true)), (Ok(()), Ok(())));
 }

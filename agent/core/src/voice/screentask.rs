@@ -964,9 +964,14 @@ impl ScreenRun {
 
     /// The yes to a single press or a single typing: the target is looked for again.
     pub fn confirmed(&self, pending: Pending) -> Result<String, String> {
+        self.confirmed_for(self.consent(self.ticket(false)), pending)
+    }
+
+    /// The same as a command that carries its consent (T73.21).
+    pub fn confirmed_for(&self, consent: super::permit::Consent, pending: Pending) -> Result<String, String> {
         // T73.18: the "yes" is a new request.
         let _watching = self.watch_one();
-        let grant = self.grant();
+        let grant = self.command_grant(consent);
         match pending {
             Pending::Act { step, action, process, window, title, mark, scene, files } => {
                 if self.show_only() {

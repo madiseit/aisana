@@ -628,9 +628,21 @@ fn deliver(focus: &FocusMemory, text: &str, paste: bool, gate: Gate) -> Result<S
     }
 }
 
-/// The gate of a text that is typed: that of the phrase of several commands it is one of, else none.
-fn typing_gate(screen: Option<Arc<super::screenrun::ScreenRun>>) -> TypingGate {
-    Arc::new(move |first| screen.as_ref().map_or(Ok(()), |screen| screen.chain_typing(first)))
+/// The gate of a text that is typed: the consent of the command that types it (T73.21).
+fn typing_gate(command: Option<(Arc<super::screenrun::ScreenRun>, super::permit::Consent)>) -> TypingGate {
+    Arc::new(move |first| command.as_ref().map_or(Ok(()), |(screen, consent)| screen.check_command(*consent, first)))
+}
+
+/// T73.21: what the names in a call stand for on this PC.
+fn with_places<T>(agent: &Agent, look: impl FnOnce(&super::play::Places) -> T) -> T {
+    let actions = agent.actions();
+    let modes = agent.config_dir().to_path_buf();
+    let action = |id: &str| actions.actions.get(id).cloned();
+    let mode = |name: &str| {
+        let all = super::modes::load(&modes);
+        super::modes::find(&all, name).map_or_else(Vec::new, |mode| mode.apps.iter().map(|app| app.exe.clone()).collect())
+    };
+    look(&super::play::Places { browser: &browser, action: &action, mode: &mode })
 }
 
 /// T30.2: the list the island shows, and when it was made.
@@ -1756,7 +1768,8 @@ impl Host {
         let inner = self.inner.clone();
         self.inner.handle.spawn(async move {
             let sup = inner.service.supervisor().clone();
-            match reply_action(&sup, &inner.focus, &inner.answers, &kind, inner.service.speech_style(), typing_gate(None)).await {
+            let command = inner.screen.get().map(|screen| (screen.clone(), screen.consent(screen.ticket(false))));
+            match reply_action(&sup, &inner.focus, &inner.answers, &kind, inner.service.speech_style(), typing_gate(command)).await {
                 Ok(text) if !text.is_empty() => inner.plate(&text, true, 20),
                 Ok(_) => {}
                 Err(e) => inner.plate(&e, false, 5),
@@ -3564,6 +3577,12 @@ impl Ports for Inner {
     }
 
     fn execute(&self, call: ToolCall) -> BoxFut<Result<String, String>> {
+        // A call that is not a command of the pipeline (a button of the window): not one of a phrase.
+        let cancels = self.screen.get().map_or(0, |screen| screen.cancels());
+        self.execute_for(call, super::permit::Ticket { cancels, phrase: false })
+    }
+
+    fn execute_for(&self, call: ToolCall, ticket: super::permit::Ticket) -> BoxFut<Result<String, String>> {
         // T44.2: another command begins: "save this as a button" never means the one before it.
         if !matches!(call, ToolCall::SaveButton { .. }) {
             *self.last_done.lock().unwrap() = None;
@@ -3577,6 +3596,8 @@ impl Ports for Inner {
         let handle = self.handle.clone();
         let (sup, lang, service) = (self.service.supervisor().clone(), self.language(), self.service.clone());
         let screen = self.screen.get().cloned();
+        // T73.21: taken once, here; the command carries it to whatever it types or presses.
+        let consent = screen.as_ref().map(|screen| screen.consent(ticket));
         let tasks = self.tasks.clone();
         // M72: what `open_app` of a task may choose from.
         let apps: Vec<(String, String)> = self.installed.lock().unwrap().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect();
@@ -3604,13 +3625,21 @@ impl Ports for Inner {
             // T73.20: a command of a phrase of several goes on only while its one consent holds; the keys it presses are
             // ours, so that the command after it is not stopped by them.
             let mut _ours = None;
-            if let Some(screen) = screen.as_ref().filter(|screen| screen.in_chain()) {
-                screen.chain_check()?;
-                if super::play::opened_by(&call, || None).is_some() {
-                    screen.opening();
+            if let (Some(screen), Some(consent)) = (screen.as_ref(), consent) {
+                let (opens, into_front) = if consent.in_phrase() {
+                    with_places(&agent, |places| (super::play::opened_by(&call, places).is_some(), super::play::goes_into_front(&call, places)))
+                } else {
+                    (false, false)
+                };
+                screen.check_start(consent, into_front)?;
+                if consent.in_phrase() {
+                    if opens {
+                        screen.opening(consent);
+                    }
+                    _ours = Some(super::inputwatch::as_ours());
                 }
-                _ours = Some(super::inputwatch::as_ours());
             }
+            let command = screen.clone().zip(consent);
             // T29.P: while the model loads, the PC is busy and a window is read only in part ("did not find it"): the
             // search on the screen waits for the model, and the island says so.
             if matches!(call, ToolCall::FindOnScreen { .. }) && !sup.is_up(Server::Llm) && sup.can_start(Server::Llm) {
@@ -3666,7 +3695,10 @@ impl Ports for Inner {
                             let Some(pending) = screen.take_slot(*slot) else { return said("voice.reply.task_nothing", "Nothing is waiting") };
                             match pending {
                                 Pending::Task(data) => data,
-                                one => return tokio::task::spawn_blocking(move || screen.confirmed(one)).await.map_err(|e| format!("The action did not finish: {e}"))?,
+                                one => {
+                                    let consent = consent.unwrap_or_else(|| screen.consent(ticket));
+                                    return tokio::task::spawn_blocking(move || screen.confirmed_for(consent, one)).await.map_err(|e| format!("The action did not finish: {e}"))?;
+                                }
                             }
                         }
                     };
@@ -3774,7 +3806,10 @@ impl Ports for Inner {
                     let Some(screen) = screen else { return Err("The screen help is not ready".into()) };
                     return match call.clone() {
                         ToolCall::FindOnScreen { query } => tokio::task::spawn_blocking(move || screen.find(query.as_deref())).await.map_err(|e| format!("The action did not finish: {e}"))?,
-                        ToolCall::UiAct { target, action } => tokio::task::spawn_blocking(move || screen.act(target.as_deref(), action)).await.map_err(|e| format!("The action did not finish: {e}"))?,
+                        ToolCall::UiAct { target, action } => {
+                            let consent = consent.unwrap_or_else(|| screen.consent(ticket));
+                            tokio::task::spawn_blocking(move || screen.act_for(consent, target.as_deref(), action)).await.map_err(|e| format!("The action did not finish: {e}"))?
+                        }
                         ToolCall::Guide { goal } => {
                             // The model reads the window and answers: the island shows "~N s" for as long as it thinks (slow path).
                             let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
@@ -3912,7 +3947,7 @@ impl Ports for Inner {
                 ToolCall::TypeText { text } => {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
-                    let gate = typing_gate(screen.clone());
+                    let gate = typing_gate(command);
                     let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, false, gate.as_ref()))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
@@ -3975,15 +4010,15 @@ impl Ports for Inner {
                     return answer;
                 }
                 ToolCall::TextTransform { op, lang: target, text } => {
-                    return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), typing_gate(screen.clone())).await;
+                    return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), typing_gate(command)).await;
                 }
                 ToolCall::ReplyAction { kind } => {
-                    return reply_action(&sup, &focus, &answers, kind, service.speech_style(), typing_gate(screen.clone())).await;
+                    return reply_action(&sup, &focus, &answers, kind, service.speech_style(), typing_gate(command)).await;
                 }
                 ToolCall::PasteText { text } => {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
-                    let gate = typing_gate(screen.clone());
+                    let gate = typing_gate(command);
                     let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, true, gate.as_ref()))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
@@ -4115,23 +4150,40 @@ impl Ports for Inner {
         })
     }
 
-    fn settle(&self, call: ToolCall) -> BoxFut<Result<(), String>> {
+    fn settle_for(&self, call: ToolCall, ticket: super::permit::Ticket) -> BoxFut<Result<(), String>> {
         let runner = self.agent.runner().clone();
+        let agent = self.agent.clone();
         let screen = self.screen.get().cloned();
+        let consent = screen.as_ref().map(|screen| screen.consent(ticket));
         Box::pin(async move {
             tokio::task::spawn_blocking(move || {
-                super::play::settle(runner.as_ref(), &call)?;
+                let command = screen.zip(consent);
+                let before = command.as_ref().map_or(0, |(screen, consent)| screen.front_of(*consent));
+                super::play::settle(runner.as_ref(), &call, before)?;
                 // T73.20: what was opened is in front, and the person has done nothing meanwhile.
-                screen.map_or(Ok(()), |screen| screen.chain_settle(super::play::opened_by(&call, browser).as_ref()))
+                command.map_or(Ok(()), |(screen, consent)| {
+                    let opened = with_places(&agent, |places| super::play::opened_by(&call, places));
+                    screen.chain_settle(consent, opened.as_ref())
+                })
             })
             .await
             .map_err(|e| format!("The action did not finish: {e}"))?
         })
     }
 
-    fn chain_begin(&self) {
+    fn chain_begin_for(&self, ticket: super::permit::Ticket) {
         if let Some(screen) = self.screen.get() {
-            screen.hold_chain();
+            screen.hold_chain_for(ticket.cancels);
+        }
+    }
+
+    fn cancels(&self) -> u64 {
+        self.screen.get().map_or(0, |screen| screen.cancels())
+    }
+
+    fn cancelled(&self) {
+        if let Some(screen) = self.screen.get() {
+            screen.cancel_commands();
         }
     }
 
