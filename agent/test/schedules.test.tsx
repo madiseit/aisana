@@ -102,8 +102,9 @@ describe("T75.4 SchedulesTab", () => {
       />,
     );
 
-    // Owner correction #1: lowercase verb after colon.
+    // Owner correction #1: lowercase verb after colon, and "Сработало сегодня в 9:00".
     expect(html).toContain("Каждый день в 9:00: открыть Outlook и сказать погоду");
+    expect(html).toContain("Сработало сегодня в 9:00");
     expect(html).toContain("По понедельникам и средам в 10:00: открыть RemovedApp");
 
     // Owner correction #2: "Пропущено: ПК был выключен" appears once (for calendar s3, NOT headphones s2).
@@ -139,12 +140,46 @@ describe("T75.4 SchedulesTab", () => {
         now={NOW}
       />,
     );
-    expect(editHtml).toContain("По будням в 9:00: поставить громкость 35 %");
+    expect(editHtml).toContain("По будням в 9:00: поставить громкость 35\u00a0%");
     expect(editHtml).toContain("Когда");
     expect(editHtml).toContain("Что сделать");
     expect(editHtml).toContain("Проверить сейчас");
     expect(editHtml).toContain("Сохранить");
+    expect(editHtml).toContain(">35\u00a0%</span>");
+    expect(editHtml).not.toContain("1/5");
+    expect(editHtml).not.toContain("Не больше 5 дел");
+    expect(editHtml).toContain("Добавить дело");
     expect(editHtml).not.toMatch(/триггер|услови|действи/i);
+
+    const fiveSteps: Automation[] = [
+      {
+        id: "s5",
+        name: "",
+        on: true,
+        createdAt: "2026-12-20T09:00:00Z",
+        trigger: { type: "time", at: "09:00", days: [1, 2, 3, 4, 5] },
+        steps: [
+          { do: "open_app", app: "outlook" },
+          { do: "mode", modeId: "work" },
+          { do: "music_play" },
+          { do: "volume", level: 40 },
+          { do: "say", what: "weather" },
+        ],
+      },
+    ];
+    const fiveHtml = renderToStaticMarkup(
+      <SchedulesTab
+        initialItems={fiveSteps}
+        initialApps={APPS}
+        initialModes={MODES}
+        initialAudioDevices={AUDIO}
+        initialEditingId="s5"
+        now={NOW}
+      />,
+    );
+    expect(fiveHtml).not.toContain("Добавить дело");
+    expect(fiveHtml).not.toContain("5/5");
+    expect(fiveHtml).toContain("Не больше 5 дел");
 
     const delHtml = renderToStaticMarkup(
       <SchedulesTab
@@ -183,6 +218,7 @@ describe("T75.4 SchedulesTab", () => {
       />,
     );
     expect(confirmHtml).toContain("Каждый день в 9:00: открыть Outlook и сказать погоду");
+    expect(confirmHtml).toContain('class="btn btn-primary"');
     expect(confirmHtml).toContain(">Включить</button>");
     expect(confirmHtml).toContain(">Отмена</button>");
     expect(confirmHtml.split("sched-talk-card")).toHaveLength(2);

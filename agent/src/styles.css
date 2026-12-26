@@ -6084,33 +6084,28 @@ button.commands-row:hover {
   line-height: 34px;
 }
 .sched-step-fields {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
   gap: 8px;
   min-width: 0;
 }
-.sched-step-fields > .custom-select {
-  flex: 1 1 170px;
-  min-width: 150px;
+.sched-step-fields > .custom-select,
+.sched-say-wrap > .custom-select {
+  width: 100%;
+  min-width: 0;
 }
 .sched-say-wrap {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  flex: 1 1 200px;
-}
-.sched-say-wrap > .custom-select {
-  flex: 0 1 150px;
-  min-width: 130px;
+  min-width: 0;
 }
 .sched-text-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 200px;
-  min-width: 160px;
+  min-width: 0;
 }
 .sched-counter {
   font-size: 13px;
@@ -6122,11 +6117,12 @@ button.commands-row:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1 1 180px;
-  min-width: 150px;
+  min-height: 34px;
+  min-width: 0;
 }
 .sched-volume-range {
   flex: 1;
+  min-width: 0;
   accent-color: var(--accent);
 }
 .sched-volume-val {
@@ -6134,9 +6130,14 @@ button.commands-row:hover {
   color: var(--text);
   min-width: 40px;
   text-align: end;
+  white-space: nowrap;
+  flex: none;
 }
 .sched-step-inline-hint {
-  flex: 1 1 200px;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 .sched-step-tools {
   display: flex;

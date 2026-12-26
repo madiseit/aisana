@@ -26,7 +26,7 @@ import {
 } from "@aisana/shared";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
-import { formatDateTime } from "../ui/formatDate";
+import { formatShortDate } from "../ui/formatDate";
 import PhIcon from "../ui/PhIcon";
 import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
@@ -147,6 +147,21 @@ function findMissingAppStep(item: Automation, appIds: Set<string> | null): { ind
     }
   }
   return null;
+}
+
+function formatLastRunLabel(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return t("sched.last_ran", { when: iso });
+  // Match the phrase time format (no leading zero on hour, e.g. "9:00").
+  const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  let when: string;
+  if (sameDay(d, now)) when = t("date.today_at", { time });
+  else if (sameDay(d, yesterday)) when = t("date.yesterday_at", { time });
+  else when = `${formatShortDate(d)}, ${time}`;
+  return t("sched.last_ran", { when });
 }
 
 function formatOffsetOption(min: number): string {
@@ -531,7 +546,7 @@ export default function SchedulesTab({
       }
       return <span className="sched-last">{t("sched.missed_pc_off")}</span>;
     }
-    return <span className="sched-last">{formatDateTime(item.last.at, now)}</span>;
+    return <span className="sched-last">{formatLastRunLabel(item.last.at, now)}</span>;
   };
 
   const renderInlineNote = (item: Automation, missingApp: { index: number; app: string } | null) => {
@@ -813,7 +828,7 @@ export default function SchedulesTab({
                           value={clampVolume(step.level)}
                           onChange={(e) => updateStep(idx, { do: "volume", level: clampVolume(Number(e.target.value)) })}
                         />
-                        <span className="sched-volume-val">{`${clampVolume(step.level)} %`}</span>
+                        <span className="sched-volume-val">{`${clampVolume(step.level)}\u00a0%`}</span>
                       </div>
                     )}
 
@@ -910,16 +925,18 @@ export default function SchedulesTab({
           </div>
 
           <div className="sched-add-step-row">
-            <button
-              type="button"
-              className="sched-text-btn"
-              disabled={draft.steps.length >= MAX_AUTOMATION_STEPS}
-              onClick={addStep}
-            >
-              <PhIcon name="plus" size={14} />
-              <span>{t("sched.add_step")}</span>
-            </button>
-            <span className="sched-hint">{`${draft.steps.length}/${MAX_AUTOMATION_STEPS} · ${t("sched.step_limit")}`}</span>
+            {draft.steps.length >= MAX_AUTOMATION_STEPS ? (
+              <span className="sched-hint">{t("sched.step_limit")}</span>
+            ) : (
+              <button
+                type="button"
+                className="sched-text-btn"
+                onClick={addStep}
+              >
+                <PhIcon name="plus" size={14} />
+                <span>{t("sched.add_step")}</span>
+              </button>
+            )}
           </div>
         </div>
 

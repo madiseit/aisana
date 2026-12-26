@@ -1,4 +1,5 @@
 import { formatAutomationPhrase, t, type AutomationDraft } from "@aisana/shared";
+import Button from "../ui/Button";
 
 export interface ScheduleTalkConfirmCard {
   kind: "confirm";
@@ -38,13 +39,9 @@ export default function ScheduleTalkCards({ card }: { card: ScheduleTalkWaitingC
         <div className="talk-card-req">{t("sched.talk_confirm_title")}</div>
         <div className="sched-talk-phrase">{phrase}</div>
         <div className="talk-confirm-actions">
-          <button
-            type="button"
-            className="talk-btn-primary"
-            onClick={() => card.onTurnOn(card.id)}
-          >
+          <Button variant="primary" onClick={() => card.onTurnOn(card.id)}>
             {t("sched.talk_turn_on")}
-          </button>
+          </Button>
           <button
             type="button"
             className="talk-btn-text"
