@@ -4,14 +4,18 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
-## 0.96.0 — 2026-12-24
+## 0.96.0 — 2026-12-26
 
 ### Added
 - Connect your own AI agent (Claude Code, Codex, Antigravity CLI): it sees the window in front and clicks and types in it through Aisana, which asks you before anything is sent, deleted or run. Settings, “Connections”.
 - “Open the folder …” and “open the file …” by voice: Aisana finds it in the open folder (folders also among Downloads, Documents and the others) and opens it.
 - A field on the agent’s card to answer its question.
+- Chats in WhatsApp: say “write to … in WhatsApp: …” and Aisana finds that chat, opens it and writes the message. It is sent only if you asked to send it and then said yes; the question shows the name of the chat and the whole message.
 
 ### Changed
+- A new look of the island at the top of the screen: listening, the answer, the question and the pause.
+- When you take the mouse or type while Aisana is working, she stops and waits: “Continue” or “Stop” on the island.
+- Aisana now sees what is inside WhatsApp for Windows, so she can read it and press its buttons.
 - A smaller ring of the assistant in small places.
 - A much smaller installer: one wallpaper comes with the program, the others are downloaded when you choose them. The one you use stays.
 - A search for particular files that finds nothing exact now says so, and a file of another month is not shown as the one you asked for.
