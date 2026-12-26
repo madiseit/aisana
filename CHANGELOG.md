@@ -31,6 +31,7 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - Before a message is sent, the question shows its text, or says that the text could not be read.
 - A phrase of two or three commands ("open Notepad and type hello") stops if you take the mouse or the keyboard in between, and it types only into the window of what it opened; a browser tab with the same name does not count. When what was opened cannot be named (keys, a terminal, a script), it types and presses nothing. After a command that opens nothing it goes on only in the window that was already in front (after “press”, also another window of the same program), and answering “Yes” in the middle of a phrase does not change that.
 - Esc stops the typing at once, also between the characters of a long text.
+- “Type …”, dictation and “insert it” do not follow to another window that comes forward meanwhile: the typing stops and the whole text is left on the clipboard.
 - A button of several steps (and a work mode) started by voice stops on Esc: between its steps and during a pause. “Play …” after Esc no longer presses the first result.
 - "Stop" and Esc are looked at right before every press and between portions of typing.
 - A program or a site you did not ask for is not opened without a question, also when the text of a window asks for it.

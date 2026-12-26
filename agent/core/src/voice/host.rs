@@ -580,8 +580,8 @@ impl super::clipboard::Keys for GatedKeys<'_> {
     }
 }
 
-/// T73.20: asked right before a text goes (`true`), and before every further character of it (`false`).
-type Gate<'a> = &'a (dyn Fn(bool) -> Result<(), String> + Send + Sync);
+/// T73.20: the gate of a text (`stay::Gate`).
+use super::stay::Gate;
 type TypingGate = Arc<dyn Fn(bool) -> Result<(), String> + Send + Sync>;
 
 /// T73.7: a new line pasted into a terminal would run what is before it.
@@ -624,13 +624,37 @@ fn deliver(focus: &FocusMemory, text: &str, paste: bool, gate: Gate) -> Result<S
             gate(true)?;
             copy_to_clipboard(text).map(|_| super::pipeline::msg::COPIED_PASTE.to_string())
         }
-        Route::Field if paste || now.is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window))) => paste_system(&for_paste(text), gate),
-        Route::Field => winops::type_text_checked(text, gate).map(|_| String::new()),
+        // T73.23: into that window only, for as long as the text goes.
+        Route::Field => {
+            let paste = paste || now.as_ref().is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window)));
+            super::stay::put(&SystemPlace, now.map_or(0, |n| n.window as u64), paste, text, gate)
+        }
+    }
+}
+
+/// The windows, the keyboard and the clipboard of this PC.
+struct SystemPlace;
+
+impl super::stay::Place for SystemPlace {
+    fn identity(&self, handle: u64) -> super::permit::WindowId {
+        winops::window_identity(handle)
+    }
+    fn front(&self) -> u64 {
+        winops::foreground_handle()
+    }
+    fn type_text(&self, text: &str, gate: Gate) -> Result<(), String> {
+        winops::type_text_checked(text, gate)
+    }
+    fn paste(&self, text: &str, gate: Gate) -> Result<(), String> {
+        paste_system(&for_paste(text), gate).map(|_| ())
+    }
+    fn copy(&self, text: &str) -> Result<(), String> {
+        copy_to_clipboard(text)
     }
 }
 
 /// The gate of a text that is typed: the consent of the command that types it (T73.21).
-fn typing_gate(command: Option<(Arc<super::screenrun::ScreenRun>, super::permit::Consent)>) -> TypingGate {
+pub(crate) fn typing_gate(command: Option<(Arc<super::screenrun::ScreenRun>, super::permit::Consent)>) -> TypingGate {
     Arc::new(move |first| command.as_ref().map_or(Ok(()), |(screen, consent)| screen.check_command(*consent, first)))
 }
 

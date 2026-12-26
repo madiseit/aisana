@@ -1210,6 +1210,112 @@ async fn t7322_a_button_pressed_by_voice_asks_again_after_its_pause() {
     agent.shutdown().await;
 }
 
+/// T73.23: the field a text is put into. Before the character number `at` another window comes to the front (0: none
+/// is in front), or "cancel" is said; the window in front is the one the probe tells.
+struct Field {
+    probe: Arc<Probe>,
+    at: usize,
+    other: Option<u64>,
+    cancel: Option<Arc<ScreenRun>>,
+    gone: AtomicBool,
+    typed: Mutex<String>,
+    clipboard: Mutex<String>,
+}
+
+impl Field {
+    fn new(rig: &Rig, at: usize, other: Option<u64>) -> Field {
+        Field { probe: rig.probe.clone(), at, other, cancel: None, gone: AtomicBool::new(false), typed: Mutex::default(), clipboard: Mutex::new("old".into()) }
+    }
+
+    fn meanwhile(&self, sent: usize) {
+        if sent != self.at {
+            return;
+        }
+        if let Some(run) = &self.cancel {
+            run.cancel_commands();
+        }
+        match self.other {
+            Some(0) => self.gone.store(true, Ordering::SeqCst),
+            Some(window) => self.probe.front_to.store(window, Ordering::SeqCst),
+            None => {}
+        }
+    }
+
+    fn put(&self, rig: &Rig, phrase: bool, paste: bool, text: &str) -> (Result<String, String>, String, String) {
+        let consent = rig.run.consent(rig.run.ticket(phrase));
+        let gate = crate::voice::host::typing_gate(Some((rig.run.clone(), consent)));
+        let out = crate::voice::stay::put(self, 1, paste, text, gate.as_ref());
+        (out, self.typed.lock().unwrap().clone(), self.clipboard.lock().unwrap().clone())
+    }
+}
+
+impl crate::voice::stay::Place for Field {
+    fn identity(&self, handle: u64) -> WindowId {
+        if handle == 0 { WindowId::default() } else { self.probe.seen_identity(handle) }
+    }
+    fn front(&self) -> u64 {
+        if self.gone.load(Ordering::SeqCst) { 0 } else { self.probe.front() }
+    }
+    // As the real typing does: the gate before every character, the new line among them.
+    fn type_text(&self, text: &str, gate: crate::voice::stay::Gate) -> Result<(), String> {
+        for (sent, c) in text.chars().enumerate() {
+            self.meanwhile(sent);
+            gate(sent == 0)?;
+            self.typed.lock().unwrap().push(c);
+        }
+        Ok(())
+    }
+    fn paste(&self, text: &str, gate: crate::voice::stay::Gate) -> Result<(), String> {
+        self.meanwhile(0);
+        gate(true)?;
+        self.typed.lock().unwrap().push_str(text);
+        Ok(())
+    }
+    fn copy(&self, text: &str) -> Result<(), String> {
+        *self.clipboard.lock().unwrap() = text.into();
+        Ok(())
+    }
+}
+
+/// T73.23: a command alone types into its window only; the text that did not get there is left on the clipboard.
+#[tokio::test]
+async fn t7323_a_single_text_does_not_follow_to_another_window() {
+    let copied = || Ok::<String, String>(crate::voice::pipeline::msg::COPIED_PASTE.to_string());
+    let text = "ab\ncd";
+    // Another window, or none, after the first character, before the new line, before `Ctrl+V`.
+    for (at, other, paste, typed) in [(1, 99, false, "a"), (2, 99, false, "ab"), (1, 0, false, "a"), (0, 99, false, ""), (0, 99, true, ""), (0, 0, true, "")] {
+        let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+        let out = Field::new(&rig, at, Some(other)).put(&rig, false, paste, text);
+        assert_eq!(out, (copied(), typed.to_string(), text.to_string()), "at {at}, window {other}, paste {paste}");
+    }
+    // The same window to the end: all of it, and the clipboard is as it was.
+    for paste in [false, true] {
+        let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+        let out = Field::new(&rig, usize::MAX, None).put(&rig, false, paste, text);
+        assert_eq!(out, (Ok(String::new()), text.to_string(), "old".to_string()), "paste {paste}");
+    }
+}
+
+/// T73.23: after Esc or "cancel" nothing is put on the clipboard, another window or not; inside a phrase the answer is
+/// the one it was, and nothing is put there either.
+#[tokio::test]
+async fn t7323_a_cancel_and_a_phrase_leave_the_clipboard_alone() {
+    for other in [None, Some(99)] {
+        for (paste, at, typed) in [(false, 1, "a"), (true, 0, "")] {
+            let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+            let mut field = Field::new(&rig, at, other);
+            field.cancel = Some(rig.run.clone());
+            let out = field.put(&rig, false, paste, "abc");
+            assert_eq!(out, (Err(STOPPED.to_string()), typed.to_string(), "old".to_string()), "other {other:?}, paste {paste}");
+        }
+    }
+    for (paste, at, typed) in [(false, 1, "a"), (true, 0, "")] {
+        let rig = held();
+        let out = Field::new(&rig, at, Some(99)).put(&rig, true, paste, "abc");
+        assert_eq!(out, (Err(CHANGED.to_string()), typed.to_string(), "old".to_string()), "paste {paste}");
+    }
+}
+
 /// Spotify whose search is open when "cancel" comes: what the press of its result then asks.
 struct Cancelling {
     run: Arc<ScreenRun>,

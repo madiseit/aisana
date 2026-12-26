@@ -81,6 +81,7 @@ pub mod slowpath;
 pub mod soundlike;
 pub mod speak;
 pub mod spoken;
+mod stay;
 pub mod status;
 pub mod target;
 pub mod quick;
