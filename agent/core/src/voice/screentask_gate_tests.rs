@@ -2,6 +2,9 @@
 //! on that call the person moves the mouse, "stop" is said, another window comes to the front, the content window of the
 //! program is replaced, or the file that was asked about is replaced. After the trouble nothing is typed, pressed or
 //! opened. The same with the hooks on the person's input missing.
+//!
+//! T73.19: after every folder or file of ours that is opened, Windows moves the time of the last input by itself, and the
+//! person's input the hooks do not hear (they are deaf from then on) is one more trouble. Both go through the real rule.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -10,6 +13,7 @@ use std::time::Duration;
 
 use super::chats_flow::{listed, read, SEND};
 use super::*;
+use crate::voice::inputwatch::windows_itself;
 use crate::voice::permit::{LookFor, Looked, Permit, WindowId};
 use crate::voice::screenagent::{AgentView, Call, Patience, Person, Reply, Seen, Shot};
 use crate::voice::screensearch::{Kind, Search};
@@ -24,6 +28,8 @@ enum Trouble {
     Front,
     Content,
     File,
+    /// T73.19: the person's input that the hooks do not hear.
+    Unheard,
 }
 
 #[derive(Default)]
@@ -42,6 +48,20 @@ struct State {
     calls: Vec<&'static str>,
     moved: u64,
     own: u64,
+    /// A folder or a file of ours has been opened: the two seconds after it are on, for all the rest of the play.
+    opened: bool,
+    /// The hooks hear nothing any more.
+    deaf: bool,
+}
+
+impl State {
+    /// Input the hooks did not hear, as the real rule judges it: the person's unless it is Windows after our own open.
+    fn unheard(&mut self) {
+        let alive = !self.deaf;
+        if !windows_itself(self.opened.then_some(0), 100, 50, || alive) {
+            self.moved += 1;
+        }
+    }
 }
 
 struct Probe {
@@ -78,6 +98,11 @@ impl Probe {
                 Trouble::Content => {
                     self.swapped.store(true, Ordering::SeqCst);
                     self.generation.fetch_add(1, Ordering::SeqCst);
+                }
+                Trouble::Unheard => {
+                    let mut s = self.state.lock().unwrap();
+                    s.deaf = true;
+                    s.unheard();
                 }
                 Trouble::File => {
                     if let Some(f) = &self.file {
@@ -128,6 +153,13 @@ impl Probe {
         s.sent.push((n, self.generation.load(Ordering::SeqCst), what));
     }
 
+    /// Our own open has gone through: Explorer then makes Windows move the time of the last input, unheard by the hooks.
+    fn windows_moves_the_time(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.opened = true;
+        s.unheard();
+    }
+
     /// A content window that was replaced is gone.
     fn seen_identity(&self, handle: u64) -> WindowId {
         if handle == 5 && self.swapped.load(Ordering::SeqCst) {
@@ -162,7 +194,7 @@ impl Probe {
                     return false;
                 }
                 match self.trouble {
-                    Trouble::Mouse | Trouble::Stop => self.at > baseline(*n),
+                    Trouble::Mouse | Trouble::Stop | Trouble::Unheard => self.at > baseline(*n),
                     Trouble::Front | Trouble::Content => s.decided.is_some_and(|d| d != *gen),
                     Trouble::File => s.asked_at.is_some_and(|a| a < self.at),
                 }
@@ -282,18 +314,21 @@ impl Screen for Probe {
         let n = self.step("open_folder");
         permit.check(self)?;
         self.send(n, format!("folder {folder}"), false);
+        self.windows_moves_the_time();
         self.inner.open_folder(permit, folder)
     }
     fn show_latest(&self, permit: &Permit, folder: &str) -> Result<(), String> {
         let n = self.step("show_latest");
         permit.check(self)?;
         self.send(n, format!("latest {folder}"), false);
+        self.windows_moves_the_time();
         self.inner.show_latest(permit, folder)
     }
     fn open_path(&self, permit: &Permit, path: &std::path::Path) -> Result<bool, String> {
         let n = self.step("open_path");
         permit.check(self)?;
         self.send(n, "open a file".into(), false);
+        self.windows_moves_the_time();
         self.inner.open_path(permit, path)
     }
     fn focus_window(&self, permit: &Permit, handle: u64) -> Result<(), String> {
@@ -433,6 +468,8 @@ enum Case {
     TaskOpenFile,
     TaskLatestFile,
     TaskExplorerEnter,
+    /// T73.19: a folder is opened and the task goes on: the next step must not take Windows for the person.
+    TaskFolderThenClick,
     ChatSend,
     ChatSendOpensProgram,
     AgentClick,
@@ -446,7 +483,7 @@ enum Case {
 const CASES: &[Case] = &[
     Case::PressByName, Case::PressByNumber, Case::Scroll, Case::CloseTab, Case::ConfirmedDelete, Case::ConfirmedSend, Case::ConfirmedPassword,
     Case::TaskClick, Case::TaskTypeLong, Case::TaskAddressBar, Case::TaskFolderSearch, Case::TaskOpenProgram, Case::TaskOpenProgramSlow,
-    Case::TaskOpenFile, Case::TaskLatestFile, Case::TaskExplorerEnter, Case::ChatSend, Case::ChatSendOpensProgram,
+    Case::TaskOpenFile, Case::TaskLatestFile, Case::TaskExplorerEnter, Case::TaskFolderThenClick, Case::ChatSend, Case::ChatSendOpensProgram,
     Case::AgentClick, Case::AgentClickXy, Case::AgentKey, Case::AgentType, Case::AgentScroll, Case::AgentOpen,
 ];
 
@@ -516,6 +553,7 @@ fn rig(case: Case, hooks: bool, at: usize, trouble: Trouble) -> Rig {
             dirs.push(here);
         }
         Case::TaskLatestFile => set(&["Name"], "winword.exe"),
+        Case::TaskFolderThenClick => set(&["Sort"], "winword.exe"),
         Case::ChatSend => set(&[], "whatsapp.root.exe"),
         Case::ChatSendOpensProgram => set(&[], "winword.exe"),
         Case::AgentClick | Case::AgentClickXy | Case::AgentKey | Case::AgentScroll | Case::AgentOpen => set(&["Open", "Save"], "notepad.exe"),
@@ -654,6 +692,7 @@ async fn play(case: Case, rig: &Rig) {
         }
         Case::TaskLatestFile => rig.goal("покажи последний файл в загрузках", &[DONE], &[]).await,
         Case::TaskExplorerEnter => rig.goal("run it", &[ENTER, DONE], &[]).await,
+        Case::TaskFolderThenClick => rig.goal("sort the newest ones", &[r#"{"action":"open_folder","folder":"downloads","say":"opening"}"#, &click, DONE], &[]).await,
         Case::ChatSend | Case::ChatSendOpensProgram => rig.goal(SEND, &[&read("Асет", "буду в пять")], &["WhatsApp"]).await,
         Case::AgentClick => {
             rig.agent(|n, s| match n {
@@ -713,6 +752,9 @@ async fn t7318_every_case_of_the_probe_types_presses_or_opens_something() {
         play(case, &rig).await;
         let sent: Vec<String> = rig.probe.state.lock().unwrap().sent.iter().map(|s| s.2.clone()).collect();
         assert!(!sent.is_empty(), "{case:?} did nothing");
+        if case == Case::TaskFolderThenClick {
+            assert_eq!(sent.len(), 2, "T73.19: the step after the folder went on: {sent:?}");
+        }
         println!("{case:?}: {} calls, {sent:?}", rig.probe.count.load(Ordering::SeqCst));
         let _ = &rig.folder;
     }
@@ -727,7 +769,11 @@ async fn t7318_after_trouble_anywhere_nothing_is_typed_pressed_or_opened() {
             let dry = rig(case, hooks, 0, Trouble::Mouse);
             play(case, &dry).await;
             let calls = dry.probe.count.load(Ordering::SeqCst);
-            for trouble in [Trouble::Mouse, Trouble::Stop, Trouble::Front, Trouble::Content, Trouble::File] {
+            for trouble in [Trouble::Mouse, Trouble::Stop, Trouble::Front, Trouble::Content, Trouble::File, Trouble::Unheard] {
+                // Without the hooks every input counts anyway.
+                if trouble == Trouble::Unheard && !hooks {
+                    continue;
+                }
                 if trouble == Trouble::File && case != Case::TaskExplorerEnter {
                     continue;
                 }

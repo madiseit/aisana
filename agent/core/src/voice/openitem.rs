@@ -246,6 +246,7 @@ pub fn open_path(path: &Path, gate: &dyn Fn() -> Result<(), String>, switch: &dy
     let dir: Vec<u16> = path.parent().unwrap_or(path).as_os_str().encode_wide().chain([0]).collect();
     let before = super::winops::titled_windows();
     gate()?;
+    super::inputwatch::opened();
     // SAFETY: both strings are ended by a zero and live through the call.
     let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), PCWSTR::null(), PCWSTR(dir.as_ptr()), SW_SHOWNORMAL) };
     if done.0 as usize <= 32 {

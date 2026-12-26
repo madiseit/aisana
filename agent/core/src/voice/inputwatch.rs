@@ -4,6 +4,10 @@
 //! farther than [`SLACK`] pixels from where it rested) is not input. Windows removes a slow hook without a word and
 //! gives it no input while a window of an administrator is in front, so the hooks are checked against the time of the
 //! last input of the session: input they did not see is the person's (not sure means pause).
+//!
+//! T73.19: one exception. Windows moves that time by itself when Explorer opens a window of a folder. For 2 seconds after
+//! a folder or a file of ours is opened, unseen input is not the person's when the hooks prove they are alive: they hear
+//! an empty move of our own, the pointer rests where they left it and the window in front is none of an administrator.
 
 /// The mark in `dwExtraInfo` of every mouse and keyboard event Aisana sends.
 pub const OWN: usize = 0x4149_5341;
@@ -18,6 +22,15 @@ const LAG_MS: i32 = 50;
 /// Whether the session had input the hooks did not see. Both times are tick counts in ms, which wrap.
 fn missed(last: u32, heard: u32) -> bool {
     last.wrapping_sub(heard) as i32 > LAG_MS
+}
+
+/// How long after a folder or a file of ours is opened Windows may move the time of the last input by itself.
+const OPENING_MS: u32 = 2000;
+
+/// T73.19: whether input the hooks did not see may be Windows itself: stamped after our own open (`opened`, a tick count),
+/// no more than 2 seconds ago, and `proof` says the hooks are alive and nothing speaks of the person. Else it is theirs.
+pub(crate) fn windows_itself(opened: Option<u32>, now: u32, last: u32, proof: impl FnOnce() -> bool) -> bool {
+    opened.is_some_and(|at| now.wrapping_sub(at) <= OPENING_MS && last.wrapping_sub(at) as i32 >= 0) && proof()
 }
 
 /// Whether a message of a hook is a key or a button going down: what "typing or clicking" is (the wheel and a move are not).
@@ -50,16 +63,27 @@ mod win {
     use std::sync::{mpsc, Mutex};
     use std::time::Duration;
 
-    use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::System::SystemInformation::GetTickCount;
-    use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows::Win32::System::Threading::{GetCurrentThreadId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, SendInput, INPUT, INPUT_0, INPUT_MOUSE, LASTINPUTINFO, MOUSEEVENTF_MOVE, MOUSEINPUT};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetCursorPos, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG,
-        MSLLHOOKSTRUCT, PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MOUSEMOVE, WM_QUIT,
+        CallNextHookEx, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MOUSEMOVE, WM_QUIT,
     };
 
-    use super::{counts, is_press, missed, OWN};
+    use super::{counts, is_press, missed, windows_itself, OPENING_MS, OWN, SLACK};
+
+    /// T73.19: the mark of the empty move that proves the mouse hook alive; our own input like [`OWN`].
+    const PROBE: usize = OWN + 1;
+
+    /// Empty moves of ours the mouse hook has heard.
+    static PROBED: AtomicU64 = AtomicU64::new(0);
+    /// The tick count when a folder or a file of ours was last opened; `u64::MAX`: never.
+    static OPENED: AtomicU64 = AtomicU64::new(u64::MAX);
+    /// One judgement of unseen input at a time.
+    static JUDGING: Mutex<()> = Mutex::new(());
 
     /// How long a hook that is only late is waited for, before its input is taken for unseen.
     const LATE: Duration = Duration::from_millis(100);
@@ -119,8 +143,11 @@ mod win {
         if code >= 0 {
             // SAFETY: for WH_MOUSE_LL `lparam` points to a MSLLHOOKSTRUCT that is valid during the call.
             let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-            let own = info.dwExtraInfo == OWN;
+            let own = info.dwExtraInfo == OWN || info.dwExtraInfo == PROBE;
             seen(own, (wparam.0 as u32 == WM_MOUSEMOVE).then_some((info.pt.x, info.pt.y)));
+            if info.dwExtraInfo == PROBE {
+                PROBED.fetch_add(1, Ordering::SeqCst);
+            }
             if !own && is_press(wparam.0 as u32) {
                 PRESSED.fetch_add(1, Ordering::SeqCst);
             }
@@ -231,15 +258,93 @@ mod win {
         if !live() {
             return last_input();
         }
+        let _one = JUDGING.lock().unwrap_or_else(|e| e.into_inner());
         let last = last_input() as u32;
         if missed(last, HEARD.load(Ordering::SeqCst)) {
             std::thread::sleep(LATE);
             if missed(last, HEARD.load(Ordering::SeqCst)) {
-                HEARD.store(last, Ordering::SeqCst);
-                SEEN.fetch_add(1, Ordering::SeqCst);
+                let opened = u32::try_from(OPENED.load(Ordering::SeqCst)).ok();
+                if !windows_itself(opened, ticks(), last, proven) {
+                    // Read again: an empty move of ours that was not heard has moved it.
+                    HEARD.store(last_input() as u32, Ordering::SeqCst);
+                    SEEN.fetch_add(1, Ordering::SeqCst);
+                }
             }
         }
         SEEN.load(Ordering::SeqCst)
+    }
+
+    /// T73.19: called just before a folder or a file of ours is opened. What Windows does with the time of the last input is
+    /// judged while the two seconds last: the next step of a task may look only after they are over.
+    pub fn opened() {
+        let at = ticks();
+        OPENED.store(u64::from(at), Ordering::SeqCst);
+        if !live() {
+            return;
+        }
+        let _ = std::thread::Builder::new().name("input-opening".into()).spawn(move || {
+            while live() && ticks().wrapping_sub(at) < OPENING_MS {
+                std::thread::sleep(Duration::from_millis(50));
+                mark();
+            }
+        });
+    }
+
+    /// The pointer rests where the hooks left it, the window in front is one they hear, and they hear an empty move of our
+    /// own now. Any doubt is `false`.
+    fn proven() -> bool {
+        if !rests() || !front_is_plain() {
+            return false;
+        }
+        let before = PROBED.load(Ordering::SeqCst);
+        let probe = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: PROBE } } };
+        // SAFETY: one fully set INPUT and its size. A refusal (the secure desktop, a window of an administrator) is doubt.
+        if unsafe { SendInput(&[probe], std::mem::size_of::<INPUT>() as i32) } != 1 {
+            return false;
+        }
+        for _ in 0..10 {
+            if PROBED.load(Ordering::SeqCst) != before {
+                return rests() && front_is_plain();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// Whether the pointer is where the hooks last saw it rest: a move they did not see takes it elsewhere.
+    fn rests() -> bool {
+        let mut at = POINT::default();
+        // SAFETY: a plain query.
+        if unsafe { GetCursorPos(&mut at) }.is_err() {
+            return false;
+        }
+        let rest = *REST.lock().unwrap_or_else(|e| e.into_inner());
+        (at.x - rest.0).abs() <= SLACK && (at.y - rest.1).abs() <= SLACK
+    }
+
+    /// Whether there is a window in front and it is known not to be of a program run as administrator, to whose input
+    /// the hooks are deaf.
+    fn front_is_plain() -> bool {
+        // SAFETY: plain queries; both handles opened here are closed; the buffer is the struct the class asks for.
+        unsafe {
+            let mut pid = 0;
+            let window = GetForegroundWindow();
+            if window.is_invalid() || GetWindowThreadProcessId(window, Some(&mut pid)) == 0 {
+                return false;
+            }
+            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+            let mut token = HANDLE::default();
+            let opened = OpenProcessToken(process, TOKEN_QUERY, &mut token);
+            let _ = CloseHandle(process);
+            if opened.is_err() {
+                return false;
+            }
+            let mut elevation = TOKEN_ELEVATION::default();
+            let mut size = 0;
+            let read = GetTokenInformation(token, TokenElevation, Some(std::ptr::from_mut(&mut elevation).cast()), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut size);
+            let _ = CloseHandle(token);
+            read.is_ok() && elevation.TokenIsElevated == 0
+        }
     }
 
     /// Live checks on a desktop nobody is using: another process sends unmarked input.
@@ -253,6 +358,53 @@ mod win {
             let script = "Add-Type -Name K -Namespace T -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'; [T.K]::keybd_event(0x10,0,0,[UIntPtr]::Zero); [T.K]::keybd_event(0x10,0,2,[UIntPtr]::Zero)";
             let status = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", script]).status().unwrap();
             assert!(status.success());
+        }
+
+        /// Ends the hooks behind the back of the watch, as Windows does with a slow one.
+        fn drop_hooks(watching: &Watching) {
+            let thread = watching.0.expect("hooks");
+            // SAFETY: ends the message loop of our own thread, which removes its hooks.
+            unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) }.unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+        }
+
+        /// T73.19: Explorer opens a folder of ours and Windows moves the time of the last input: nobody's input. The window
+        /// it opens stays; close it by hand.
+        #[test]
+        #[ignore = "opens a folder on the desktop: run by hand on an idle desktop with -- --ignored --test-threads=1 --nocapture"]
+        fn t7319_live_a_folder_we_open_moves_no_mark() {
+            let _watching = watch();
+            for n in 0..5 {
+                let (before, probes) = (mark(), PROBED.load(Ordering::SeqCst));
+                let heard = HEARD.load(Ordering::SeqCst);
+                opened();
+                std::process::Command::new("explorer.exe").arg(["shell:Downloads", "shell:Personal"][n % 2]).status().unwrap();
+                std::thread::sleep(Duration::from_millis(3000));
+                println!("try {n}: empty moves {}, heard moved {} ms", PROBED.load(Ordering::SeqCst) - probes, HEARD.load(Ordering::SeqCst).wrapping_sub(heard));
+                assert_eq!(mark(), before, "try {n}");
+            }
+        }
+
+        /// T73.19: in the same two seconds a person's input is still theirs: heard by the hooks, or with the hooks gone.
+        #[test]
+        #[ignore = "sends real input: run by hand on an idle desktop with -- --ignored --test-threads=1"]
+        fn t7319_live_in_the_two_seconds_foreign_input_is_still_the_persons() {
+            let watching = watch();
+            for n in 0..5 {
+                let before = mark();
+                opened();
+                foreign_key();
+                std::thread::sleep(Duration::from_millis(200));
+                assert_ne!(mark(), before, "hooks alive, try {n}");
+            }
+            drop_hooks(&watching);
+            for n in 0..5 {
+                let before = mark();
+                opened();
+                foreign_key();
+                std::thread::sleep(Duration::from_millis(200));
+                assert_ne!(mark(), before, "hooks gone, try {n}");
+            }
         }
 
         /// T73.15: a hook skipped the person's event, then ours arrives: the skip is seen before ours hides it.
@@ -302,11 +454,24 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{before_ours, live, mark, own_cursor, pressed, presses, watch, Watching};
+pub use win::{before_ours, live, mark, opened, own_cursor, pressed, presses, watch, Watching};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t7319_unseen_input_is_windows_only_just_after_our_open_and_with_the_hooks_proven() {
+        let yes = || true;
+        assert!(windows_itself(Some(1000), 1500, 1200, yes));
+        assert!(windows_itself(Some(1000), 3000, 1000, yes), "the last moment");
+        assert!(windows_itself(Some(u32::MAX - 100), 400, 200, yes), "the tick count wraps");
+        assert!(!windows_itself(Some(1000), 3001, 1200, yes), "two seconds are over");
+        assert!(!windows_itself(Some(1000), 1500, 999, yes), "input from before the open");
+        assert!(!windows_itself(None, 1500, 1200, yes), "nothing of ours was opened");
+        assert!(!windows_itself(Some(1000), 1500, 1200, || false), "the hooks are not proven");
+        assert!(!windows_itself(Some(1000), 9000, 1200, || panic!("no empty move outside the two seconds")));
+    }
 
     #[test]
     fn t7313_a_shaking_mouse_is_not_the_persons_input() {

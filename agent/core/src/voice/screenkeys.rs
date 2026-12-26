@@ -142,6 +142,7 @@ pub fn open_folder(folder: &str, gate: &dyn Fn() -> Result<(), String>) -> Resul
     use std::os::windows::process::CommandExt;
     let name = shell_name(folder).ok_or("Unknown folder")?;
     gate()?;
+    super::inputwatch::opened();
     std::process::Command::new("explorer.exe").arg(name).creation_flags(0x0800_0000).spawn().map(|_| ()).map_err(|e| format!("Cannot open the folder: {e}"))
 }
 
@@ -181,6 +182,7 @@ pub fn show_latest(folder: &str, gate: &dyn Fn() -> Result<(), String>) -> Resul
     let dir = super::quick::folder_path(known).ok_or("That folder is not on this PC")?;
     let Some(file) = newest_file(std::path::Path::new(&dir)) else { return open_folder(folder, gate) };
     gate()?;
+    super::inputwatch::opened();
     // `/select,"path"` is one raw argument: Explorer reads it as it is written, not as the quoting of Rust.
     std::process::Command::new("explorer.exe")
         .raw_arg(format!("/select,\"{}\"", file.display()))
