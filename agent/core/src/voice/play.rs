@@ -95,6 +95,32 @@ pub fn youtube_play(runner: &dyn ActionRunner, query: &str) -> Result<String, St
     Ok(if runner.media(&Step::FirstVideo { query: query.to_string() }) { String::new() } else { search_opened() })
 }
 
+/// T73.20: what has to be in front before the next command of a phrase goes on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    /// A window of this program (`name` also counts in the title; empty: the title says nothing).
+    Program { program: String, name: String },
+    /// A window that is not the one that was in front: the program behind it cannot be named.
+    Window,
+}
+
+/// T73.20: what a command opens; `browser` gives the exe that opens a web page.
+pub fn opened_by(call: &super::tools::ToolCall, browser: impl FnOnce() -> Option<String>) -> Option<Opened> {
+    use super::quick::{Open, Quick};
+    use super::tools::ToolCall;
+    let program = |program: String| Opened::Program { program, name: String::new() };
+    match call {
+        ToolCall::OpenApp { name, program } => Some(Opened::Program { program: program.clone(), name: name.clone() }),
+        ToolCall::OpenUrl { .. } => Some(browser().map_or(Opened::Window, program)),
+        ToolCall::Quick(Quick::OpenSystem(target)) => Some(match super::quick::open_of(*target) {
+            Open::System32(file) => program(file.into()),
+            Open::DefaultBrowser => browser().map_or(Opened::Window, program),
+            Open::Uri(_) | Open::Folder(_) | Open::Keys(_) | Open::Terminal => Opened::Window,
+        }),
+        _ => None,
+    }
+}
+
 /// What a command of a chain waits for before the next one: the window of a program it opened, a moment for a site.
 pub fn settle(runner: &dyn ActionRunner, call: &super::tools::ToolCall) -> Result<(), String> {
     use super::tools::ToolCall;
@@ -365,5 +391,37 @@ mod tests {
         assert!(is_search_title("Lofi music - YouTube — Zen Browser", "lofi  music"));
         assert!(!is_search_title("lofi music — notes", "lofi music"));
         assert!(!is_search_title("Cats - YouTube", "lofi music"));
+    }
+}
+
+#[cfg(test)]
+mod opened_tests {
+    use super::*;
+    use crate::voice::quick::{Quick, SysTarget};
+    use crate::voice::tools::ToolCall;
+    use crate::voice::winops::is_window_of;
+
+    /// T73.20: every command that opens something says what has to be in front before the next one of its phrase.
+    #[test]
+    fn t7320_every_command_that_opens_says_what_has_to_be_in_front() {
+        let browser = || Some(r"C:\b\chrome.exe".to_string());
+        let program = |program: &str, name: &str| Some(Opened::Program { program: program.into(), name: name.into() });
+        let open = |target| opened_by(&ToolCall::Quick(Quick::OpenSystem(target)), browser);
+        assert_eq!(open(SysTarget::Notepad), program("notepad.exe", ""));
+        assert_eq!(open(SysTarget::Settings), Some(Opened::Window));
+        let app = ToolCall::OpenApp { name: "Discord".into(), program: r"C:\p\Discord.exe".into() };
+        assert_eq!(opened_by(&app, browser), program(r"C:\p\Discord.exe", "Discord"));
+        assert_eq!(opened_by(&ToolCall::OpenUrl { url: "https://example.org".into() }, browser), program(r"C:\b\chrome.exe", ""));
+        assert_eq!(opened_by(&ToolCall::TypeText { text: "a".into() }, browser), None);
+    }
+
+    #[test]
+    fn t7320_a_window_of_a_program_is_told_by_its_exe_its_app_or_its_name() {
+        let of = |exe: &str, title: &str, app_id: &str, program: &str, name: &str| is_window_of(exe, title, app_id, program, name);
+        assert!(of(r"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11_x64__8wekyb3d8bbwe\Notepad\Notepad.exe", "untitled - notepad", "", "notepad.exe", ""));
+        assert!(of(r"C:\Windows\System32\ApplicationFrameHost.exe", "calculator", r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "calc.exe", ""));
+        assert!(of(r"C:\x\starter_child.exe", "my game - level 1", "", r"C:\x\starter.exe", "My Game"));
+        assert!(!of(r"C:\p\Telegram.exe", "telegram", "", "notepad.exe", ""));
+        assert!(!of(r"C:\p\Telegram.exe", "telegram", "", r"C:\p\Discord.exe", "Discord"));
     }
 }

@@ -69,7 +69,12 @@ mod keyboard {
                 let _ = job.reply.send(result);
                 continue;
             }
-            let result = match &mut enigo {
+            // T73.20: the keys of a command of a phrase are ours, so that the command after it goes on.
+            let ours = crate::voice::inputwatch::sending_as_ours();
+            if ours {
+                crate::voice::inputwatch::before_ours();
+            }
+            let result = match if ours { &mut own } else { &mut enigo } {
                 Ok(enigo) => match job.keys {
                     Keys::Hotkey(keys) => hotkey(enigo, keys),
                     Keys::Click(key) | Keys::OwnClick(key) => enigo.key(key, Direction::Click).map_err(|e| e.to_string()),

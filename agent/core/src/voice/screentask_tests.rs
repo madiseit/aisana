@@ -741,6 +741,55 @@ fn t7213_no_english_of_the_code_or_the_model_reaches_another_language() {
 
 /// T73.5: between the question and the "yes" the chat (or the text) changed inside the same window with the same title: nothing
 /// is pressed and the question comes again, with the new recipient.
+/// T73.20: the question before the send button of a chat shows the text that will go, whole up to 500 characters, with
+/// the number of the rest after that; a text that cannot be read is said to be so.
+#[tokio::test]
+async fn t7320_the_question_before_a_send_shows_the_text_that_will_go() {
+    let long: &'static str = Box::leak("а".repeat(620).into_boxed_str());
+    let medium: &'static str = Box::leak("б".repeat(120).into_boxed_str());
+    let cases = [
+        (Some("буду в пять"), "буду в пять".to_string(), "send"),
+        (Some(medium), medium.to_string(), "send"),
+        (Some(long), format!("{}… (+120)", "а".repeat(500)), "send"),
+        (Some("  "), String::new(), "unread"),
+        (None, String::new(), "unread"),
+    ];
+    for (draft, what, kind) in cases {
+        // A press by name.
+        let (run, w, _d) = up(&["Attach"], "chrome.exe");
+        *w.title.lock().unwrap() = "(2) WhatsApp - Google Chrome".into();
+        w.deep.lock().unwrap().push("Send");
+        *w.chat.lock().unwrap() = draft.map(|d| ("Aset", d));
+        let ask = Ask::decode(&run.act(Some("the send button"), UiAction::Click).unwrap()).unwrap();
+        assert_eq!((ask.kind, ask.what.as_str()), (kind, what.as_str()), "by name: {draft:?}");
+        if draft.is_some() {
+            assert_eq!(ask.place, "Aset · Chrome");
+        }
+        let v = crate::voice::pipeline::screen_question(&ask);
+        let key = if kind == "send" { "voice.confirm.chat_send" } else { "voice.confirm.chat_send_unread" };
+        assert_eq!(v.key, Some(key), "{draft:?}");
+        // A step of a task.
+        let (run, w, _d) = up(&["Aset"], "telegram.exe");
+        w.deep.lock().unwrap().push("Send");
+        *w.chat.lock().unwrap() = draft.map(|d| ("Aset", d));
+        let Outcome::Confirm(ask) = go(&run, "tell Aset", &model(&[&click(2)]), &[]).await else { panic!("no question: {draft:?}") };
+        assert_eq!((ask.kind, ask.what.as_str()), (kind, what.as_str()), "in a task: {draft:?}");
+        assert!(log(&w).is_empty());
+    }
+}
+
+/// T73.20: the question before Enter in a chat cuts the text no shorter either.
+#[tokio::test]
+async fn t7320_the_question_before_enter_in_a_chat_shows_the_whole_text() {
+    let medium: &'static str = Box::leak("б".repeat(120).into_boxed_str());
+    let (run, w, _d) = up(&["Aset"], "telegram.exe");
+    w.focused.lock().unwrap().name = "Write a message".into();
+    w.focused.lock().unwrap().editable = true;
+    *w.chat.lock().unwrap() = Some(("Aset", medium));
+    let Outcome::Confirm(ask) = go(&run, "tell Aset", &model(&[ENTER]), &[]).await else { panic!("no question") };
+    assert_eq!((ask.kind, ask.what.as_str()), ("enter", medium));
+}
+
 #[test]
 fn t735_the_chat_changed_after_the_question_nothing_is_pressed() {
     for changed in [Some(("Dana", "hello")), Some(("Aset", "hello!")), None] {
@@ -749,7 +798,7 @@ fn t735_the_chat_changed_after_the_question_nothing_is_pressed() {
         w.deep.lock().unwrap().push("Send");
         *w.chat.lock().unwrap() = Some(("Aset", "hello"));
         let ask = Ask::decode(&run.act(Some("the send button"), UiAction::Click).unwrap()).unwrap();
-        assert_eq!((ask.what.as_str(), ask.place.as_str()), ("Send", "Aset · Chrome"), "the recipient is named");
+        assert_eq!((ask.what.as_str(), ask.place.as_str()), ("hello", "Aset · Chrome"), "the recipient and the text are named");
         *w.chat.lock().unwrap() = changed;
         let again = Ask::decode(&run.confirmed(run.take_pending().unwrap()).unwrap()).expect("asked again");
         assert!(log(&w).is_empty(), "nothing was pressed");

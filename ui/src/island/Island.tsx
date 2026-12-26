@@ -282,7 +282,7 @@ export interface ConfirmSpec {
   /** True only for irreversible actions (empty recycle bin, delete list, force close). */
   destructive: boolean;
   /** How header/meta/body are built strictly from `confirm.key` and `args`. */
-  layout: "send" | "enter_form" | "press" | "type" | "open" | "run" | "template";
+  layout: "send" | "send_unread" | "enter_form" | "press" | "type" | "open" | "run" | "template";
 }
 
 /**
@@ -291,6 +291,7 @@ export interface ConfirmSpec {
  */
 export const CONFIRM_SPECS: Record<string, ConfirmSpec> = {
   "voice.confirm.chat_send": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
+  "voice.confirm.chat_send_unread": { actionKey: "talk.btn_send", destructive: false, layout: "send_unread" },
   "voice.confirm.screen_enter": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
   "voice.confirm.screen_enter_form": { actionKey: "island.act_press", destructive: false, layout: "enter_form" },
   "voice.confirm.screen_press": { actionKey: "island.act_press", destructive: false, layout: "press" },
@@ -346,6 +347,8 @@ export function resolveConfirmView(voice: IslandEvent["voice"]): ConfirmView {
   switch (spec.layout) {
     case "send":
       return { title: t("island.ask_send"), meta: place, body: what, actionLabel, destructive: spec.destructive };
+    case "send_unread":
+      return { title: t("island.ask_send"), meta: place, body: t("island.send_unread"), actionLabel, destructive: spec.destructive };
     case "enter_form":
       return { title: t("island.ask_enter"), meta: place, body: what, actionLabel, destructive: spec.destructive };
     case "press":

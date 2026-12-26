@@ -58,6 +58,26 @@ describe("the stages of a command (T28.3 / DESIGN §14.17)", () => {
     expect(html).toContain("island-work-stop");
   });
 
+  it("T73.20: a send question whose text could not be read says so and keeps both buttons", () => {
+    const html = renderToString(
+      <Island
+        event={{
+          mode: "expanded",
+          voice: {
+            active: true,
+            phase: "confirm",
+            confirmId: "ab",
+            confirm: { key: "voice.confirm.chat_send_unread", text: "x", args: { place: "Асет · WhatsApp", what: "" } },
+          },
+        }}
+      />,
+    );
+    expect(html).toContain("Текст сообщения прочитать не удалось");
+    expect(html).toContain("Асет · WhatsApp");
+    expect(html).toContain("island-confirm-btn is-yes");
+    expect(html).toContain("island-confirm-btn is-no");
+  });
+
   it("DESIGN §14.17: chat_send uses key table, never content words/quotes, and download shows one bar", () => {
     const ask = renderToString(
       <Island

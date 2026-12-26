@@ -352,6 +352,8 @@ pub struct State {
     pub retried: bool,
     /// T43.1: the commands of the phrase that wait for their turn.
     pub rest: Vec<String>,
+    /// T73.20: the phrase has several commands: one consent of the person holds for all of them.
+    pub chain: bool,
     /// T43.1: the call of a command that is not the last one of its phrase: the next one waits until it is ready.
     pub running: Option<ToolCall>,
     /// T43.2: the request listens for a continuation of the one before, without the name of the assistant.
@@ -392,7 +394,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None }
+        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -531,6 +533,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::ModelLoading => "ModelLoading",
         Event::ModelReady => "ModelReady",
         Event::Transcript(_) => "Transcript",
+        Event::Spoken { .. } => "Spoken",
         Event::CaptureFailed(_) => "CaptureFailed",
         Event::NoSpeech => "NoSpeech",
         Event::Watchdog => "Watchdog",
@@ -585,6 +588,8 @@ pub enum Event {
     /// T29.P: the model a running call waited for has loaded (or will not).
     ModelReady,
     Transcript(Result<String, String>),
+    /// T73.20: the words of a recording made for the question with this number.
+    Spoken { ask: String, text: Result<String, String> },
     /// The PC microphone could not be opened or died while recording.
     CaptureFailed(String),
     /// Nothing was said for 5 s (DATA_MODEL.md 12.6a): the request ends, no sound goes to recognition.
@@ -619,6 +624,8 @@ pub enum Event {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    /// T73.20: before the first command of a phrase of several, and at a "yes" inside it: one consent for them all.
+    HoldChain,
     StartCapture,
     StopCapture,
     /// T43.F: a continuation heard speech.
@@ -869,6 +876,7 @@ fn ends_chain(s: &mut State) {
     if matches!(s.phase, Phase::Done(_) | Phase::Failed(_)) {
         s.rest.clear();
         s.running = None;
+        s.chain = false;
     }
 }
 
@@ -995,6 +1003,7 @@ pub fn screen_question(ask: &super::screentask::Ask) -> Validated {
         "run" => ("voice.confirm.screen_run", format!("{} · Run “{}”?", ask.place, ask.what)),
         // T73.16: the name is the one in the head of the open chat, the text is whole.
         "send" => ("voice.confirm.chat_send", format!("{} · Send “{}”?", ask.place, ask.what)),
+        "unread" => ("voice.confirm.chat_send_unread", format!("{} · Send the message? Its text could not be read", ask.place)),
         "form" => ("voice.confirm.screen_enter_form", format!("{} · {} · Press Enter?", ask.place, ask.what)),
         _ => ("voice.confirm.screen_press", format!("{} · Press “{}”", ask.place, ask.what)),
     };
@@ -1040,10 +1049,14 @@ fn answered(mut s: State, call: &Validated, yes: bool) -> (State, Vec<Effect>) {
     let guess = std::mem::take(&mut s.guessing);
     let (next, mut effects) = match (yes, guess) {
         (true, _) => executing(s, call),
-        (false, _) if call.key == Some("voice.confirm.chat_send") => finish_key(s, Phase::Done(msg::CANCELLED.into()), ReplyKey::plain("voice.reply.chat_not_sent")),
+        (false, _) if matches!(call.key, Some("voice.confirm.chat_send" | "voice.confirm.chat_send_unread")) => finish_key(s, Phase::Done(msg::CANCELLED.into()), ReplyKey::plain("voice.reply.chat_not_sent")),
         (false, true) => finish_key(s, Phase::Done(msg::SAY_OTHERWISE.into()), ReplyKey::plain(key::SAY_OTHERWISE)),
         (false, false) => finish_key(s, Phase::Done(msg::CANCELLED.into()), ReplyKey::plain(key::CANCELLED)),
     };
+    // T73.20: the "yes" of the person is a new consent for what is left of the phrase.
+    if yes && next.chain {
+        effects.insert(0, Effect::HoldChain);
+    }
     if pc {
         effects.insert(0, Effect::StopCapture);
     }
@@ -1274,6 +1287,18 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
 
 /// The state machine. Events that make no sense in the current phase change nothing.
 pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    // T73.20: a "yes" answers the question that stood on the screen when it was said. Said to another one, or recognised
+    // when no question waits any more, it answers nothing.
+    let event = match event {
+        Event::Spoken { ask, text } => {
+            if !matches!(state.phase, Phase::Confirming { .. }) {
+                return (state.clone(), Vec::new());
+            }
+            let other = ask != state.ask && text.as_ref().is_ok_and(|said| env.table.answer(said) == Some(true));
+            Event::Transcript(if other { Ok(String::new()) } else { text })
+        }
+        event => event,
+    };
     let succeeded = state.phase == Phase::Executing && matches!(event, Event::Executed(Ok(_)));
     let (mut next, mut effects) = advance(state, event, now_ms, env);
     // T44.2: what was carried out is what "save this as a button" saves, once the whole request is done. A result
@@ -1506,8 +1531,14 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 super::chain::Split::Steps(mut steps) => {
                     let first = steps.remove(0);
                     s.rest = steps;
+                    s.chain = true;
                     s.heard = Some(first.clone());
-                    understand(s, first, now_ms, env)
+                    let (next, mut effects) = understand(s, first, now_ms, env);
+                    // T73.20: the consent is taken before the first command of the phrase.
+                    if next.chain {
+                        effects.insert(0, Effect::HoldChain);
+                    }
+                    (next, effects)
                 }
                 super::chain::Split::Task => {
                     s.heard = Some(text.clone());
@@ -1677,6 +1708,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             (s.heard, s.say, s.retried) = (Some(next.clone()), None, false);
             understand(s, next, now_ms, env)
         }
+        // T73.20: the person came between two commands of the phrase, or what was opened is not in front.
+        (Phase::Executing, Event::Settled(Err(e))) if [super::permit::PERSON, super::permit::STOPPED, super::permit::CHANGED].contains(&e.as_str()) => {
+            let k = executor_key(&e).unwrap_or(key::DIDNT_GET);
+            finish_key(s, Phase::Failed(e), ReplyKey::plain(k))
+        }
         (Phase::Executing, Event::Settled(Err(e))) => {
             let name = match &s.running {
                 Some(ToolCall::OpenApp { name, .. }) => name.clone(),
@@ -1783,6 +1819,11 @@ pub trait Ports: Send + Sync + 'static {
     fn settle(&self, _call: ToolCall) -> BoxFut<Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
+    /// T73.20: a phrase of several commands begins, or the person said "yes" inside it: what the person does from now
+    /// on stops the commands that are left.
+    fn chain_begin(&self) {}
+    /// T73.20: the phrase of several commands is over (default: nothing is held).
+    fn chain_end(&self) {}
     /// The PC microphone on (`true`) or off.
     fn capture(&self, on: bool);
     /// T54.2: a new request begins to listen (the wake word, the key, a phone): the recognition may load meanwhile, so
@@ -1817,7 +1858,13 @@ struct Shared {
     /// Sound from before the recording is in front of it (the name of the assistant, and maybe the whole command): the
     /// endpoint did not count its speech.
     prepended: bool,
+    /// T73.20: when the question that waits appeared.
+    asked_at: Option<std::time::Instant>,
 }
+
+/// T73.20: a click or Enter on a question is not taken this long after it appeared: it may have been meant for what
+/// was there before. "Cancel" and Esc are taken at once.
+const ANSWER_SETTLE: Duration = Duration::from_millis(500);
 
 /// T67.2: the early end of a recording. A pause is told apart from the one before by the speech heard up to it.
 #[derive(Default)]
@@ -1878,7 +1925,7 @@ impl Driver {
     }
 
     pub fn with_confirm_timeout(handle: tokio::runtime::Handle, ports: Arc<dyn Ports>, confirm_ms: u64) -> Driver {
-        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None, early: Early::default(), prepended: false })), handle, t0: std::time::Instant::now(), confirm_ms }
+        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None, early: Early::default(), prepended: false, asked_at: None })), handle, t0: std::time::Instant::now(), confirm_ms }
     }
 
     pub fn state(&self) -> State {
@@ -2105,13 +2152,19 @@ impl Driver {
 
     /// Feeds one event; effects run in the background and answer with further events.
     pub fn handle_event(&self, event: Event) {
+        if matches!(event, Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
+            let sh = self.shared.lock().unwrap();
+            if matches!(sh.state.phase, Phase::Confirming { .. }) && sh.asked_at.is_some_and(|at| at.elapsed() < ANSWER_SETTLE) {
+                return;
+            }
+        }
         // T72.12: the window in front is taken before the island or the window of Aisana can take the focus. (T73.4: also of a
         // continuation, and before the context is made: it tells whether a folder is in front.)
         if !cfg!(test) && matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. } | Event::FollowUp { .. }) {
             super::winops::remember_front();
         }
         // T73.14: the person's request has just ended (their words, typed or heard, or a "yes" they pressed).
-        if !cfg!(test) && matches!(event, Event::Typed { .. } | Event::Transcript(Ok(_)) | Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
+        if !cfg!(test) && matches!(event, Event::Typed { .. } | Event::Transcript(Ok(_)) | Event::Spoken { text: Ok(_), .. } | Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
             super::front::asked();
         }
         let (table, ctx) = self.ports.env();
@@ -2135,11 +2188,15 @@ impl Driver {
                 _ => {}
             }
         }
-        if let (Event::Transcript(Err(e)), false) = (&event, cfg!(test)) {
+        if let (Event::Transcript(Err(e)) | Event::Spoken { text: Err(e), .. }, false) = (&event, cfg!(test)) {
             // The error of the servers, not the words of the user.
             super::mic::log_line(&format!("transcript error: {e}"));
         }
         let partials: Option<String>;
+        // T73.20: the phrase of several commands is over, or another one has taken its place.
+        let chain_over;
+        // T73.20: the question the recording that goes to be recognised was made for.
+        let question;
         let (info, effects, pcm, begins) = {
             let mut sh = self.shared.lock().unwrap();
             let before = phase_name(&sh.state.phase);
@@ -2153,7 +2210,11 @@ impl Driver {
                 event if sh.state.is_hearing() => audio_end_or_no_speech(event, sh.speech_ms),
                 event => event,
             };
-            let (next, effects) = step(&sh.state, event, now_ms, &env);
+            let (mut next, effects) = step(&sh.state, event, now_ms, &env);
+            if matches!(next.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_) | Phase::Listening) {
+                next.chain = false;
+            }
+            chain_over = sh.state.chain && !next.chain;
             if name != "Tick" && !cfg!(test) {
                 // Names only: never sound or text.
                 let reply = next.reply_key.as_ref().map(|k| format!(" reply={}", k.key)).unwrap_or_default();
@@ -2170,10 +2231,17 @@ impl Driver {
                 sh.prepended = false;
             }
             let pcm = if effects.contains(&Effect::Transcribe) { std::mem::take(&mut sh.audio) } else { Vec::new() };
+            question = (effects.contains(&Effect::Transcribe) && matches!(next.phase, Phase::Confirming { .. })).then(|| next.ask.clone());
+            if matches!(next.phase, Phase::Confirming { .. }) && (!matches!(sh.state.phase, Phase::Confirming { .. }) || next.ask != sh.state.ask) {
+                sh.asked_at = Some(std::time::Instant::now());
+            }
             sh.state = next;
             partials = (begins && sh.state.listen.is_some()).then(|| sh.state.id.clone()).flatten();
             (changed.then(|| sh.state.info()), effects, pcm, begins)
         };
+        if chain_over {
+            self.ports.chain_end();
+        }
         if begins {
             self.ports.hearing_started();
         }
@@ -2184,7 +2252,7 @@ impl Driver {
             self.ports.publish(info);
         }
         for effect in effects {
-            self.run(effect, &ctx, pcm.clone());
+            self.run(effect, &ctx, pcm.clone(), question.clone());
         }
     }
 
@@ -2197,7 +2265,7 @@ impl Driver {
         });
     }
 
-    fn run(&self, effect: Effect, ctx: &Context, pcm: Vec<u8>) {
+    fn run(&self, effect: Effect, ctx: &Context, pcm: Vec<u8>, question: Option<String>) {
         let me = self.clone();
         // T32.H.3: the steps of a request, by their names and sizes only.
         let who = tag(&self.state());
@@ -2212,6 +2280,7 @@ impl Driver {
             }
         }
         match effect {
+            Effect::HoldChain => self.ports.chain_begin(),
             Effect::StartCapture => self.ports.capture(true),
             Effect::StopCapture => self.ports.capture(false),
             Effect::SpeechHeard => self.ports.speech_heard(),
@@ -2224,7 +2293,10 @@ impl Driver {
                     if let (Ok(text), false) = (&r, cfg!(test)) {
                         super::mic::log_line(&format!("recognised{who}: {} characters in {} ms", text.chars().count(), began.elapsed().as_millis()));
                     }
-                    me.handle_event(Event::Transcript(r));
+                    me.handle_event(match question {
+                        Some(ask) => Event::Spoken { ask, text: r },
+                        None => Event::Transcript(r),
+                    });
                 });
             }
             Effect::AskLlm(text) => self.ask(text, ctx.clone()),
@@ -2322,7 +2394,8 @@ mod tests {
         assert!(matches!(typed("сделай за меня: открой папку Отчёты").as_slice(), [Effect::Execute(ToolCall::ScreenTask { goal: Some(goal), .. })] if goal == "открой папку Отчёты"), "{:?}", typed("сделай за меня: открой папку Отчёты"));
         // More than one thing, or nothing the PC knows: still a task, with the phrase as said.
         for say in ["сделай за меня открой Telegram и напиши маме", "сделай за меня открой Telegram, найди Асета", "сделай за меня открой в телеграме чат с Асетом", "сделай за меня найди билеты в Алматы"] {
-            assert!(matches!(typed(say).as_slice(), [Effect::Execute(ToolCall::ScreenTask { .. })]), "{say}: {:?}", typed(say));
+            // (A phrase that is cut into commands takes its one consent first, T73.20.)
+            assert!(matches!(typed(say).iter().filter(|e| **e != Effect::HoldChain).collect::<Vec<_>>().as_slice(), [Effect::Execute(ToolCall::ScreenTask { .. })]), "{say}: {:?}", typed(say));
         }
         for (say, words) in [("напиши в этом окне привет", "привет"), ("Напечатай в это окно: Буду в семь.", "Буду в семь."), ("сделай за меня: напиши в этом окне добрый день", "добрый день"), ("введи в активном окне 12 500", "12 500")] {
             assert_eq!(into_this_window(say).as_deref(), Some(words), "{say}");
@@ -2971,7 +3044,7 @@ mod tests {
         let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
         let listening = State { phase: Phase::Transcribing, id: Some("1".into()), source: Some(Source::Phone), ..State::idle() };
         let (first, effects) = step(&listening, Event::Transcript(Ok("открой discord и сделай громче".into())), 0, &env);
-        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::OpenApp { .. })]));
+        assert!(matches!(effects.as_slice(), [Effect::HoldChain, Effect::Execute(ToolCall::OpenApp { .. })]));
         let (waiting, effects) = step(&first, Event::Executed(Ok(String::new())), 0, &env);
         assert!(matches!(effects.as_slice(), [Effect::Settle(ToolCall::OpenApp { .. })]), "{effects:?}");
         let (gone, effects) = step(&waiting, Event::Settled(Err("Discord did not open".into())), 0, &env);
@@ -3819,6 +3892,8 @@ mod tests {
         heard: Mutex<Vec<usize>>,
         transcript: Mutex<String>,
         broken_model: Mutex<Option<&'static str>>,
+        /// T73.20: each consent taken for a phrase (`true`) and let go (`false`).
+        chain: Mutex<Vec<bool>>,
     }
 
     impl Ports for Fake {
@@ -3839,6 +3914,12 @@ mod tests {
         fn execute(&self, call: ToolCall) -> BoxFut<Result<String, String>> {
             self.executed.lock().unwrap().push(call);
             Box::pin(async { Ok("Done".to_string()) })
+        }
+        fn chain_begin(&self) {
+            self.chain.lock().unwrap().push(true);
+        }
+        fn chain_end(&self) {
+            self.chain.lock().unwrap().push(false);
         }
         fn capture(&self, _: bool) {}
         fn publish(&self, info: VoiceInfo) {
@@ -4002,6 +4083,167 @@ mod tests {
         assert_eq!(states, ["listening", "recognizing", "thinking", "done"]);
     }
 
+    /// T73.20: the consent of a phrase of several commands is taken before its first one and again at a "yes" inside it;
+    /// one command takes none.
+    #[test]
+    fn t7320_a_phrase_of_two_commands_holds_one_consent_from_before_its_first_step() {
+        let en = Table::parse(crate::voice::host::table_text("en")).unwrap();
+        let ctx = pc("en");
+        let env = Env { table: &en, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let listening = State { phase: Phase::Transcribing, id: Some("1".into()), source: Some(Source::Phone), ..State::idle() };
+        let say = |words: &str| step(&listening, Event::Transcript(Ok(words.to_string())), 0, &env);
+
+        let (state, effects) = say("open discord and type hello");
+        assert!(state.chain, "{effects:?}");
+        assert!(matches!(effects.as_slice(), [Effect::HoldChain, Effect::Execute(ToolCall::OpenApp { .. })]), "{effects:?}");
+        let (state, effects) = say("open discord");
+        assert!(!state.chain && !effects.contains(&Effect::HoldChain), "{effects:?}");
+
+        // A question inside the phrase: the "yes" of the person is a new consent for the rest of it.
+        let (state, _) = say("open discord and sleep computer");
+        let (state, effects) = step(&state, Event::Executed(Ok(String::new())), 0, &env);
+        assert!(matches!(effects.as_slice(), [Effect::Settle(_)]), "{effects:?}");
+        let (asked, effects) = step(&state, Event::Settled(Ok(())), 0, &env);
+        assert!(matches!(asked.phase, Phase::Confirming { .. }) && asked.chain && !effects.contains(&Effect::HoldChain), "{asked:?}");
+        let (yes, effects) = step(&asked, Event::Confirm { id: "1".into(), yes: true }, 0, &env);
+        assert!(yes.chain && matches!(effects.as_slice(), [Effect::HoldChain, Effect::Execute(_)]), "{effects:?}");
+        let (no, effects) = step(&asked, Event::Confirm { id: "1".into(), yes: false }, 0, &env);
+        assert!(!no.chain && !effects.contains(&Effect::HoldChain), "{effects:?}");
+    }
+
+    /// T73.20: the person came between two commands, or what was opened is not in front: the phrase stops and says so.
+    #[test]
+    fn t7320_the_person_between_the_commands_stops_the_phrase() {
+        let en = Table::parse(crate::voice::host::table_text("en")).unwrap();
+        let ctx = pc("en");
+        let env = Env { table: &en, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let listening = State { phase: Phase::Transcribing, id: Some("1".into()), source: Some(Source::Phone), ..State::idle() };
+        let (state, _) = step(&listening, Event::Transcript(Ok("open discord and type hello".into())), 0, &env);
+        let (waiting, _) = step(&state, Event::Executed(Ok(String::new())), 0, &env);
+        for (why, key) in [(crate::voice::permit::PERSON, "voice.reply.person_busy"), (crate::voice::permit::CHANGED, "voice.reply.task_window_changed"), (crate::voice::permit::STOPPED, "voice.reply.task_stopped")] {
+            let (end, effects) = step(&waiting, Event::Settled(Err(why.into())), 0, &env);
+            assert_eq!((end.reply_key.as_ref().map(|k| k.key), end.rest.len(), end.chain), (Some(key), 0, false), "{why}");
+            assert!(effects.is_empty(), "{why}: {effects:?}");
+        }
+    }
+
+    /// T73.20: the watch of a phrase is let go when the phrase is over, however it ends.
+    #[tokio::test]
+    async fn t7320_the_consent_of_a_phrase_is_let_go_when_it_is_over() {
+        let fake = Arc::new(Fake::default());
+        let d = Driver::new(tokio::runtime::Handle::current(), fake.clone());
+        *fake.transcript.lock().unwrap() = "volume up".into();
+        d.handle_event(start(Source::Phone));
+        d.push_audio(&[1u8; 3200]);
+        d.handle_event(Event::AudioEnd);
+        settle(&fake, "done").await;
+        assert_eq!(fake.chain.lock().unwrap().as_slice(), [] as [bool; 0], "one command holds nothing");
+
+        fake.published.lock().unwrap().clear();
+        *fake.transcript.lock().unwrap() = "volume up and volume down".into();
+        d.handle_event(start(Source::Phone));
+        d.push_audio(&[1u8; 3200]);
+        d.handle_event(Event::AudioEnd);
+        settle(&fake, "done").await;
+        assert_eq!(fake.chain.lock().unwrap().as_slice(), [true, false]);
+        assert_eq!(fake.executed.lock().unwrap().len(), 3);
+    }
+
+    /// Recognition that answers when it is let to; a command that is carried out asks one more question.
+    #[derive(Default)]
+    struct Slow {
+        transcripts: Mutex<std::collections::VecDeque<(&'static str, Arc<tokio::sync::Notify>)>>,
+        executed: Mutex<Vec<ToolCall>>,
+        published: Mutex<Vec<VoiceInfo>>,
+    }
+
+    impl Ports for Slow {
+        fn env(&self) -> (Arc<Table>, Context) {
+            (Arc::new(table()), ctx())
+        }
+        fn transcribe(&self, _: Vec<u8>) -> BoxFut<Result<String, String>> {
+            let (text, gate) = self.transcripts.lock().unwrap().pop_front().expect("a transcript was prepared");
+            Box::pin(async move {
+                gate.notified().await;
+                Ok(text.to_string())
+            })
+        }
+        fn ask_llm(&self, _: String, _: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
+            Box::pin(async { None })
+        }
+        fn execute(&self, call: ToolCall) -> BoxFut<Result<String, String>> {
+            self.executed.lock().unwrap().push(call);
+            let ask = crate::voice::screentask::Ask { kind: "press", what: "Send".into(), place: "Telegram".into(), press_only: false, slot: 7 };
+            Box::pin(async move { Ok(ask.encode()) })
+        }
+        fn capture(&self, _: bool) {}
+        fn publish(&self, info: VoiceInfo) {
+            self.published.lock().unwrap().push(info);
+        }
+    }
+
+    async fn waits_until(what: &str, done: impl Fn() -> bool) {
+        for _ in 0..600 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("never: {what}");
+    }
+
+    /// A PC request that has come to its question; the recognition of whatever is said next waits for `gate`.
+    async fn asked_to_sleep(fake: &Arc<Slow>, then: &'static str) -> (Driver, Arc<tokio::sync::Notify>) {
+        let (first, gate) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+        first.notify_one();
+        fake.transcripts.lock().unwrap().extend([("sleep computer", first), (then, gate.clone())]);
+        let d = Driver::new(tokio::runtime::Handle::current(), fake.clone());
+        d.handle_event(start(Source::Pc));
+        d.note_speech(900);
+        d.push_audio(&[1u8; 32000]);
+        d.handle_event(Event::AudioEnd);
+        waits_until("the question", || matches!(d.state().phase, Phase::Confirming { .. })).await;
+        (d, gate)
+    }
+
+    /// T73.20: a "yes" said to one question, recognised when another stands on the screen, answers nothing.
+    #[tokio::test]
+    async fn t7320_a_spoken_yes_answers_only_the_question_that_was_seen() {
+        let fake = Arc::new(Slow::default());
+        let (d, gate) = asked_to_sleep(&fake, "yes").await;
+        let first = d.state().ask.clone();
+        d.note_speech(900);
+        d.push_audio(&[1u8; 32000]);
+        d.handle_event(Event::AudioEnd);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        // The person presses the button meanwhile; what follows is another question.
+        d.handle_event(Event::Confirm { id: d.state().id.clone().unwrap(), yes: true });
+        waits_until("the second question", || matches!(d.state().phase, Phase::Confirming { .. }) && d.state().ask != first).await;
+        gate.notify_one();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(fake.executed.lock().unwrap().len(), 1, "the late yes answered the second question");
+        assert!(matches!(d.state().phase, Phase::Confirming { .. }), "{:?}", d.state().phase);
+    }
+
+    /// T73.20: a click or Enter on a question that has just appeared is not taken; "Cancel" is, at once.
+    #[tokio::test]
+    async fn t7320_a_press_in_the_first_half_second_of_a_question_is_not_taken() {
+        let fake = Arc::new(Slow::default());
+        let (d, _gate) = asked_to_sleep(&fake, "unused").await;
+        let id = d.state().id.clone().unwrap();
+        let ask = d.state().ask.clone();
+        d.handle_event(Event::Confirm { id: id.clone(), yes: true });
+        d.handle_event(Event::Answer { id: id.clone(), yes: true, ask: Some(ask) });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(fake.executed.lock().unwrap().is_empty(), "a press on a question that had just appeared was taken");
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        d.handle_event(Event::Confirm { id: id.clone(), yes: true });
+        waits_until("the command", || fake.executed.lock().unwrap().len() == 1).await;
+        // The next question has just appeared too: "Cancel" is taken at once.
+        waits_until("the second question", || matches!(d.state().phase, Phase::Confirming { .. })).await;
+        d.handle_event(Event::Confirm { id, yes: false });
+        assert!(matches!(d.state().phase, Phase::Done(_)), "{:?}", d.state().phase);
+    }
     #[tokio::test]
     async fn the_driver_asks_why_when_the_model_gives_nothing() {
         let fake = Arc::new(Fake::default());
@@ -4097,6 +4339,7 @@ mod tests {
         d.push_audio(&[1u8; 3200]);
         d.handle_event(Event::AudioEnd);
         settle(&fake, "confirm").await;
+        tokio::time::sleep(ANSWER_SETTLE).await;
         d.handle_event(Event::Confirm { id: "00112233aabbccdd".into(), yes: true });
         d.handle_event(Event::Confirm { id: "00112233aabbccdd".into(), yes: true });
         settle(&fake, "done").await;

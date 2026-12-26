@@ -276,7 +276,8 @@ pub(super) fn same_title(title: &str) -> String {
 /// The reply of a command that must be asked about first; `pipeline` turns it into the question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
-    /// `press`, `type`, `enter`, `open` (something that runs) or `form` (Enter outside a chat).
+    /// `press`, `type`, `enter`, `open` (something that runs), `form` (Enter outside a chat), `send` (the send
+    /// button of a chat) or `unread` (the same when its text cannot be read).
     pub kind: &'static str,
     pub what: String,
     pub place: String,
@@ -291,7 +292,18 @@ const ASK_MARK: &str = "\u{1}screen-ask\u{1}";
 /// T73.19: whether a question about sending says what the field says in the reading of the chat its mark is taken from.
 /// Without that the text in the question could be another than the one the Enter sends.
 pub(super) fn says_what_is_there(ask: &Ask, chat: Option<&Chat>) -> bool {
-    ask.kind != "enter" || chat.is_none_or(|c| ask.what == c.draft.trim().chars().take(80).collect::<String>())
+    !matches!(ask.kind, "enter" | "send") || chat.is_none_or(|c| ask.what == message_shown(&c.draft))
+}
+
+/// T73.20: the text of a message as a question shows it: whole up to 500 characters, else its beginning and the number
+/// of characters that are not shown.
+pub(super) fn message_shown(text: &str) -> String {
+    const SHOWN: usize = 500;
+    let text = text.trim();
+    match text.char_indices().nth(SHOWN) {
+        Some((at, _)) => format!("{}… (+{})", &text[..at], text[at..].chars().count()),
+        None => text.to_string(),
+    }
 }
 
 impl Ask {
@@ -309,6 +321,7 @@ impl Ask {
             "run" => "run",
             "form" => "form",
             "send" => "send",
+            "unread" => "unread",
             _ => "press",
         };
         Some(Ask { kind, what: s("what"), place: s("place"), press_only: v.get("pressOnly").and_then(Value::as_bool).unwrap_or(true), slot: v.get("slot").and_then(Value::as_u64).unwrap_or(0) })
@@ -1449,8 +1462,18 @@ impl ScreenRun {
         if let Some(what) = self.opens(planned) {
             return ask(if super::shellguard::is_editor(&self.screen.process()) { "run" } else { "open" }, &what, true);
         }
+        // T73.20: the text of a message is not cut to the length of a name.
+        let message = |kind, text: &str, press_only| Some(Ask { kind, what: message_shown(text), place: place(), press_only, slot: 0 });
         match planned {
-            Planned::Click { step, .. } if self.danger_and_submit(&step.name) || pays(&step.name) => ask("press", &step.name, pays(&step.name)),
+            Planned::Click { step, .. } if self.danger_and_submit(&step.name) || pays(&step.name) => {
+                if !screenhelp::is_send(&step.name) {
+                    return ask("press", &step.name, pays(&step.name));
+                }
+                match chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()) {
+                    Some(draft) => message("send", draft, pays(&step.name)),
+                    None => ask("unread", "", pays(&step.name)),
+                }
+            }
             // A place seen in a picture has no name that can be trusted.
             Planned::ClickAt { name, .. } => ask("press", name, pays(name) || self.screen.process() == "explorer.exe"),
             Planned::Type { .. } if self.screen.focused().password => ask("type", "••••", true),
@@ -1471,7 +1494,7 @@ impl ScreenRun {
                 } else if SEARCH_WORDS.iter().any(|w| lower.contains(w)) {
                     None
                 } else if self.chat_like() {
-                    ask("enter", chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()).unwrap_or(typed), pays_goal)
+                    message("enter", chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()).unwrap_or(typed), pays_goal)
                 } else {
                     // T73.6: a form or a dialog: nobody receives it; the question names the field.
                     ask("form", &field.label, pays_goal || self.screen.has_password())

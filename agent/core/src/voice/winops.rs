@@ -212,6 +212,18 @@ pub fn same_program(window_exe: &str, program: &str) -> bool {
     !a.is_empty() && a == b
 }
 
+/// T73.20: whether a window with this exe, title (lower case) and app of Store inside is one of `program`.
+pub fn is_window_of(exe: &str, title: &str, app_id: &str, program: &str, name: &str) -> bool {
+    let store = crate::installed::store_family(program);
+    let file = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or(p).to_ascii_lowercase();
+    // `calc.exe` of Windows only starts the Calculator of the Store.
+    let calculator = file(program) == "calc.exe" && (file(exe) == "calculatorapp.exe" || app_id.to_ascii_lowercase().contains("windowscalculator"));
+    // An app of the Store inside the frame of Windows is told by its id, not by the exe of the frame.
+    let framed = store.is_some_and(|family| app_id.to_ascii_lowercase().contains(&family.to_ascii_lowercase()));
+    let name = name.to_lowercase();
+    same_program(exe, program) || calculator || framed || !name.is_empty() && title.contains(&name)
+}
+
 /// At most this many timers run at once: a model or a speaker cannot pile them up without limit.
 pub const MAX_TIMERS: usize = 10;
 
@@ -260,7 +272,11 @@ pub fn remembered_front() -> Option<(u64, bool)> {
 }
 
 #[cfg(windows)]
-pub use win::{focus_window, is_explorer_folder, owner_window, program_of, window_identity, window_title, windows_over};
+pub use win::{focus_window, is_explorer_folder, owner_window, program_of, window_identity, window_of, window_title, windows_over};
+#[cfg(not(windows))]
+pub fn window_of(_: u64, _: &str, _: &str, _: &str) -> bool {
+    false
+}
 #[cfg(not(windows))]
 pub fn window_title(_: u64) -> String {
     String::new()
@@ -620,6 +636,15 @@ mod win {
                 exe_path(pid).is_some_and(|p| same_program(&p, program))
             })
             .collect()
+    }
+
+    /// T73.20: whether the window in front is one of `program`; `app_id` is that of the app inside its frame.
+    pub fn window_of(handle: u64, program: &str, name: &str, app_id: &str) -> bool {
+        let mut pid = 0u32;
+        // SAFETY: plain query of a window handle.
+        unsafe { GetWindowThreadProcessId(HWND(handle as usize as *mut core::ffi::c_void), Some(&mut pid)) };
+        let title = window_title(handle).to_lowercase();
+        super::is_window_of(&exe_path(pid).unwrap_or_default(), &title, app_id, program, name)
     }
 
     /// Brings the first window of `program` to the front (restoring it when minimised).

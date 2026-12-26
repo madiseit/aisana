@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
+use super::play::Opened;
 use super::screenrun::{Screen, ScreenRun};
 use super::ui_snapshot::Rect;
 
@@ -64,6 +65,13 @@ impl Grant {
     pub(super) fn hooked(&self) -> bool {
         self.hooked
     }
+}
+
+/// T73.20: what a phrase of several commands holds between them.
+pub(super) struct Held {
+    grant: Grant,
+    front: WindowId,
+    watch: Option<Box<dyn Send>>,
 }
 
 /// The window in front and its content windows, as they were when something was decided on them.
@@ -155,9 +163,107 @@ impl ScreenRun {
         Grant { stops, mark, hooked: self.screen.tells_own_input() }
     }
 
-    /// The watch of the person's input for a single action; a task and a call of an agent hold their own.
+    /// T73.20: one consent for all the commands of a phrase, taken before the first one (and again at a "yes" inside it);
+    /// the watch of the person's input stays until [`ScreenRun::release_chain`].
+    pub fn hold_chain(&self) {
+        let before = self.chain.lock().unwrap().take();
+        let watch = before.and_then(|held| held.watch).or_else(|| self.screen.watch_input());
+        let grant = self.grant();
+        let front = self.screen.identity(self.screen.foreground());
+        *self.chain.lock().unwrap() = Some(Held { grant, front, watch });
+    }
+
+    /// The phrase is over.
+    pub fn release_chain(&self) {
+        *self.chain.lock().unwrap() = None;
+    }
+
+    /// The consent of the phrase that is being carried out and the window its next command is meant for.
+    pub(super) fn held(&self) -> Option<(Grant, WindowId)> {
+        self.chain.lock().unwrap().as_ref().map(|held| (held.grant, held.front))
+    }
+
+    /// Whether a phrase of several commands is being carried out.
+    pub fn in_chain(&self) -> bool {
+        self.held().is_some()
+    }
+
+    /// Before a command of a phrase, and right before it types or presses; nothing to say outside a phrase.
+    pub fn chain_check(&self) -> Result<(), String> {
+        self.chain_typing(true)
+    }
+
+    /// The same between the characters of a text (`first` is `false` after the first one).
+    pub fn chain_typing(&self, first: bool) -> Result<(), String> {
+        let Some((grant, front)) = self.held() else { return Ok(()) };
+        let permit = self.permit(&grant, &Scene { front, content: Vec::new() });
+        if first {
+            permit.check(self.screen.as_ref())
+        } else {
+            permit.check_again(self.screen.as_ref())
+        }
+    }
+
+    /// Whether the person has done nothing since the consent; the window in front is not looked at.
+    fn untouched(&self, grant: &Grant) -> Result<(), String> {
+        if self.stops.load(Ordering::SeqCst) != grant.stops || self.screen.esc_down() {
+            return Err(STOPPED.into());
+        }
+        if self.screen.input_mark() != grant.mark || grant.hooked && !self.screen.tells_own_input() {
+            return Err(PERSON.into());
+        }
+        Ok(())
+    }
+
+    /// Between two commands of a phrase: waits until what the last one opened is in front (else the window in front has
+    /// stopped changing), and takes it as the window of the next one. The consent is not taken again.
+    pub fn chain_settle(&self, opened: Option<&Opened>) -> Result<(), String> {
+        let Some((grant, before)) = self.held() else { return Ok(()) };
+        let limit = if opened.is_some() { self.open_wait * 2 } else { self.open_wait / 2 };
+        let began = std::time::Instant::now();
+        let mut last: Option<(u64, std::time::Instant)> = None;
+        let front = loop {
+            self.untouched(&grant)?;
+            let front = self.screen.foreground();
+            let since = match last {
+                Some((was, since)) if was == front => since,
+                _ => std::time::Instant::now(),
+            };
+            last = Some((front, since));
+            let there = match opened {
+                Some(Opened::Program { program, name }) => front != 0 && self.screen.shows(front, program, name),
+                Some(Opened::Window) => front != 0 && front != before.handle,
+                None => true,
+            };
+            if there && since.elapsed() >= self.settle {
+                break front;
+            }
+            if began.elapsed() >= limit {
+                if opened.is_some() {
+                    return Err(CHANGED.into());
+                }
+                break front;
+            }
+            std::thread::sleep(self.tick.min(std::time::Duration::from_millis(50)));
+        };
+        let front = self.screen.identity(front);
+        if let Some(held) = self.chain.lock().unwrap().as_mut() {
+            held.front = front;
+        }
+        self.untouched(&grant)
+    }
+
+    /// Just before a command of a phrase starts a program or a page: what Windows does by itself then is not the
+    /// person's (T73.19). Nothing to say outside a phrase.
+    pub fn opening(&self) {
+        if self.in_chain() {
+            self.screen.opening();
+        }
+    }
+
+    /// The watch of the person's input for a single action; a task, a call of an agent and a phrase hold their own.
     pub(super) fn watch_one(&self) -> Option<Box<dyn Send>> {
-        if self.task_running.load(Ordering::SeqCst) {
+        if self.task_running.load(Ordering::SeqCst) || self.in_chain() {
             return None;
         }
         self.screen.watch_input()

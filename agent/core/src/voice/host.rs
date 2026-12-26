@@ -558,10 +558,30 @@ pub fn dictation_waiting(until: Option<Instant>, now: Instant) -> bool {
 
 /// A long dictation goes in through the clipboard; the old text of the clipboard comes back after a second (13.1).
 #[cfg(windows)]
-fn paste_system(text: &str) -> Result<String, String> {
-    use super::clipboard::{paste_text, SystemClipboard, SystemKeys};
-    paste_text(&SystemClipboard, &SystemKeys, text, None, dictation::CLIPBOARD_RESTORE, &std::thread::sleep).map(|_| String::new())
+fn paste_system(text: &str, gate: Gate) -> Result<String, String> {
+    use super::clipboard::{paste_text, SystemClipboard};
+    paste_text(&SystemClipboard, &GatedKeys(gate), text, None, dictation::CLIPBOARD_RESTORE, &std::thread::sleep).map(|_| String::new())
 }
+
+/// `Ctrl+C` and `Ctrl+V` behind the gate of the text.
+#[cfg(windows)]
+struct GatedKeys<'a>(Gate<'a>);
+
+#[cfg(windows)]
+impl super::clipboard::Keys for GatedKeys<'_> {
+    fn copy(&self) -> Result<(), String> {
+        (self.0)(true)?;
+        super::clipboard::SystemKeys.copy()
+    }
+    fn paste(&self) -> Result<(), String> {
+        (self.0)(true)?;
+        super::clipboard::SystemKeys.paste()
+    }
+}
+
+/// T73.20: asked right before a text goes (`true`), and before every further character of it (`false`).
+type Gate<'a> = &'a (dyn Fn(bool) -> Result<(), String> + Send + Sync);
+type TypingGate = Arc<dyn Fn(bool) -> Result<(), String> + Send + Sync>;
 
 /// T73.7: a new line pasted into a terminal would run what is before it.
 fn for_paste(text: &str) -> std::borrow::Cow<'_, str> {
@@ -573,13 +593,21 @@ fn for_paste(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 #[cfg(not(windows))]
-fn paste_system(_: &str) -> Result<String, String> {
+fn paste_system(_: &str, _: Gate) -> Result<String, String> {
     Err("unsupported platform".into())
+}
+
+/// The exe that opens a web page on this PC.
+fn browser() -> Option<String> {
+    #[cfg(windows)]
+    return winops::default_browser();
+    #[cfg(not(windows))]
+    None
 }
 
 /// T29.1: a dictated or inserted text goes where the user was; into the new place only when that is a field; else to the
 /// clipboard, and the answer says so.
-fn deliver(focus: &FocusMemory, text: &str, paste: bool) -> Result<String, String> {
+fn deliver(focus: &FocusMemory, text: &str, paste: bool, gate: Gate) -> Result<String, String> {
     let before = focus.remembered();
     let now = focus.current();
     let route = target::route(before.as_ref(), now.as_ref());
@@ -591,10 +619,18 @@ fn deliver(focus: &FocusMemory, text: &str, paste: bool) -> Result<String, Strin
         now.as_ref().map(|n| target::window_class(n.window)).unwrap_or_default(),
     ));
     match route {
-        Route::Clipboard => copy_to_clipboard(text).map(|_| super::pipeline::msg::COPIED_PASTE.to_string()),
-        Route::Field if paste || now.is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window))) => paste_system(&for_paste(text)),
-        Route::Field => winops::type_text(text).map(|_| String::new()),
+        Route::Clipboard => {
+            gate(true)?;
+            copy_to_clipboard(text).map(|_| super::pipeline::msg::COPIED_PASTE.to_string())
+        }
+        Route::Field if paste || now.is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window))) => paste_system(&for_paste(text), gate),
+        Route::Field => winops::type_text_checked(text, gate).map(|_| String::new()),
     }
+}
+
+/// The gate of a text that is typed: that of the phrase of several commands it is one of, else none.
+fn typing_gate(screen: Option<Arc<super::screenrun::ScreenRun>>) -> TypingGate {
+    Arc::new(move |first| screen.as_ref().map_or(Ok(()), |screen| screen.chain_typing(first)))
 }
 
 /// T30.2: the list the island shows, and when it was made.
@@ -738,8 +774,8 @@ enum TextSource<'a> {
 
 /// `text_transform` (13.2): the text is taken, rewritten by the model and pasted back (or shown).
 #[cfg(windows)]
-async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, lang: &str, op: super::textops::Op, target_lang: Option<&str>, source: TextSource<'_>, temperature: f64) -> Result<Transformed, String> {
-    use super::clipboard::{SystemClipboard, SystemKeys};
+async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, lang: &str, op: super::textops::Op, target_lang: Option<&str>, source: TextSource<'_>, temperature: f64, gate: TypingGate) -> Result<Transformed, String> {
+    use super::clipboard::SystemClipboard;
     use super::textops;
     // A text that was said (T26.2) or continued (T26.3): no capture, the answer is only shown.
     if let TextSource::Given(text) = source {
@@ -751,9 +787,10 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
     // T29.1: from where the user was when the request began. UI Automation first: the clipboard stays untouched when the
     // program gives its selection that way.
     let memory = focus.clone();
+    let keys_gate = gate.clone();
     let taken = tokio::task::spawn_blocking(move || {
         let before = memory.remembered();
-        target::take_selection(&memory, before.as_ref(), &SystemClipboard, &SystemKeys, &std::thread::sleep).map(|g| (g, before))
+        target::take_selection(&memory, before.as_ref(), &SystemClipboard, &GatedKeys(keys_gate.as_ref()), &std::thread::sleep).map(|g| (g, before))
     })
     .await
     .map_err(|e| format!("The action did not finish: {e}"))?;
@@ -772,8 +809,9 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
     let source = grabbed.text.clone();
     let memory = focus.clone();
     let reply = tokio::task::spawn_blocking(move || {
+        let keys = GatedKeys(gate.as_ref());
         if !op.replaces() {
-            return textops::finish(&SystemClipboard, &SystemKeys, op, &grabbed, answer.as_deref(), &std::thread::sleep);
+            return textops::finish(&SystemClipboard, &keys, op, &grabbed, answer.as_deref(), &std::thread::sleep);
         }
         let now = memory.current();
         let route = target::route_replace(before.as_ref(), now.as_ref());
@@ -794,7 +832,7 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
             super::clipboard::give_back(&SystemClipboard, &grabbed);
             return Err(textops::NO_ANSWER.to_string());
         };
-        let done = textops::replace_selection(&SystemClipboard, &SystemKeys, &new, grabbed.previous.clone(), &super::uia::focused_text, &std::thread::sleep);
+        let done = textops::replace_selection(&SystemClipboard, &keys, &new, grabbed.previous.clone(), &super::uia::focused_text, &std::thread::sleep);
         mic::log_line(&format!("transform {}: paste {done:?}", op.name()));
         Ok(match done? {
             textops::Replaced::Yes => String::new(),
@@ -808,7 +846,7 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
 }
 
 #[cfg(not(windows))]
-async fn transform_text(_: &crate::ai::supervisor::Supervisor, _: &FocusMemory, _: &str, _: super::textops::Op, _: Option<&str>, _: TextSource<'_>, _: f64) -> Result<Transformed, String> {
+async fn transform_text(_: &crate::ai::supervisor::Supervisor, _: &FocusMemory, _: &str, _: super::textops::Op, _: Option<&str>, _: TextSource<'_>, _: f64, _: TypingGate) -> Result<Transformed, String> {
     Err("unsupported platform".into())
 }
 
@@ -844,11 +882,12 @@ async fn run_transform(
     op: super::textops::Op,
     target: Option<&str>,
     said: Option<&str>,
+    gate: TypingGate,
 ) -> Result<String, String> {
     let carried = if said.is_none() { answers.lock().unwrap().fresh(Instant::now()).and_then(|a| super::followup::continued_text(a, op)) } else { None };
     let given = said.map(str::to_string).or(carried);
     let source = given.as_deref().map_or(TextSource::Selection, TextSource::Given);
-    let done = transform_text(sup, focus, lang, op, target, source, 0.2).await?;
+    let done = transform_text(sup, focus, lang, op, target, source, 0.2, gate).await?;
     remember(answers, op, target, lang, &done);
     Ok(done.reply)
 }
@@ -908,7 +947,7 @@ pub fn needs_model(call: &ToolCall) -> bool {
     matches!(call, ToolCall::Ask { .. } | ToolCall::ScreenAsk { .. } | ToolCall::TextTransform { .. } | ToolCall::ReplyAction { kind: Kind::Again | Kind::Lang(_) } | ToolCall::DictationTranslate { to: Some(_) } | ToolCall::ScreenTask { goal: Some(_), .. })
 }
 
-async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, answers: &Answers, kind: &super::followup::Kind, style: super::speak::Style) -> Result<String, String> {
+async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, answers: &Answers, kind: &super::followup::Kind, style: super::speak::Style, gate: TypingGate) -> Result<String, String> {
     use super::followup::Kind;
     use super::textops;
     let Some(answer) = answers.lock().unwrap().fresh(Instant::now()).cloned() else {
@@ -923,7 +962,7 @@ async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemo
         }
         Kind::Insert => {
             let (text, focus) = (answer.result, focus.clone());
-            tokio::task::spawn_blocking(move || deliver(&focus, &text, true)).await.map_err(blocking)?
+            tokio::task::spawn_blocking(move || deliver(&focus, &text, true, gate.as_ref())).await.map_err(blocking)?
         }
         Kind::Speak => {
             let (text, hint) = (answer.result, answer.ui_lang);
@@ -931,13 +970,13 @@ async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemo
             Ok(String::new())
         }
         Kind::Again => {
-            let done = transform_text(sup, focus, &answer.ui_lang, answer.op, answer.lang.as_deref(), TextSource::Given(&answer.source_text), VARIANT_TEMPERATURE).await?;
+            let done = transform_text(sup, focus, &answer.ui_lang, answer.op, answer.lang.as_deref(), TextSource::Given(&answer.source_text), VARIANT_TEMPERATURE, gate).await?;
             remember(answers, answer.op, answer.lang.as_deref(), &answer.ui_lang, &done);
             Ok(done.reply)
         }
         Kind::Lang(code) => {
             let from = super::followup::continued_text(&answer, textops::Op::Translate).unwrap_or_else(|| answer.result.clone());
-            let done = transform_text(sup, focus, &answer.ui_lang, textops::Op::Translate, Some(code), TextSource::Given(&from), 0.2).await?;
+            let done = transform_text(sup, focus, &answer.ui_lang, textops::Op::Translate, Some(code), TextSource::Given(&from), 0.2, gate).await?;
             remember(answers, textops::Op::Translate, Some(code), &answer.ui_lang, &done);
             Ok(done.reply)
         }
@@ -1717,7 +1756,7 @@ impl Host {
         let inner = self.inner.clone();
         self.inner.handle.spawn(async move {
             let sup = inner.service.supervisor().clone();
-            match reply_action(&sup, &inner.focus, &inner.answers, &kind, inner.service.speech_style()).await {
+            match reply_action(&sup, &inner.focus, &inner.answers, &kind, inner.service.speech_style(), typing_gate(None)).await {
                 Ok(text) if !text.is_empty() => inner.plate(&text, true, 20),
                 Ok(_) => {}
                 Err(e) => inner.plate(&e, false, 5),
@@ -3562,6 +3601,16 @@ impl Ports for Inner {
                 return Err(super::pipeline::msg::SMART_ONLY.to_string());
             }
             let reply = answer_language(driver.state().heard.as_deref(), &speech, &lang).to_string();
+            // T73.20: a command of a phrase of several goes on only while its one consent holds; the keys it presses are
+            // ours, so that the command after it is not stopped by them.
+            let mut _ours = None;
+            if let Some(screen) = screen.as_ref().filter(|screen| screen.in_chain()) {
+                screen.chain_check()?;
+                if super::play::opened_by(&call, || None).is_some() {
+                    screen.opening();
+                }
+                _ours = Some(super::inputwatch::as_ours());
+            }
             // T29.P: while the model loads, the PC is busy and a window is read only in part ("did not find it"): the
             // search on the screen waits for the model, and the island says so.
             if matches!(call, ToolCall::FindOnScreen { .. }) && !sup.is_up(Server::Llm) && sup.can_start(Server::Llm) {
@@ -3863,7 +3912,8 @@ impl Ports for Inner {
                 ToolCall::TypeText { text } => {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
-                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, false))
+                    let gate = typing_gate(screen.clone());
+                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, false, gate.as_ref()))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
                     return done.map(|said| not_translated(said, missed));
@@ -3925,15 +3975,16 @@ impl Ports for Inner {
                     return answer;
                 }
                 ToolCall::TextTransform { op, lang: target, text } => {
-                    return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref()).await;
+                    return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), typing_gate(screen.clone())).await;
                 }
                 ToolCall::ReplyAction { kind } => {
-                    return reply_action(&sup, &focus, &answers, kind, service.speech_style()).await;
+                    return reply_action(&sup, &focus, &answers, kind, service.speech_style(), typing_gate(screen.clone())).await;
                 }
                 ToolCall::PasteText { text } => {
                     *dictate.lock().unwrap() = None;
                     let text = text.clone();
-                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, true))
+                    let gate = typing_gate(screen.clone());
+                    let done = tokio::task::spawn_blocking(move || deliver(&focus, &text, true, gate.as_ref()))
                         .await
                         .map_err(|e| format!("The action did not finish: {e}"))?;
                     return done.map(|said| not_translated(said, missed));
@@ -4066,9 +4117,28 @@ impl Ports for Inner {
 
     fn settle(&self, call: ToolCall) -> BoxFut<Result<(), String>> {
         let runner = self.agent.runner().clone();
+        let screen = self.screen.get().cloned();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || super::play::settle(runner.as_ref(), &call)).await.map_err(|e| format!("The action did not finish: {e}"))?
+            tokio::task::spawn_blocking(move || {
+                super::play::settle(runner.as_ref(), &call)?;
+                // T73.20: what was opened is in front, and the person has done nothing meanwhile.
+                screen.map_or(Ok(()), |screen| screen.chain_settle(super::play::opened_by(&call, browser).as_ref()))
+            })
+            .await
+            .map_err(|e| format!("The action did not finish: {e}"))?
         })
+    }
+
+    fn chain_begin(&self) {
+        if let Some(screen) = self.screen.get() {
+            screen.hold_chain();
+        }
+    }
+
+    fn chain_end(&self) {
+        if let Some(screen) = self.screen.get() {
+            screen.release_chain();
+        }
     }
 
     fn speech_heard(&self) {

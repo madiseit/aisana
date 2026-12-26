@@ -323,7 +323,10 @@ mod win {
     /// The virtual key of a letter key, the same on every keyboard layout.
     fn chord(vk: u32) -> Result<(), String> {
         use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-        let mut e = Enigo::new(&Settings::default()).map_err(|e| format!("keyboard unavailable: {e}"))?;
+        // T73.20: marked as ours, so that a paste or a copy of Aisana is not taken for the person's input.
+        let settings = Settings { windows_dw_extra_info: Some(crate::voice::inputwatch::OWN), ..Settings::default() };
+        let mut e = Enigo::new(&settings).map_err(|e| format!("keyboard unavailable: {e}"))?;
+        crate::voice::inputwatch::before_ours();
         e.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
         // Never `Key::Unicode`: on a layout without that letter (Russian, Kazakh) it types the letter instead of the chord.
         let clicked = e.key(Key::Other(vk), Direction::Click).map_err(|e| e.to_string());

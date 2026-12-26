@@ -57,6 +57,27 @@ fn counts(own: bool, moved_to: Option<(i32, i32)>, rest: &mut (i32, i32)) -> boo
     far
 }
 
+/// T73.20: commands of a phrase that are pressing keys of ours just now.
+static AS_OURS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// While this is held the keys of the actions carry our mark: a command of a phrase must not stop the one after it.
+pub struct AsOurs(());
+
+pub fn as_ours() -> AsOurs {
+    AS_OURS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    AsOurs(())
+}
+
+pub fn sending_as_ours() -> bool {
+    AS_OURS.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+impl Drop for AsOurs {
+    fn drop(&mut self) {
+        AS_OURS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -182,14 +203,19 @@ mod win {
 
     /// Starts the watch; when the hooks cannot be set, [`mark`] stays the time of the last input of any kind.
     pub fn watch() -> Watching {
-        // What happened since the last watch was not seen: any input then counts.
-        if last_input() != LEFT.load(Ordering::SeqCst) {
-            SEEN.fetch_add(1, Ordering::SeqCst);
-        }
-        let mut at = POINT::default();
-        // SAFETY: a plain query.
-        if unsafe { GetCursorPos(&mut at) }.is_ok() {
-            own_cursor(at.x, at.y);
+        if live() {
+            // T73.20: a watch inside another one (a task inside a phrase) leaves what the first one has seen as it is.
+            mark();
+        } else {
+            // What happened since the last watch was not seen: any input then counts.
+            if last_input() != LEFT.load(Ordering::SeqCst) {
+                SEEN.fetch_add(1, Ordering::SeqCst);
+            }
+            let mut at = POINT::default();
+            // SAFETY: a plain query.
+            if unsafe { GetCursorPos(&mut at) }.is_ok() {
+                own_cursor(at.x, at.y);
+            }
         }
         let thread = hooks();
         if thread.is_some() {

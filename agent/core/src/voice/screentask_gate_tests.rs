@@ -14,6 +14,9 @@ use std::time::Duration;
 use super::chats_flow::{listed, read, SEND};
 use super::*;
 use crate::voice::inputwatch::windows_itself;
+use crate::voice::matcher::Table;
+use crate::voice::pipeline::{step, Effect, Env, Event, Phase, Source, State as Voice};
+use crate::voice::tools::{AppRef, Context, ToolCall};
 use crate::voice::permit::{LookFor, Looked, Permit, WindowId};
 use crate::voice::screenagent::{AgentView, Call, Patience, Person, Reply, Seen, Shot};
 use crate::voice::screensearch::{Kind, Search};
@@ -52,6 +55,10 @@ struct State {
     opened: bool,
     /// The hooks hear nothing any more.
     deaf: bool,
+    /// T73.20: a phrase of several commands: the call where its one consent was taken (0: with the phrase itself).
+    consent: Option<usize>,
+    /// The generation of the windows when it was taken.
+    consent_gen: u64,
 }
 
 impl State {
@@ -72,6 +79,8 @@ struct Probe {
     hooks: bool,
     run: Mutex<Weak<ScreenRun>>,
     front_changed: AtomicBool,
+    /// T73.20: the program of the first command of a phrase has been opened: its window is in front.
+    app_open: AtomicBool,
     swapped: AtomicBool,
     generation: AtomicU64,
     state: Mutex<State>,
@@ -169,7 +178,13 @@ impl Probe {
     }
 
     fn front(&self) -> u64 {
-        if self.front_changed.load(Ordering::SeqCst) { 99 } else { 1 }
+        if self.front_changed.load(Ordering::SeqCst) {
+            99
+        } else if self.app_open.load(Ordering::SeqCst) {
+            2
+        } else {
+            1
+        }
     }
 
     fn content_now(&self) -> u64 {
@@ -194,7 +209,8 @@ impl Probe {
                     return false;
                 }
                 match self.trouble {
-                    Trouble::Mouse | Trouble::Stop | Trouble::Unheard => self.at > baseline(*n),
+                    Trouble::Mouse | Trouble::Stop | Trouble::Unheard => self.at > s.consent.unwrap_or_else(|| baseline(*n)),
+                    Trouble::Front if s.consent.is_some() => *gen != s.consent_gen,
                     Trouble::Front | Trouble::Content => s.decided.is_some_and(|d| d != *gen),
                     Trouble::File => s.asked_at.is_some_and(|a| a < self.at),
                 }
@@ -253,7 +269,7 @@ impl Screen for Probe {
     }
     fn content(&self, handle: u64) -> Vec<u64> {
         self.step("content");
-        if handle == 1 { vec![self.content_now()] } else { Vec::new() }
+        if handle == 1 || handle == 2 { vec![self.content_now()] } else { Vec::new() }
     }
     fn window_at(&self, _: i32, _: i32) -> u64 {
         self.step("window_at");
@@ -384,6 +400,15 @@ impl Screen for Probe {
         self.step("has_password");
         self.inner.has_password()
     }
+    /// The real code says so just before it starts a program (T73.19, T73.20).
+    fn opening(&self) {
+        self.step("opening");
+        self.state.lock().unwrap().opened = true;
+    }
+    fn shows(&self, handle: u64, _: &str, _: &str) -> bool {
+        self.step("shows");
+        handle == 2
+    }
     fn input_mark(&self) -> u64 {
         let n = self.step("input_mark");
         self.state.lock().unwrap().marks.push(n);
@@ -478,6 +503,9 @@ enum Case {
     AgentType,
     AgentScroll,
     AgentOpen,
+    /// T73.20: phrases of two commands, through the pipeline: the second one types or presses.
+    ChainType,
+    ChainPress,
 }
 
 const CASES: &[Case] = &[
@@ -485,6 +513,7 @@ const CASES: &[Case] = &[
     Case::TaskClick, Case::TaskTypeLong, Case::TaskAddressBar, Case::TaskFolderSearch, Case::TaskOpenProgram, Case::TaskOpenProgramSlow,
     Case::TaskOpenFile, Case::TaskLatestFile, Case::TaskExplorerEnter, Case::TaskFolderThenClick, Case::ChatSend, Case::ChatSendOpensProgram,
     Case::AgentClick, Case::AgentClickXy, Case::AgentKey, Case::AgentType, Case::AgentScroll, Case::AgentOpen,
+    Case::ChainType, Case::ChainPress,
 ];
 
 struct Rig {
@@ -561,6 +590,11 @@ fn rig(case: Case, hooks: bool, at: usize, trouble: Trouble) -> Rig {
             set(&["Text"], "notepad.exe");
             field("Text");
         }
+        Case::ChainType => {
+            set(&["Text"], "notepad.exe");
+            field("Text");
+        }
+        Case::ChainPress => set(&["Save"], "notepad.exe"),
     }
     let probe = Arc::new(Probe {
         inner: Arc::new(world),
@@ -570,6 +604,7 @@ fn rig(case: Case, hooks: bool, at: usize, trouble: Trouble) -> Rig {
         hooks,
         run: Mutex::new(Weak::new()),
         front_changed: AtomicBool::new(false),
+        app_open: AtomicBool::new(false),
         swapped: AtomicBool::new(false),
         generation: AtomicU64::new(0),
         state: Mutex::default(),
@@ -610,6 +645,64 @@ impl Rig {
                 let _ = self.run.confirmed(one);
             }
             None => {}
+        }
+    }
+
+    /// T73.20: a phrase of several commands, decided by the pipeline and carried out as the host does it.
+    fn phrase(&self, say: &str) {
+        let table = Table::parse(crate::voice::host::table_text("en")).unwrap();
+        let apps = vec![AppRef { name: "Notepad".into(), program: r"C:\p\notepad.exe".into() }];
+        let ctx = Context { lang: "en".into(), apps, ..Context::default() };
+        let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let listening = Voice { phase: Phase::Transcribing, id: Some("1".into()), source: Some(Source::Phone), ..Voice::idle() };
+        self.probe.state.lock().unwrap().consent = Some(0);
+        let (mut state, effects) = step(&listening, Event::Transcript(Ok(say.to_string())), 0, &env);
+        let mut queue: std::collections::VecDeque<Effect> = effects.into();
+        while let Some(effect) = queue.pop_front() {
+            let event = match effect {
+                Effect::HoldChain => {
+                    let before = self.probe.state.lock().unwrap().marks.len();
+                    self.run.hold_chain();
+                    let generation = self.probe.generation.load(Ordering::SeqCst);
+                    let mut s = self.probe.state.lock().unwrap();
+                    s.consent = Some(s.marks.get(before).copied().unwrap_or(0));
+                    s.consent_gen = generation;
+                    continue;
+                }
+                Effect::Execute(call) => Event::Executed(self.carry_out(call)),
+                Effect::Settle(call) => Event::Settled(self.run.chain_settle(crate::voice::play::opened_by(&call, || None).as_ref())),
+                _ => continue,
+            };
+            let (next, more) = step(&state, event, 0, &env);
+            queue.extend(more);
+            state = next;
+        }
+    }
+
+    fn carry_out(&self, call: ToolCall) -> Result<String, String> {
+        match call {
+            // "open notepad" is the built-in command of the system's Notepad.
+            call @ (ToolCall::OpenApp { .. } | ToolCall::Quick(crate::voice::quick::Quick::OpenSystem(_))) => {
+                let n = self.probe.step("open_program");
+                self.run.chain_check()?;
+                self.run.opening();
+                self.probe.send(n, format!("open {}", crate::voice::intent_eval::label(&call)), false);
+                self.probe.app_open.store(true, Ordering::SeqCst);
+                self.probe.state.lock().unwrap().unheard();
+                Ok(String::new())
+            }
+            ToolCall::TypeText { text } => {
+                self.run.chain_check()?;
+                let n = self.probe.step("type_text");
+                self.run.chain_typing(true)?;
+                self.probe.send(n, format!("type {} letters", text.chars().count()), true);
+                Ok(String::new())
+            }
+            ToolCall::UiAct { target, action } => {
+                self.run.chain_check()?;
+                self.run.act(target.as_deref(), action)
+            }
+            other => panic!("not of these phrases: {other:?}"),
         }
     }
 
@@ -734,6 +827,8 @@ async fn play(case: Case, rig: &Rig) {
             })
             .await
         }
+        Case::ChainType => rig.phrase("open notepad and type hello"),
+        Case::ChainPress => rig.phrase("open notepad and press save"),
         Case::AgentOpen => {
             rig.agent(|n, _| match n {
                 0 => Some(Call::OpenApp("Google Chrome".into())),
@@ -754,6 +849,9 @@ async fn t7318_every_case_of_the_probe_types_presses_or_opens_something() {
         assert!(!sent.is_empty(), "{case:?} did nothing");
         if case == Case::TaskFolderThenClick {
             assert_eq!(sent.len(), 2, "T73.19: the step after the folder went on: {sent:?}");
+        }
+        if matches!(case, Case::ChainType | Case::ChainPress) {
+            assert_eq!(sent.len(), 2, "T73.20: both commands of the phrase were carried out: {sent:?}");
         }
         println!("{case:?}: {} calls, {sent:?}", rig.probe.count.load(Ordering::SeqCst));
         let _ = &rig.folder;

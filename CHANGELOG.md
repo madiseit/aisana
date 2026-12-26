@@ -27,7 +27,9 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - Pressing “Send” by voice finds the button in WhatsApp Web and Telegram, and asks again when the chat has changed.
 - A press by name or by number asks before paying, sending or deleting, the same way a task does; paying only by a press.
 - Programs in "Do not touch" are not opened under another name, and protected windows are not read, numbered or photographed.
-- A yes belongs to the one question it was given to, and nothing is done if the window, the field or the file changed meanwhile.
+- A yes belongs to the one question it was given to, and nothing is done if the window, the field or the file changed meanwhile. A spoken yes counts only for the question that was on the screen when you said it, and a click or Enter in the first half second of a question is not taken.
+- Before a message is sent, the question shows its text, or says that the text could not be read.
+- A phrase of two or three commands ("open Notepad and type hello") stops if you take the mouse or the keyboard in between, and it types only when the opened program is in front.
 - "Stop" and Esc are looked at right before every press and between portions of typing.
 - A program or a site you did not ask for is not opened without a question, also when the text of a window asks for it.
 - If Windows cannot encrypt a secret, the settings are not saved and agent access stays off.

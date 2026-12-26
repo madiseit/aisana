@@ -439,7 +439,7 @@ impl ScreenRun {
             return said_of("voice.reply.chat_changed", "");
         }
         go_on!();
-        let ask = Ask { kind: "send", what: request.text.clone(), place: format!("{name} · {}", app.name()), press_only: false, slot: 0 };
+        let ask = Ask { kind: "send", what: super::screentask::message_shown(&request.text), place: format!("{name} · {}", app.name()), press_only: false, slot: 0 };
         data.mark = now;
         data.planned = Some(planned);
         data.window = window;

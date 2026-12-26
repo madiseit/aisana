@@ -137,6 +137,13 @@ pub trait Screen: Send + Sync {
     fn has_password(&self) -> bool {
         self.read().is_none_or(|s| s.iter().any(|e| e.password))
     }
+    /// T73.20: called just before a command of a phrase starts a program or a page: what Windows does by itself then is
+    /// not the person's (T73.19).
+    fn opening(&self) {}
+    /// T73.20: whether this window is one of the program.
+    fn shows(&self, _handle: u64, _program: &str, _name: &str) -> bool {
+        false
+    }
     /// Changes when the person (or a program) touched the mouse or the keyboard.
     fn input_mark(&self) -> u64 {
         0
@@ -245,6 +252,8 @@ pub struct ScreenRun {
     /// M72: a task runs, "stop" was said, "only show", what waits for the person, the numbers on the screen.
     pub(super) task_running: Arc<AtomicBool>,
     pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
+    /// T73.20: the consent of a phrase of several commands, while it is carried out.
+    pub(super) chain: Mutex<Option<super::permit::Held>>,
     /// T73.16: the question of a chat that waits for its answer.
     pub(super) asked: Mutex<Option<(std::time::Instant, super::chats::Talk)>>,
     pub(super) stop: Arc<AtomicBool>,
@@ -292,6 +301,7 @@ impl ScreenRun {
             recording: AtomicBool::new(false),
             task_running: Arc::default(),
             input_watch: Mutex::new(None),
+            chain: Mutex::new(None),
             asked: Mutex::new(None),
             stop: Arc::default(),
             stops: Arc::default(),
@@ -368,8 +378,13 @@ impl ScreenRun {
     pub fn act(&self, target: Option<&str>, action: UiAction) -> Result<String, String> {
         // T73.18: the request begins here; what the person does from now on stops the press.
         let _watching = self.watch_one();
-        let grant = self.grant();
+        // T73.20: inside a phrase of several commands its one consent holds, and the window it was given for.
+        let held = self.held();
+        let grant = held.map_or_else(|| self.grant(), |(grant, _)| grant);
         let scene = self.scene();
+        if held.is_some_and(|(_, front)| front != scene.front) {
+            return Err(super::permit::CHANGED.into());
+        }
         if action == UiAction::CloseTab {
             return self.screen.perform(&self.permit(&grant, &scene), Rect::default(), action);
         }
@@ -504,10 +519,19 @@ impl ScreenRun {
             None if title.trim().is_empty() => process.clone(),
             None => title.chars().take(60).collect(),
         };
+        // T73.20: before the send button the question shows the text that will go, from the reading its mark is taken from.
+        let (kind, what) = if screenhelp::is_send(&e.name) && e.role == "button" {
+            match chat.as_ref().map(|c| c.draft.trim()).filter(|d| !d.is_empty()) {
+                Some(draft) => ("send", screentask::message_shown(draft)),
+                None => ("unread", String::new()),
+            }
+        } else {
+            ("press", e.name.clone())
+        };
         let mark = chat.map(|c| Mark::of_chat(window, &c, ""));
         let files: Files = self.files_of(&screentask::Planned::Click { step: RecipeStep::of(e), id: 0 });
         let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark, scene: scene.clone(), files });
-        screentask::Ask { kind: "press", what: e.name.clone(), place, press_only: pays || screentask::pays(&e.name), slot }.encode()
+        screentask::Ask { kind, what, place, press_only: pays || screentask::pays(&e.name), slot }.encode()
     }
 
     // ---- T27.5 --------------------------------------------------------------------------------------------------
@@ -862,6 +886,13 @@ impl Screen for WinScreen {
     fn kind_filter(&self, kind: super::screensearch::Kind) -> Option<String> {
         super::screensearch::kind_filter(kind)
     }
+    fn opening(&self) {
+        #[cfg(windows)]
+        super::inputwatch::opened();
+    }
+    fn shows(&self, handle: u64, program: &str, name: &str) -> bool {
+        super::winops::window_of(handle, program, name, &self.app_id())
+    }
     fn input_mark(&self) -> u64 {
         #[cfg(windows)]
         return super::inputwatch::mark();
@@ -1025,7 +1056,8 @@ mod tests {
         assert!(sr.take_pending().is_none());
         f.advance();
         let ask = sr.act(Some("кнопку отправить"), UiAction::Click).unwrap();
-        assert!(screentask::Ask::decode(&ask).is_some_and(|a| a.what == "Send"));
+        // (This window has no chat to read: the question says that the text could not be read, T73.20.)
+        assert!(screentask::Ask::decode(&ask).is_some_and(|a| a.kind == "unread" && a.what.is_empty()));
         f.advance();
         assert!(sr.confirmed(sr.take_pending().unwrap()).is_err());
         assert!(f.performed.lock().unwrap().is_empty());
