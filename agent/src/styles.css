@@ -19,9 +19,8 @@
   --btn-primary-shadow: none;
   --keycap-bg: rgba(15, 23, 42, 0.05);
   --bleed-bg:
-    radial-gradient(900px 520px at -8% -10%, rgba(56, 140, 255, 0.09), transparent 60%),
-    radial-gradient(700px 600px at 108% 8%, rgba(139, 92, 246, 0.08), transparent 62%),
-    radial-gradient(800px 500px at 100% 118%, rgba(236, 72, 153, 0.06), transparent 60%);
+    radial-gradient(900px 520px at -8% -10%, rgba(100, 116, 139, 0.05), transparent 62%),
+    radial-gradient(700px 600px at 108% 8%, rgba(148, 163, 184, 0.04), transparent 64%);
   --noise-opacity: 0.025;
   --glow: 0 0 0 1px var(--accent);
   --ok: #166534;
@@ -76,10 +75,9 @@
   --btn-primary-shadow: none;
   --keycap-bg: rgba(255, 255, 255, 0.05);
   --bleed-bg:
-    radial-gradient(900px 520px at -8% -10%, rgba(56, 140, 255, 0.20), transparent 60%),
-    radial-gradient(700px 600px at 108% 8%, rgba(139, 92, 246, 0.17), transparent 62%),
-    radial-gradient(800px 500px at 100% 118%, rgba(236, 72, 153, 0.13), transparent 60%);
-  --noise-opacity: 0.05;
+    radial-gradient(900px 520px at -8% -10%, rgba(127, 216, 255, 0.035), transparent 64%),
+    radial-gradient(760px 620px at 108% 12%, rgba(148, 163, 184, 0.045), transparent 66%);
+  --noise-opacity: 0.025;
   --glow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
   --ok: #4ade80;
   --warn: #fbbf24;
@@ -110,10 +108,9 @@
     --btn-primary-shadow: none;
     --keycap-bg: rgba(255, 255, 255, 0.05);
     --bleed-bg:
-      radial-gradient(900px 520px at -8% -10%, rgba(56, 140, 255, 0.20), transparent 60%),
-      radial-gradient(700px 600px at 108% 8%, rgba(139, 92, 246, 0.17), transparent 62%),
-      radial-gradient(800px 500px at 100% 118%, rgba(236, 72, 153, 0.13), transparent 60%);
-    --noise-opacity: 0.05;
+      radial-gradient(900px 520px at -8% -10%, rgba(127, 216, 255, 0.035), transparent 64%),
+      radial-gradient(760px 620px at 108% 12%, rgba(148, 163, 184, 0.045), transparent 66%);
+    --noise-opacity: 0.025;
     --glow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
     --ok: #4ade80;
     --warn: #fbbf24;
@@ -921,8 +918,8 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   color: var(--text);
 }
 .window-style-card.active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: var(--line-strong);
+  background: var(--hover);
   color: var(--text);
 }
 .window-style-label {
@@ -942,15 +939,14 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 }
 .window-style-thumb.is-moon.is-dark {
   background:
-    radial-gradient(80px 50px at 0% 0%, rgba(56, 140, 255, 0.28), transparent 70%),
-    radial-gradient(70px 60px at 100% 10%, rgba(139, 92, 246, 0.22), transparent 70%),
-    radial-gradient(70px 50px at 100% 100%, rgba(236, 72, 153, 0.18), transparent 70%),
+    radial-gradient(80px 50px at 0% 0%, rgba(127, 216, 255, 0.08), transparent 72%),
+    radial-gradient(70px 60px at 100% 10%, rgba(148, 163, 184, 0.08), transparent 74%),
     #07080c;
 }
 .window-style-thumb.is-moon.is-light {
   background:
-    radial-gradient(80px 50px at 0% 0%, rgba(56, 140, 255, 0.14), transparent 70%),
-    radial-gradient(70px 60px at 100% 10%, rgba(139, 92, 246, 0.12), transparent 70%),
+    radial-gradient(80px 50px at 0% 0%, rgba(100, 116, 139, 0.08), transparent 72%),
+    radial-gradient(70px 60px at 100% 10%, rgba(148, 163, 184, 0.06), transparent 74%),
     #f6f7fa;
 }
 .window-style-thumb.is-graphite.is-dark { background: #0b0b0c; }
@@ -1093,8 +1089,8 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 }
 
 .settings-switch.checked {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent);
+  border-color: transparent;
 }
 
 .settings-switch:disabled {
@@ -1115,7 +1111,7 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
 
 .settings-switch.checked .settings-switch-knob {
   transform: translateX(18px);
-  background: var(--accent);
+  background: var(--on-accent);
 }
 [dir="rtl"] .settings-switch.checked .settings-switch-knob {
   transform: translateX(-18px);
@@ -5775,7 +5771,6 @@ button.commands-row:hover {
   }
 }
 @media (max-width: 1099px) {
-  .hub-bar,
   .talk-main {
     padding-inline: 24px;
   }

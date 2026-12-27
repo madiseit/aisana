@@ -553,6 +553,21 @@ export default function TalkTab({
           </div>
         )}
 
+        {!quiet && activeCards.length === 0 && historyCards.length <= 3 && !hasSmartCards && (
+          <div className="talk-chips" style={{ justifyContent: "flex-start", maxWidth: "100%", marginTop: 0 }}>
+            {suggestions.map((phrase) => (
+              <button
+                key={phrase}
+                type="button"
+                className="talk-chip"
+                onClick={() => void triggerSpeak()}
+              >
+                {phrase}
+              </button>
+            ))}
+          </div>
+        )}
+
         <VoiceComposer theme={resolvedTheme} face={face} />
       </div>
 
