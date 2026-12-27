@@ -118,6 +118,9 @@ function confirmActionLabel(card: TaskCard, resolvedText?: string): string {
   if (card.confirm?.key === "voice.confirm.screen_enter") {
     return t("talk.btn_send");
   }
+  if (card.confirm?.key === "voice.confirm.schedule") {
+    return t("sched.talk_turn_on");
+  }
   const text = resolvedText ?? "";
   if (card.confirm?.key === "voice.confirm.screen_press" && card.confirm.args?.what) {
     return card.confirm.args.what;

@@ -259,6 +259,7 @@ pub fn label(call: &ToolCall) -> String {
         ToolCall::Ask { .. } => "ask".into(),
         ToolCall::Remind { .. } => "remind".into(),
         ToolCall::RemindersShow => "reminders_show".into(),
+        ToolCall::Schedules(_) => "automation_add".into(),
         ToolCall::DayBrief => "day_brief".into(),
         ToolCall::Calendar { when } => format!("calendar:{}", format!("{when:?}").to_lowercase()),
         ToolCall::MemoryAdd { .. } => "memory_add".into(),
@@ -388,6 +389,7 @@ pub fn raw_of(call: &ToolCall) -> (&'static str, Value) {
             ("remind", Value::Object(args))
         }
         ToolCall::RemindersShow => ("reminders_show", json!({})),
+        ToolCall::Schedules(_) => ("automation_add", json!({})),
         ToolCall::DayBrief => ("day_brief", json!({})),
         ToolCall::Calendar { .. } => ("calendar", json!({ "when": tail })),
         ToolCall::MemoryAdd { text } => ("memory_add", json!({ "text": text })),

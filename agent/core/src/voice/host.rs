@@ -33,6 +33,7 @@ use crate::ai::supervisor::SupState;
 use crate::installed::InstalledApp;
 use crate::model::{Action, ActionsFile, LayoutFile, LayoutItem, MediaOp, VarValue};
 
+mod schedule_talk;
 mod schedules;
 
 /// A finished request stays on the screen this long, then the pipeline returns to idle and the pill goes away.
@@ -1142,6 +1143,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         weather_place: None,
         guide_running: false,
         chat_waits: false,
+        schedule_waits: false,
         folder_front: false,
         show_recording: false,
         speech_interrupted: false,
@@ -1357,6 +1359,8 @@ struct Inner {
     current_page: Arc<Mutex<Option<String>>>,
     /// T30.2: the last answer to "what uses the memory".
     heavy: Arc<Mutex<Option<HeavyList>>>,
+    /// T75.3: the question about a schedule that waits for its answer.
+    schedule_asked: schedule_talk::Waiting,
     /// T30.4: the focus timer of a work mode.
     focus_timer: Arc<super::modes::FocusTimer>,
     /// T29.6: shows the settings window on a catalog key; the application gives it.
@@ -1463,6 +1467,7 @@ impl Host {
             draft_notify: Mutex::new(None),
             current_page: Arc::default(),
             heavy: Arc::default(),
+            schedule_asked: Arc::default(),
             focus_timer: Arc::default(),
             settings: OnceLock::new(),
             wake,
@@ -3306,6 +3311,7 @@ impl Ports for Inner {
         ctx.weather_place = self.agent.store().get("weather").get("place").and_then(|p| p.as_str()).map(str::to_string);
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
         ctx.chat_waits = self.screen.get().is_some_and(|s| s.chat_waits());
+        ctx.schedule_waits = schedule_talk::waits(&self.schedule_asked);
         ctx.folder_front = super::winops::remembered_front().is_some_and(|(_, folder)| folder);
         // T29.P: the page a phone shows; without a phone, the page the voice went to last.
         ctx.current_page = self.agent.voice().shown_page().or_else(|| self.current_page.lock().unwrap().clone());
@@ -3681,6 +3687,10 @@ impl Ports for Inner {
         let download = self.download.clone();
         let (current_page, settings) = (self.current_page.clone(), self.settings.get().cloned());
         let heavy = self.heavy.clone();
+        let schedule_asked = self.schedule_asked.clone();
+        if matches!(call, ToolCall::Schedules(crate::automations::said::Talk::Model(_))) {
+            self.phrases.asked_model();
+        }
         let focus_timer = self.focus_timer.clone();
         let driver = self.driver().clone();
         // T70.9: the answers without a key are written here, in the language of the phrase.
@@ -4056,6 +4066,26 @@ impl Ports for Inner {
                 }
                 ToolCall::MemoryRemove { text } => {
                     return agent.memory().remove_matching(text).map(|f| said(&reply, Said::Forgot(&f.text)));
+                }
+                ToolCall::Schedules(talk) => {
+                    use crate::automations::said::{Talk, Tell};
+                    let mut talk = talk.clone();
+                    // T75.3: what the rules did not read is read by the model, with the values of its schema only.
+                    if let Talk::Model(text) = &talk {
+                        if !sup.commands_only() {
+                            await_model(&sup, &driver).await;
+                            if let Some(raw) = super::llm::ask_schedule(&sup, text).await {
+                                if let super::tools::Resolved::Ready(v) = super::tools::validate(&raw, &Context::default()) {
+                                    if let ToolCall::Schedules(add) = v.call {
+                                        talk = add;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let voice = schedule_talk::Voice { agent, apps, asked: schedule_asked, lang: reply };
+                    let tell: Result<Tell, String> = tokio::task::spawn_blocking(move || voice.tell(&talk)).await.map_err(|e| format!("The action did not finish: {e}"))?;
+                    return tell.map(|t| t.encode());
                 }
                 ToolCall::DayBrief => {
                     return day_brief(&agent, &sup, lang).await;

@@ -320,6 +320,7 @@ export const CONFIRM_SPECS: Record<string, ConfirmSpec> = {
   "voice.confirm.forget": { actionKey: "island.act_forget", destructive: false, layout: "template" },
   "voice.confirm.ha": { actionKey: "island.act_toggle", destructive: false, layout: "template" },
   "voice.confirm.guess": { actionKey: "talk.btn_confirm_action", destructive: false, layout: "template" },
+  "voice.confirm.schedule": { actionKey: "sched.talk_turn_on", destructive: false, layout: "template" },
 };
 
 const DEFAULT_CONFIRM_SPEC: ConfirmSpec = {

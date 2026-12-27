@@ -32,7 +32,7 @@ pub const TOOLS: &[&str] = &[
 
 /// T43.1: commands that only the phrase tables make: the model is not offered them, `validate` takes them all the same.
 // M52 (12.5b): the third wave is of the tables too - the window of the model has no room for nine more tools.
-pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord", "dictation_translate", "show"];
+pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord", "dictation_translate", "show", "automation_add"];
 
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_QUERY: usize = 300;
@@ -98,6 +98,8 @@ pub struct Context {
     pub weather_place: Option<String>,
     /// T73.16: a chat waits for the answer to its question ("to whom?").
     pub chat_waits: bool,
+    /// T75.3: the PC has asked which mail, which headphones or what time, and the next phrase may be the answer.
+    pub schedule_waits: bool,
     /// A guide or a recording is running: "next", "back", "stop", "done" mean its controls (T27.5).
     pub guide_running: bool,
     /// T73.4: a folder of File Explorer was in front when the phrase began.
@@ -289,6 +291,8 @@ pub enum ToolCall {
     Quick(super::quick::Quick),
     /// M52 (12.5b): virtual desktops, facts, sound of one program, radios, alarms, units, chance.
     Extra(super::extra::Extra),
+    /// T75.3: schedules. Nothing is kept without the Keep that follows the "yes" to the card.
+    Schedules(crate::automations::said::Talk),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -992,6 +996,13 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
             only(args, &[])?;
             ready(ToolCall::DayBrief, false, "Brief of the day")
         }
+        "automation_add" => {
+            only(args, &["trigger", "steps"])?;
+            match crate::automations::said::from_args(args) {
+                Some(said) => ready(ToolCall::Schedules(crate::automations::said::Talk::Add(said)), false, "Add a schedule"),
+                None => reject("not a schedule"),
+            }
+        }
         "reminders_show" => {
             only(args, &[])?;
             ready(ToolCall::RemindersShow, false, "Show reminders")
@@ -1525,6 +1536,7 @@ mod tests {
             memory: vec![],
         weather_place: None,
         chat_waits: false,
+        schedule_waits: false,
         guide_running: false,
         folder_front: false,
         show_recording: false,

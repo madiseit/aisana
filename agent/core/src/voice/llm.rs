@@ -642,6 +642,69 @@ pub async fn ask_wish(sup: &Supervisor, phrase: &str, folder: &str) -> Option<su
     wish
 }
 
+/// T75.3: a schedule the rules did not read. The model fills the values of this schema or says it is none.
+pub fn schedule_request(phrase: &str) -> Value {
+    let text = json!({ "type": "string", "minLength": 1, "maxLength": 200 });
+    let trigger = json!({ "anyOf": [
+        obj(json!({ "type": { "const": "time" }, "at": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$" }, "days": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 7 }, "minItems": 1, "maxItems": 7 } }), &["type", "days"]),
+        obj(json!({ "type": { "const": "audio" }, "device": text }), &["type", "device"]),
+        obj(json!({ "type": { "const": "calendar" }, "edge": { "enum": ["start", "end"] }, "offsetMin": { "type": "integer", "minimum": crate::automations::MIN_OFFSET, "maximum": crate::automations::MAX_OFFSET }, "match": text }), &["type", "edge", "offsetMin"]),
+    ] });
+    let named = |kind: &str, field: &str| obj(json!({ "do": { "const": kind }, field: text }), &["do", field]);
+    let step = json!({ "anyOf": [
+        named("open_app", "app"),
+        named("mode", "name"),
+        obj(json!({ "do": { "const": "music_play" } }), &["do"]),
+        obj(json!({ "do": { "const": "volume" }, "level": { "type": "integer", "minimum": 0, "maximum": crate::automations::MAX_VOLUME } }), &["do", "level"]),
+        obj(json!({ "do": { "const": "say" }, "what": { "enum": ["weather", "brief", "text"] }, "text": text }), &["do", "what"]),
+        named("remind", "text"),
+        named("other", "text"),
+    ] });
+    let schema = json!({ "anyOf": [
+        obj(json!({ "command": { "const": "automation_add" }, "input": obj(json!({ "trigger": trigger, "steps": { "type": "array", "items": step, "minItems": 1, "maxItems": crate::automations::MAX_STEPS } }), &["trigger", "steps"]) }), &["command", "input"]),
+        obj(json!({ "command": { "const": "none" } }), &["command"]),
+    ] });
+    let system = "You read one phrase of a person to their PC. A schedule is a request to do something later again and again or when something happens: \
+        at a time on some days, when headphones are connected, when a meeting of the calendar starts or ends. If the phrase asks for one, answer automation_add \
+        with its trigger and steps; otherwise answer none. days: 1 is Monday, 7 is Sunday; all seven for every day. Leave \"at\" out when no time is said. \
+        offsetMin is negative before the meeting. Keep names of programs, headphones, modes and texts in the language of the phrase. \
+        A step that is not opening a program, a work mode, playing music, the volume, saying the weather, the brief of the day or a text, or a reminder is \"other\".";
+    json!({
+        "model": "aisana",
+        "messages": [{ "role": "system", "content": system }, { "role": "user", "content": phrase }],
+        "response_format": { "type": "json_schema", "json_schema": { "name": "schedule", "strict": true, "schema": schema } },
+        "temperature": TEMPERATURE,
+        "max_tokens": MAX_TOKENS,
+        "stream": false,
+        "chat_template_kwargs": { "enable_thinking": false },
+    })
+}
+
+/// The `automation_add` call of the model; `None`: no schedule, or no answer.
+pub async fn ask_schedule(sup: &Supervisor, phrase: &str) -> Option<RawCall> {
+    let (port, key) = sup.ensure_llm().await.map_err(|f| tracing::warn!("voice model: {}", f.detail)).ok()?;
+    let client = reqwest::Client::builder().timeout(ask_limit(sup.llm_answered())).build().ok()?;
+    let answer = client
+        .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+        .bearer_auth(&key)
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_vec(&schedule_request(phrase)).ok()?)
+        .send()
+        .await
+        .map_err(|e| tracing::warn!("voice model: {}", e.without_url()))
+        .ok()?;
+    if !answer.status().is_success() {
+        tracing::warn!("voice model: HTTP {}", answer.status().as_u16());
+        return None;
+    }
+    let call = parse_completion(&answer.text().await.ok()?).map(|c| c.0);
+    if call.is_some() {
+        sup.note_llm_answer();
+    }
+    sup.touch_llm();
+    call.filter(|c| c.tool == "automation_add")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,6 +728,7 @@ mod tests {
             memory: vec![],
         weather_place: None,
         chat_waits: false,
+        schedule_waits: false,
         guide_running: false,
         folder_front: false,
         show_recording: false,

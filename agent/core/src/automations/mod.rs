@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 pub mod clock;
 pub mod meetings;
 pub mod outputs;
+pub mod phrase;
+pub mod said;
 pub mod session;
 pub mod words;
 
@@ -149,7 +151,7 @@ impl Automation {
 }
 
 /// What the window or the voice asks to keep.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Draft {
     #[serde(default)]
     pub id: Option<String>,

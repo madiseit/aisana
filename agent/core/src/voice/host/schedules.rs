@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use super::*;
 use crate::automations::clock::{self, Act, Clockwork, Doing, Due, Hands};
 use crate::automations::outputs::{self, Plugs, Watch};
-use crate::automations::{meetings, session, words, Automation, Catalog, Draft, Step, Trigger as When, What};
+use crate::automations::{meetings, phrase, session, words, Automation, Catalog, Draft, Step, Trigger as When, What};
 use crate::calendar::PcZone;
 
 /// The loop looks at least this often: a PC that slept or whose clock was changed is noticed within it.
@@ -135,16 +135,12 @@ impl Inner {
         }
     }
 
-    /// How a schedule is called in a notice: its name, else what starts it.
+    /// How a schedule is called in a notice: its name, else its phrase.
     fn schedule_name(&self, item: &Automation) -> String {
         if !item.name.is_empty() {
             return item.name.clone();
         }
-        match item.parsed().map(|p| p.0) {
-            Some(When::Time { at, .. }) => at,
-            Some(When::Audio { device_name, .. }) => device_name,
-            _ => item.id.clone(),
-        }
+        item.parsed().map_or_else(|| item.id.clone(), |(trigger, steps)| phrase::full(self.language(), &trigger, &steps))
     }
 
     fn schedule_act(self: &Arc<Self>, act: Act) {
@@ -292,7 +288,7 @@ pub(super) struct PcCatalog {
 
 impl PcCatalog {
     /// The same admission as `opener`: the real exe is known and not one of "Do not touch".
-    fn may_open(&self, program: &str) -> bool {
+    pub(super) fn may_open(&self, program: &str) -> bool {
         crate::installed::exe_of(program).is_some_and(|exe| super::super::screentask::blocked(&exe, "", &self.blocked).is_none()) && !crate::installed::forbidden(program, &self.blocked)
     }
 

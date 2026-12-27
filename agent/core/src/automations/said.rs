@@ -1,0 +1,696 @@
+//! T75.3: what is said about schedules. The rules read Russian and English without the model; what has the marks of a
+//! schedule and is not read by them goes to the model (`Read::Unclear`), which answers with the same types. Nothing here
+//! makes a schedule: the host names the programs and the outputs of this PC, checks the draft and shows it for a "yes".
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Draft, Edge, MAX_OFFSET, MAX_STEPS, MAX_TEXT, MAX_VOLUME, MIN_OFFSET};
+
+/// When, in words: the time, the output or the meeting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum When {
+    /// `at: None`: the days were said and the time was not.
+    Time { at: Option<String>, days: Vec<u8> },
+    /// `device` as said; empty or "headphones" means any headphones of this PC.
+    Audio { device: String },
+    Calendar {
+        edge: Edge,
+        offset: i32,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        once: bool,
+    },
+}
+
+/// What, in words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", content = "with", rename_all = "snake_case")]
+pub enum Do {
+    Open(String),
+    Mode(String),
+    Music,
+    Volume(u8),
+    Weather,
+    Brief,
+    Say(String),
+    Remind(String),
+    /// Something a schedule cannot do: it is answered honestly.
+    Other(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub when: When,
+    pub steps: Vec<Do>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Read {
+    /// Nothing to do with schedules.
+    No,
+    /// "Remind me every Friday ..." stays a repeating reminder.
+    Reminder,
+    Schedule(Said),
+    /// It sounds like a schedule and the rules do not read it: the model is asked.
+    Unclear,
+    List,
+    /// "Turn off the schedule ...": the words that name it, maybe none.
+    Off(String),
+}
+
+/// What the voice asks the PC to do with schedules: the payload of `ToolCall::Schedules`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Talk {
+    Add(Said),
+    /// The rules did not read it: the model is asked.
+    Model(String),
+    /// The answer to the one question of the PC.
+    Answer(String),
+    /// The "yes" to the card.
+    Keep(Box<Draft>),
+    List,
+    Off(String),
+}
+
+/// The answer of the PC, carried through the executor as text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Tell {
+    /// The card with "Turn on" and "Cancel".
+    Card { draft: Draft, phrase: String },
+    /// A line of the dictionaries (`sched.say_*`) with its arguments; `text` is the English of it.
+    Say { key: String, args: Vec<(String, String)>, text: String },
+    /// Not about a schedule after all: the phrase goes on as usual.
+    NotOne,
+}
+
+const TOLD: &str = "\u{2}schedule ";
+
+impl Tell {
+    pub fn encode(&self) -> String {
+        format!("{TOLD}{}", serde_json::to_string(self).unwrap_or_default())
+    }
+
+    pub fn decode(reply: &str) -> Option<Tell> {
+        serde_json::from_str(reply.strip_prefix(TOLD)?).ok()
+    }
+
+    pub fn say(key: &str, args: &[(&str, &str)]) -> Tell {
+        let text = super::words::say("en", key, args).unwrap_or_default();
+        Tell::Say { key: key.to_string(), args: args.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), text }
+    }
+}
+
+/// The lines the PC answers with: a key that travels as text is one of these.
+pub const SAY_KEYS: [&str; 18] = [
+    "sched.say_added",
+    "sched.say_which_mail",
+    "sched.say_which",
+    "sched.say_which_device",
+    "sched.say_time",
+    "sched.say_no_app",
+    "sched.say_no_mode",
+    "sched.say_no_device",
+    "sched.say_no_calendar",
+    "sched.say_cannot",
+    "sched.say_not_added",
+    "sched.say_list",
+    "sched.say_list_empty",
+    "sched.say_off",
+    "sched.say_no_such",
+    "sched.say_which_off",
+    "sched.say_pc_only",
+    "sched.say_not_read",
+];
+
+/// The arguments of `automation_add` as the model writes them; only the values of its schema are taken.
+pub fn from_args(args: &serde_json::Map<String, Value>) -> Option<Said> {
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(|s| s.trim().chars().take(MAX_TEXT).collect::<String>()).filter(|s| !s.is_empty());
+    let trigger = args.get("trigger")?;
+    let when = match trigger.get("type")?.as_str()? {
+        "time" => {
+            let mut days: Vec<u8> = trigger.get("days")?.as_array()?.iter().filter_map(Value::as_u64).filter(|d| (1..=7).contains(d)).map(|d| d as u8).collect();
+            days.sort_unstable();
+            days.dedup();
+            let at = text(trigger, "at").filter(|at| super::minutes_of(at).is_some());
+            (!days.is_empty()).then_some(When::Time { at, days })?
+        }
+        "audio" => When::Audio { device: text(trigger, "device").unwrap_or_default() },
+        "calendar" => When::Calendar {
+            edge: if trigger.get("edge")?.as_str()? == "start" { Edge::Start } else { Edge::End },
+            offset: trigger.get("offsetMin").and_then(Value::as_i64).unwrap_or(0).clamp(i64::from(MIN_OFFSET), i64::from(MAX_OFFSET)) as i32,
+            title: text(trigger, "match"),
+            once: false,
+        },
+        _ => return None,
+    };
+    let steps = args.get("steps")?.as_array()?;
+    if steps.is_empty() || steps.len() > MAX_STEPS {
+        return None;
+    }
+    let steps = steps
+        .iter()
+        .map(|step| {
+            Some(match step.get("do")?.as_str()? {
+                "open_app" => Do::Open(text(step, "app")?),
+                "mode" => Do::Mode(text(step, "name")?),
+                "music_play" => Do::Music,
+                "volume" => Do::Volume(step.get("level")?.as_u64()?.min(u64::from(MAX_VOLUME)) as u8),
+                "say" => match step.get("what")?.as_str()? {
+                    "weather" => Do::Weather,
+                    "brief" => Do::Brief,
+                    _ => Do::Say(text(step, "text")?),
+                },
+                "remind" => Do::Remind(text(step, "text")?),
+                "other" => Do::Other(text(step, "text").unwrap_or_default()),
+                _ => return None,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Said { when, steps })
+}
+
+/// "9", "в 9 утра", "at 7:30 pm": the answer to "at what time?".
+pub fn time_of(text: &str) -> Option<String> {
+    let mut all = words(text);
+    if !all.first().is_some_and(|w| matches!(w.low.as_str(), "в" | "к" | "at")) {
+        all.insert(0, Word { low: "at".into(), said: "at".into(), comma: false });
+    }
+    clock(&all, false).map(|c| c.0)
+}
+
+const EVERY_DAY: [u8; 7] = [1, 2, 3, 4, 5, 6, 7];
+
+/// A word of the phrase: as compared (lower case, ё as е, no punctuation) and as said, with what follows it.
+struct Word {
+    low: String,
+    said: String,
+    comma: bool,
+}
+
+fn words(text: &str) -> Vec<Word> {
+    text.split_whitespace()
+        .filter_map(|w| {
+            let said = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '%').to_string();
+            let low = said.to_lowercase().replace('ё', "е");
+            let comma = w.ends_with([',', ';', '.']);
+            (!low.is_empty()).then_some(Word { low, said, comma })
+        })
+        .collect()
+}
+
+/// The words `[at..]` begin with `pattern`: words separated by spaces, alternatives by `|`, a trailing `*` any ending.
+fn starts(words: &[Word], at: usize, pattern: &str) -> Option<usize> {
+    let mut n = at;
+    for part in pattern.split(' ') {
+        let word = &words.get(n)?.low;
+        let fits = part.split('|').any(|p| match p.strip_suffix('*') {
+            Some(stem) => word.starts_with(stem),
+            None => word == p,
+        });
+        if !fits {
+            return None;
+        }
+        n += 1;
+    }
+    Some(n)
+}
+
+/// The first place where one of `patterns` is said: (begin, end).
+fn find(words: &[Word], patterns: &[&str]) -> Option<(usize, usize)> {
+    (0..words.len()).find_map(|at| patterns.iter().find_map(|p| starts(words, at, p)).map(|end| (at, end)))
+}
+
+fn number(word: &str) -> Option<u32> {
+    if let Ok(n) = word.parse() {
+        return Some(n);
+    }
+    const SPOKEN: [(&str, &str); 12] = [
+        ("один|одну|час|one", "1"),
+        ("два|две|two", "2"),
+        ("три|three", "3"),
+        ("четыре|four", "4"),
+        ("пять|five", "5"),
+        ("шесть|six", "6"),
+        ("семь|seven", "7"),
+        ("восемь|eight", "8"),
+        ("девять|nine", "9"),
+        ("десять|ten", "10"),
+        ("одиннадцать|eleven", "11"),
+        ("двенадцать|twelve|полдень|noon", "12"),
+    ];
+    SPOKEN.iter().find(|(forms, _)| forms.split('|').any(|f| f == word)).and_then(|(_, n)| n.parse().ok())
+}
+
+/// "в 9", "в 9:30", "в 7 вечера", "at 9 pm": the clock and the words it took. `evening`: "every evening at 9" is 21:00.
+fn clock(words: &[Word], evening: bool) -> Option<(String, usize, usize)> {
+    (0..words.len()).find_map(|at| {
+        if !["в", "к", "at"].contains(&words[at].low.as_str()) {
+            return None;
+        }
+        let word = &words.get(at + 1)?.low;
+        let (hour, minute) = match word.split_once([':', '.']) {
+            Some((h, m)) if m.len() == 2 => (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?),
+            Some(_) => return None,
+            None => {
+                let digits = word.trim_end_matches(|c: char| c.is_alphabetic());
+                match (number(word), digits.parse::<u32>()) {
+                    (Some(h), _) => (h, 0),
+                    // "9am", "9pm"
+                    (None, Ok(h)) if ["am", "pm"].contains(&&word[digits.len()..]) => (h, 0),
+                    _ => return None,
+                }
+            }
+        };
+        let mut end = at + 2;
+        let mut hour = hour;
+        let mut half = word.ends_with("pm").then_some(true).or(word.ends_with("am").then_some(false));
+        // "в 9 часов 30 минут", "at 9 o'clock"
+        if let Some(next) = starts(words, end, "час|часов|часа|o'clock") {
+            end = next;
+        }
+        if minute == 0 {
+            if let (Some(m), Some(next)) = (words.get(end).and_then(|w| w.low.parse::<u32>().ok()), words.get(end + 1)) {
+                if next.low.starts_with("минут") && m < 60 {
+                    return finish(hour, m, evening, half, at, end + 2);
+                }
+            }
+        }
+        let after = |patterns: &[&str]| patterns.iter().find_map(|p| starts(words, end, p));
+        if let Some(next) = after(&["вечера|дня|pm|p.m", "in the evening|afternoon"]) {
+            (half, end) = (Some(true), next);
+        } else if let Some(next) = after(&["утра|ночи|am|a.m", "in the morning"]) {
+            (half, end) = (Some(false), next);
+        }
+        if hour > 23 {
+            hour = 99;
+        }
+        finish(hour, minute, evening, half, at, end)
+    })
+}
+
+fn finish(hour: u32, minute: u32, evening: bool, pm: Option<bool>, at: usize, end: usize) -> Option<(String, usize, usize)> {
+    if hour > 23 || minute > 59 {
+        return None;
+    }
+    let hour = match pm {
+        Some(true) if hour < 12 => hour + 12,
+        Some(false) if hour == 12 => 0,
+        None if evening && (1..12).contains(&hour) => hour + 12,
+        _ => hour,
+    };
+    Some((format!("{hour:02}:{minute:02}"), at, end))
+}
+
+const WEEKDAYS: [&str; 7] = [
+    "понедельник*|monday|mondays",
+    "вторник*|tuesday|tuesdays",
+    "сред|среду|среда|средам|средамъ|wednesday|wednesdays",
+    "четверг*|thursday|thursdays",
+    "пятниц*|friday|fridays",
+    "суббот*|saturday|saturdays",
+    "воскресень*|sunday|sundays",
+];
+
+fn weekday(word: &Word) -> Option<u8> {
+    let one = std::slice::from_ref(word);
+    WEEKDAYS.iter().position(|p| starts(one, 0, p).is_some()).map(|i| i as u8 + 1)
+}
+
+/// The days of a series and the words that say it: (days, evening, begin, end).
+fn series(words: &[Word]) -> Option<(Vec<u8>, bool, usize, usize)> {
+    // "по понедельникам, средам и пятницам", "on mondays and fridays", "каждый вторник"
+    let lead = ["по", "on", "каждый|каждую|каждое", "every|each"];
+    for at in 0..words.len() {
+        if !lead.iter().any(|p| starts(words, at, p).is_some()) {
+            continue;
+        }
+        let mut days = Vec::new();
+        let mut end = at + 1;
+        while let Some(word) = words.get(end) {
+            match weekday(word) {
+                Some(day) => days.push(day),
+                None if !days.is_empty() && matches!(word.low.as_str(), "и" | "and") && words.get(end + 1).is_some_and(|w| weekday(w).is_some()) => {}
+                None => break,
+            }
+            end += 1;
+        }
+        if !days.is_empty() {
+            days.sort_unstable();
+            days.dedup();
+            return Some((days, false, at, end));
+        }
+    }
+    let fixed: [(&[&str], &[u8], bool); 4] = [
+        (&["по будн* дням", "по будням", "в будни", "по рабочим дням", "в рабочие дни", "on weekdays", "every weekday", "each weekday", "every working day", "on work days"], &[1, 2, 3, 4, 5], false),
+        (&["по выходным дням", "по выходным", "в выходные", "on weekends", "every weekend", "each weekend"], &[6, 7], false),
+        (&["каждый вечер", "по вечерам", "every evening", "each evening", "every night", "каждую ночь"], &EVERY_DAY, true),
+        (&["каждый день", "каждое утро", "по утрам", "ежедневно", "every day", "each day", "every morning", "each morning", "daily"], &EVERY_DAY, false),
+    ];
+    fixed.iter().find_map(|(patterns, days, evening)| find(words, patterns).map(|(a, b)| (days.to_vec(), *evening, a, b)))
+}
+
+/// The verbs a step begins with.
+const OPEN: &str = "открой|открывай|открыть|открывать|запусти|запускай|запустить|запускать|open|launch|start";
+const PLAY: &str = "включи|включай|включить|включать|запусти|запускай|поставь|продолжи|продолжай|turn|play|resume|start";
+const TELL: &str = "скажи|говори|сказать|расскажи|рассказывай|рассказать|озвучь|say|tell|read";
+const REMIND: &str = "напомни|напоминай|напомнить|напоминать|напоминание|remind";
+const OTHER: &str = "выключи|выключай|выключить|отключи|закрой|закрывай|закрыть|отправь|отправляй|напиши|удали|нажми|напечатай|перезагрузи|заблокируй|сделай|turn|close|send|write|delete|press|type|shut|lock|restart";
+
+fn is_verb(word: &str) -> bool {
+    [OPEN, PLAY, TELL, REMIND, OTHER].iter().any(|verbs| verbs.split('|').any(|v| v == word)) || word.starts_with("громкост") || matches!(word, "volume" | "режим" | "set")
+}
+
+/// The phrase cut into steps: at "и", "then", a comma - but only where a new step begins, so that a text keeps its "and".
+fn parts(words: &[Word]) -> Vec<&[Word]> {
+    let joiner = |w: &str| matches!(w, "и" | "а" | "потом" | "затем" | "после" | "этого" | "еще" | "также" | "and" | "then" | "also" | "after" | "that");
+    let mut out = Vec::new();
+    let mut from = 0;
+    while words.get(from).is_some_and(|w| joiner(&w.low) || matches!(w.low.as_str(), "то" | "мне" | "пожалуйста" | "please")) {
+        from += 1;
+    }
+    let mut at = from + 1;
+    while at < words.len() {
+        let mut next = at;
+        while words.get(next).is_some_and(|w| joiner(&w.low)) {
+            next += 1;
+        }
+        let cut = (next > at || words[at - 1].comma) && words.get(next).is_some_and(|w| is_verb(&w.low));
+        if cut {
+            out.push(&words[from..at]);
+            from = next;
+            at = next + 1;
+        } else {
+            at += 1;
+        }
+    }
+    if from < words.len() {
+        out.push(&words[from..]);
+    }
+    out
+}
+
+fn said(words: &[Word]) -> String {
+    let text = words.iter().map(|w| w.said.as_str()).collect::<Vec<_>>().join(" ");
+    text.chars().take(MAX_TEXT).collect()
+}
+
+fn step(part: &[Word]) -> Option<Do> {
+    let skip = |mut at: usize, fillers: &[&str]| {
+        while part.get(at).is_some_and(|w| fillers.contains(&w.low.as_str())) {
+            at += 1;
+        }
+        at
+    };
+    let first = &part.first()?.low;
+    let verb = |verbs: &str| verbs.split('|').any(|v| v == first);
+    let has = |patterns: &[&str]| find(part, patterns).is_some();
+    if verb(REMIND) {
+        let at = skip(1, &["мне", "me", "что", "чтобы", "to", "about", "про", "о", "об"]);
+        return Some(Do::Remind(said(&part[at..])));
+    }
+    if has(&["громкост*", "volume"]) {
+        let level = part.iter().find_map(|w| number(w.low.trim_end_matches('%')));
+        return Some(level.map_or_else(|| Do::Other(said(part)), |n| Do::Volume(n.min(u32::from(MAX_VOLUME)) as u8)));
+    }
+    if (verb(PLAY) || first == "музыка" || first == "music") && has(&["музык*", "music"]) {
+        return Some(Do::Music);
+    }
+    if verb(TELL) {
+        if has(&["погод*", "прогноз*", "weather", "forecast"]) {
+            return Some(Do::Weather);
+        }
+        if has(&["сводк*", "brief|briefing", "план на день", "my day", "мой день"]) {
+            return Some(Do::Brief);
+        }
+        let at = skip(1, &["мне", "me", "что"]);
+        return Some(if at < part.len() { Do::Say(said(&part[at..])) } else { Do::Other(said(part)) });
+    }
+    if matches!(first.as_str(), "погода" | "прогноз" | "weather") {
+        return Some(Do::Weather);
+    }
+    if matches!(first.as_str(), "сводка" | "сводку" | "brief") {
+        return Some(Do::Brief);
+    }
+    // "включи режим работа", "turn on work mode"
+    let mode_word = part.iter().position(|w| matches!(w.low.as_str(), "режим" | "mode"));
+    if let Some(at) = mode_word {
+        let name = if part[at].low == "режим" { said(&part[at + 1..]) } else { said(&part[skip(1, &["on", "the", "to"]).min(at)..at]) };
+        return Some(if name.is_empty() { Do::Other(said(part)) } else { Do::Mode(name) });
+    }
+    if verb(OPEN) {
+        let at = skip(1, &["мне", "программу", "приложение", "the", "my", "мою", "мой", "app", "up"]);
+        return Some(if at < part.len() { Do::Open(said(&part[at..])) } else { Do::Other(said(part)) });
+    }
+    Some(Do::Other(said(part)))
+}
+
+fn steps(words: &[Word]) -> Vec<Do> {
+    parts(words).into_iter().filter_map(step).collect()
+}
+
+/// The words of a device or a meeting title: up to a comma or the first verb of a step.
+fn until_step(words: &[Word], from: usize) -> usize {
+    let mut at = from;
+    while at < words.len() {
+        if at > from && (is_verb(&words[at].low) || matches!(words[at].low.as_str(), "то" | "тогда" | "then") || words[at].low == "и" && words.get(at + 1).is_some_and(|w| is_verb(&w.low))) {
+            break;
+        }
+        if words[at].comma {
+            return at + 1;
+        }
+        at += 1;
+    }
+    at
+}
+
+const MEETING: &str = "встреч*|совещани*|созвон*|митинг*|планерк*|meeting|meetings|call|calls";
+
+/// "когда закончится встреча", "за 5 минут до встречи", "after each meeting": (when, begin, end).
+fn meeting(words: &[Word]) -> Option<(When, usize, usize)> {
+    let fill = |mut at: usize| {
+        while words.get(at).is_some_and(|w| matches!(w.low.as_str(), "каждой" | "каждая" | "каждую" | "очередной" | "очередная" | "следующей" | "следующая" | "любой" | "любая" | "a" | "an" | "the" | "each" | "every" | "my" | "next" | "of" | "начала" | "конца" | "окончания")) {
+            at += 1;
+        }
+        at
+    };
+    let noun = |at: usize| starts(words, fill(at), MEETING).map(|end| (end, words[at..end].iter().any(|w| w.low.starts_with("следующ") || w.low == "next")));
+    for at in 0..words.len() {
+        // "за 10 минут до (начала|конца) встречи", "10 minutes before a meeting"
+        let lead = starts(words, at, "за").unwrap_or(at);
+        let amount = words.get(lead).and_then(|w| number(&w.low)).and_then(|n| starts(words, lead + 1, "минут*|мин|minute|minutes|min").map(|next| (n as i32, next)));
+        let (minutes, mut next) = match amount {
+            Some((n, next)) => (n, next),
+            None => (0, at),
+        };
+        let found = if let Some(after) = starts(words, next, "до|перед|before") {
+            next = after;
+            let end_of = words.get(next).is_some_and(|w| matches!(w.low.as_str(), "конца" | "окончания" | "end"));
+            noun(next).map(|(end, once)| (if end_of { Edge::End } else { Edge::Start }, -minutes, end, once))
+        } else if let Some(after) = starts(words, next, "после|after|через") {
+            next = after;
+            let start_of = words.get(next).is_some_and(|w| w.low == "начала");
+            noun(next).map(|(end, once)| (if start_of { Edge::Start } else { Edge::End }, minutes, end, once))
+        } else if let Some(after) = starts(words, next, "когда|when|whenever|как").map(|n| starts(words, n, "только").unwrap_or(n)) {
+            next = after;
+            let verb_end = "закончится|заканчивается|кончится|кончается|завершится";
+            let verb_start = "начнется|начинается|стартует";
+            if let Some(v) = starts(words, next, verb_end).map(|n| (Edge::End, n)).or_else(|| starts(words, next, verb_start).map(|n| (Edge::Start, n))) {
+                noun(v.1).map(|(end, once)| (v.0, 0, end, once))
+            } else {
+                noun(next).and_then(|(end, once)| {
+                    starts(words, end, verb_end)
+                        .map(|n| (Edge::End, 0, n, once))
+                        .or_else(|| starts(words, end, verb_start).map(|n| (Edge::Start, 0, n, once)))
+                        .or_else(|| starts(words, end, "ends|finishes").or_else(|| starts(words, end, "is over|finished")).map(|n| (Edge::End, 0, n, once)))
+                        .or_else(|| starts(words, end, "starts|begins").map(|n| (Edge::Start, 0, n, once)))
+                })
+            }
+        } else {
+            None
+        };
+        let Some((edge, offset, mut end, once)) = found else { continue };
+        // "встречи про бюджет", "a meeting about the budget"
+        let mut title = None;
+        if let Some(from) = starts(words, end, "про|о|об|about") {
+            let to = until_step(words, from);
+            let text = said(&words[from..to]);
+            if !text.is_empty() {
+                title = Some(text);
+                end = to;
+            }
+        }
+        return Some((When::Calendar { edge, offset: offset.clamp(MIN_OFFSET, MAX_OFFSET), title, once }, at, end));
+    }
+    None
+}
+
+/// "когда подключу наушники", "when I plug in my headphones": (when, begin, end).
+fn audio(words: &[Word]) -> Option<(When, usize, usize)> {
+    const LEADS: [&str; 10] = [
+        "когда я подключу|подключаю|подсоединю|подсоединяю|надену|надеваю|вставлю|вставляю|воткну|включу",
+        "когда подключу|подключаю|подключаются|подключатся|подключаешь|подсоединю|надену|вставлю|воткну",
+        "как только подключу|надену|вставлю",
+        "как только я подключу|надену|вставлю",
+        "при подключении",
+        "when|whenever i connect|plug|put|pair",
+        "when|whenever my|the headphones|headset|earbuds|airpods",
+        "when|whenever headphones|headset|earbuds|airpods",
+        "when|whenever i'm|i wear",
+        "каждый раз когда подключу|подключаю|надену",
+    ];
+    let (at, mut from) = find(words, &LEADS)?;
+    // "when my headphones connect"
+    if words.get(at + 1).is_some_and(|w| matches!(w.low.as_str(), "my" | "the" | "headphones" | "headset" | "earbuds" | "airpods")) {
+        from = at + 1;
+    }
+    while words.get(from).is_some_and(|w| matches!(w.low.as_str(), "in" | "on" | "мои" | "мою" | "my" | "the" | "a" | "свои" | "свою")) {
+        from += 1;
+    }
+    let to = until_step(words, from);
+    let mut device: Vec<&Word> = words[from..to].iter().collect();
+    device.retain(|w| !matches!(w.low.as_str(), "to" | "the" | "my" | "in" | "on" | "connect" | "connects" | "are" | "is" | "connected" | "к" | "компьютеру" | "пк" | "then" | "то"));
+    let device = device.iter().map(|w| w.said.as_str()).collect::<Vec<_>>().join(" ");
+    (!device.is_empty()).then_some((When::Audio { device }, at, to))
+}
+
+/// Words that make a phrase of another language (or one the rules missed) worth asking the model about.
+const MARKS: &[&str] = &[
+    "каждый", "каждое", "каждую", "каждая", "ежедневно", "по будням", "по выходным", "по утрам", "по вечерам", "всякий раз", "когда подключ", "когда надену", "когда законч", "когда начн", "после встреч", "перед встреч",
+    "every ", "daily", "whenever", "each time", "when i ", "after meeting", "after each", "before each",
+    "每天", "每周", "每当", "每次", "हर दिन", "हर सुबह", "जब भी", "cada día", "cada mañana", "todos los días", "cada vez que", "cuando conecte",
+    "كل يوم", "كل صباح", "عندما", "chaque jour", "chaque matin", "tous les jours", "à chaque fois", "quand je branche",
+    "todo dia", "todos os dias", "cada manhã", "sempre que", "quando eu", "jeden tag", "jeden morgen", "täglich", "immer wenn", "wenn ich",
+    "毎日", "毎朝", "たびに", "つないだら", "күн сайын", "әр таң", "сайын", "қосқанда",
+];
+
+fn list(words: &[Word]) -> bool {
+    let said = find(words, &["расписания", "расписаний", "schedules", "automations"]).is_some();
+    said && find(words, &["какие", "покажи", "перечисли", "мои", "список", "what", "which", "show", "list", "my"]).is_some()
+}
+
+fn off(words: &[Word]) -> Option<String> {
+    let (_, end) = find(words, &["выключи|отключи|выруби расписани*", "turn off the|my schedule|automation", "turn off schedule|automation", "disable schedule|automation", "disable the|my schedule|automation"])?;
+    Some(said(&words[end..]))
+}
+
+/// What the phrase says about schedules.
+pub fn read(text: &str) -> Read {
+    let words = words(text);
+    if let Some(name) = off(&words) {
+        return Read::Off(name);
+    }
+    if list(&words) {
+        return Read::List;
+    }
+    // A question about a day is not a schedule.
+    if words.first().is_some_and(|w| matches!(w.low.as_str(), "что" | "какой" | "какая" | "какие" | "сколько" | "почему" | "what" | "why" | "how")) {
+        return Read::No;
+    }
+    let event = meeting(&words).or_else(|| audio(&words));
+    let timed = series(&words);
+    let (when, spans) = match (event, &timed) {
+        (Some((when, a, b)), _) => (when, vec![(a, b)]),
+        (None, Some((days, evening, a, b))) => {
+            let mut spans = vec![(*a, *b)];
+            let at = clock(&words, *evening).map(|(at, from, to)| {
+                spans.push((from, to));
+                at
+            });
+            (When::Time { at, days: days.clone() }, spans)
+        }
+        (None, None) => {
+            let lower = text.to_lowercase();
+            return if MARKS.iter().any(|m| lower.contains(m)) { Read::Unclear } else { Read::No };
+        }
+    };
+    let rest: Vec<Word> = words
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !spans.iter().any(|(a, b)| (*a..*b).contains(i)))
+        .map(|(_, w)| w)
+        .collect();
+    let mut rest = &rest[..];
+    while rest.first().is_some_and(|w| matches!(w.low.as_str(), "и" | "то" | "тогда" | "then" | "aisana" | "айсана" | "пожалуйста" | "please" | "а")) {
+        rest = &rest[1..];
+    }
+    let mut todo = steps(rest);
+    if matches!(when, When::Time { .. }) && todo.first().is_some_and(|d| matches!(d, Do::Remind(_))) && todo.len() == 1 {
+        return Read::Reminder;
+    }
+    if todo.is_empty() || matches!(todo.as_slice(), [Do::Other(_)]) && !rest.first().is_some_and(|w| is_verb(&w.low)) {
+        return Read::Unclear;
+    }
+    todo.truncate(MAX_STEPS);
+    Read::Schedule(Said { when, steps: todo })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn schedule(text: &str) -> Said {
+        match read(text) {
+            Read::Schedule(said) => said,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    fn time(at: &str, days: &[u8]) -> When {
+        When::Time { at: Some(at.into()), days: days.to_vec() }
+    }
+
+    #[test]
+    fn t753_the_three_requests_of_the_owner_are_read_without_the_model() {
+        let morning = schedule("каждое утро в 9 открой почту и скажи погоду");
+        assert_eq!(morning.when, time("09:00", &EVERY_DAY));
+        assert_eq!(morning.steps, [Do::Open("почту".into()), Do::Weather]);
+        let headphones = schedule("Когда подключу наушники, включи музыку");
+        assert_eq!(headphones.when, When::Audio { device: "наушники".into() });
+        assert_eq!(headphones.steps, [Do::Music]);
+        let meeting = schedule("Когда закончится встреча, напомни отправить итоги.");
+        assert_eq!(meeting.when, When::Calendar { edge: Edge::End, offset: 0, title: None, once: false });
+        assert_eq!(meeting.steps, [Do::Remind("отправить итоги".into())]);
+    }
+
+    #[test]
+    fn t753_the_same_in_english_and_the_other_shapes() {
+        let s = schedule("every morning at 9 open mail and tell me the weather");
+        assert_eq!((s.when, s.steps), (time("09:00", &EVERY_DAY), vec![Do::Open("mail".into()), Do::Weather]));
+        let s = schedule("when I plug in my headphones, turn on the music");
+        assert_eq!((s.when, s.steps), (When::Audio { device: "headphones".into() }, vec![Do::Music]));
+        let s = schedule("when a meeting ends remind me to send the notes");
+        assert_eq!((s.when, s.steps), (When::Calendar { edge: Edge::End, offset: 0, title: None, once: false }, vec![Do::Remind("send the notes".into())]));
+        let s = schedule("по будням в 8:30 открой календарь, поставь громкость 30 и расскажи сводку");
+        assert_eq!((s.when, s.steps), (time("08:30", &[1, 2, 3, 4, 5]), vec![Do::Open("календарь".into()), Do::Volume(30), Do::Brief]));
+        let s = schedule("по понедельникам и пятницам в 7 вечера включи режим работа");
+        assert_eq!((s.when, s.steps), (time("19:00", &[1, 5]), vec![Do::Mode("работа".into())]));
+        let s = schedule("за 5 минут до встречи включи музыку");
+        assert_eq!(s.when, When::Calendar { edge: Edge::Start, offset: -5, title: None, once: false });
+        let s = schedule("каждый день открывай хром");
+        assert_eq!((s.when, s.steps), (When::Time { at: None, days: EVERY_DAY.to_vec() }, vec![Do::Open("хром".into())]));
+    }
+
+    #[test]
+    fn t753_a_plain_reminder_stays_a_reminder_and_other_talk_is_left_alone() {
+        assert_eq!(read("напомни завтра в 9 позвонить маме"), Read::No);
+        assert_eq!(read("каждую пятницу в 19:00 напоминай про бэкап"), Read::Reminder);
+        assert_eq!(read("remind me every day at 9 to drink water"), Read::Reminder);
+        assert_eq!(read("открой почту"), Read::No);
+        assert_eq!(read("какое у меня расписание на сегодня"), Read::No);
+        assert_eq!(read("когда следующая встреча"), Read::No);
+    }
+
+    #[test]
+    fn t753_a_step_that_is_not_of_the_six_is_kept_as_such_and_the_list_and_off_are_read() {
+        let s = schedule("каждый вечер в 11 выключи компьютер");
+        assert_eq!((s.when, s.steps), (time("23:00", &EVERY_DAY), vec![Do::Other("выключи компьютер".into())]));
+        assert_eq!(read("Какие у меня расписания?"), Read::List);
+        assert_eq!(read("покажи мои расписания"), Read::List);
+        assert_eq!(read("выключи расписание почта по утрам"), Read::Off("почта по утрам".into()));
+        assert_eq!(read("turn off my schedule"), Read::Off(String::new()));
+        assert_eq!(read("cada mañana abre el correo"), Read::Unclear);
+    }
+}

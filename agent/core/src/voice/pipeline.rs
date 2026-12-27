@@ -11,6 +11,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::matcher::{Intent, Match, Table};
+use crate::automations::said::{self, Talk, Tell};
 use super::permit::Ticket;
 use super::tools::{validate, Context, RawCall, Resolved, ToolCall, Validated};
 
@@ -147,6 +148,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::Screenshot(_) => plain("voice.did.screenshot"),
         ToolCall::SystemTheme(_) | ToolCall::AppearanceSettings => plain("voice.did.theme"),
         ToolCall::ModeRun { name } => with("voice.did.mode", "name", name.clone()),
+        ToolCall::Schedules(_) => plain("voice.did.schedule"),
         ToolCall::Timer { minutes, .. } => with("voice.did.timer", "minutes", minutes.to_string()),
         ToolCall::OpenUrl { .. } => plain("voice.did.web"),
         ToolCall::TypeText { .. } | ToolCall::PasteText { .. } | ToolCall::Dictate => plain("voice.did.type"),
@@ -1076,7 +1078,8 @@ fn confirming(mut s: State, call: Validated, now_ms: u64, env: &Env) -> (State, 
     let window = if pc { env.confirm_ms + env.confirm_ms / 2 } else { env.confirm_ms };
     let window = if super::safety::dangerous(&call.call, env.ctx) { window.min(super::safety::confirm_ms()) } else { window };
     // M72: a press by hand needs the time to reach the PC.
-    let window = if press_only(&call.call) { window.max(PRESS_WAIT_MS) } else { window };
+    // T75.3: a whole schedule is read before the "yes".
+    let window = if press_only(&call.call) || matches!(call.call, ToolCall::Schedules(_)) { window.max(PRESS_WAIT_MS) } else { window };
     number_question(&mut s);
     s.phase = Phase::Confirming { call, deadline_ms: now_ms + window, ear: if pc { Ear::Open } else { Ear::Off } };
     let mut effects = vec![Effect::ScheduleTick(window)];
@@ -1140,6 +1143,48 @@ fn may_search_folder(text: &str, env: &Env) -> bool {
             // A word that only hints at a command ("photo", "song") says nothing over a folder, except of what steers the PC itself.
             !env.table.cue(text).is_some_and(|i| matches!(i.tool.as_str(), "volume" | "brightness" | "mic" | "status" | "timer" | "remind" | "system"))
         }
+    }
+}
+
+/// T75.3: what the phrase says about schedules; `None`: it goes on as usual.
+fn about_schedules(text: &str, env: &Env) -> Option<Talk> {
+    let command = || matches!(env.table.matches(text), Match::Hit(_));
+    if env.ctx.schedule_waits && !command() {
+        return Some(Talk::Answer(text.to_string()));
+    }
+    if env.table.negated(text, &[]) {
+        return None;
+    }
+    match said::read(text) {
+        said::Read::Schedule(said) => Some(Talk::Add(said)),
+        said::Read::List => Some(Talk::List),
+        said::Read::Off(name) => Some(Talk::Off(name)),
+        said::Read::Unclear if !command() => Some(Talk::Model(text.to_string())),
+        _ => None,
+    }
+}
+
+/// T43.1: several commands in one phrase are done one after another.
+fn split_and_understand(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    match super::chain::split(&text, env.table, env.ctx) {
+        super::chain::Split::One => understand(s, text, now_ms, env),
+        super::chain::Split::Steps(mut steps) => {
+            let first = steps.remove(0);
+            s.rest = steps;
+            s.chain = true;
+            s.heard = Some(first.clone());
+            let (next, mut effects) = understand(s, first, now_ms, env);
+            // T73.20: the consent is taken before the first command of the phrase.
+            if next.chain {
+                effects.insert(0, Effect::HoldChain);
+            }
+            (next, effects)
+        }
+        super::chain::Split::Task => {
+            s.heard = Some(text.clone());
+            screen_task(s, &text, now_ms, env)
+        }
+        super::chain::Split::TooMany => finish_key(s, Phase::Failed(msg::TOO_MANY.into()), ReplyKey::plain(key::TOO_MANY)),
     }
 }
 
@@ -1641,6 +1686,14 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 }
                 None => text,
             };
+            // T75.3: "every morning at 9 ..." is one schedule, not commands of now: before the chain and the tasks.
+            if let Some(talk) = (!env.dictate && !env.ctx.chat_waits).then(|| about_schedules(&text, env)).flatten() {
+                s.heard = Some(text.clone());
+                if s.source == Some(Source::Phone) && talk != Talk::List {
+                    return finish_key(s, Phase::Done("Schedules are set up on the PC only.".into()), ReplyKey::plain("sched.say_pc_only"));
+                }
+                return executing(s, &Validated { call: ToolCall::Schedules(talk), confirm: false, summary: "Schedule".into(), key: None, args: Default::default() });
+            }
             // T72.12: a task over the screen or the files goes to the screen helper before the model of commands,
             // which would take it for an ordinary command ("open Windows settings").
             if !env.dictate && super::screentask::is_task_phrase(&text) {
@@ -1651,27 +1704,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 }
                 return screen_task(s, &text, now_ms, env);
             }
-            // T43.1: several commands in one phrase are done one after another.
-            match super::chain::split(&text, env.table, env.ctx) {
-                super::chain::Split::One => understand(s, text, now_ms, env),
-                super::chain::Split::Steps(mut steps) => {
-                    let first = steps.remove(0);
-                    s.rest = steps;
-                    s.chain = true;
-                    s.heard = Some(first.clone());
-                    let (next, mut effects) = understand(s, first, now_ms, env);
-                    // T73.20: the consent is taken before the first command of the phrase.
-                    if next.chain {
-                        effects.insert(0, Effect::HoldChain);
-                    }
-                    (next, effects)
-                }
-                super::chain::Split::Task => {
-                    s.heard = Some(text.clone());
-                    screen_task(s, &text, now_ms, env)
-                }
-                super::chain::Split::TooMany => finish_key(s, Phase::Failed(msg::TOO_MANY.into()), ReplyKey::plain(key::TOO_MANY)),
-            }
+            split_and_understand(s, text, now_ms, env)
         }
         (Phase::Thinking | Phase::Loading, Event::Wished(wish)) => {
             use super::screensearch::Wish;
@@ -1845,6 +1878,27 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 _ => String::new(),
             };
             finish_key(s, Phase::Failed(e), ReplyKey::with(key::NOT_OPENED, "name", &name))
+        }
+        // T75.3: what the PC answers about schedules: a card for a "yes", a line, or "this is no schedule".
+        (Phase::Executing, Event::Executed(Ok(reply))) if Tell::decode(&reply).is_some() => {
+            let mut s = s;
+            s.say = None;
+            match Tell::decode(&reply).expect("checked above") {
+                Tell::Card { draft, phrase } => {
+                    let call = ToolCall::Schedules(Talk::Keep(Box::new(draft)));
+                    let args = [("phrase".to_string(), phrase.clone())].into();
+                    confirming(s, Validated { call, confirm: true, summary: phrase, key: Some("voice.confirm.schedule"), args }, now_ms, env)
+                }
+                Tell::Say { key, args, text } => match said::SAY_KEYS.iter().find(|k| **k == key) {
+                    Some(key) => finish_key(s, Phase::Done(text), ReplyKey { key, args: args.into_iter().collect() }),
+                    None => finish(s, Phase::Done(text)),
+                },
+                Tell::NotOne => {
+                    (s.understood, s.doing) = (None, None);
+                    let text = s.heard.clone().unwrap_or_default();
+                    split_and_understand(s, text, now_ms, env)
+                }
+            }
         }
         (Phase::Executing, Event::Executed(Ok(_))) if s.silent => (State::idle(), Vec::new()),
         // A `status` answer: a template key with its numbers, the text is the English fallback.
@@ -2540,6 +2594,40 @@ mod tests {
         let apps = ["Discord", "Firefox", "Google Chrome", "Spotify", "Steam", "Telegram", "Visual Studio Code", "WhatsApp"];
         let program = |n: &str| if matches!(n, "Spotify" | "WhatsApp") { format!(r"shell:AppsFolder\{n}_x!App") } else { format!(r"C:\p\{n}.exe") };
         Context { lang: lang.into(), apps: apps.iter().map(|n| AppRef { name: n.to_string(), program: program(n) }).collect(), ..Context::default() }
+    }
+
+    /// T75.3: a schedule said aloud is shown as a card and kept only after the "yes"; a phrase that turns out to be none
+    /// goes on as usual.
+    #[test]
+    fn t753_a_schedule_waits_for_the_yes_and_a_phrase_that_is_none_goes_on() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env);
+        let (asked, effects) = typed("каждое утро в 9 открой Telegram и скажи погоду");
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Add(_)))]), "{effects:?}");
+        // What the PC offers.
+        let draft = crate::automations::Draft { id: None, name: String::new(), on: true, trigger: serde_json::json!({ "type": "time", "at": "09:00", "days": [1] }), steps: vec![serde_json::json!({ "do": "music_play" })] };
+        let card = Tell::Card { draft: draft.clone(), phrase: "Каждый день в 9:00: включить музыку".into() }.encode();
+        let (waiting, _) = step(&asked, Event::Executed(Ok(card)), 1, &env);
+        let info = waiting.info();
+        assert_eq!((info.state, info.confirm.as_ref().and_then(|c| c.key)), ("confirm", Some("voice.confirm.schedule")));
+        // A "no" keeps nothing, a "yes" keeps the draft that was shown.
+        let id = waiting.id.clone().unwrap();
+        let answer = |yes| step(&waiting, Event::Answer { id: id.clone(), yes, ask: Some(waiting.ask.clone()) }, 2, &env);
+        assert!(!answer(false).1.iter().any(|e| matches!(e, Effect::Execute(_))));
+        let (kept, effects) = answer(true);
+        assert!(effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(Talk::Keep(d))) if **d == draft)), "{effects:?}");
+        let (done, _) = step(&kept, Event::Executed(Ok(Tell::say("sched.say_added", &[("phrase", "x")]).encode())), 3, &env);
+        assert_eq!(done.info().reply_key, Some("sched.say_added"));
+        // "Remind me every Friday" is the reminder it was, and an ordinary command is not a schedule.
+        assert!(!typed("каждую пятницу в 19:00 напоминай про бэкап").1.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_)))));
+        assert!(!typed("открой Telegram").1.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_)))));
+        // The model says "no schedule": the phrase goes its usual way.
+        let (asked, effects) = typed("когда закончится этот цирк");
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Model(_)))]), "{effects:?}");
+        let (_, effects) = step(&asked, Event::Executed(Ok(Tell::NotOne.encode())), 1, &env);
+        assert!(!effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_)))) && !effects.is_empty(), "{effects:?}");
     }
 
     /// T73.14: "do it for me: open X" is "open X" with no model, over any window; "type in this window" types.

@@ -266,6 +266,7 @@ mod table {
         T::Ask { .. } => T::Ask { question: s() }, "ask", Nothing, "";
         T::Remind { .. } => T::Remind { text: s(), when: crate::assistant::When::InMinutes(1), repeat: None }, "remind", Nothing, "";
         T::RemindersShow => T::RemindersShow, "reminders_show", Nothing, "";
+        T::Schedules(..) => T::Schedules(crate::automations::said::Talk::List), "schedules", Nothing, "";
         T::DayBrief => T::DayBrief, "day_brief", Nothing, "";
         T::Calendar { .. } => T::Calendar { when: crate::calendar::Ask::Today }, "calendar", Nothing, "";
         T::MemoryAdd { .. } => T::MemoryAdd { text: s() }, "memory_add", Nothing, "";
