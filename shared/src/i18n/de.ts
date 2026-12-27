@@ -1180,6 +1180,7 @@ export const de: Dictionary = {
   "sched.say_which_off": "Welchen Zeitplan soll ich ausschalten: {options}?",
   "sched.say_pc_only": "Zeitpläne werden nur am PC eingerichtet.",
   "sched.say_not_read": "Den Zeitplan habe ich nicht verstanden. Sag zum Beispiel: „jeden Tag um 9 die Mail öffnen“.",
+  "sched.say_no_time": "Die Uhrzeit habe ich nicht verstanden, deshalb ist nichts hinzugefügt.",
   "voice.reply.not_found_screen": "Auf dem Bildschirm nicht gefunden",
   "voice.reply.no_candidates": "Keine weiteren Treffer",
   "voice.reply.cannot_read_window": "Dieses Fenster kann nicht gelesen werden",

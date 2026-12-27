@@ -1180,6 +1180,7 @@ export const zh: Dictionary = {
   "sched.say_which_off": "要关闭哪个定时任务：{options}？",
   "sched.say_pc_only": "定时任务只能在电脑上设置。",
   "sched.say_not_read": "没听懂这个定时任务。例如说：“每天9点打开邮件”。",
+  "sched.say_no_time": "没听懂时间，什么都没有添加。",
   "voice.reply.not_found_screen": "屏幕上没有找到",
   "voice.reply.no_candidates": "没有其他匹配项",
   "voice.reply.cannot_read_window": "无法读取此窗口",

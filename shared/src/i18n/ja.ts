@@ -1180,6 +1180,7 @@ export const ja: Dictionary = {
   "sched.say_which_off": "どのスケジュールをオフにしますか：{options}？",
   "sched.say_pc_only": "スケジュールはPCでのみ設定できます。",
   "sched.say_not_read": "スケジュールがわかりませんでした。たとえば「毎日9時にメールを開いて」と言ってください。",
+  "sched.say_no_time": "時刻がわからなかったので、何も追加していません。",
   "voice.reply.not_found_screen": "画面に見つかりません",
   "voice.reply.no_candidates": "ほかの候補はありません",
   "voice.reply.cannot_read_window": "このウィンドウを読み取れません",

@@ -1180,6 +1180,7 @@ export const es: Dictionary = {
   "sched.say_which_off": "¿Qué horario desactivo: {options}?",
   "sched.say_pc_only": "Los horarios solo se configuran en el PC.",
   "sched.say_not_read": "No he entendido el horario. Di, por ejemplo: «cada día a las 9 abre el correo».",
+  "sched.say_no_time": "No he entendido la hora, así que no he añadido nada.",
   "voice.reply.not_found_screen": "No lo encontré en la pantalla",
   "voice.reply.no_candidates": "No hay más opciones",
   "voice.reply.cannot_read_window": "No puedo leer esta ventana",

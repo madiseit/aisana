@@ -1180,6 +1180,7 @@ export const pt: Dictionary = {
   "sched.say_which_off": "Qual agendamento desativar: {options}?",
   "sched.say_pc_only": "Os agendamentos são configurados apenas no PC.",
   "sched.say_not_read": "Não entendi o agendamento. Diga, por exemplo: “todo dia às 9 abra o e-mail”.",
+  "sched.say_no_time": "Não entendi a hora, por isso não adicionei nada.",
   "voice.reply.not_found_screen": "Não encontrei na tela",
   "voice.reply.no_candidates": "Não há outras opções",
   "voice.reply.cannot_read_window": "Não consigo ler esta janela",

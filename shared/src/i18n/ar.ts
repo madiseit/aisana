@@ -1228,6 +1228,7 @@ export const ar: Dictionary = {
   "sched.say_which_off": "أي جدول أوقف: {options}؟",
   "sched.say_pc_only": "تُضبط الجداول على الحاسوب فقط.",
   "sched.say_not_read": "لم أفهم الجدول. قل مثلًا: «كل يوم الساعة 9 افتح البريد».",
+  "sched.say_no_time": "لم أفهم الوقت، لذلك لم أضف شيئًا.",
   "voice.reply.not_found_screen": "لم أجده على الشاشة",
   "voice.reply.no_candidates": "لا توجد خيارات أخرى",
   "voice.reply.cannot_read_window": "تعذّرت قراءة هذه النافذة",

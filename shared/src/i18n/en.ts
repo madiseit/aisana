@@ -1189,6 +1189,7 @@ export const en = {
   "sched.say_which_off": "Which schedule should I turn off: {options}?",
   "sched.say_pc_only": "Schedules are set up on the PC only.",
   "sched.say_not_read": "I didn't get the schedule. Say, for example: “every day at 9 open the mail”.",
+  "sched.say_no_time": "I did not catch the time, so nothing was added.",
   "voice.reply.not_found_screen": "Did not find it on the screen",
   "voice.reply.no_candidates": "No other candidates",
   "voice.reply.cannot_read_window": "Cannot read this window",

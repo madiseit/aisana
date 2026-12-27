@@ -1187,6 +1187,7 @@ export const kk: Dictionary = {
   "sched.say_which_off": "Қай кестені өшірейін: {options}?",
   "sched.say_pc_only": "Кестелер тек компьютерде бапталады.",
   "sched.say_not_read": "Кестені түсінбедім. Мысалы: «күн сайын 9-да поштаны аш».",
+  "sched.say_no_time": "Уақытты түсінбедім, сондықтан ештеңе қосылмады.",
   "voice.reply.not_found_screen": "Экраннан таппадым",
   "voice.reply.no_candidates": "Басқа нұсқа жоқ",
   "voice.reply.cannot_read_window": "Бұл терезені оқу мүмкін емес",
