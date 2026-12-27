@@ -349,6 +349,7 @@ fn eval_context() -> aisana_core::voice::tools::Context {
     let app = |n: &str| AppRef { name: n.into(), program: format!("C:\\Apps\\{}.exe", n.to_lowercase().replace(' ', "")) };
     Context {
         lang: String::new(),
+        ui_lang: String::new(),
         actions: vec![ActionRef { id: "mute-mic".into(), name: "Mute mic".into() }],
         buttons: vec![ButtonRef { label: "Mute mic".into(), action_id: "mute-mic".into() }],
         apps: ["Calculator", "Spotify", "Discord", "Google Chrome", "Notepad", "Steam", "Telegram"].iter().map(|n| app(n)).collect(),

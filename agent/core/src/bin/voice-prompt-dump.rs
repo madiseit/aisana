@@ -21,6 +21,7 @@ fn main() {
     // A small, typical PC: enough for the prompt to carry its lists.
     let ctx = Context {
         lang: lang.clone(),
+        ui_lang: lang.clone(),
         actions: vec![ActionRef { id: "lock".into(), name: "Lock".into() }],
         buttons: vec![ButtonRef { label: "Mute mic".into(), action_id: "lock".into() }],
         apps: ["Calculator", "Notepad", "Chrome", "Telegram", "Spotify", "Explorer"].iter().map(|n| AppRef { name: (*n).into(), program: format!("C:\\{n}.exe") }).collect(),
