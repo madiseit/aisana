@@ -443,6 +443,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.commands_only",
     "voice.reply.convert",
     "voice.reply.copied_paste",
+    "voice.reply.pasted_check",
     "voice.reply.didnt_catch",
     "voice.reply.didnt_get",
     "voice.reply.disk_free",

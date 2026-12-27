@@ -7,10 +7,10 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 ## 0.96.1 — 2026-12-27
 
 ### Fixed
-- “Type …” and dictation work again in programs that do not tell where the cursor is: the text is pasted with Ctrl+V into the place you were in; if that is not sure, it is left on the clipboard. On a button or a list nothing is typed.
-- “Type …” (also “напечатать”, “напечатай-ка”) is typed exactly as said, without the order itself, also when the text is a question.
+- “Type …” and dictation work again in programs that do not tell where the cursor is: the text is pasted with Ctrl+V into the place you were in and also stays on the clipboard, and the answer says so: if you do not see it, press Ctrl+V. If the place is not sure, or the text has several lines, it is only left on the clipboard. On a button or a list nothing is typed.
+- In Russian, “напечатай …”, “напиши …”, “введи …”, “набери …” (and forms such as “напечатать”, “напечатай-ка”) are typed exactly as said, without the order itself, also when the text is a question. “Набери в гугле …” and the like stay a search.
 - A command that did not work answers in your language, not in English.
-- The answer under the pointer stays on the island when the listening for a continuation hears nothing.
+- The answer under the pointer stays on the island when the listening for a continuation hears nothing; Esc, “cancel” and “thanks” still take it away.
 - “Press Send” in WhatsApp for Windows asks for the window a second time when it answers too late.
 - Scrolling no longer waits on a window that says almost nothing about itself.
 

@@ -74,15 +74,33 @@ pub enum Field {
     NotTold,
 }
 
-/// T73.24: the route of the text of a single command or a dictation, and whether it goes through the clipboard only
-/// (`Ctrl+V`): where the program does not tell what is focused, letters typed one by one could be its commands.
-pub fn route_single(before: Option<&Spot>, now: Option<&Spot>, field: Field) -> (Route, bool) {
+/// How a text goes into the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paste {
+    /// Letter by letter.
+    No,
+    /// Through the clipboard; its old content comes back.
+    Yes,
+    /// T73.25: through the clipboard, and it stays there: nothing tells whether the text landed.
+    Kept,
+}
+
+/// T73.24: the route of the text of a single command or a dictation, and how it goes: where the program does not tell
+/// what is focused, letters typed one by one could be its commands.
+pub fn route_single(before: Option<&Spot>, now: Option<&Spot>, field: Field, text: &str) -> (Route, Paste) {
     let untold = now.is_some_and(|n| n.edit == Edit::Unknown);
-    // Not told and nothing remembered: it cannot be said that the user was there.
-    if field == Field::Item || field == Field::NotTold && untold && before.is_none() {
-        return (Route::Clipboard, false);
+    let lost = untold && field == Field::NotTold;
+    // Not told and nothing remembered: it cannot be said that the user was there. T73.25: and a new line pasted into
+    // such a place could run what is before it.
+    if field == Field::Item || lost && (before.is_none() || text.contains(['\n', '\r'])) {
+        return (Route::Clipboard, Paste::No);
     }
-    (route(before, now), untold)
+    let paste = match (lost, untold) {
+        (true, _) => Paste::Kept,
+        (false, true) => Paste::Yes,
+        (false, false) => Paste::No,
+    };
+    (route(before, now), paste)
 }
 
 /// The route of a rewritten selection: it replaces the selection only where that selection still has the focus.
@@ -431,18 +449,32 @@ mod tests {
     fn t7324_a_single_text_goes_by_ctrl_v_where_no_field_is_told_of() {
         let game = spot(1, &[7], Edit::Unknown);
         for field in [Field::NotTold, Field::Text] {
-            assert_eq!(route_single(Some(&game), Some(&game), field), (Route::Field, true), "{field:?}");
-            assert_eq!(route_single(Some(&game), Some(&spot(1, &[8], Edit::Unknown)), field).0, Route::Clipboard, "another element");
-            assert_eq!(route_single(Some(&game), Some(&spot(2, &[7], Edit::Unknown)), field).0, Route::Clipboard, "another window");
-            assert_eq!(route_single(Some(&game), Some(&spot(1, &[7], Edit::No)), field).0, Route::Clipboard);
-            assert_eq!(route_single(Some(&game), None, field).0, Route::Clipboard, "no focus");
+            assert_eq!(route_single(Some(&game), Some(&game), field, "hi"), (Route::Field, if field == Field::Text { Paste::Yes } else { Paste::Kept }), "{field:?}");
+            assert_eq!(route_single(Some(&game), Some(&spot(1, &[8], Edit::Unknown)), field, "hi").0, Route::Clipboard, "another element");
+            assert_eq!(route_single(Some(&game), Some(&spot(2, &[7], Edit::Unknown)), field, "hi").0, Route::Clipboard, "another window");
+            assert_eq!(route_single(Some(&game), Some(&spot(1, &[7], Edit::No)), field, "hi").0, Route::Clipboard);
+            assert_eq!(route_single(Some(&game), None, field, "hi").0, Route::Clipboard, "no focus");
         }
         let box_ = spot(1, &[7], Edit::Yes);
-        assert_eq!(route_single(Some(&box_), Some(&box_), Field::Text), (Route::Field, false), "a field: as before");
+        assert_eq!(route_single(Some(&box_), Some(&box_), Field::Text, "hi"), (Route::Field, Paste::No), "a field: as before");
         // An item of a list says that its value may be changed: letters there are commands.
-        assert_eq!(route_single(Some(&box_), Some(&box_), Field::Item), (Route::Clipboard, false));
-        assert_eq!(route_single(None, Some(&game), Field::NotTold).0, Route::Clipboard, "nothing remembered");
-        assert_eq!(route_single(None, Some(&game), Field::Text), (Route::Field, true), "nothing remembered: as before");
+        assert_eq!(route_single(Some(&box_), Some(&box_), Field::Item, "hi"), (Route::Clipboard, Paste::No));
+        assert_eq!(route_single(None, Some(&game), Field::NotTold, "hi").0, Route::Clipboard, "nothing remembered");
+        assert_eq!(route_single(None, Some(&game), Field::Text, "hi"), (Route::Field, Paste::Yes), "nothing remembered: as before");
+    }
+
+    /// T73.25: where nothing is told of, a text with a new line goes to the clipboard only; one line is kept there.
+    #[test]
+    fn t7325_two_lines_are_not_pasted_where_no_field_is_told_of() {
+        let game = spot(1, &[7], Edit::Unknown);
+        for text in ["one\ntwo", "one\r\ntwo", "one\rtwo", "one\n"] {
+            assert_eq!(route_single(Some(&game), Some(&game), Field::NotTold, text), (Route::Clipboard, Paste::No), "{text:?}");
+        }
+        assert_eq!(route_single(Some(&game), Some(&game), Field::NotTold, "one two"), (Route::Field, Paste::Kept));
+        // A field that is one, and a place the program calls a text (Word), take the lines as before.
+        assert_eq!(route_single(Some(&game), Some(&game), Field::Text, "one\ntwo"), (Route::Field, Paste::Yes));
+        let box_ = spot(1, &[7], Edit::Yes);
+        assert_eq!(route_single(Some(&box_), Some(&box_), Field::NotTold, "one\ntwo"), (Route::Field, Paste::No));
     }
 
     #[test]

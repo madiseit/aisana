@@ -1153,6 +1153,7 @@ export const es: Dictionary = {
   "voice.reply.text_too_long": "El texto es demasiado largo",
   "voice.reply.no_context": "Nada que continuar",
   "voice.reply.copied_paste": "Copiado: pega con Ctrl+V",
+  "voice.reply.pasted_check": "Pegado. Si no ves el texto, pulsa Ctrl+V",
   "voice.reply.not_found_screen": "No lo encontré en la pantalla",
   "voice.reply.no_candidates": "No hay más opciones",
   "voice.reply.cannot_read_window": "No puedo leer esta ventana",

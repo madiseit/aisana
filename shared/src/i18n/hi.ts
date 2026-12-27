@@ -1153,6 +1153,7 @@ export const hi: Dictionary = {
   "voice.reply.text_too_long": "टेक्स्ट बहुत लंबा है",
   "voice.reply.no_context": "जारी रखने के लिए कुछ नहीं",
   "voice.reply.copied_paste": "कॉपी हो गया: Ctrl+V से चिपकाएँ",
+  "voice.reply.pasted_check": "चिपका दिया। टेक्स्ट न दिखे तो Ctrl+V दबाएँ",
   "voice.reply.not_found_screen": "स्क्रीन पर नहीं मिला",
   "voice.reply.no_candidates": "और कोई विकल्प नहीं",
   "voice.reply.cannot_read_window": "यह विंडो पढ़ी नहीं जा सकी",

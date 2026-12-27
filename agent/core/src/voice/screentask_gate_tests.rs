@@ -18,6 +18,7 @@ use crate::voice::matcher::Table;
 use crate::voice::pipeline::{step, Effect, Env, Event, Phase, Source, State as Voice};
 use crate::voice::tools::{AppRef, Context, ToolCall};
 use crate::voice::permit::{LookFor, Looked, Permit, Ticket, WindowId, CHANGED, STOPPED};
+use crate::voice::target::Paste;
 use crate::actions::testing::RecordingRunner;
 use crate::actions::ActionRunner;
 use crate::model::{Action, SequenceStep};
@@ -1244,7 +1245,7 @@ impl Field {
     fn put(&self, rig: &Rig, phrase: bool, paste: bool, text: &str) -> (Result<String, String>, String, String) {
         let consent = rig.run.consent(rig.run.ticket(phrase));
         let gate = crate::voice::host::typing_gate(Some((rig.run.clone(), consent)));
-        let out = crate::voice::stay::put(self, 1, paste, text, gate.as_ref());
+        let out = crate::voice::stay::put(self, 1, if paste { Paste::Yes } else { Paste::No }, text, gate.as_ref());
         (out, self.typed.lock().unwrap().clone(), self.clipboard.lock().unwrap().clone())
     }
 }
@@ -1265,10 +1266,13 @@ impl crate::voice::stay::Place for Field {
         }
         Ok(())
     }
-    fn paste(&self, text: &str, gate: crate::voice::stay::Gate) -> Result<(), String> {
+    fn paste(&self, text: &str, keep: bool, gate: crate::voice::stay::Gate) -> Result<(), String> {
         self.meanwhile(0);
         gate(true)?;
         self.typed.lock().unwrap().push_str(text);
+        if keep {
+            *self.clipboard.lock().unwrap() = text.into();
+        }
         Ok(())
     }
     fn copy(&self, text: &str) -> Result<(), String> {
@@ -1294,6 +1298,25 @@ async fn t7323_a_single_text_does_not_follow_to_another_window() {
         let out = Field::new(&rig, usize::MAX, None).put(&rig, false, paste, text);
         assert_eq!(out, (Ok(String::new()), text.to_string(), "old".to_string()), "paste {paste}");
     }
+}
+
+/// T73.25: where no field is told of, a pasted text stays on the clipboard and the answer says to look; another window
+/// gets nothing and the answer is the copy, and after Esc the clipboard is as it was.
+#[tokio::test]
+async fn t7325_a_text_that_may_be_lost_is_kept_and_said_so() {
+    let put = |at: usize, other: Option<u64>, cancel: bool| {
+        let rig = rig(Case::ChainType, true, 0, Trouble::Mouse);
+        let mut field = Field::new(&rig, at, other);
+        field.cancel = cancel.then(|| rig.run.clone());
+        let consent = rig.run.consent(rig.run.ticket(false));
+        let gate = crate::voice::host::typing_gate(Some((rig.run.clone(), consent)));
+        let out = crate::voice::stay::put(&field, 1, Paste::Kept, "hello", gate.as_ref());
+        let (typed, clipboard) = (field.typed.lock().unwrap().clone(), field.clipboard.lock().unwrap().clone());
+        (out, typed, clipboard)
+    };
+    assert_eq!(put(usize::MAX, None, false), (Ok(crate::voice::pipeline::msg::PASTED_CHECK.to_string()), "hello".into(), "hello".into()));
+    assert_eq!(put(0, Some(99), false), (Ok(crate::voice::pipeline::msg::COPIED_PASTE.to_string()), String::new(), "hello".into()));
+    assert_eq!(put(0, None, true), (Err(STOPPED.to_string()), String::new(), "old".into()));
 }
 
 /// T73.23: after Esc or "cancel" nothing is put on the clipboard, another window or not; inside a phrase the answer is

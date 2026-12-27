@@ -1153,6 +1153,7 @@ export const de: Dictionary = {
   "voice.reply.text_too_long": "Der Text ist zu lang",
   "voice.reply.no_context": "Nichts fortzusetzen",
   "voice.reply.copied_paste": "Kopiert: mit Strg+V einfügen",
+  "voice.reply.pasted_check": "Eingefügt. Wenn du den Text nicht siehst, drücke Strg+V",
   "voice.reply.not_found_screen": "Auf dem Bildschirm nicht gefunden",
   "voice.reply.no_candidates": "Keine weiteren Treffer",
   "voice.reply.cannot_read_window": "Dieses Fenster kann nicht gelesen werden",

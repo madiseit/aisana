@@ -51,6 +51,8 @@ pub mod msg {
     pub const TOO_MANY: &str = "Say up to three commands at once";
     /// T29.1: there was no field to type into; the text waits on the clipboard.
     pub const COPIED_PASTE: &str = "Copied: paste with Ctrl+V";
+    /// T73.25: pasted where nothing tells whether it landed; the text is still on the clipboard.
+    pub const PASTED_CHECK: &str = "Pasted. If you don't see the text, press Ctrl+V";
     /// T47.4: a guess was answered "no".
     pub const SAY_OTHERWISE: &str = "Say it another way";
     /// T47.5: a command was said with a negation.
@@ -96,6 +98,7 @@ pub mod key {
     /// A confirmation, not a reply: the question "search the web?" after an `ask` the model could not answer.
     pub const ASK_WEB: &str = "voice.confirm.ask_web";
     pub const COPIED_PASTE: &str = "voice.reply.copied_paste";
+    pub const PASTED_CHECK: &str = "voice.reply.pasted_check";
     pub const TOO_MANY: &str = "voice.reply.too_many_steps";
     /// T43.1: the window of a program that a chain opened did not come: the chain stops.
     pub const NOT_OPENED: &str = "voice.reply.not_opened";
@@ -215,6 +218,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
 pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
     match text {
         msg::COPIED_PASTE => Some(key::COPIED_PASTE),
+        msg::PASTED_CHECK => Some(key::PASTED_CHECK),
         crate::voice::addbutton::NO_ROOM => Some(key::NO_ROOM),
         // T44.2: why a request could not be saved as a button.
         crate::voice::savebutton::PAGE_FULL | crate::voice::savebutton::CANT_SAVE => crate::voice::savebutton::reason_key(text),
@@ -1187,6 +1191,17 @@ const ORDERS: [(&str, [&str; 3]); 4] = [
     ("набери", ["набери", "наберите", "набрать"]),
 ];
 
+/// T73.25: whether event is the user's own end of a listening for a continuation: Esc or "cancel", "thanks",
+/// "no". A silence is not one.
+fn says_goodbye(state: &State, event: &Event, table: &Table, dictate: bool) -> bool {
+    state.follow.is_some()
+        && match event {
+            Event::Cancel => true,
+            Event::Transcript(Ok(text)) => !dictate && (table.is_end(text.trim()) || table.answer(text.trim()) == Some(false)),
+            _ => false,
+        }
+}
+
 /// T73.24: "напиши-ка ..." is "напиши ..." for the tables too, which would take "ка" for a part of the text.
 fn without_particle(text: &str) -> Option<String> {
     let words = words_at(text);
@@ -1195,6 +1210,15 @@ fn without_particle(text: &str) -> Option<String> {
         let rest = words.get(1).map_or("", |w| text[w.0..].trim_end());
         format!("{stem} {rest}")
     })
+}
+
+/// T73.25: "набери / введи" with "в гугле", "на ютубе", "в поиске", "в браузере" and the like: a search to make, not
+/// words to type.
+fn is_search_order(text: &str) -> bool {
+    const PLACES: [&str; 14] = ["гугле", "гугл", "google", "яндексе", "яндекс", "yandex", "поиске", "поиск", "ютубе", "ютуб", "youtube", "браузере", "браузер", "browser"];
+    let words = words_at(text);
+    let asks = words.first().is_some_and(|first| ORDERS.iter().any(|(order, forms)| matches!(*order, "введи" | "набери") && forms.contains(&first.1.as_str())));
+    asks && words.windows(2).any(|w| (w[0].1 == "в" || w[0].1 == "на") && PLACES.contains(&w[1].1.as_str()))
 }
 
 /// T73.24: the words of a phrase that begins with an order to type ("напечатай ...", also "напечатать" and
@@ -1209,6 +1233,9 @@ fn typed_as_said(text: &str, table: &Table) -> Option<String> {
         rest = after.trim_start();
     }
     if rest.is_empty() || super::chats::ON && super::chats::wanted(text) {
+        return None;
+    }
+    if is_search_order(text) {
         return None;
     }
     let other = |said: &str| match table.matches(said) {
@@ -1324,6 +1351,11 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
                 }
             }
             let raw = RawCall { tool: intent.tool, args: serde_json::Value::Object(args) };
+            // T73.25: "введи {text}" of the tables would type "в поиске ..." as it is: the model reads a search.
+            if raw.tool == "type_text" && is_search_order(&text) {
+                s.phase = Phase::Thinking;
+                return (s, vec![Effect::AskLlm(text)]);
+            }
             // A template can swallow a phrase meant for another tool ("open main page" is no program): the
             // model gets the phrase before it is given up on. Not T44.2: why nothing can be saved is the answer.
             if matches!(validate(&raw, env.ctx), Resolved::Reject(why) if super::savebutton::reason_key(&why).is_none()) {
@@ -1827,6 +1859,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
         }
         // T29.1: whatever the model said with the call ("Done"), the user must learn that the text is on the clipboard.
         (Phase::Executing, Event::Executed(Ok(reply))) if reply == msg::COPIED_PASTE => finish_key(s, Phase::Done(reply), ReplyKey::plain(key::COPIED_PASTE)),
+        (Phase::Executing, Event::Executed(Ok(reply))) if reply == msg::PASTED_CHECK => finish_key(s, Phase::Done(reply), ReplyKey::plain(key::PASTED_CHECK)),
         // T32.H.1, T34.3: the result was not seen in its place: it is shown, with what to do.
         (Phase::Executing, Event::Executed(Ok(reply))) if super::textops::decode_card(&reply).is_some() => {
             let mut s = s;
@@ -1924,6 +1957,8 @@ pub trait Ports: Send + Sync + 'static {
     }
     /// T73.21: "cancel" or Esc: what the commands in flight would still type or press is not theirs any more.
     fn cancelled(&self) {}
+    /// T73.25: the user ended the listening for a continuation: the answer it stood under is done with.
+    fn dismissed(&self) {}
     /// T73.21: [`Ports::chain_begin`] for a phrase decided on with this ticket.
     fn chain_begin_for(&self, _ticket: Ticket) {
         self.chain_begin();
@@ -2328,7 +2363,11 @@ impl Driver {
             if matches!(event, Event::Cancel) {
                 self.ports.cancelled();
             }
+            let goodbye = says_goodbye(&sh.state, &event, env.table, env.dictate);
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
+            if goodbye && next.phase == Phase::Idle {
+                self.ports.dismissed();
+            }
             if matches!(next.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_) | Phase::Listening) {
                 next.chain = false;
             }
@@ -4434,6 +4473,7 @@ mod tests {
     #[derive(Default)]
     struct Gated {
         cancels: std::sync::atomic::AtomicU64,
+        dismissals: std::sync::atomic::AtomicU64,
         tickets: Mutex<Vec<Ticket>>,
         gates: Mutex<Vec<Arc<tokio::sync::Notify>>>,
     }
@@ -4456,6 +4496,9 @@ mod tests {
         }
         fn cancelled(&self) {
             self.cancels.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn dismissed(&self) {
+            self.dismissals.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         fn execute_for(&self, _: ToolCall, ticket: Ticket) -> BoxFut<Result<String, String>> {
             let gate = Arc::new(tokio::sync::Notify::new());
@@ -4491,6 +4534,85 @@ mod tests {
         waits_until("the phrase", || fake.gates.lock().unwrap().len() == 3).await;
         assert_eq!(*fake.tickets.lock().unwrap(), [Ticket { cancels: 0, phrase: false }, Ticket { cancels: 1, phrase: false }, Ticket { cancels: 2, phrase: true }]);
     }
+    /// T73.25: a text pasted where nothing tells whether it landed says so, whatever the model said with the call.
+    #[test]
+    fn t7325_a_text_that_may_be_lost_says_to_look() {
+        let (t, c) = (table(), ctx());
+        let env = Env { table: &t, ctx: &c, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
+        for say in [None, Some("Done".to_string())] {
+            let mut s = State::idle();
+            s.phase = Phase::Executing;
+            s.say = say;
+            let (s, _) = step(&s, Event::Executed(Ok(msg::PASTED_CHECK.to_string())), 5, &env);
+            assert_eq!((s.info().reply_key, s.info().reply.as_deref()), (Some("voice.reply.pasted_check"), Some(msg::PASTED_CHECK)));
+        }
+        let ru = include_str!("../../../../shared/src/i18n/ru.ts");
+        assert!(ru.contains("\"voice.reply.pasted_check\": \"Вставила. Если текста не видно, нажми Ctrl+V\""));
+    }
+
+    /// T73.25: "набери / введи" with the words of a search is a search, not words to type.
+    #[test]
+    fn t7325_an_order_with_the_words_of_a_search_is_not_typed() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env).1;
+        for say in ["набери в гугле погода", "Введи в поиске котики", "набери на ютубе лофи", "введите в яндексе курс доллара", "набрать в браузере новости", "набери в Google рецепт плова", "введи на YouTube обзор телефона", "набери-ка в гугле время в Астане"] {
+            assert!(!typed(say).iter().any(|e| matches!(e, Effect::Execute(ToolCall::TypeText { .. } | ToolCall::PasteText { .. }))), "{say}: {:?}", typed(say));
+        }
+        // Without such words, and with another order, the text is typed as before.
+        for (say, words) in [("набери привет из гугла", "привет из гугла"), ("напечатай в гугле погода", "в гугле погода"), ("введи в семь утра", "в семь утра")] {
+            assert!(matches!(typed(say).as_slice(), [Effect::Execute(ToolCall::TypeText { text })] if text == words), "{say}: {:?}", typed(say));
+        }
+    }
+
+    /// T73.25: Esc, "cancel" and "thanks" end the conversation; a silence does not.
+    #[test]
+    fn t7325_a_goodbye_is_told_apart_from_a_silence() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let answered = State { phase: Phase::Done("Готово".into()), id: Some("1".into()), source: Some(Source::Pc), ..State::idle() };
+        let (waiting, _) = step(&answered, Event::FollowUp { id: "2".into(), window_ms: 4000 }, 0, &env);
+        let (heard, _) = step(&step(&waiting, Event::SpeechStarted, 0, &env).0, Event::AudioEnd, 0, &env);
+        assert!(says_goodbye(&waiting, &Event::Cancel, &ru, false) && says_goodbye(&heard, &Event::Cancel, &ru, false));
+        for word in ["Спасибо!", "всё, спасибо", "отмена", "стоп", "отбой"] {
+            let said = Event::Transcript(Ok(word.into()));
+            assert_eq!(step(&heard, said.clone(), 0, &env).0.phase, Phase::Idle, "{word}");
+            assert!(says_goodbye(&heard, &said, &ru, false), "{word}");
+        }
+        for silent in [Event::NoSpeech, Event::Transcript(Ok(String::new())), Event::Transcript(Ok("громче".into()))] {
+            assert!(!says_goodbye(&heard, &silent, &ru, false), "{silent:?}");
+        }
+        // A request of its own, with no continuation waited for, takes nothing away.
+        assert!(!says_goodbye(&answered, &Event::Cancel, &ru, false));
+    }
+
+    /// T73.25: the driver tells the host of it.
+    #[tokio::test]
+    async fn t7325_the_host_hears_that_the_conversation_was_ended() {
+        let fake = Arc::new(Gated::default());
+        let d = Driver::new(tokio::runtime::Handle::current(), fake.clone());
+        let count = || fake.dismissals.load(std::sync::atomic::Ordering::SeqCst);
+        let answered = |n: usize, id: &str| {
+            d.handle_event(Event::Typed { id: id.into(), text: "type hello".into() });
+            let (d, fake) = (d.clone(), fake.clone());
+            async move {
+                waits_until("the command", || fake.gates.lock().unwrap().len() == n).await;
+                fake.gates.lock().unwrap()[n - 1].notify_one();
+                waits_until("the answer", || matches!(d.state().phase, Phase::Done(_))).await;
+            }
+        };
+        answered(1, "0011223344556677").await;
+        d.handle_event(Event::FollowUp { id: "1122334455667788".into(), window_ms: 4000 });
+        d.handle_event(Event::NoSpeech);
+        assert_eq!((d.state().phase, count()), (Phase::Idle, 0), "a silence");
+        answered(2, "2233445566778899").await;
+        d.handle_event(Event::FollowUp { id: "3344556677889900".into(), window_ms: 4000 });
+        d.handle_event(Event::Cancel);
+        assert_eq!((d.state().phase, count()), (Phase::Idle, 1), "Esc");
+    }
+
     /// T73.20: a "yes" said to one question, recognised when another stands on the screen, answers nothing.
     #[tokio::test]
     async fn t7320_a_spoken_yes_answers_only_the_question_that_was_seen() {

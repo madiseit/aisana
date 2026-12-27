@@ -1160,6 +1160,7 @@ export const kk: Dictionary = {
   "voice.reply.text_too_long": "Мәтін тым ұзын",
   "voice.reply.no_context": "Жалғастыратын ештеңе жоқ",
   "voice.reply.copied_paste": "Көшірілді: Ctrl+V арқылы қой",
+  "voice.reply.pasted_check": "Қойдым. Мәтін көрінбесе, Ctrl+V бас",
   "voice.reply.not_found_screen": "Экраннан таппадым",
   "voice.reply.no_candidates": "Басқа нұсқа жоқ",
   "voice.reply.cannot_read_window": "Бұл терезені оқу мүмкін емес",

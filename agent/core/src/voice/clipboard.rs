@@ -91,6 +91,14 @@ pub fn paste_text(cb: &dyn Clipboard, keys: &dyn Keys, text: &str, previous: Opt
     pasted
 }
 
+/// T73.25: `Ctrl+V` where no field is told of: whether the text landed cannot be seen, so it stays on the clipboard. The
+/// old content comes back only when nothing was pasted (Esc before `Ctrl+V`).
+pub fn paste_and_keep(cb: &dyn Clipboard, keys: &dyn Keys, text: &str) -> Result<(), String> {
+    let previous = cb.snapshot();
+    cb.set_temporary(text)?;
+    keys.paste().inspect_err(|_| restore(cb, previous.as_ref()))
+}
+
 /// Gives the old clipboard content back without pasting anything (the result is only shown).
 pub fn give_back(cb: &dyn Clipboard, grabbed: &Grabbed) {
     restore(cb, grabbed.previous.as_ref());
@@ -518,6 +526,27 @@ mod tests {
         assert_eq!(*f.pasted.lock().unwrap(), ["a long dictated text"]);
         assert_eq!(f.get().as_deref(), Some("mine"), "restored");
         assert!(f.kept.lock().unwrap().is_empty(), "nothing of it is meant for the history");
+    }
+
+    /// T73.25: a text pasted where no field is told of stays; a refused `Ctrl+V` leaves the old content.
+    #[test]
+    fn t7325_a_pasted_text_that_may_be_lost_stays_on_the_clipboard() {
+        let f = Fake::new(Some("mine"), None);
+        paste_and_keep(&f, &f, "into a game").unwrap();
+        assert_eq!(*f.pasted.lock().unwrap(), ["into a game"]);
+        assert_eq!(f.get().as_deref(), Some("into a game"));
+        struct Stopped;
+        impl Keys for Stopped {
+            fn copy(&self) -> Result<(), String> {
+                Err("stopped".into())
+            }
+            fn paste(&self) -> Result<(), String> {
+                Err("stopped".into())
+            }
+        }
+        let f = Fake::new(Some("mine"), None);
+        assert_eq!(paste_and_keep(&f, &Stopped, "into a game"), Err("stopped".to_string()));
+        assert_eq!(f.get().as_deref(), Some("mine"));
     }
 
     #[test]

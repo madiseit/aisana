@@ -1162,6 +1162,7 @@ export const en = {
   "voice.reply.text_too_long": "The text is too long",
   "voice.reply.no_context": "Nothing to continue",
   "voice.reply.copied_paste": "Copied: paste with Ctrl+V",
+  "voice.reply.pasted_check": "Pasted. If you don't see the text, press Ctrl+V",
   "voice.reply.not_found_screen": "Did not find it on the screen",
   "voice.reply.no_candidates": "No other candidates",
   "voice.reply.cannot_read_window": "Cannot read this window",

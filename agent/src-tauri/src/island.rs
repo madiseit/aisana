@@ -536,6 +536,8 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
         let mut machine = Machine::default();
         let mut reopen = Reopen::default();
         let mut keep = Keep::default();
+        // T73.25: conversations ended by the user so far.
+        let mut dismissals = 0;
         let meter = aisana_core::audio::PeakMeter::start();
         let (mut shown, mut ignoring, mut paused_since) = (false, true, None);
         let (mut last_event, mut fresh_until): (Option<Value>, Option<Instant>) = (None, None);
@@ -608,6 +610,11 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 let (voice, json) = voice_view(payload.as_ref(), slow, host.as_ref().and_then(|h| h.download_progress()), host.as_ref().and_then(|h| h.loading_eta_sec()), &chips);
                 (voice, json, request)
             };
+            // T73.25: asked after the payload, so that an end of the conversation is seen no later than its idle.
+            let ended = host.as_ref().map_or(0, |h| h.dismissals());
+            if std::mem::replace(&mut dismissals, ended) != ended {
+                keep.forget();
+            }
             // T73.17: a task on pause and an answer under the pointer stay on show after the host has taken them away.
             let (voice, kept_json) = keep.step(voice, voice_json, request.as_deref(), on_panel, live_mode == Mode::Expanded, |card| host.as_ref().is_some_and(|h| h.card_waits(card)));
             // T53.7: the answer opened from the panel by the clock is shown whole, also while it is read aloud.

@@ -1188,6 +1188,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.text_too_long": "Текст слишком длинный",
   "voice.reply.no_context": "Нечего продолжать",
   "voice.reply.copied_paste": "Скопировано: вставь Ctrl+V",
+  "voice.reply.pasted_check": "Вставила. Если текста не видно, нажми Ctrl+V",
   "voice.reply.not_found_screen": "Не нашла это на экране",
   "voice.reply.no_candidates": "Других вариантов нет",
   "voice.reply.cannot_read_window": "Не получается прочитать это окно",

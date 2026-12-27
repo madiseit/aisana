@@ -1153,6 +1153,7 @@ export const ja: Dictionary = {
   "voice.reply.text_too_long": "テキストが長すぎます",
   "voice.reply.no_context": "続けられる内容がありません",
   "voice.reply.copied_paste": "コピーしました: Ctrl+V で貼り付け",
+  "voice.reply.pasted_check": "貼り付けました。テキストが見えないときは Ctrl+V を押してください",
   "voice.reply.not_found_screen": "画面に見つかりません",
   "voice.reply.no_candidates": "ほかの候補はありません",
   "voice.reply.cannot_read_window": "このウィンドウを読み取れません",

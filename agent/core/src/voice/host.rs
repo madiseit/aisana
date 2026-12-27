@@ -564,6 +564,17 @@ fn paste_system(text: &str, gate: Gate) -> Result<String, String> {
     paste_text(&SystemClipboard, &GatedKeys(gate), text, None, dictation::CLIPBOARD_RESTORE, &std::thread::sleep).map(|_| String::new())
 }
 
+/// T73.25: `Ctrl+V` after which the text stays on the clipboard.
+#[cfg(windows)]
+fn paste_kept(text: &str, gate: Gate) -> Result<(), String> {
+    super::clipboard::paste_and_keep(&super::clipboard::SystemClipboard, &GatedKeys(gate), text)
+}
+
+#[cfg(not(windows))]
+fn paste_kept(_: &str, _: Gate) -> Result<(), String> {
+    Err("unsupported platform".into())
+}
+
 /// `Ctrl+C` and `Ctrl+V` behind the gate of the text.
 #[cfg(windows)]
 struct GatedKeys<'a>(Gate<'a>);
@@ -612,16 +623,21 @@ fn browser() -> Option<String> {
 fn deliver(focus: &FocusMemory, text: &str, paste: bool, single: Option<target::Field>, gate: Gate) -> Result<String, String> {
     let before = focus.remembered();
     let now = focus.current();
-    let (route, only_paste) = match single {
-        Some(field) => target::route_single(before.as_ref(), now.as_ref(), field),
-        None => (target::route(before.as_ref(), now.as_ref()), false),
+    let (route, mut how) = match single {
+        Some(field) => target::route_single(before.as_ref(), now.as_ref(), field, text),
+        None => (target::route(before.as_ref(), now.as_ref()), target::Paste::No),
     };
-    let paste = paste || only_paste;
+    let lossy = || now.as_ref().is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window)));
+    if how == target::Paste::No && route == Route::Field && (paste || lossy()) {
+        how = target::Paste::Yes;
+    }
     // The kind of the place only, never what is in it.
     mic::log_line(&format!(
-        "deliver {route:?}: field={:?} same={} paste={paste} single={single:?} class={}",
+        "deliver {route:?}: field={:?} same={} paste={} keep={} single={single:?} class={}",
         now.as_ref().map(|n| n.edit),
         before.as_ref().zip(now.as_ref()).is_some_and(|(b, n)| b.same(n)),
+        how != target::Paste::No,
+        how == target::Paste::Kept,
         now.as_ref().map(|n| target::window_class(n.window)).unwrap_or_default(),
     ));
     match route {
@@ -630,10 +646,7 @@ fn deliver(focus: &FocusMemory, text: &str, paste: bool, single: Option<target::
             copy_to_clipboard(text).map(|_| super::pipeline::msg::COPIED_PASTE.to_string())
         }
         // T73.23: into that window only, for as long as the text goes.
-        Route::Field => {
-            let paste = paste || now.as_ref().is_some_and(|n| target::typing_is_lossy(&target::window_class(n.window)));
-            super::stay::put(&SystemPlace, now.map_or(0, |n| n.window as u64), paste, text, gate)
-        }
+        Route::Field => super::stay::put(&SystemPlace, now.map_or(0, |n| n.window as u64), how, text, gate),
     }
 }
 
@@ -650,8 +663,12 @@ impl super::stay::Place for SystemPlace {
     fn type_text(&self, text: &str, gate: Gate) -> Result<(), String> {
         winops::type_text_checked(text, gate)
     }
-    fn paste(&self, text: &str, gate: Gate) -> Result<(), String> {
-        paste_system(&for_paste(text), gate).map(|_| ())
+    fn paste(&self, text: &str, keep: bool, gate: Gate) -> Result<(), String> {
+        if keep {
+            paste_kept(&for_paste(text), gate)
+        } else {
+            paste_system(&for_paste(text), gate).map(|_| ())
+        }
     }
     fn copy(&self, text: &str) -> Result<(), String> {
         copy_to_clipboard(text)
@@ -1281,6 +1298,8 @@ struct Inner {
     follow_turns: std::sync::atomic::AtomicU32,
     /// Counts the changes of the state; the watchdog fires if the count did not move.
     changes: Arc<AtomicU64>,
+    /// T73.25: how many conversations the user has ended; the island forgets its answer when this moves.
+    dismissals: AtomicU64,
     /// M27: the screen help (find, press, guide), once the application has given it a window to highlight in.
     screen: OnceLock<Arc<super::screenrun::ScreenRun>>,
     /// T73.13: the card whose "continue" was pressed, until its task is taken.
@@ -1407,6 +1426,7 @@ impl Host {
             last: Arc::new(Mutex::new(None)),
             follow_turns: Default::default(),
             changes: Arc::new(AtomicU64::new(0)),
+            dismissals: AtomicU64::new(0),
             screen: OnceLock::new(),
             checking: AtomicBool::new(false),
             training: Arc::default(),
@@ -1713,6 +1733,11 @@ impl Host {
         }
         self.inner.driver().handle_event(Event::Propose { id: format!("{:016x}", rand::random::<u64>()), call });
         Ok(())
+    }
+
+    /// T73.25: grows each time the user ends the listening for a continuation.
+    pub fn dismissals(&self) -> u64 {
+        self.inner.dismissals.load(Ordering::SeqCst)
     }
 
     /// T73.17: whether the task of this card is on pause and still kept: its card stays on the island.
@@ -4254,6 +4279,10 @@ impl Ports for Inner {
         }
     }
 
+    fn dismissed(&self) {
+        self.dismissals.fetch_add(1, Ordering::SeqCst);
+    }
+
     fn chain_end(&self) {
         if let Some(screen) = self.screen.get() {
             screen.release_chain();
@@ -4488,7 +4517,7 @@ impl Ports for Inner {
         if state.source != Some(Source::Phone) {
             let bubble = match info.state {
                 "error" => info.reply.clone().map(|text| super::orb::Bubble { text, key: info.reply_key }),
-                "done" if matches!(info.reply_key, Some(key::COPIED_PASTE | key::NOT_TRANSLATED)) => info.reply.clone().map(|text| super::orb::Bubble { text, key: info.reply_key }),
+                "done" if matches!(info.reply_key, Some(key::COPIED_PASTE | key::PASTED_CHECK | key::NOT_TRANSLATED)) => info.reply.clone().map(|text| super::orb::Bubble { text, key: info.reply_key }),
                 _ => None,
             };
             let appeared = self.orb.lock().unwrap().on_state(info.state, info.activity == Some("dictate"), bubble, Instant::now());

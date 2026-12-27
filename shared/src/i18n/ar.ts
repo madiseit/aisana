@@ -1201,6 +1201,7 @@ export const ar: Dictionary = {
   "voice.reply.text_too_long": "النص طويل جدًا",
   "voice.reply.no_context": "لا شيء للمتابعة",
   "voice.reply.copied_paste": "تم النسخ: الصق بـ Ctrl+V",
+  "voice.reply.pasted_check": "تم اللصق. إذا لم ترَ النص فاضغط Ctrl+V",
   "voice.reply.not_found_screen": "لم أجده على الشاشة",
   "voice.reply.no_candidates": "لا توجد خيارات أخرى",
   "voice.reply.cannot_read_window": "تعذّرت قراءة هذه النافذة",

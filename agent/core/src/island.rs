@@ -177,6 +177,12 @@ pub struct Keep {
 }
 
 impl Keep {
+    /// T73.25: the user ended the conversation (Esc, "cancel", "thanks"): no answer is held for the pointer.
+    pub fn forget(&mut self) {
+        self.last = None;
+        self.follow = None;
+    }
+
     /// Once at each step. `request`: the id of the request of `voice`; `on_show`: the panel on the screen is the card of
     /// a request (not the words of a song); `hovered`: the pointer is on it; `waits`: the task of this card is on pause
     /// and still kept.
@@ -773,5 +779,19 @@ mod tests {
         step(Some(listening), "5", true);
         step(Some(json!({ "state": "listening" })), "6", true);
         assert_eq!(step(None, "", true), (VoiceInput::Idle, None));
+    }
+
+    /// T73.25: after Esc or "thanks" the answer does not come back, the pointer on it or not.
+    #[test]
+    fn t7325_the_answer_goes_when_the_conversation_is_ended() {
+        let mut keep = Keep::default();
+        let answer = json!({ "state": "done", "reply": "It is 14:05" });
+        let listening = json!({ "state": "listening", "reply": "It is 14:05", "followMs": 4000 });
+        for (payload, request) in [(&answer, "1"), (&listening, "2")] {
+            let (input, voice) = voice_view(Some(payload), None, None, None, &[]);
+            keep.step(input, voice, Some(request), true, true, |_| false);
+        }
+        keep.forget();
+        assert_eq!(keep.step(VoiceInput::Idle, None, None, true, true, |_| false), (VoiceInput::Idle, None));
     }
 }
