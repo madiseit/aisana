@@ -1193,6 +1193,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "sched.notify_missed": "Пропущено: {what}",
   "sched.notify_was_due": "{text} (должно было в {time})",
   "sched.notify_nothing_to_play": "Нечего включать",
+  "sched.notify_as_of": "{text} (по календарю на {time})",
   "voice.reply.not_found_screen": "Не нашла это на экране",
   "voice.reply.no_candidates": "Других вариантов нет",
   "voice.reply.cannot_read_window": "Не получается прочитать это окно",

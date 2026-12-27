@@ -52,7 +52,7 @@ fn tick(clockwork: &mut Clockwork, store: &Automations, now: i64, locked: bool) 
 }
 
 fn ran(acts: &[Act]) -> usize {
-    acts.iter().filter(|a| matches!(a, Act::Run(_))).count()
+    acts.iter().filter(|a| matches!(a, Act::Run { .. })).count()
 }
 
 fn missed(acts: &[Act]) -> usize {
@@ -159,7 +159,7 @@ fn a_time_the_spring_skips_fires_at_the_first_one_after() {
 #[tokio::test]
 async fn the_steps_run_in_order_and_the_one_that_fails_is_named() {
     let (_dir, store, id) = kept(&morning());
-    let Some(Act::Run(item)) = tick(&mut Clockwork::default(), &store, at(12, 27, 9, 0), false).pop() else { panic!("due") };
+    let Some(Act::Run { item, .. }) = tick(&mut Clockwork::default(), &store, at(12, 27, 9, 0), false).pop() else { panic!("due") };
     assert!(store.list()[0].get("last").is_none(), "no result while it runs");
     let hands = Steps { fails: Some(2), ..Default::default() };
     run_steps(&store, &item, &hands).await;
@@ -282,7 +282,7 @@ fn a_check_now_does_not_make_the_time_fire_again() {
 fn two_moments_of_one_schedule_each_fire_once() {
     let meeting = draft(json!({ "type": "calendar", "edge": "end", "offsetMin": 0 }), json!([{ "do": "remind", "text": "send" }]));
     let (_dir, store, id) = kept(&meeting);
-    let both = || vec![Due { id: id.clone(), key: "a".into(), at: at(12, 27, 10, 0) }, Due { id: id.clone(), key: "b".into(), at: at(12, 27, 10, 0) }];
+    let both = || vec![Due { id: id.clone(), key: "a".into(), at: at(12, 27, 10, 0), as_of: None }, Due { id: id.clone(), key: "b".into(), at: at(12, 27, 10, 0), as_of: None }];
     let mut work = Clockwork::default();
     assert_eq!(ran(&work.tick(&store, &Fixed(0), at(12, 27, 10, 0), false, both())), 2);
     assert!(work.tick(&store, &Fixed(0), at(12, 27, 10, 1), false, both()).is_empty());
@@ -296,4 +296,142 @@ fn the_words_of_a_notice_are_in_every_language() {
         }
     }
     assert_eq!(words::say("ru", "sched.notify_missed", &[("what", "почта")]).as_deref(), Some("Пропущено: почта"));
+}
+
+// ---- T75.2: meetings and headphones ----
+
+use super::meetings;
+use super::outputs::{may_resume, Plugs};
+use std::collections::HashSet;
+
+fn calendar(events: &str) -> crate::calendar::Calendar {
+    crate::calendar::parse(&format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n")).unwrap()
+}
+
+/// A meeting of 27 December (UTC): `from` and `to` as `HHMM`.
+fn meeting(uid: &str, title: &str, from: &str, to: &str) -> String {
+    format!("BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{title}\nDTSTART:20261227T{from}00Z\nDTEND:20261227T{to}00Z\nEND:VEVENT\n")
+}
+
+fn after_meetings(edge: &str, offset: i64, more: Value) -> Draft {
+    let mut trigger = json!({ "type": "calendar", "edge": edge, "offsetMin": offset });
+    for (k, v) in more.as_object().unwrap() {
+        trigger[k] = v.clone();
+    }
+    draft(trigger, json!([{ "do": "remind", "text": "send the notes" }]))
+}
+
+fn moments(store: &Automations, calendar: &crate::calendar::Calendar, now: i64) -> Vec<Due> {
+    meetings::due(&store.items(), calendar, &Fixed(0), now, now)
+}
+
+#[test]
+fn a_meeting_that_ends_is_one_moment() {
+    let (_dir, store, _) = kept(&after_meetings("end", 0, json!({})));
+    let day = calendar(&meeting("one", "Sync", "0930", "1000"));
+    assert!(moments(&store, &day, at(12, 27, 9, 59)).is_empty());
+    let due = moments(&store, &day, at(12, 27, 10, 0));
+    assert_eq!((due.len(), due[0].at, due[0].as_of), (1, at(12, 27, 10, 0), None));
+    let mut work = Clockwork::default();
+    assert_eq!(ran(&work.tick(&store, &Fixed(0), at(12, 27, 10, 0), false, due)), 1);
+    assert!(moments(&store, &day, at(12, 27, 10, 1)).is_empty());
+    assert_eq!(meetings::next(&store.items(), &day, &Fixed(0), at(12, 27, 9, 0)), Some(at(12, 27, 10, 0)));
+}
+
+#[test]
+fn a_moved_meeting_moves_the_moment_and_a_cancelled_one_takes_it_away() {
+    let (_dir, store, _) = kept(&after_meetings("end", 0, json!({})));
+    let series = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Standup\nDTSTART:20261226T090000Z\nDTEND:20261226T100000Z\nRRULE:FREQ=DAILY\nEND:VEVENT\n";
+    let other = |body: &str| format!("{series}BEGIN:VEVENT\nUID:daily\nSUMMARY:Standup\nRECURRENCE-ID:20261227T090000Z\n{body}END:VEVENT\n");
+    let moved = calendar(&other("DTSTART:20261227T110000Z\nDTEND:20261227T120000Z\n"));
+    assert!(moments(&store, &moved, at(12, 27, 10, 0)).is_empty());
+    assert_eq!(moments(&store, &moved, at(12, 27, 12, 0)).len(), 1);
+    let cancelled = calendar(&other("DTSTART:20261227T090000Z\nDTEND:20261227T100000Z\nSTATUS:CANCELLED\n"));
+    assert!(moments(&store, &cancelled, at(12, 27, 10, 0)).is_empty());
+
+    // Cancelled while it waited for the screen to be unlocked.
+    let mut work = Clockwork::default();
+    let plain = calendar(series);
+    work.tick(&store, &Fixed(0), at(12, 27, 10, 0), true, moments(&store, &plain, at(12, 27, 10, 0)));
+    assert!(work.tick(&store, &Fixed(0), at(12, 27, 10, 5), false, moments(&store, &cancelled, at(12, 27, 10, 5))).is_empty());
+}
+
+#[test]
+fn every_meeting_of_the_file_counts_also_beyond_the_list() {
+    let (_dir, store, _) = kept(&after_meetings("end", 0, json!({})));
+    let many: String = (0..25).map(|i| meeting(&format!("m{i}"), "Sync", "0900", "1000")).collect();
+    let day = calendar(&many);
+    assert!(day.upcoming(at(12, 27, 8, 0), &Fixed(0)).0.len() < 25, "the tile shows fewer");
+    let due = moments(&store, &day, at(12, 27, 10, 0));
+    assert_eq!(due.len(), 25);
+    assert_eq!(due.iter().map(|d| &d.key).collect::<HashSet<_>>().len(), 25);
+}
+
+#[test]
+fn whole_days_are_left_out_and_the_title_and_the_offset_are_kept_to() {
+    let (_dir, store, _) = kept(&after_meetings("start", -5, json!({ "match": "sync" })));
+    let day = calendar(&format!(
+        "BEGIN:VEVENT\nUID:whole\nSUMMARY:Sync day\nDTSTART;VALUE=DATE:20261227\nEND:VEVENT\n{}{}",
+        meeting("a", "Weekly SYNC", "1100", "1200"),
+        meeting("b", "Lunch", "1100", "1200")
+    ));
+    assert_eq!(moments(&store, &day, at(12, 27, 10, 55)).len(), 1);
+    assert_eq!(moments(&store, &day, at(12, 27, 10, 55))[0].at, at(12, 27, 10, 55));
+}
+
+#[test]
+fn old_data_is_marked_and_only_once_switches_it_off() {
+    let (_dir, store, id) = kept(&after_meetings("end", 0, json!({ "once": true })));
+    let day = calendar(&format!("{}{}", meeting("a", "One", "0900", "1000"), meeting("b", "Two", "0900", "1000")));
+    let due = meetings::due(&store.items(), &day, &Fixed(0), at(12, 27, 10, 0), at(12, 27, 8, 0));
+    assert_eq!(due[0].as_of, Some(at(12, 27, 8, 0)));
+    let acts = Clockwork::default().tick(&store, &Fixed(0), at(12, 27, 10, 0), false, due);
+    assert_eq!(ran(&acts), 1);
+    assert!(!store.get(&id).unwrap().on);
+}
+
+fn connected(ids: &[&str]) -> HashSet<String> {
+    ids.iter().map(|s| s.to_string()).collect()
+}
+
+fn told(plugs: &mut Plugs, now: i64) -> Vec<String> {
+    plugs.due(now).into_iter().map(|p| p.0).collect()
+}
+
+#[test]
+fn what_is_connected_at_the_start_is_no_event() {
+    let mut plugs = Plugs::start(&connected(&["head"]));
+    plugs.seen(&connected(&["head"]), 10_000);
+    assert!(told(&mut plugs, 100_000).is_empty());
+}
+
+#[test]
+fn headphones_count_after_two_seconds_once_and_at_most_once_a_minute() {
+    let mut plugs = Plugs::start(&connected(&[]));
+    // A contact that does not hold.
+    plugs.seen(&connected(&["head"]), 1_000);
+    assert!(told(&mut plugs, 2_000).is_empty());
+    assert_eq!(plugs.settles_in(2_000), Some(1_000));
+    plugs.seen(&connected(&[]), 2_500);
+    assert!(told(&mut plugs, 5_000).is_empty());
+    plugs.seen(&connected(&["head"]), 10_000);
+    assert_eq!(plugs.due(12_000), [("head".to_string(), 10_000)]);
+    plugs.seen(&connected(&["head"]), 20_000);
+    assert!(told(&mut plugs, 30_000).is_empty(), "once until it is gone");
+    plugs.seen(&connected(&[]), 31_000);
+    plugs.seen(&connected(&["head"]), 40_000);
+    assert!(told(&mut plugs, 45_000).is_empty(), "not within a minute");
+    assert!(told(&mut plugs, 80_000).is_empty(), "and not later for the same connection");
+    plugs.seen(&connected(&[]), 90_000);
+    plugs.seen(&connected(&["head"]), 100_000);
+    assert_eq!(told(&mut plugs, 103_000), ["head"]);
+}
+
+#[test]
+fn music_starts_only_into_the_headphones_and_a_playing_one_is_left_alone() {
+    assert!(may_resume(Some("head"), Some("head"), false));
+    assert!(!may_resume(Some("head"), Some("speakers"), false));
+    assert!(!may_resume(Some("head"), None, false));
+    assert!(!may_resume(Some("head"), Some("head"), true));
+    assert!(may_resume(None, None, false));
 }

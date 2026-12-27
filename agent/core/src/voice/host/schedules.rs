@@ -1,9 +1,12 @@
 //! M75 (DATA_MODEL.md 25): the schedules on this PC - the loop that asks what is due and the six steps, each done by
 //! what the voice already does it with.
 
+use std::collections::HashSet;
+
 use super::*;
-use crate::automations::clock::{self, Act, Clockwork, Doing, Hands};
-use crate::automations::{session, words, Automation, Catalog, Draft, Step, Trigger as When, What};
+use crate::automations::clock::{self, Act, Clockwork, Doing, Due, Hands};
+use crate::automations::outputs::{self, Plugs, Watch};
+use crate::automations::{meetings, session, words, Automation, Catalog, Draft, Step, Trigger as When, What};
 use crate::calendar::PcZone;
 
 /// The loop looks at least this often: a PC that slept or whose clock was changed is noticed within it.
@@ -17,24 +20,55 @@ fn unix_now() -> i64 {
     (crate::auth::now_ms() / 1000) as i64
 }
 
-/// Without a schedule that can fire the loop sleeps until the file changes: an idle PC pays nothing.
+/// Without a schedule that can fire the loop sleeps until the file changes: an idle PC pays nothing, and Windows is asked
+/// about the headphones only while a schedule waits for them.
 pub(super) fn start(inner: &Arc<Inner>) {
     let store = inner.agent.automations().clone();
     let weak = Arc::downgrade(inner);
     let mut changed = store.subscribe();
     inner.handle.spawn(async move {
         let mut work = Clockwork::default();
+        let plugged = Arc::new(tokio::sync::Notify::new());
+        let mut headphones: Option<(Watch, Plugs, HashSet<String>)> = None;
+        let mut look_again = false;
         loop {
             let items = store.items();
+            let waits_for_audio = items.iter().any(|i| matches!(i.live(), Some((When::Audio { .. }, _))));
+            if !waits_for_audio {
+                headphones = None;
+            } else if headphones.is_none() {
+                let connected = connected_now().await;
+                headphones = Some((Watch::start(plugged.clone()), Plugs::start(&connected), connected));
+            }
             if !work.is_waiting() && !items.iter().any(|i| i.live().is_some()) {
                 if changed.changed().await.is_err() {
                     break;
                 }
                 continue;
             }
+            if let Some((_, _, connected)) = headphones.as_mut().filter(|_| std::mem::take(&mut look_again)) {
+                *connected = connected_now().await;
+            }
             let Some(inner) = weak.upgrade() else { break };
-            let now = unix_now();
-            let due = clock::time_due(&items, &PcZone, now);
+            let (now_ms, now) = (crate::auth::now_ms() as i64, unix_now());
+            let calendar = inner.agent.calendar_data();
+            let mut due = clock::time_due(&items, &PcZone, now);
+            if let Some((calendar, read_ms)) = &calendar {
+                due.extend(meetings::due(&items, calendar, &PcZone, now, read_ms / 1000));
+            }
+            let mut settling = None;
+            if let Some((_, plugs, connected)) = headphones.as_mut() {
+                plugs.seen(connected, now_ms);
+                for (device, since) in plugs.due(now_ms) {
+                    for item in &items {
+                        let waits = matches!(item.live(), Some((When::Audio { device_id, .. }, _)) if device_id == device);
+                        if waits && since / 1000 >= item.armed {
+                            due.push(Due { id: item.id.clone(), key: format!("audio-{since}"), at: now, as_of: None });
+                        }
+                    }
+                }
+                settling = plugs.settles_in(now_ms);
+            }
             for act in work.tick(&store, &PcZone, now, session::locked(), due) {
                 inner.schedule_act(act);
             }
@@ -45,24 +79,42 @@ pub(super) fn start(inner: &Arc<Inner>) {
                     When::Time { at, days } => clock::next_moment(&at, &days, &PcZone, now),
                     _ => None,
                 })
+                .chain(calendar.as_ref().and_then(|(calendar, _)| meetings::next(&items, calendar, &PcZone, now)))
                 .min()
                 .map_or(LOOK, |at| (at - now).clamp(1, LOOK as i64) as u64);
-            let wait = if work.is_waiting() { next.min(5) } else { next };
+            let mut wait = Duration::from_secs(if work.is_waiting() { next.min(5) } else { next });
+            if let Some(ms) = settling {
+                wait = wait.min(Duration::from_millis(ms.max(100) as u64));
+            }
             tokio::select! {
-                () = tokio::time::sleep(Duration::from_secs(wait)) => {}
+                () = tokio::time::sleep(wait) => {}
+                () = plugged.notified() => look_again = true,
                 seen = changed.changed() => if seen.is_err() { break },
             }
         }
     });
 }
 
-struct PcHands(Weak<Inner>);
+async fn connected_now() -> HashSet<String> {
+    tokio::task::spawn_blocking(|| crate::audio::outputs().into_iter().filter(|o| o.connected).map(|o| o.id).collect()).await.unwrap_or_default()
+}
+
+struct PcHands {
+    inner: Weak<Inner>,
+    as_of: Option<i64>,
+}
 
 impl Hands for PcHands {
     fn step<'a>(&'a self, step: &'a Step, trigger: &'a When) -> Doing<'a> {
         Box::pin(async move {
-            let inner = self.0.upgrade().ok_or("Aisana is closing")?;
-            inner.schedule_step(step, trigger).await
+            let inner = self.inner.upgrade().ok_or("Aisana is closing")?;
+            // Words from an old calendar say what time it is of.
+            let marked = match step {
+                Step::Remind { text } => Step::Remind { text: inner.schedule_as_of(text, self.as_of) },
+                Step::Say { what: What::Text, text } => Step::Say { what: What::Text, text: text.as_deref().map(|t| inner.schedule_as_of(t, self.as_of)) },
+                other => other.clone(),
+            };
+            inner.schedule_step(&marked, trigger).await
         })
     }
 }
@@ -74,6 +126,13 @@ impl Inner {
 
     fn schedule_word(&self, key: &str, args: &[(&str, &str)]) -> String {
         words::say(self.language(), key, args).unwrap_or_default()
+    }
+
+    fn schedule_as_of(&self, text: &str, as_of: Option<i64>) -> String {
+        match as_of {
+            Some(read) => self.schedule_word("sched.notify_as_of", &[("text", text), ("time", &clock::clock_of(&PcZone, read)[11..])]),
+            None => text.to_string(),
+        }
     }
 
     /// How a schedule is called in a notice: its name, else what starts it.
@@ -90,18 +149,18 @@ impl Inner {
 
     fn schedule_act(self: &Arc<Self>, act: Act) {
         match act {
-            Act::Run(item) => {
-                let (store, hands) = (self.agent.automations().clone(), PcHands(Arc::downgrade(self)));
+            Act::Run { item, as_of } => {
+                let (store, hands) = (self.agent.automations().clone(), PcHands { inner: Arc::downgrade(self), as_of });
                 self.handle.spawn(async move { clock::run_steps(&store, &item, &hands).await });
             }
-            Act::Missed { item, at } => {
+            Act::Missed { item, at, as_of } => {
                 let what = self.schedule_name(&item);
                 self.schedule_notify(self.schedule_word("sched.notify_missed", &[("what", &what)]), None);
                 // A reminder is shown however late it is, with the time it was for.
                 let time = clock::clock_of(&PcZone, at)[11..].to_string();
                 for step in item.parsed().map(|p| p.1).unwrap_or_default() {
                     if let Step::Remind { text } = step {
-                        let body = self.schedule_word("sched.notify_was_due", &[("text", &text), ("time", &time)]);
+                        let body = self.schedule_as_of(&self.schedule_word("sched.notify_was_due", &[("text", &text), ("time", &time)]), as_of);
                         self.remind_plate(&body);
                         self.schedule_notify(self.schedule_word("sched.notify_reminder", &[]), Some(body));
                     }
@@ -111,7 +170,6 @@ impl Inner {
             Act::Bare { .. } => self.schedule_notify(self.schedule_word("sched.notify_reminder", &[]), None),
         }
     }
-
     async fn schedule_step(self: &Arc<Self>, step: &Step, trigger: &When) -> Result<(), String> {
         fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> impl std::future::Future<Output = Result<T, String>> {
             async move { tokio::task::spawn_blocking(f).await.map_err(|e| format!("The action did not finish: {e}"))? }
@@ -157,8 +215,8 @@ impl Inner {
                     _ => None,
                 };
                 let outcome = blocking(move || {
-                    // The music must not start from the speakers: only into the output that was plugged in.
-                    if wanted.is_some_and(|id| crate::audio::default_output_id() != Some(id)) || crate::media_control::is_playing() {
+                    let default = wanted.as_ref().and_then(|_| crate::audio::default_output_id());
+                    if !outputs::may_resume(wanted.as_deref(), default.as_deref(), crate::media_control::is_playing()) {
                         return Ok(crate::media_control::SessionOutcome::Done);
                     }
                     Ok(crate::media_control::resume())
@@ -296,7 +354,7 @@ impl Host {
         let store = self.inner.agent.automations().clone();
         let clock = crate::assistant::Local::now().iso();
         let item = store.claim_manual(id, &clock)?;
-        clock::run_steps(&store, &item, &PcHands(Arc::downgrade(&self.inner))).await;
+        clock::run_steps(&store, &item, &PcHands { inner: Arc::downgrade(&self.inner), as_of: None }).await;
         store.view(id).ok_or_else(|| "There is no such schedule".to_string())
     }
 }

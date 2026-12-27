@@ -390,6 +390,8 @@ struct Inner {
     calendar_task: Mutex<Option<(String, JoinHandle<()>)>>,
     calendar_wake: Arc<tokio::sync::Notify>,
     calendar_links: Mutex<std::collections::HashMap<String, String>>,
+    /// T75.2: the calendar as it was last read, and when (unix milliseconds): the schedules read all of it.
+    calendar_data: Mutex<Option<(Arc<crate::calendar::Calendar>, i64)>>,
     /// M63: the running recording of "show me once" and what waits for a "Save".
     show: Mutex<ShowBook>,
     winnotif_collector: Mutex<Option<crate::winnotif::WinNotifCollector>>,
@@ -564,6 +566,7 @@ impl Agent {
                 calendar_task: Mutex::new(None),
                 calendar_wake: Arc::new(tokio::sync::Notify::new()),
                 calendar_links: Mutex::new(Default::default()),
+                calendar_data: Mutex::new(None),
                 show: Mutex::new(Default::default()),
                 winnotif_collector: Mutex::new(None),
                 win_targets: Mutex::new(std::collections::VecDeque::new()),
@@ -1372,6 +1375,7 @@ impl Agent {
             old.abort();
         }
         self.inner.calendar_links.lock().unwrap().clear();
+        *self.inner.calendar_data.lock().unwrap() = None;
         let Some(stored) = stored else {
             self.inner.store.set("calendar", serde_json::Value::Null);
             return;
@@ -1393,7 +1397,12 @@ impl Agent {
                         Err(_) => Err("The saved link cannot be read on this PC, enter it again".to_string()),
                     };
                     match result {
-                        Ok(read) => (calendar, updated_at, error) = (read, crate::auth::now_ms() as i64, None),
+                        Ok(read) => {
+                            (calendar, updated_at, error) = (read, crate::auth::now_ms() as i64, None);
+                            if let Some(inner) = weak.upgrade() {
+                                *inner.calendar_data.lock().unwrap() = Some((Arc::new(calendar.clone()), updated_at));
+                            }
+                        }
                         // The events read before stay; the link is never written to the log.
                         Err(e) => {
                             if error.as_ref() != Some(&e) {
@@ -1417,6 +1426,11 @@ impl Agent {
             }
         });
         *slot = Some((stored, task));
+    }
+
+    /// T75.2: the calendar as it was last read, with the time of the reading; `None` before the first one and without a link.
+    pub fn calendar_data(&self) -> Option<(Arc<crate::calendar::Calendar>, i64)> {
+        self.inner.calendar_data.lock().unwrap().clone()
     }
 
     /// `calendar_set` (T32.2): saves the ICS link under DPAPI and reads it at once; an empty text removes the calendar.

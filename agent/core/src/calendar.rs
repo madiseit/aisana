@@ -182,6 +182,15 @@ struct Observance {
     rrule: Option<Rrule>,
 }
 
+/// One instance of a meeting that has a time; unix seconds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Meeting {
+    pub uid: String,
+    pub title: String,
+    pub start: i64,
+    pub end: i64,
+}
+
 /// A parsed calendar.
 #[derive(Debug, Clone, Default)]
 pub struct Calendar {
@@ -570,6 +579,30 @@ impl Calendar {
         }
         out.extend(e.extra.iter().map(|w| w.civil));
         out.retain(|c| (from - reach..to).contains(&c.div_euclid(DAY)));
+        out
+    }
+
+    /// T75.2: every meeting with a time whose start or end lies in `[from, to]` (unix seconds), with no limit of the list:
+    /// a meeting that the tile does not show is not a cancelled one. Cancelled and moved instances are as in `upcoming`.
+    pub fn meetings(&self, from: i64, to: i64, pc: &dyn Zone) -> Vec<Meeting> {
+        let (first, last) = (pc.to_civil(from).div_euclid(DAY) - 1, pc.to_civil(to).div_euclid(DAY) + 2);
+        let replaced: HashSet<(&str, i64)> = self.events.iter().filter_map(|e| e.replaces.as_ref().map(|w| (e.uid.as_str(), self.utc(w, w.civil, pc)))).collect();
+        let mut out = Vec::new();
+        for e in self.events.iter().filter(|e| !e.cancelled && !e.start.date_only) {
+            let excluded: HashSet<i64> = e.excluded.iter().map(|w| self.utc(w, w.civil, pc)).collect();
+            for civil in self.starts(e, first, last, pc) {
+                let start = self.utc(&e.start, civil, pc);
+                if excluded.contains(&start) || (e.replaces.is_none() && replaced.contains(&(e.uid.as_str(), start))) {
+                    continue;
+                }
+                let end = start + e.length;
+                if (from..=to).contains(&start) || (from..=to).contains(&end) {
+                    out.push(Meeting { uid: e.uid.clone(), title: e.title.clone(), start, end });
+                }
+            }
+        }
+        out.sort_by(|a, b| (a.start, &a.uid).cmp(&(b.start, &b.uid)));
+        out.dedup();
         out
     }
 

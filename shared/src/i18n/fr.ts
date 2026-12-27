@@ -1158,6 +1158,7 @@ export const fr: Dictionary = {
   "sched.notify_missed": "Manqué : {what}",
   "sched.notify_was_due": "{text} (prévu à {time})",
   "sched.notify_nothing_to_play": "Rien à lire",
+  "sched.notify_as_of": "{text} (d’après le calendrier de {time})",
   "voice.reply.not_found_screen": "Je ne l’ai pas trouvé à l’écran",
   "voice.reply.no_candidates": "Pas d’autre possibilité",
   "voice.reply.cannot_read_window": "Impossible de lire cette fenêtre",

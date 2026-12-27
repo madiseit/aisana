@@ -1206,6 +1206,7 @@ export const ar: Dictionary = {
   "sched.notify_missed": "فات: {what}",
   "sched.notify_was_due": "{text} (كان موعده {time})",
   "sched.notify_nothing_to_play": "لا يوجد ما يمكن تشغيله",
+  "sched.notify_as_of": "{text} (حسب التقويم حتى {time})",
   "voice.reply.not_found_screen": "لم أجده على الشاشة",
   "voice.reply.no_candidates": "لا توجد خيارات أخرى",
   "voice.reply.cannot_read_window": "تعذّرت قراءة هذه النافذة",

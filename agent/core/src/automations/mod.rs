@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub mod clock;
+pub mod meetings;
+pub mod outputs;
 pub mod session;
 pub mod words;
 
@@ -412,6 +414,10 @@ impl Automations {
         let extra = item.handled.len().saturating_sub(HANDLED);
         item.handled.drain(..extra);
         item.last = Some(Last { key: key.to_string(), at: clock.to_string(), result: Outcome::Failed, step: None });
+        // "Only once" of a calendar trigger: it is off with its first moment.
+        if matches!(item.parsed(), Some((Trigger::Calendar { once: Some(true), .. }, _))) {
+            item.on = false;
+        }
         if let Err(e) = self.save(&kept) {
             kept.items[at] = before;
             return Err(Claim::NotSaved(e));

@@ -1165,6 +1165,7 @@ export const kk: Dictionary = {
   "sched.notify_missed": "Өткізіп алынды: {what}",
   "sched.notify_was_due": "{text} ({time} болуы керек еді)",
   "sched.notify_nothing_to_play": "Қосатын ештеңе жоқ",
+  "sched.notify_as_of": "{text} (күнтізбенің {time} кезіндегі деректері)",
   "voice.reply.not_found_screen": "Экраннан таппадым",
   "voice.reply.no_candidates": "Басқа нұсқа жоқ",
   "voice.reply.cannot_read_window": "Бұл терезені оқу мүмкін емес",

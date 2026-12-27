@@ -1158,6 +1158,7 @@ export const hi: Dictionary = {
   "sched.notify_missed": "छूट गया: {what}",
   "sched.notify_was_due": "{text} ({time} पर होना था)",
   "sched.notify_nothing_to_play": "चलाने के लिए कुछ नहीं है",
+  "sched.notify_as_of": "{text} ({time} के कैलेंडर के अनुसार)",
   "voice.reply.not_found_screen": "स्क्रीन पर नहीं मिला",
   "voice.reply.no_candidates": "और कोई विकल्प नहीं",
   "voice.reply.cannot_read_window": "यह विंडो पढ़ी नहीं जा सकी",

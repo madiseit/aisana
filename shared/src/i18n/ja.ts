@@ -1158,6 +1158,7 @@ export const ja: Dictionary = {
   "sched.notify_missed": "実行できませんでした：{what}",
   "sched.notify_was_due": "{text}（予定は {time}）",
   "sched.notify_nothing_to_play": "再生するものがありません",
+  "sched.notify_as_of": "{text}（{time} 時点のカレンダー）",
   "voice.reply.not_found_screen": "画面に見つかりません",
   "voice.reply.no_candidates": "ほかの候補はありません",
   "voice.reply.cannot_read_window": "このウィンドウを読み取れません",

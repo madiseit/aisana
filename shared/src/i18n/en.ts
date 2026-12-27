@@ -1167,6 +1167,7 @@ export const en = {
   "sched.notify_missed": "Missed: {what}",
   "sched.notify_was_due": "{text} (was due at {time})",
   "sched.notify_nothing_to_play": "Nothing to play",
+  "sched.notify_as_of": "{text} (according to the calendar as of {time})",
   "voice.reply.not_found_screen": "Did not find it on the screen",
   "voice.reply.no_candidates": "No other candidates",
   "voice.reply.cannot_read_window": "Cannot read this window",

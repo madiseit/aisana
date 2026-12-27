@@ -1158,6 +1158,7 @@ export const zh: Dictionary = {
   "sched.notify_missed": "已错过：{what}",
   "sched.notify_was_due": "{text}（原定 {time}）",
   "sched.notify_nothing_to_play": "没有可播放的内容",
+  "sched.notify_as_of": "{text}（根据 {time} 的日历）",
   "voice.reply.not_found_screen": "屏幕上没有找到",
   "voice.reply.no_candidates": "没有其他匹配项",
   "voice.reply.cannot_read_window": "无法读取此窗口",

@@ -21,15 +21,17 @@ pub struct Due {
     pub key: String,
     /// Unix seconds.
     pub at: i64,
+    /// The calendar data it comes from is old: the time it is of (unix seconds).
+    pub as_of: Option<i64>,
 }
 
 /// What a tick asks to be done.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
     /// Claimed: run the steps.
-    Run(Box<Automation>),
+    Run { item: Box<Automation>, as_of: Option<i64> },
     /// Too late: say once that it was missed; its reminders are shown all the same.
-    Missed { item: Box<Automation>, at: i64 },
+    Missed { item: Box<Automation>, at: i64, as_of: Option<i64> },
     /// The screen is locked: "Reminder" without its text, once.
     Bare { id: String },
 }
@@ -78,7 +80,7 @@ pub fn time_due(items: &[Automation], zone: &dyn Zone, now: i64) -> Vec<Due> {
         .filter_map(|item| {
             let (Trigger::Time { at, days }, _) = item.live()? else { return None };
             let (key, utc) = last_moment(&at, &days, zone, now)?;
-            (utc > item.armed && !item.handled.contains(&key)).then(|| Due { id: item.id.clone(), key, at: utc })
+            (utc > item.armed && !item.handled.contains(&key)).then(|| Due { id: item.id.clone(), key, at: utc, as_of: None })
         })
         .collect()
 }
@@ -97,6 +99,7 @@ pub struct Clockwork {
 #[derive(Debug)]
 struct Waiting {
     at: i64,
+    as_of: Option<i64>,
     told: bool,
 }
 
@@ -107,12 +110,14 @@ impl Clockwork {
 
     /// `due`: the moments that have come by now (of the clock, the headphones and the calendar).
     pub fn tick(&mut self, store: &Automations, zone: &dyn Zone, now: i64, locked: bool, due: Vec<Due>) -> Vec<Act> {
+        // A meeting that was moved or cancelled while it waited is no longer among the moments of now.
+        self.waiting.retain(|(id, key), _| !key.starts_with("cal-") || due.iter().any(|d| d.id == *id && d.key == *key));
         for d in due {
             // A time of day that waits from yesterday gives way to today's: one notice, not one a day.
             if matches!(store.get(&d.id).and_then(|i| i.parsed()), Some((Trigger::Time { .. }, _))) {
                 self.waiting.retain(|(id, _), w| *id != d.id || w.at >= d.at);
             }
-            self.waiting.entry((d.id, d.key)).or_insert(Waiting { at: d.at, told: false });
+            self.waiting.entry((d.id, d.key)).or_insert(Waiting { at: d.at, as_of: d.as_of, told: false });
         }
         let mut acts = Vec::new();
         let mut done = Vec::new();
@@ -129,10 +134,10 @@ impl Clockwork {
                 continue;
             }
             match store.claim(id, key, &clock_of(zone, now)) {
-                Ok(item) if now - waiting.at <= LATE => acts.push(Act::Run(Box::new(item))),
+                Ok(item) if now - waiting.at <= LATE => acts.push(Act::Run { item: Box::new(item), as_of: waiting.as_of }),
                 Ok(item) => {
                     store.finish(id, Outcome::Missed, None);
-                    acts.push(Act::Missed { item: Box::new(item), at: waiting.at });
+                    acts.push(Act::Missed { item: Box::new(item), at: waiting.at, as_of: waiting.as_of });
                 }
                 Err(Claim::No) => {}
                 // Nothing is run without the key on the disk; it is tried again while it is not too late.
