@@ -176,6 +176,12 @@ fn same(a: &str, b: &str) -> bool {
     words(a) == words(b) && !words(a).is_empty()
 }
 
+/// T75.7: whether the words name the chat with oneself, under any of its names.
+fn saved(name: &str) -> bool {
+    const NAMES: [&str; 9] = ["избранное", "избранные", "избранном", "избранного", "сохраненное", "сохраненные", "сохраненные сообщения", "сохраненных", "saved messages"];
+    NAMES.contains(&words(name).join(" ").as_str())
+}
+
 /// Every word that was said begins a word of the title, or is that word with the ending of another case.
 fn like(title: &str, to: &str) -> bool {
     const VOWELS: &str = "аеиоуыэюя";
@@ -184,7 +190,10 @@ fn like(title: &str, to: &str) -> bool {
     !to.is_empty() && to.iter().all(|t| {
         let n = t.chars().count();
         // "мама" and "маме": the last vowel changes.
-        let stem: String = t.chars().take(if t.chars().last().is_some_and(|c| VOWELS.contains(c)) { n.saturating_sub(1).max(3) } else { n }).collect();
+        // T75.7: an ending of two letters ("рабочий", "избранные") does not count either.
+        let adjective = n >= 6 && ["ое", "ые", "ый", "ий", "ая", "яя", "ие", "ой", "ей"].iter().any(|end| t.ends_with(end));
+        let cut = if adjective { 2 } else { usize::from(t.chars().last().is_some_and(|c| VOWELS.contains(c))) };
+        let stem: String = t.chars().take(if cut == 0 { n } else { n.saturating_sub(cut).max(3) }).collect();
         title.iter().any(|w| w.starts_with(&stem) || n >= 4 && t.starts_with(w.as_str()) && n - w.chars().count() <= 2)
     })
 }
@@ -194,6 +203,14 @@ pub fn pick(rows: &[Row], to: &str) -> Pick {
     match exact.as_slice() {
         [one] => Pick::One((*one).clone()),
         [] => {
+            if saved(to) {
+                let own: Vec<&Row> = rows.iter().filter(|r| saved(&r.title)).collect();
+                match own.as_slice() {
+                    [one] => return Pick::One((*one).clone()),
+                    [] => {}
+                    many => return Pick::Which(many.iter().take(4).map(|r| r.title.clone()).collect()),
+                }
+            }
             let near: Vec<String> = rows.iter().filter(|r| like(&r.title, to)).map(|r| r.title.clone()).take(4).collect();
             if near.is_empty() {
                 Pick::Nobody
@@ -344,7 +361,13 @@ impl ScreenRun {
                         return said_of("voice.reply.chat_failed", app.name());
                     }
                     done!(self.screen.key(&self.permit(grant, &scene), "ctrl+a"));
-                    done!(self.screen.type_text(&self.permit(grant, &scene), &request.to));
+                    // T75.7: the search of the messenger knows the chat with oneself by its own name, not by a form of it.
+                    let sought = match saved(&request.to) {
+                        true if request.to.chars().any(|c| c.is_ascii_alphabetic()) => "Saved Messages",
+                        true => "Избранное",
+                        false => &request.to,
+                    };
+                    done!(self.screen.type_text(&self.permit(grant, &scene), sought));
                     let mut after = Pick::Nobody;
                     for _ in 0..6 {
                         tokio::time::sleep(self.settle * 2).await;

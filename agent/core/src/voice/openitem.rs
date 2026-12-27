@@ -93,6 +93,16 @@ fn same_word(said: &str, name: &str) -> bool {
     common >= 4.max(a.min(b) - 2)
 }
 
+/// T75.7: the closest by sound of the named items; several equally close are all given, to be asked about.
+fn closest_sound<'a>(name: &str, items: impl Iterator<Item = (String, &'a PathBuf)>) -> Vec<PathBuf> {
+    let near: Vec<(usize, &PathBuf)> = items.filter_map(|(called, path)| super::soundlike::name_distance(name, &called).map(|d| (d, path))).collect();
+    let best = near.iter().map(|n| n.0).min();
+    let mut out: Vec<PathBuf> = near.into_iter().filter(|n| Some(n.0) == best).map(|n| n.1.clone()).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The paths among `entries` that are meant by `name`: those called exactly so, else those whose name has every word of it.
 fn meant(name: &str, entries: &[PathBuf]) -> Vec<PathBuf> {
     let text = |s: Option<&std::ffi::OsStr>| s.map(|s| lower(&s.to_string_lossy())).unwrap_or_default();
@@ -136,6 +146,14 @@ pub fn resolve(wanted: &Wanted, here: Option<&Path>, known: &[Known]) -> Vec<Pat
     if found.is_empty() && wanted.folder {
         let name = lower(&wanted.name);
         found = known.iter().filter(|(names, _)| names.iter().any(|n| same_word(&name, n))).map(|(_, p)| p.clone()).collect();
+    }
+    // T75.7: nothing is called so: a name said in one alphabet and written in the other ("кодекс", "Codex").
+    if found.is_empty() {
+        let called = |p: &PathBuf| if wanted.folder { p.file_name() } else { p.file_stem() }.map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        found = closest_sound(&wanted.name, entries.iter().map(|p| (called(p), p)));
+    }
+    if found.is_empty() && wanted.folder {
+        found = closest_sound(&wanted.name, known.iter().flat_map(|(names, p)| names.iter().map(move |n| (n.to_string(), p))));
     }
     found.sort();
     found
@@ -328,6 +346,29 @@ mod tests {
         assert_eq!(names(false, "накладную за октябрь"), ["Накладная октябрь.docx"]);
         assert_eq!(names(false, "отчёты"), Vec::<String>::new());
         assert_eq!(names(true, "cmd"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn t757_a_name_is_found_by_how_it_sounds() {
+        let root = std::env::temp_dir().join(format!("aisana-t757-{}", std::process::id()));
+        for dir in ["Codex", "Отчёты", "Projects", "two\\Codeks", "two\\Codex", "Downloads"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let known: Vec<Known> = vec![(KNOWN_NAMES[0], root.join("Downloads"))];
+        let names = |name: &str, here: &Path| -> Vec<String> {
+            let found = resolve(&Wanted { folder: true, name: name.into() }, Some(here), &known);
+            found.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(names("кодекс", &root), ["Codex"]);
+        assert_eq!(names("проджектс", &root), ["Projects"]);
+        assert_eq!(names("даунлоадс", &root.join("two")), ["Downloads"]);
+        assert_eq!(names("кодекс", &root.join("two")), ["Codeks", "Codex"]);
+        assert_eq!(names("Codex", &root.join("two")), ["Codex"]);
+        assert_eq!(names("отчеты", &root), ["Отчёты"]);
+        for nothing in ["кот", "договоры", "кодировки"] {
+            assert!(names(nothing, &root).is_empty(), "{nothing}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

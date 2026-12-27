@@ -252,3 +252,20 @@ async fn t7316_live_ten_requests_read_by_the_model() {
     }
     println!("RIGHT {right}/{}", ASKED.len());
 }
+
+/// T75.7: "Избранное" is the chat with oneself under any of its names; the ending of a name does not count.
+#[test]
+fn t757_the_saved_messages_are_found_by_any_of_their_names() {
+    let row = |t: &str| Row { title: t.into(), rect: Rect { x: 0, y: 0, width: 1, height: 1 } };
+    for said in ["избранное", "Избранные", "в избранном", "сохранённые", "Saved Messages"] {
+        for title in ["Избранное", "Saved Messages"] {
+            let to = said.trim_start_matches("в ");
+            assert!(matches!(pick(&[row("Мама"), row(title)], to), Pick::One(r) if r.title == title), "{said} / {title}");
+        }
+    }
+    // The very name wins; two that could be meant are asked about.
+    assert!(matches!(pick(&[row("Избранные"), row("Избранное")], "Избранные"), Pick::One(r) if r.title == "Избранные"));
+    assert_eq!(pick(&[row("Избранное"), row("Saved Messages")], "избранные"), Pick::Which(vec!["Избранное".into(), "Saved Messages".into()]));
+    assert_eq!(pick(&[row("Мама")], "избранное"), Pick::Nobody);
+    assert_eq!(pick(&[row("Рабочие чаты")], "рабочий чат"), Pick::Which(vec!["Рабочие чаты".into()]));
+}
