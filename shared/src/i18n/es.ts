@@ -1311,6 +1311,7 @@ export const es: Dictionary = {
   "voice.reply.chat_none": "No encontré el chat «{name}»",
   "voice.reply.chat_sent": "Enviado",
   "voice.reply.chat_not_sent": "No enviado. El texto sigue en el campo",
+  "voice.reply.chat_unread_not_sent": "No pude leer el chat, no envié el mensaje",
   "voice.reply.chat_typed": "Escrito, sin enviar: {name}",
   "voice.reply.chat_draft": "El campo ya tiene un borrador, no lo toqué: {name}",
   "voice.reply.chat_opened": "Chat abierto: {name}",

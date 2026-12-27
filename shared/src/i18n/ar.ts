@@ -1363,6 +1363,7 @@ export const ar: Dictionary = {
   "voice.reply.chat_none": "لم أجد دردشة «{name}»",
   "voice.reply.chat_sent": "أُرسلت",
   "voice.reply.chat_not_sent": "لم أرسل. بقي النص في الحقل",
+  "voice.reply.chat_unread_not_sent": "تعذّرت عليّ قراءة الدردشة، فلم أرسل الرسالة",
   "voice.reply.chat_typed": "كُتبت ولم تُرسل: {name}",
   "voice.reply.chat_draft": "في الحقل مسودة، لم ألمسها: {name}",
   "voice.reply.chat_opened": "فُتحت الدردشة: {name}",

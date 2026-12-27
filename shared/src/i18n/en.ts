@@ -1320,6 +1320,7 @@ export const en = {
   "voice.reply.chat_none": "No chat “{name}” found",
   "voice.reply.chat_sent": "Sent",
   "voice.reply.chat_not_sent": "Not sent. The text stays in the field",
+  "voice.reply.chat_unread_not_sent": "I could not read the chat, so I did not send it",
   "voice.reply.chat_typed": "Written, not sent: {name}",
   "voice.reply.chat_draft": "The field already has a draft, I did not touch it: {name}",
   "voice.reply.chat_opened": "Opened the chat: {name}",

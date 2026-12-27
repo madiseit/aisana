@@ -1348,6 +1348,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.chat_none": "Не нашла чат „{name}“",
   "voice.reply.chat_sent": "Отправила",
   "voice.reply.chat_not_sent": "Не отправила. Текст остался в поле",
+  "voice.reply.chat_unread_not_sent": "Не смогла прочитать чат, сообщение не отправила",
   "voice.reply.chat_typed": "Написала, не отправляла: {name}",
   "voice.reply.chat_draft": "В поле уже есть черновик, я его не тронула: {name}",
   "voice.reply.chat_opened": "Открыла чат: {name}",

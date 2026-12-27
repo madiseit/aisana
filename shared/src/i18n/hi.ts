@@ -1311,6 +1311,7 @@ export const hi: Dictionary = {
   "voice.reply.chat_none": "“{name}” चैट नहीं मिली",
   "voice.reply.chat_sent": "भेज दिया",
   "voice.reply.chat_not_sent": "नहीं भेजा। लिखा हुआ खाने में है",
+  "voice.reply.chat_unread_not_sent": "मैं चैट नहीं पढ़ पाई, संदेश नहीं भेजा",
   "voice.reply.chat_typed": "लिख दिया, भेजा नहीं: {name}",
   "voice.reply.chat_draft": "खाने में पहले से मसौदा है, उसे नहीं छेड़ा: {name}",
   "voice.reply.chat_opened": "चैट खोली: {name}",

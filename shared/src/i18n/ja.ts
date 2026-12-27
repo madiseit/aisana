@@ -1311,6 +1311,7 @@ export const ja: Dictionary = {
   "voice.reply.chat_none": "チャット「{name}」が見つかりません",
   "voice.reply.chat_sent": "送信しました",
   "voice.reply.chat_not_sent": "送信していません。文章は入力欄に残っています",
+  "voice.reply.chat_unread_not_sent": "チャットを読み取れなかったので、送信していません",
   "voice.reply.chat_typed": "書きました、未送信です：{name}",
   "voice.reply.chat_draft": "入力欄に下書きがあるので触っていません：{name}",
   "voice.reply.chat_opened": "チャットを開きました：{name}",

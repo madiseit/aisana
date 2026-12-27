@@ -1311,6 +1311,7 @@ export const fr: Dictionary = {
   "voice.reply.chat_none": "Discussion « {name} » introuvable",
   "voice.reply.chat_sent": "Envoyé",
   "voice.reply.chat_not_sent": "Non envoyé. Le texte reste dans le champ",
+  "voice.reply.chat_unread_not_sent": "Je n’ai pas pu lire la discussion, je n’ai pas envoyé le message",
   "voice.reply.chat_typed": "Écrit, non envoyé : {name}",
   "voice.reply.chat_draft": "Le champ contient déjà un brouillon, je ne l’ai pas touché : {name}",
   "voice.reply.chat_opened": "Discussion ouverte : {name}",

@@ -1311,6 +1311,7 @@ export const zh: Dictionary = {
   "voice.reply.chat_none": "没有找到聊天“{name}”",
   "voice.reply.chat_sent": "已发送",
   "voice.reply.chat_not_sent": "未发送。文字留在输入框里",
+  "voice.reply.chat_unread_not_sent": "读不到聊天内容，消息没有发送",
   "voice.reply.chat_typed": "已写好，未发送：{name}",
   "voice.reply.chat_draft": "输入框里已有草稿，我没有动：{name}",
   "voice.reply.chat_opened": "已打开聊天：{name}",

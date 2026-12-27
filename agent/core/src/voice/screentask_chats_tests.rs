@@ -72,6 +72,16 @@ async fn t7316_another_chat_or_another_text_after_the_question_is_not_sent() {
     }
 }
 
+/// T75.6: after the "yes" the chat cannot be read: nothing is sent, and that is what is said (not that it changed).
+#[tokio::test]
+async fn t756_a_chat_that_cannot_be_read_after_the_yes_is_not_sent() {
+    let (run, w, _d) = messenger(listed(&["Асет"]));
+    let Outcome::Confirm(ask) = say(&run, SEND, &[&read("Асет", "буду в пять")]).await else { panic!("not asked") };
+    *w.messenger.as_ref().unwrap().open.lock().unwrap() = None;
+    assert_eq!(key_of(&yes(&run, &ask).await).0, "voice.reply.chat_unread_not_sent");
+    assert_eq!(sent(&w), 0);
+}
+
 /// T73.19: the text was seen in the field, then the field or the chat changed before the mark of the question was read:
 /// there is no question with another text than the one an Enter would send, and nothing is sent.
 #[tokio::test]

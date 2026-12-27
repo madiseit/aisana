@@ -599,6 +599,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.task_not_opened",
     "voice.reply.task_protected",
     "voice.reply.chat_not_sent",
+    "voice.reply.chat_unread_not_sent",
     "voice.reply.calendar_off",
     "voice.reply.calendar_today",
     "voice.reply.calendar_tomorrow",

@@ -52,11 +52,14 @@ pub fn without_counts(title: &str) -> String {
 /// The chat of the active window, or `None` when its field or its recipient cannot be read.
 #[cfg(windows)]
 pub fn read() -> Option<Chat> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(win::read());
-    });
-    rx.recv_timeout(std::time::Duration::from_millis(1500)).ok().flatten()
+    let started = std::time::Instant::now();
+    let limit = super::ui_snapshot::chat_wait(super::ui_snapshot::front_is_web());
+    let out = super::ui_snapshot::within(limit, win::read);
+    if !cfg!(test) {
+        let found = if out.is_some() { "yes" } else { "no" };
+        super::mic::log_line(&format!("read chat: found={found} in {} ms", started.elapsed().as_millis()));
+    }
+    out
 }
 
 #[cfg(not(windows))]
@@ -72,7 +75,7 @@ mod win {
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationCondition, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationValuePattern, TreeScope_Descendants,
-        UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
+        UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
     };
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -95,21 +98,38 @@ mod win {
         }
     }
 
-    unsafe fn seen(a: &IUIAutomation, kind: i32) -> Option<IUIAutomationCondition> {
-        let kind = a.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)).ok()?;
+    /// T75.6: one walk of the window for the Send button, the fields and the texts: each walk of a web window can take
+    /// seconds. Only kinds and places are fetched; names are read of the few that are needed.
+    unsafe fn walk(a: &IUIAutomation, roots: &[IUIAutomationElement]) -> Option<Vec<(IUIAutomationElement, RECT, i32)>> {
+        let kind = |k: i32| a.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k)).ok();
+        let mut named: Option<IUIAutomationCondition> = None;
+        for label in super::super::screenhelp::SEND_LABELS {
+            let one = a.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(BSTR::from(*label))).ok()?;
+            named = Some(match named {
+                None => one,
+                Some(others) => a.CreateOrCondition(&others, &one).ok()?,
+            });
+        }
+        let send = a.CreateAndCondition(&kind(BUTTON)?, &named?).ok()?;
+        let any = a.CreateOrCondition(&send, &a.CreateOrCondition(&kind(EDIT)?, &kind(TEXT)?).ok()?).ok()?;
         let on = a.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false)).ok()?;
-        a.CreateAndCondition(&kind, &on).ok()
-    }
-
-    unsafe fn all(root: &IUIAutomationElement, wanted: &IUIAutomationCondition) -> Vec<(IUIAutomationElement, RECT)> {
-        let Ok(found) = root.FindAll(TreeScope_Descendants, wanted) else { return Vec::new() };
-        (0..found.Length().unwrap_or(0))
-            .filter_map(|i| {
-                let e = found.GetElement(i).ok()?;
-                let r = e.CurrentBoundingRectangle().ok()?;
-                (r.right > r.left && r.bottom > r.top).then_some((e, r))
-            })
-            .collect()
+        let wanted = a.CreateAndCondition(&on, &any).ok()?;
+        let cache = a.CreateCacheRequest().ok()?;
+        for property in [UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId] {
+            cache.AddProperty(property).ok()?;
+        }
+        let mut out: Vec<(IUIAutomationElement, RECT, i32)> = Vec::new();
+        for root in roots {
+            let Ok(found) = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache) else { continue };
+            for i in 0..found.Length().unwrap_or(0) {
+                let Ok(e) = found.GetElement(i) else { continue };
+                let (Ok(r), Ok(kind)) = (e.CachedBoundingRectangle(), e.CachedControlType()) else { continue };
+                if r.right > r.left && r.bottom > r.top && !out.iter().any(|(_, at, k)| *at == r && *k == kind.0) {
+                    out.push((e, r, kind.0));
+                }
+            }
+        }
+        Some(out)
     }
 
     unsafe fn text_of(e: &IUIAutomationElement) -> Option<String> {
@@ -128,33 +148,18 @@ mod win {
         let a: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         // T73.15: the window and what shows its content.
         let roots = super::super::ui_snapshot::roots(&a, hwnd)?;
-        let everywhere = |wanted: &IUIAutomationCondition| {
-            let mut out: Vec<(IUIAutomationElement, RECT)> = Vec::new();
-            for found in roots.iter().flat_map(|root| all(root, wanted)) {
-                if !out.iter().any(|(_, r)| *r == found.1) {
-                    out.push(found);
-                }
-            }
-            out
-        };
+        let found = walk(&a, &roots)?;
+        let of = |kind: i32| found.iter().filter(move |(_, _, k)| *k == kind);
 
         // The message field stands in the row of the only Send button; without one it is what has the focus.
-        let mut named: Option<IUIAutomationCondition> = None;
-        for label in super::super::screenhelp::SEND_LABELS {
-            let one = a.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(BSTR::from(*label))).ok()?;
-            named = Some(match named {
-                None => one,
-                Some(others) => a.CreateOrCondition(&others, &one).ok()?,
-            });
-        }
-        let sends = everywhere(&a.CreateAndCondition(&seen(&a, BUTTON)?, &named?).ok()?);
+        let sends: Vec<_> = of(BUTTON).collect();
         let (field, at, right) = match sends.as_slice() {
-            [(_, send)] => {
+            [(_, send, _)] => {
                 let middle = (send.top + send.bottom) / 2;
-                let mut row: Vec<_> = everywhere(&seen(&a, EDIT)?).into_iter().filter(|(_, r)| r.left < send.left && (r.top - 40..=r.bottom + 40).contains(&middle)).collect();
-                row.sort_by_key(|(_, r)| (send.left - r.right).abs());
-                let (field, r) = row.into_iter().next()?;
-                (field, r, send.right)
+                let mut row: Vec<_> = of(EDIT).filter(|(_, r, _)| r.left < send.left && (r.top - 40..=r.bottom + 40).contains(&middle)).collect();
+                row.sort_by_key(|(_, r, _)| (send.left - r.right).abs());
+                let (field, r, _) = row.first()?;
+                (field.clone(), *r, send.right)
             }
             _ => {
                 let field = a.GetFocusedElement().ok()?;
@@ -187,12 +192,13 @@ mod win {
         let head = |scope: &IUIAutomationElement| -> Option<String> {
             let frame = scope.CurrentBoundingRectangle().ok()?;
             let zone = frame.top + ((frame.bottom - frame.top) / 5).max(160);
-            let mut texts: Vec<_> = all(scope, &seen(&a, TEXT)?)
-                .into_iter()
-                .filter(|(_, r)| r.bottom <= at.top && r.top < zone && (at.left - 160..=right + 20).contains(&((r.left + r.right) / 2)))
+            // The texts of this page or window: those whose middle is inside its frame.
+            let inside = |r: &RECT| (frame.left..=frame.right).contains(&((r.left + r.right) / 2)) && (frame.top..=frame.bottom).contains(&((r.top + r.bottom) / 2));
+            let mut texts: Vec<_> = of(TEXT)
+                .filter(|(_, r, _)| inside(r) && r.bottom <= at.top && r.top < zone && (at.left - 160..=right + 20).contains(&((r.left + r.right) / 2)))
                 .collect();
-            texts.sort_by_key(|(_, r)| (r.top, r.left));
-            texts.iter().take(5).find_map(|(e, _)| e.CurrentName().ok().map(|n| n.to_string().trim().to_string()).filter(|n| !n.is_empty()))
+            texts.sort_by_key(|(_, r, _)| (r.top, r.left));
+            texts.iter().take(5).find_map(|(e, _, _)| e.CurrentName().ok().map(|n| n.to_string().trim().to_string()).filter(|n| !n.is_empty()))
         };
         let to = match &page {
             Some(page) => head(page).or(title),

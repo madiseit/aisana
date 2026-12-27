@@ -36,6 +36,10 @@ pub trait Screen: Send + Sync {
     fn targets(&self) -> Option<Snapshot> {
         self.snapshot()
     }
+    /// T75.6: the Send button that was asked about, looked at where it stands.
+    fn send_button_at(&self, _at: Rect) -> Option<Snapshot> {
+        self.send_buttons()
+    }
     /// Lower-case exe name of the active program; empty when it cannot be told.
     fn process(&self) -> String;
     /// T73.13: `shell:AppsFolder\<AUMID>` of the app of Store inside the frame in front; else empty.
@@ -423,7 +427,7 @@ impl ScreenRun {
                     self.screen.targets()
                 }
             })?
-            .ok_or("Cannot read this window")?;
+            .ok_or(if target.is_some_and(screenhelp::is_send) { screentask::UNSENT } else { "Cannot read this window" })?;
         if self.screen.foreground() != window {
             return Err("The window changed, nothing was pressed".into());
         }
@@ -524,7 +528,7 @@ impl ScreenRun {
         let files = self.files_of(&planned);
         let mark = Some(self.target_mark(window, &what, &planned));
         self.show(e, &e.name, None);
-        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark, scene: scene.clone(), files });
+        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), at: e.rect, action, process, window, title, mark, scene: scene.clone(), files });
         Ok(Some(screentask::Ask { kind: "open", what, place, press_only: true, slot }.encode()))
     }
 
@@ -549,7 +553,7 @@ impl ScreenRun {
         };
         let mark = chat.map(|c| Mark::of_chat(window, &c, ""));
         let files: Files = self.files_of(&screentask::Planned::Click { step: RecipeStep::of(e), id: 0 });
-        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), action, process, window, title, mark, scene: scene.clone(), files });
+        let slot = self.keep(Pending::Act { step: RecipeStep::of(e), at: e.rect, action, process, window, title, mark, scene: scene.clone(), files });
         screentask::Ask { kind, what, place, press_only: pays || screentask::pays(&e.name), slot }.encode()
     }
 
@@ -786,6 +790,9 @@ fn or_picture(found: Option<Snapshot>) -> Option<Snapshot> {
 impl Screen for WinScreen {
     fn send_buttons(&self) -> Option<Snapshot> {
         super::ui_snapshot::send_buttons()
+    }
+    fn send_button_at(&self, at: Rect) -> Option<Snapshot> {
+        super::ui_snapshot::send_button_at(at)
     }
     fn snapshot(&self) -> Option<Snapshot> {
         or_picture(super::ui_snapshot::active_window())

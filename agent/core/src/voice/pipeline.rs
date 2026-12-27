@@ -232,6 +232,7 @@ pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
         "It is not on the screen any more" => Some("voice.reply.task_gone"),
         "No other candidates" => Some("voice.reply.no_candidates"),
         "Cannot read this window" | "No window to look at" => Some("voice.reply.cannot_read_window"),
+        crate::voice::screentask::UNSENT => Some("voice.reply.chat_unread_not_sent"),
         "Cannot see any buttons in this window" => Some("voice.reply.no_buttons"),
         "No guide is running" => Some("voice.reply.no_guide"),
         "A guide is already running" => Some("voice.reply.guide_busy"),
