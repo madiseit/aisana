@@ -1214,7 +1214,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "sched.say_no_such": "Такого расписания нет.",
   "sched.say_which_off": "Какое расписание выключить: {options}?",
   "sched.say_pc_only": "Расписания настраиваются только на ПК.",
-  "sched.say_not_read": "Не понял расписание. Скажи, например: «каждый день в 9 открой почту».",
+  "sched.say_not_read": "Не поняла расписание. Скажи, например: «каждый день в 9 открой почту».",
   "voice.reply.not_found_screen": "Не нашла это на экране",
   "voice.reply.no_candidates": "Других вариантов нет",
   "voice.reply.cannot_read_window": "Не получается прочитать это окно",

@@ -80,7 +80,11 @@ impl Voice {
             SaidWhen::Time { at: Some(at), days } => Trigger::Time { at: at.clone(), days: days.clone() },
             SaidWhen::Audio { device } => {
                 let outputs = crate::audio::outputs();
-                match pick_device(device, &outputs).as_slice() {
+                let mut found = pick_device(device, &outputs);
+                if found.is_empty() && says_headphones(device) {
+                    found = may_be_headphones(&outputs);
+                }
+                match found.as_slice() {
                     [] => return Tell::say("sched.say_no_device", &[]),
                     [one] => Trigger::Audio { device_id: one.id.clone(), device_name: one.name.clone() },
                     many => {
@@ -314,18 +318,34 @@ fn pick_device<'a>(said: &str, outputs: &'a [Output]) -> Vec<&'a Output> {
         let name = o.name.to_lowercase();
         ["headphone", "headset", "earbud", "buds", "airpods", "наушник", "гарнитур", "wh-", "wf-"].iter().any(|w| name.contains(w))
     };
-    let generic = |w: &str| ["наушник", "гарнитур", "headphone", "headset", "earbud", "уши"].iter().any(|g| w.starts_with(g));
-    let own: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 2 && !generic(w)).collect();
+    let own: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 2 && !headphone_word(w)).collect();
     if !own.is_empty() {
         let named: Vec<&Output> = outputs.iter().filter(|o| own.iter().any(|w| o.name.to_lowercase().contains(w))).collect();
         if !named.is_empty() {
             return named;
         }
     }
-    if lower.split(|c: char| !c.is_alphanumeric()).any(generic) {
+    if says_headphones(said) {
         return outputs.iter().filter(headphones).collect();
     }
     Vec::new()
+}
+
+fn headphone_word(word: &str) -> bool {
+    ["наушник", "гарнитур", "headphone", "headset", "earbud", "уши"].iter().any(|g| word.starts_with(g))
+}
+
+fn says_headphones(said: &str) -> bool {
+    said.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(headphone_word)
+}
+
+/// When no output is called headphones: Windows often names a wireless headset "Speakers", so every real output is
+/// offered, the connected ones first. The card names the device before anything is kept.
+fn may_be_headphones(outputs: &[Output]) -> Vec<&Output> {
+    let program_made = |name: String| name.contains("virtual") || name.contains("steam streaming");
+    let mut real: Vec<&Output> = outputs.iter().filter(|o| !program_made(o.name.to_lowercase())).collect();
+    real.sort_by_key(|o| !o.connected);
+    real
 }
 
 #[cfg(test)]
@@ -344,6 +364,15 @@ mod tests {
         assert_eq!(names("airpods"), ["Headphones (AirPods Pro)"]);
         assert_eq!(names("наушники airpods"), ["Headphones (AirPods Pro)"]);
         assert!(names("телевизор").is_empty());
+    }
+
+    #[test]
+    fn t755_a_headset_windows_calls_speakers_is_still_offered() {
+        let outputs = [output("Speakers (Steam Streaming Speakers)"), output("Динамики (MCHOSE V9 PRO)"), output("Virtual Speakers (Virtual Speakers for AudioRelay)")];
+        assert!(pick_device("наушники", &outputs).is_empty());
+        let offered: Vec<&str> = may_be_headphones(&outputs).iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(offered, ["Динамики (MCHOSE V9 PRO)"]);
+        assert!(says_headphones("мои наушники") && !says_headphones("телевизор"));
     }
 
     #[test]

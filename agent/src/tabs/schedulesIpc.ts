@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { Automation, AutomationDraft, AutomationOptions } from "@aisana/shared";
 
 /** DATA_MODEL.md §25 command names; the handlers are in `commands.rs` (T75.4). */
@@ -20,6 +21,8 @@ export interface SchedulesTransport {
   upsert(automation: AutomationDraft): Promise<Automation>;
   remove(id: string): Promise<void>;
   runNow(id: string): Promise<Automation>;
+  /** Calls `listener` when the list changed on this PC; returns the way to stop. */
+  onChanged?(listener: () => void): () => void;
 }
 
 /** Real Tauri transport speaking the exact §25 command contract. */
@@ -28,6 +31,15 @@ export const tauriSchedulesTransport: SchedulesTransport = {
   upsert: (automation) => invoke<Automation>(AUTOMATION_COMMANDS.upsert, { automation }),
   remove: (id) => invoke<void>(AUTOMATION_COMMANDS.delete, { id }),
   runNow: (id) => invoke<Automation>(AUTOMATION_COMMANDS.runNow, { id }),
+  onChanged: (listener) => {
+    let off: (() => void) | undefined;
+    let over = false;
+    void listen("automations_changed", listener).then((stop) => (over ? stop() : void (off = stop)), () => {});
+    return () => {
+      over = true;
+      off?.();
+    };
+  },
 };
 
 /** Helper to build an in-memory transport for tests and headless screenshots. */

@@ -1392,7 +1392,9 @@ impl Agent {
             loop {
                 if asked || read_at.is_none_or(|t| t.elapsed() >= crate::calendar::REFRESH) {
                     read_at = Some(std::time::Instant::now());
+                    let test = test_copy_calendar(std::env::var_os("AISANA_CONFIG_DIR"), std::env::var_os("AISANA_TEST_ICS"));
                     let result = match &link {
+                        Ok(_) if test.is_some() => std::fs::read_to_string(test.unwrap_or_default()).map_err(|e| e.to_string()).and_then(|text| crate::calendar::parse(&text)),
                         Ok(link) => crate::calendar::fetch(link).await.and_then(|text| crate::calendar::parse(&text)),
                         Err(_) => Err("The saved link cannot be read on this PC, enter it again".to_string()),
                     };
@@ -3812,6 +3814,13 @@ fn test_copy_bind(config_dir: Option<std::ffi::OsString>, bind: Option<std::ffi:
     bind.filter(|b| b == "127.0.0.1").map(|_| "127.0.0.1".to_string())
 }
 
+/// T75.5: a test copy reads its calendar from the file `AISANA_TEST_ICS` (a meeting of the next minute cannot be put on a
+/// public address). Read only together with `AISANA_CONFIG_DIR`, so an installed Aisana never obeys it.
+fn test_copy_calendar(config_dir: Option<std::ffi::OsString>, file: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    config_dir.filter(|d| !d.is_empty())?;
+    file.filter(|f| !f.is_empty()).map(Into::into)
+}
+
 /// `%LOCALAPPDATA%\Aisana\lyrics`; a test copy keeps it inside its own folder.
 /// One check of a saved mailbox. Without a password (none yet, or one this Windows user cannot read) it ends at the sign-in.
 async fn probe_mailbox(account: &crate::model::MailAccount) -> crate::mail::Probe {
@@ -3931,6 +3940,9 @@ mod tests {
         assert_eq!(test_copy_bind(v(""), v("127.0.0.1")), None);
         // Nothing but the loopback.
         assert_eq!([v("0.0.0.0"), v("192.168.1.5"), v(""), None].map(|b| test_copy_bind(v("C:/copy"), b)), [None, None, None, None]);
+        // T75.5: the calendar file of a test copy, the same way.
+        assert!(test_copy_calendar(v("C:/copy"), v("C:/m.ics")).is_some());
+        assert_eq!((test_copy_calendar(None, v("C:/m.ics")), test_copy_calendar(v("C:/copy"), v(""))), (None, None));
     }
 
     #[test]

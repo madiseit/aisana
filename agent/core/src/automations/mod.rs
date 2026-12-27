@@ -459,6 +459,8 @@ impl Automations {
         if let Err(e) = self.save(&kept) {
             tracing::warn!("automations: the result is not saved: {e}");
         }
+        drop(kept);
+        self.touched();
     }
 }
 

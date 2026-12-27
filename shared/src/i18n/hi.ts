@@ -1170,7 +1170,7 @@ export const hi: Dictionary = {
   "sched.say_no_mode": "“{name}” नाम का कोई मोड नहीं है।",
   "sched.say_no_device": "इस पीसी पर हेडफ़ोन नहीं दिख रहे। उन्हें एक बार जोड़ें और फिर कहें।",
   "sched.say_no_calendar": "पहले सेटिंग में कैलेंडर जोड़ें।",
-  "sched.say_cannot": "शेड्यूल यह काम नहीं कर सकता: “{what}”। इसके बदले मैं याद दिला सकता हूँ।",
+  "sched.say_cannot": "शेड्यूल यह काम नहीं कर सकता: “{what}”। इसके बदले मैं याद दिला सकती हूँ।",
   "sched.say_not_added": "शेड्यूल नहीं जोड़ा गया।",
   "sched.say_list": "आपके शेड्यूल: {list}",
   "sched.say_list_empty": "अभी कोई शेड्यूल नहीं है।",

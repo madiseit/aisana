@@ -406,6 +406,14 @@ pub fn run() {
                         let _ = tauri::Emitter::emit(&window, "mcp_changed", info);
                     }));
 
+                    // T75.5: an open "Schedules" tab follows what voice or a run changes.
+                    let (mut schedules, window) = (agent.automations().subscribe(), app.handle().clone());
+                    tauri::async_runtime::spawn(async move {
+                        while schedules.changed().await.is_ok() {
+                            let _ = tauri::Emitter::emit(&window, "automations_changed", ());
+                        }
+                    });
+
                     // T74.1: the wallpaper chosen before the update stays: from the old files, else downloaded.
                     keep_wallpaper(app.handle(), &agent);
 

@@ -251,6 +251,9 @@ export default function SchedulesTab({
     }
   }, [initialItems, load]);
 
+  // T75.5: a schedule added or turned off by voice, or the result of a run, shows without reopening the tab.
+  useEffect(() => transport.onChanged?.(() => void load()), [transport, load]);
+
   const isDirty = useMemo(() => {
     if (!draft || !baseline) return false;
     return !draftsEqual(draft, baseline);
@@ -332,7 +335,11 @@ export default function SchedulesTab({
   const onExampleClick = useCallback(
     (exampleId: ScheduleExampleId) => {
       const mailApp = apps.find((a) => /outlook|mail|thunderbird/i.test(a.name))?.id ?? apps[0]?.id ?? "Microsoft Outlook";
-      const headphones = audioDevices[0] ? { id: audioDevices[0].id, name: audioDevices[0].name } : undefined;
+      // The speakers of the PC are usually first in the list: headphones are preferred, then a real output that is on
+      // (Windows often calls a wireless headset "Speakers").
+      const real = audioDevices.filter((d) => !/virtual|steam streaming/i.test(d.name));
+      const likely = audioDevices.find((d) => /headphone|headset|earbud|buds|airpods|наушник|гарнитур|wh-|wf-/i.test(d.name)) ?? real.find((d) => d.connected) ?? audioDevices[0];
+      const headphones = likely ? { id: likely.id, name: likely.name } : undefined;
       requestNew(buildExampleDraft(exampleId, undefined, { mailApp, headphones }));
     },
     [apps, audioDevices, requestNew],
@@ -469,7 +476,7 @@ export default function SchedulesTab({
 
   const setTriggerKind = (kind: AutomationTrigger["type"]) => {
     if (kind === "time") {
-      updateTrigger({ type: "time", at: "09:00", days: [1, 2, 3, 4, 5, 6, 7] });
+      updateTrigger(createEmptyScheduleDraft().trigger);
     } else if (kind === "audio") {
       const first = audioDevices[0];
       updateTrigger({ type: "audio", deviceId: first?.id ?? "", deviceName: first?.name ?? "" });
