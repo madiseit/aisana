@@ -1882,6 +1882,9 @@ export const ja: Dictionary = {
   "voice.did.power": "コンピューターの電源",
 
   "voice.reply.open_browser": "まずブラウザーを開いてください",
+  "voice.reply.type_unclear": "何を入力するか分かりませんでした",
+  "voice.reply.rest_lost_open": "{name}を開きました。残りは分かりませんでした。もう一度言ってください",
+  "voice.reply.rest_lost": "最初の部分だけ実行しました。残りをもう一度言ってください",
 
   "voice.reply.no_brightness": "この画面は Windows から明るさを変更できません",
 

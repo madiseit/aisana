@@ -1889,6 +1889,9 @@ export const kk: Dictionary = {
   "voice.did.power": "компьютердің қуаты",
 
   "voice.reply.open_browser": "Алдымен браузерді аш",
+  "voice.reply.type_unclear": "Нені теру керек екенін түсінбедім",
+  "voice.reply.rest_lost_open": "{name} аштым. Қалғанын түсінбедім, қайталап айт",
+  "voice.reply.rest_lost": "Тек басын орындадым. Қалғанын қайталап айт",
 
   "voice.reply.no_brightness": "Бұл экранның жарықтығы Windows арқылы өзгермейді",
 

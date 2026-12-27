@@ -1882,6 +1882,9 @@ export const de: Dictionary = {
   "voice.did.power": "Energie des Computers",
 
   "voice.reply.open_browser": "Öffne zuerst einen Browser",
+  "voice.reply.type_unclear": "Ich habe nicht verstanden, was ich tippen soll",
+  "voice.reply.rest_lost_open": "{name} ist geöffnet. Den Rest habe ich nicht verstanden, sag ihn noch einmal",
+  "voice.reply.rest_lost": "Ich habe nur den Anfang erledigt. Sag den Rest noch einmal",
 
   "voice.reply.no_brightness": "Dieser Bildschirm unterstützt keine Helligkeitssteuerung",
 

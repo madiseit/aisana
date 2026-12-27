@@ -1893,6 +1893,9 @@ export const en = {
   "voice.did.power": "computer power",
 
   "voice.reply.open_browser": "Open a browser first",
+  "voice.reply.type_unclear": "I didn't get what to type",
+  "voice.reply.rest_lost_open": "Opened {name}. I didn't get the rest, say it again",
+  "voice.reply.rest_lost": "I only did the first part. Say the rest again",
 
   "voice.reply.no_brightness": "This screen doesn't support brightness control",
 

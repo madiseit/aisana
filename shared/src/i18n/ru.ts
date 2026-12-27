@@ -1921,6 +1921,9 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.did.power": "питание компьютера",
 
   "voice.reply.open_browser": "Сначала открой браузер",
+  "voice.reply.type_unclear": "Не поняла, что напечатать",
+  "voice.reply.rest_lost_open": "Открыла {name}. Остальное не поняла, повтори",
+  "voice.reply.rest_lost": "Сделала только начало. Остальное не поняла, повтори",
 
   "voice.reply.no_brightness": "Этот экран не меняет яркость из Windows",
 

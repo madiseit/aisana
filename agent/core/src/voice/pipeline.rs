@@ -1160,7 +1160,7 @@ fn hearing(mut s: State, ear: Ear) -> State {
 /// T73.4: whether a phrase said over an open folder may be a search there: what no fast command reads, and what the tables take
 /// for a search. Everything the tables know is done at once as before.
 fn may_search_folder(text: &str, env: &Env) -> bool {
-    if !env.ctx.folder_front || env.dictate {
+    if !env.ctx.folder_front || env.dictate || orders_to_type(text) {
         return false;
     }
     let search = |raw: &RawCall| raw.tool == "find_on_screen" || raw.tool == "web_search" && raw.args.get("site").and_then(|v| v.as_str()).is_none_or(|site| site == "web");
@@ -1308,6 +1308,58 @@ fn is_search_order(text: &str) -> bool {
     let words = words_at(text);
     let asks = words.first().is_some_and(|first| ORDERS.iter().any(|(order, forms)| matches!(*order, "введи" | "набери") && forms.contains(&first.1.as_str())));
     asks && words.windows(2).any(|w| (w[0].1 == "в" || w[0].1 == "на") && PLACES.contains(&w[1].1.as_str()))
+}
+
+/// T75.7: what the recognition writes for "напечатай".
+const MISHEARD_ORDERS: [&str; 4] = ["напечатая", "напечатаю", "печатай", "печатайте"];
+
+/// Verbs that begin a command which opens something: what follows their "и" or comma may be another order.
+const OPENS: [&str; 8] = ["открой", "открыть", "запусти", "запустить", "перейди", "переключись", "open", "launch"];
+
+/// T75.7: the phrase with a misheard "напечатай" put right: at its start, or after "и", "потом" or a comma of a phrase
+/// that opens something. `None`: nothing to put right. The words of a message are never touched.
+fn heard_order(text: &str) -> Option<String> {
+    let words = words_at(text);
+    let opens = OPENS.contains(&words.first()?.1.as_str());
+    let at = (0..words.len()).find_map(|i| {
+        let begins = i == 0 || opens && (["и", "потом", "затем"].contains(&words[i - 1].1.as_str()) || text[..words[i].0].trim_end().ends_with(','));
+        if !begins {
+            return None;
+        }
+        if MISHEARD_ORDERS.contains(&words[i].1.as_str()) {
+            return Some((i, i));
+        }
+        let split = words[i].1 == "на" && words.get(i + 1).is_some_and(|next| next.1 == "печатай" || MISHEARD_ORDERS.contains(&next.1.as_str()));
+        split.then_some((i, i + 1))
+    })?;
+    let token = |i: usize| text[words[i].0..].split_whitespace().next().unwrap_or_default();
+    let from = words[at.0].0 + token(at.0).find(char::is_alphanumeric).unwrap_or(0);
+    let to = words[at.1].0 + token(at.1).trim_end_matches(|c: char| !c.is_alphanumeric()).len();
+    Some(format!("{}напечатай{}", &text[..from], &text[to..]))
+}
+
+/// T75.7: whether the phrase begins with an order to type: what nothing reads of it is never a search or a program.
+fn orders_to_type(text: &str) -> bool {
+    let said = heard_order(text);
+    let first = words_at(said.as_deref().unwrap_or(text)).into_iter().next();
+    first.is_some_and(|first| ORDERS.iter().any(|(_, forms)| forms.contains(&first.1.as_str()))) && !is_search_order(text) && !(super::chats::ON && super::chats::wanted(text))
+}
+
+/// Verbs a further command may begin with that the phrase table does not have.
+const MORE_ORDERS: [&str; 22] = ["напечатай", "напиши", "введи", "набери", "заведи", "создай", "запиши", "добавь", "отправь", "найди", "сделай", "поставь", "покажи", "проверь", "переведи", "прочитай", "вставь", "нажми", "сохрани", "type", "write", "create"];
+
+/// T75.7: whether the phrase holds a second command after "и", "потом" or a comma, which one call leaves undone.
+fn holds_more(text: &str, table: &Table) -> bool {
+    if table.is_written(text) || table.holds_connector(text) {
+        return false;
+    }
+    let said = heard_order(text);
+    let text = said.as_deref().unwrap_or(text);
+    let words = words_at(text);
+    (1..words.len()).any(|i| {
+        let parted = ["и", "а", "потом", "затем", "and", "then"].contains(&words[i - 1].1.as_str()) || text[..words[i].0].trim_end().ends_with(',');
+        parted && (MORE_ORDERS.contains(&words[i].1.as_str()) || table.begins_command(&text[words[i].0..]))
+    })
 }
 
 /// T73.24: the words of a phrase that begins with an order to type ("напечатай ...", also "напечатать" and
@@ -1493,6 +1545,10 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
             (s, vec![Effect::AskLlm(text)])
         }
     }
+}
+
+fn type_unclear(s: State) -> (State, Vec<Effect>) {
+    finish_key(s, Phase::Failed("I did not get what to type".into()), ReplyKey::plain("voice.reply.type_unclear"))
 }
 
 /// The state machine. Events that make no sense in the current phase change nothing.
@@ -1749,6 +1805,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     return (State::idle(), Vec::new());
                 }
             }
+            let text = (!env.dictate).then(|| heard_order(&text)).flatten().unwrap_or(text);
             let text = without_particle(&text).unwrap_or(text);
             // T73.14: "type in this window ..." is typing into the active window, not something about a folder.
             if let Some(words) = (!env.dictate).then(|| into_this_window(&text)).flatten() {
@@ -1815,6 +1872,8 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             }
         }
         (Phase::Thinking | Phase::Loading | Phase::Transcribing, Event::LlmAnswer(answer)) => match answer {
+            // T75.7: an order to type that nothing reads.
+            None if s.heard.as_deref().is_some_and(orders_to_type) => type_unclear(s),
             None => no_answer(s, env, msg::DIDNT_GET, now_ms),
             // The model may remember something only when the user asked for it in so many words (13.6).
             Some((raw, _)) if raw.tool == "memory_add" && !s.heard.as_deref().is_some_and(super::memory::asks_to_remember) => {
@@ -1823,6 +1882,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             Some((raw, say)) => {
                 let mut s = s;
                 s.say = say.filter(|t| !t.trim().is_empty());
+                // T75.7: what was to be typed is not searched for, told as the weather or started as a program.
+                const NOT_TYPING: [&str; 10] = ["web_search", "find_on_screen", "status", "open_app", "switch_app", "close_app", "open_url", "run_action", "youtube_play", "media"];
+                if NOT_TYPING.contains(&raw.tool.as_str()) && s.heard.as_deref().is_some_and(orders_to_type) {
+                    return type_unclear(s);
+                }
                 // T30.7: the rules the model does not always keep.
                 let raw = match s.heard.as_deref() {
                     Some(heard) => super::llm::adjust(raw, heard, env.table, env.ctx, &env.ctx.lang),
@@ -2005,6 +2069,14 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             s.paste = Some(hint);
             s.actions = false;
             finish(s, Phase::Done(text.to_string()))
+        }
+        // T75.7: the program was opened and the rest of the phrase was not understood.
+        (Phase::Executing, Event::Executed(Ok(_))) if !s.chain && matches!(s.doing, Some(ToolCall::OpenApp { .. } | ToolCall::SwitchApp { .. } | ToolCall::RunAction { .. })) && s.heard.as_deref().is_some_and(|heard| holds_more(heard, env.table)) => {
+            let reply = match &s.doing {
+                Some(ToolCall::OpenApp { name, .. }) => ReplyKey::with("voice.reply.rest_lost_open", "name", name),
+                _ => ReplyKey::plain("voice.reply.rest_lost"),
+            };
+            finish_key(s, Phase::Done("Done in part. I did not get the rest, say it again".into()), reply)
         }
         (Phase::Executing, Event::Executed(Ok(reply))) => {
             match (s.say.clone(), reply.is_empty()) {
@@ -2679,6 +2751,62 @@ mod tests {
         let apps = ["Discord", "Firefox", "Google Chrome", "Spotify", "Steam", "Telegram", "Visual Studio Code", "WhatsApp"];
         let program = |n: &str| if matches!(n, "Spotify" | "WhatsApp") { format!(r"shell:AppsFolder\{n}_x!App") } else { format!(r"C:\p\{n}.exe") };
         Context { lang: lang.into(), apps: apps.iter().map(|n| AppRef { name: n.to_string(), program: program(n) }).collect(), ..Context::default() }
+    }
+
+    /// T75.7: two commands of one phrase are both done, a misheard "напечатай" still types, and what was left undone is
+    /// said.
+    #[test]
+    fn t757_the_second_command_of_a_phrase_is_not_lost() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env);
+        for say in ["на печатай привет", "напечатая привет", "напечатаю, привет", "печатай привет"] {
+            let effects = typed(say).1;
+            assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::TypeText { text })] if text == "привет"), "{say}: {effects:?}");
+        }
+        assert!(!typed("не печатай привет").1.iter().any(|e| matches!(e, Effect::Execute(ToolCall::TypeText { .. }))));
+        for (say, rest) in [
+            ("открой Spotify и на печатай привет", "напечатай привет"),
+            ("открой Spotify и напечатаю привет", "напечатай привет"),
+            ("открой Spotify, напечатай привет", "напечатай привет"),
+            ("открой Spotify, сделай громче", "сделай громче"),
+            ("открой Spotify и напечатай привет, сделай громче", "напечатай привет, сделай громче"),
+        ] {
+            let (next, effects) = typed(say);
+            assert!(matches!(effects.as_slice(), [Effect::HoldChain, Effect::Execute(ToolCall::OpenApp { .. })]), "{say}: {effects:?}");
+            assert_eq!(next.rest, [rest], "{say}");
+        }
+        // Words of a message stay as they are said, commas and all.
+        let effects = typed("напечатай привет, открой дверь и на печатай").1;
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::TypeText { text })] if text == "привет, открой дверь и на печатай"), "{effects:?}");
+
+        // An order to type that nothing reads never becomes a search, the weather or a program.
+        let thinking = |heard: &str| {
+            let mut s = State::idle();
+            s.phase = Phase::Thinking;
+            s.heard = Some(heard.into());
+            s
+        };
+        for (tool, args) in [("web_search", serde_json::json!({ "query": "погода", "site": "web" })), ("status", serde_json::json!({ "topic": "weather" })), ("open_app", serde_json::json!({ "name": "Spotify" }))] {
+            let answer = Some((RawCall { tool: tool.into(), args }, None));
+            let (told, effects) = step(&thinking("напечатай"), Event::LlmAnswer(answer), 1, &env);
+            assert_eq!(told.reply_key.as_ref().map(|k| k.key), Some("voice.reply.type_unclear"), "{tool}: {effects:?}");
+        }
+        assert_eq!(step(&thinking("на печатай"), Event::LlmAnswer(None), 1, &env).0.reply_key.map(|k| k.key), Some("voice.reply.type_unclear"));
+
+        // The model did the first command only: the answer says so.
+        let answer = Some((RawCall { tool: "open_app".into(), args: serde_json::json!({ "name": "Spotify" }) }, Some("Открываю".into())));
+        let (running, _) = step(&thinking("открой мой плеер и заведи в нём заметку"), Event::LlmAnswer(answer.clone()), 1, &env);
+        assert_eq!(running.phase, Phase::Executing);
+        let (told, _) = step(&running, Event::Executed(Ok(String::new())), 2, &env);
+        assert_eq!(told.reply_key.map(|k| (k.key, k.args.get("name").cloned())), Some(("voice.reply.rest_lost_open", Some("Spotify".into()))));
+        // Nothing was left of one command, a name with "и" in it among them.
+        for heard in ["открой мой плеер", "открой плеер, пожалуйста", "открой плеер Тома и Джерри"] {
+            let (running, _) = step(&thinking(heard), Event::LlmAnswer(answer.clone()), 1, &env);
+            let (told, _) = step(&running, Event::Executed(Ok(String::new())), 2, &env);
+            assert_ne!(told.reply_key.map(|k| k.key), Some("voice.reply.rest_lost_open"), "{heard}");
+        }
     }
 
     /// T75.3: a schedule said aloud is shown as a card and kept only after the "yes"; a phrase that turns out to be none

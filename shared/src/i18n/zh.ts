@@ -1882,6 +1882,9 @@ export const zh: Dictionary = {
   "voice.did.power": "计算机电源",
 
   "voice.reply.open_browser": "请先打开浏览器",
+  "voice.reply.type_unclear": "我没听清要输入什么",
+  "voice.reply.rest_lost_open": "已打开{name}。后面的我没听懂，请再说一遍",
+  "voice.reply.rest_lost": "我只完成了开头部分，请把剩下的再说一遍",
 
   "voice.reply.no_brightness": "此屏幕不支持调节亮度",
 

@@ -1934,6 +1934,9 @@ export const ar: Dictionary = {
   "voice.did.power": "طاقة الكمبيوتر",
 
   "voice.reply.open_browser": "افتح متصفحًا أولًا",
+  "voice.reply.type_unclear": "لم أفهم ما المطلوب كتابته",
+  "voice.reply.rest_lost_open": "فتحت {name}. لم أفهم الباقي، أعد قوله",
+  "voice.reply.rest_lost": "نفّذت البداية فقط. أعد قول الباقي",
 
   "voice.reply.no_brightness": "هذه الشاشة لا تدعم التحكم في السطوع",
 

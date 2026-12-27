@@ -1882,6 +1882,9 @@ export const hi: Dictionary = {
   "voice.did.power": "कंप्यूटर की पावर",
 
   "voice.reply.open_browser": "पहले ब्राउज़र खोलें",
+  "voice.reply.type_unclear": "मुझे समझ नहीं आया कि क्या टाइप करना है",
+  "voice.reply.rest_lost_open": "{name} खोल दिया। बाकी समझ नहीं आया, दोबारा कहें",
+  "voice.reply.rest_lost": "मैंने केवल शुरुआत की। बाकी दोबारा कहें",
 
   "voice.reply.no_brightness": "यह स्क्रीन Windows से चमक बदलने की सुविधा नहीं देती",
 

@@ -1882,6 +1882,9 @@ export const fr: Dictionary = {
   "voice.did.power": "alimentation de l’ordinateur",
 
   "voice.reply.open_browser": "Ouvre d’abord un navigateur",
+  "voice.reply.type_unclear": "Je n'ai pas compris quoi écrire",
+  "voice.reply.rest_lost_open": "J'ai ouvert {name}. Je n'ai pas compris la suite, répète-la",
+  "voice.reply.rest_lost": "Je n'ai fait que le début. Répète la suite",
 
   "voice.reply.no_brightness": "Cet écran ne permet pas de régler la luminosité",
 

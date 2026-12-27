@@ -1882,6 +1882,9 @@ export const pt: Dictionary = {
   "voice.did.power": "energia do computador",
 
   "voice.reply.open_browser": "Abra um navegador primeiro",
+  "voice.reply.type_unclear": "Não entendi o que escrever",
+  "voice.reply.rest_lost_open": "Abri {name}. Não entendi o resto, repita",
+  "voice.reply.rest_lost": "Só fiz o começo. Repita o resto",
 
   "voice.reply.no_brightness": "Esta tela não permite ajustar o brilho",
 
