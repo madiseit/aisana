@@ -410,6 +410,8 @@ pub struct State {
     pub guessing: bool,
     /// T72.7: the request was started by the orb of the field of the Talk screen (`voice_listen`).
     pub listen: Option<ListenMode>,
+    /// T75.7: how a task ended, or what it asks, when a request was in progress: it is told when that one is over.
+    pub held: Option<Box<Event>>,
 }
 
 /// T72.7: what the orb of the input field does with the phrase.
@@ -434,7 +436,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None }
+        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: None }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -570,6 +572,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::Cancel => "Cancel",
         Event::Typed { .. } => "Typed",
         Event::Announce { .. } => "Announce",
+        Event::Propose { .. } => "Propose",
         Event::ModelLoading => "ModelLoading",
         Event::ModelReady => "ModelReady",
         Event::Transcript(_) => "Transcript",
@@ -1471,6 +1474,14 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
         }
         event => event,
     };
+    // T75.7: how a task ended, or what it asks, is never lost while a request is in progress: it waits for its end.
+    if matches!(event, Event::Announce { .. } | Event::Propose { .. }) && !free_for_a_task(state) {
+        return (State { held: Some(Box::new(event)), ..state.clone() }, Vec::new());
+    }
+    // The answer of that request has been on show: what waited comes now, instead of the next listening.
+    if state.held.is_some() && matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) && matches!(event, Event::FollowUp { .. } | Event::Reset) {
+        return give(state, now_ms, env, Vec::new());
+    }
     let succeeded = state.phase == Phase::Executing && matches!(event, Event::Executed(Ok(_)));
     let (mut next, mut effects) = advance(state, event, now_ms, env);
     // T44.2: what was carried out is what "save this as a button" saves, once the whole request is done. A result
@@ -1484,6 +1495,25 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
             effects.push(Effect::Remember(super::savebutton::Saved { calls: done, said }));
         }
     }
+    next.held = state.held.clone();
+    // The request ended with nothing to show (silence, "cancel"): what waited comes at once.
+    if next.phase == Phase::Idle && next.held.is_some() {
+        return give(&next, now_ms, env, effects);
+    }
+    (next, effects)
+}
+
+/// T75.7: whether the island can tell how a task ended: nothing is in progress, or a continuation nobody has begun.
+fn free_for_a_task(state: &State) -> bool {
+    matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking)
+}
+
+/// Tells what waited (`State::held`), after `effects` of the step that freed the island.
+fn give(state: &State, now_ms: u64, env: &Env, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
+    let mut from = state.clone();
+    let Some(held) = from.held.take() else { return (from, effects) };
+    let (next, more) = advance(&from, *held, now_ms, env);
+    effects.extend(more);
     (next, effects)
 }
 
@@ -1548,7 +1578,13 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), ..State::idle() };
             advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
         }
-        // M72: a task in the background says how it ended. A request in progress is not interrupted.
+        // T75.7: a continuation nobody has begun gives way to the end of a task and to its question.
+        (Phase::Listening, event @ (Event::Announce { .. } | Event::Propose { .. })) if free_for_a_task(state) => {
+            let (next, mut effects) = advance(&State::idle(), event, now_ms, env);
+            effects.insert(0, Effect::StopCapture);
+            (next, effects)
+        }
+        // M72: a task in the background says how it ended.
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Announce { id, text, key }) => {
             finish_key(State { id: Some(id), source: Some(Source::Pc), ..State::idle() }, Phase::Done(text), key)
         }
@@ -2440,7 +2476,8 @@ impl Driver {
                 let reply = next.reply_key.as_ref().map(|k| format!(" reply={}", k.key)).unwrap_or_default();
                 super::mic::log_line(&format!("event {name}{} t={now_ms}ms {before} -> {}{reply}", tag(&next), phase_name(&next.phase)));
             }
-            let changed = next != sh.state;
+            // T75.7: a result that only went to wait changes nothing anyone sees.
+            let changed = next != State { held: next.held.clone(), ..sh.state.clone() };
             let begins = next.is_hearing() && !sh.state.is_hearing();
             // A new recording starts empty (a phone request has no capture of its own).
             if effects.contains(&Effect::StartCapture) || begins {
@@ -3184,6 +3221,49 @@ mod tests {
             wrong.extend(ok.into_iter().filter(|o| !o.1).map(|(say, _)| format!("{lang} {say}: {:?}", call(say))));
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// T75.7: how a task ended, and its question, are not lost while something is listened for: a continuation nobody
+    /// has begun gives way; a phrase that is being said, or a request by name, ends first.
+    #[test]
+    fn t757_the_end_of_a_task_is_not_lost_while_it_listens() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let to = |s: &State, e: Event| step(s, e, 0, &env);
+        let news = || Event::Announce { id: "t".into(), text: "Мышь у тебя, я жду".into(), key: ReplyKey::plain("voice.reply.task_paused") };
+        let told = |s: &State| (s.phase.clone(), s.reply_key.as_ref().map(|k| k.key));
+        let expected = (Phase::Done("Мышь у тебя, я жду".into()), Some("voice.reply.task_paused"));
+        let answered = State { phase: Phase::Done("Готово".into()), id: Some("1".into()), source: Some(Source::Pc), ..State::idle() };
+        let (waiting, _) = to(&answered, Event::FollowUp { id: "2".into(), window_ms: 4000 });
+        // Nobody speaks yet: the result takes its place, the microphone is closed.
+        let (shown, effects) = to(&waiting, news());
+        assert_eq!(told(&shown), expected);
+        assert_eq!(effects, [Effect::StopCapture]);
+        // A question of the task too.
+        let ask = crate::voice::screentask::Ask { kind: "press", what: "Далее".into(), place: "Программа".into(), press_only: false, slot: 0 };
+        let (card, effects) = to(&waiting, Event::Propose { id: "t".into(), call: screen_question(&ask) });
+        assert!(matches!(card.phase, Phase::Confirming { .. }) && effects.first() == Some(&Effect::StopCapture), "{:?} {effects:?}", card.phase);
+        // Somebody speaks: the phrase is heard out and answered, then the result comes, instead of the next listening.
+        let (speaking, _) = to(&waiting, Event::SpeechStarted);
+        let (held, effects) = to(&speaking, news());
+        assert_eq!((held.phase.clone(), effects), (Phase::Listening, Vec::new()));
+        let (heard, _) = to(&held, Event::AudioEnd);
+        let (doing, _) = to(&heard, Event::Transcript(Ok("следующий трек".into())));
+        let (done, _) = to(&doing, Event::Executed(Ok("OK".into())));
+        assert!(matches!(done.phase, Phase::Done(_)) && told(&done) != expected, "their own answer first: {:?}", done.phase);
+        for next in [Event::FollowUp { id: "3".into(), window_ms: 4000 }, Event::Reset] {
+            let (shown, _) = to(&done, next);
+            assert_eq!(told(&shown), expected);
+            assert!(to(&shown, Event::Reset).0 == State::idle(), "told once");
+        }
+        // A request by name or by the key is not interrupted; with nothing said in it, the result comes at once.
+        let (listening, _) = to(&State::idle(), Event::Start { id: "4".into(), source: Source::Pc });
+        let (held, effects) = to(&listening, news());
+        assert_eq!((held.phase.clone(), effects), (Phase::Listening, Vec::new()));
+        assert_eq!(told(&to(&held, Event::Cancel).0), expected);
+        let (failed, _) = to(&held, Event::NoSpeech);
+        assert_eq!(told(&to(&failed, Event::Reset).0), expected);
     }
 
     /// T43.2: an answer to a request of the PC is followed by a wait for the next command; silence ends it without a
