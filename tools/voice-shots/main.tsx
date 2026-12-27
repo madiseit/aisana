@@ -817,7 +817,11 @@ if (scene === "deck" || scene === "settings") {
           active: true,
           phase,
           level: Number(q.get("level") ?? 0.6),
-          ...(phase === "confirm" ? {
+          ...(phase === "confirm" && q.get("card") ? {
+            // T75.7: a card of its own key, with the line that says which words answer it.
+            confirmId: "demo-confirm",
+            confirm: { text: "", key: q.get("card")!, args: { what: q.get("what") ?? "…", place: q.get("place") ?? "Telegram" }, voice: q.get("byHand") !== "1" },
+          } : phase === "confirm" ? {
             heard: isRu ? "Перезагрузить компьютер" : "Restart the computer",
             confirmId: "demo-confirm",
             confirm: { text: isRu ? "Перезагрузить компьютер?" : "Restart the computer?" },

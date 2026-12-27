@@ -30,7 +30,7 @@ export interface VoicePillEvent {
   source?: "pc" | "phone";
   heard?: string;
   reply?: string;
-  confirm?: { text: string; key?: string; args?: Record<string, string> };
+  confirm?: { text: string; key?: string; args?: Record<string, string>; voice?: boolean };
   replyKey?: string;
   replyArgs?: Record<string, string>;
   /** `dictate`: the pill says `Dictating...` with a microphone; `screen`: `Looking at the screen` with an eye. */

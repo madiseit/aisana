@@ -568,6 +568,7 @@ impl Hub {
             key: Some("voice.confirm.agent_screen"),
             args: [("agent".to_string(), client)].into(),
             physical_only: true,
+            voice: false,
             answer: false,
         };
         let yes = tokio::select! {
@@ -637,7 +638,7 @@ impl Person for Asker {
         Box::pin(async move {
             let Some(hub) = hub.upgrade() else { return false };
             // The questions of an agent are answered by hand only, also those a spoken "yes" would do for in a task of Aisana.
-            let confirm = Confirm { ask: String::new(), text: Some(q.summary), key: q.key, args: q.args, physical_only: true, answer: false };
+            let confirm = Confirm { ask: String::new(), text: Some(q.summary), key: q.key, args: q.args, physical_only: true, answer: false, voice: false };
             matches!(hub.put(&desk, &card, confirm, false).await, Some(Answer::Yes))
         })
     }
@@ -646,7 +647,7 @@ impl Person for Asker {
         let (hub, desk, card) = (self.hub.clone(), self.desk.clone(), self.card.clone());
         Box::pin(async move {
             let hub = hub.upgrade()?;
-            let confirm = Confirm { ask: String::new(), text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only: true, answer: true };
+            let confirm = Confirm { ask: String::new(), text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only: true, answer: true, voice: false };
             match hub.put(&desk, &card, confirm, true).await? {
                 Answer::Text(text) => Some(text),
                 Answer::Yes | Answer::No => None,

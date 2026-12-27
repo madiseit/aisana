@@ -41,6 +41,9 @@ pub struct Confirm {
     pub args: BTreeMap<String, String>,
     /// Paying and passwords: only a press answers, never a spoken yes.
     pub physical_only: bool,
+    /// T75.7: a spoken word answers it now.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
     /// T73.6: a question of an agent: it is answered by words written in the card (`task_answer`), there is no "yes".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub answer: bool,
@@ -389,7 +392,7 @@ impl Inner {
                     Phase::Confirming { call, .. } => super::pipeline::press_only(&call.call),
                     _ => false,
                 };
-                card.confirm = info.confirm.as_ref().map(|c| Confirm { ask: c.ask.clone(), text: Some(c.text.clone()), key: c.key, args: c.args.clone(), physical_only: physical, answer: false });
+                card.confirm = info.confirm.as_ref().map(|c| Confirm { ask: c.ask.clone(), text: Some(c.text.clone()), key: c.key, args: c.args.clone(), physical_only: physical, answer: false, voice: c.voice });
                 "confirm"
             }
             "done" if held => "working",

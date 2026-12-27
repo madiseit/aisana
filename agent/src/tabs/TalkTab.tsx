@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  CONFIRM_ACTIONS,
+  confirmAction,
+  getLanguage,
   locale,
   t,
   tVoice,
@@ -112,19 +115,11 @@ function errorMessageForText(err: unknown): string {
  * primary button names the action, never "Yes").
  */
 function confirmActionLabel(card: TaskCard, resolvedText?: string): string {
-  if (card.confirm?.key === "voice.confirm.agent_screen") {
-    return t("perm.allow");
-  }
-  if (card.confirm?.key === "voice.confirm.screen_enter") {
-    return t("talk.btn_send");
-  }
-  if (card.confirm?.key === "voice.confirm.schedule") {
-    return t("sched.talk_turn_on");
+  // T75.7: a card of the PC has the button of the island, and the same words answer it.
+  if (card.confirm?.key && card.confirm.key in CONFIRM_ACTIONS) {
+    return t(confirmAction(card.confirm.key));
   }
   const text = resolvedText ?? "";
-  if (card.confirm?.key === "voice.confirm.screen_press" && card.confirm.args?.what) {
-    return card.confirm.args.what;
-  }
   const buttonMatch = text.match(/(?:кнопку|button|нажать|press|click)\s+[«“"]([^»”"]{2,40})[»”"]/i);
   if (buttonMatch?.[1]) return buttonMatch[1].trim();
   if (/:\s*[«“"]/.test(text)) return t("talk.btn_send");
@@ -132,6 +127,12 @@ function confirmActionLabel(card: TaskCard, resolvedText?: string): string {
   const picked = (quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? "").trim();
   if (picked) return picked;
   return t("talk.btn_confirm_action");
+}
+
+/** «Say "send" or "cancel"»: the words of the two buttons; German nouns keep their capital. */
+function sayHint(yes: string): string {
+  const word = (label: string) => (getLanguage() === "de" ? label : label.toLocaleLowerCase(getLanguage()));
+  return t("island.say_hint", { yes: word(yes), no: word(t("common.cancel")) });
 }
 
 function isDestructiveConfirm(label: string, text?: string): boolean {
@@ -380,6 +381,7 @@ export default function TalkTab({
             {t("common.cancel")}
           </button>
         </div>
+        {card.confirm?.voice && <div className="talk-meta-text">{sayHint(actionLabel)}</div>}
       </div>
     );
   };

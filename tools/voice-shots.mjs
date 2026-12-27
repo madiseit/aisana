@@ -143,6 +143,11 @@ function m26Shots() {
     "m26-island-transition-mid": [islandSize, "scene=island&mode=expanded&state=thinking&transition=0.55&lang=ru&theme=dark"],
     "m26-island-expanded-slow-ru": [islandSize, "scene=island&mode=expanded&state=thinking&slow=1&lang=ru&theme=dark"],
     "m26-island-expanded-reply-en": [islandSize, "scene=island&mode=expanded&state=idle&reply=1&lang=en&theme=dark"],
+    // T75.7: a card and the words that answer it.
+    ...Object.fromEntries(["ru", "en", "de"].flatMap((lang) => [
+      [`t757-card-send-${lang}`, [islandSize, `scene=island&mode=expanded&state=confirm&lang=${lang}&theme=dark&card=voice.confirm.chat_send&place=Telegram&what=${encodeURIComponent(lang === "ru" ? "буду в пять" : lang === "de" ? "ich komme um fünf" : "be there at five")}`]],
+      [`t757-card-delete-${lang}`, [islandSize, `scene=island&mode=expanded&state=confirm&lang=${lang}&theme=light&card=voice.confirm.sleep`]],
+    ])),
     "m26-island-expanded-reply-light": [islandSize, "scene=island&mode=expanded&state=idle&reply=1&lang=ru&theme=light"],
   "m26-island-expanded-reply-ru-dark": [islandSize, "scene=island&mode=expanded&state=idle&reply=1&lang=ru&theme=dark"],
   "m26-island-expanded-reply-en-light": [islandSize, "scene=island&mode=expanded&state=idle&reply=1&lang=en&theme=light"],

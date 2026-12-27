@@ -213,7 +213,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         }
         _ => (None, BTreeMap::new()),
     };
-    ConfirmInfo { ask: String::new(), text: cut(&v.summary), key, args }
+    ConfirmInfo { ask: String::new(), text: cut(&v.summary), key, args, voice: false }
 }
 
 /// The i18n key of a fixed text of an executor (the English text is its fallback).
@@ -497,6 +497,9 @@ pub struct ConfirmInfo {
     pub key: Option<&'static str>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub args: BTreeMap<String, String>,
+    /// T75.7: a spoken word answers this question: the card says which ones.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
 }
 
 fn cut(s: &str) -> String {
@@ -512,8 +515,9 @@ impl State {
             Phase::Executing if self.model_wait => ("loading", None, None),
             Phase::Thinking | Phase::Executing => ("thinking", None, None),
             Phase::Loading => ("loading", None, None),
-            Phase::Confirming { call, .. } => {
-                ("confirm", None, Some(ConfirmInfo { ask: self.ask.clone(), text: cut(&call.summary), key: call.key, args: call.args.clone() }))
+            Phase::Confirming { call, ear, .. } => {
+                let voice = *ear != Ear::Off && !press_only(&call.call);
+                ("confirm", None, Some(ConfirmInfo { ask: self.ask.clone(), text: cut(&call.summary), key: call.key, args: call.args.clone(), voice }))
             }
             Phase::Done(r) => ("done", Some(cut(r)), None),
             Phase::Failed(r) => ("error", Some(cut(r)), None),
@@ -1093,6 +1097,37 @@ fn confirming(mut s: State, call: Validated, now_ms: u64, env: &Env) -> (State, 
     (s, effects)
 }
 
+/// What a phrase says to the card `key`: "yes" and "no" of the table, or the word of one of its own two buttons.
+fn card_answer(key: Option<&str>, env: &Env, text: &str) -> Option<bool> {
+    env.table.answer(text).or_else(|| button_answer(key, [&env.ctx.ui_lang, &env.ctx.lang], text))
+}
+
+/// T75.7: the label of the card's "yes" button or a form of it, or the same of "Cancel", said as the whole phrase
+/// ("please" may go with it). The words are those of the dictionaries the window reads.
+fn button_answer(key: Option<&str>, langs: [&str; 2], text: &str) -> Option<bool> {
+    use super::matcher::tokens;
+    use crate::automations::words::{confirm_action, phrase};
+    let action = confirm_action(key.unwrap_or_default());
+    langs.iter().find_map(|lang| {
+        let forms = |of: &str| phrase(lang, of).into_iter().flat_map(|w| w.split('|')).map(tokens).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+        let please = forms("voice.word.please");
+        let mut said = tokens(text);
+        for polite in &please {
+            if said.starts_with(polite) {
+                said.drain(..polite.len());
+            }
+            if said.ends_with(polite) {
+                said.truncate(said.len() - polite.len());
+            }
+        }
+        if forms(&format!("voice.word.{action}")).contains(&said) {
+            Some(true)
+        } else {
+            forms("voice.word.common.cancel").contains(&said).then_some(false)
+        }
+    })
+}
+
 /// A "yes": the microphone closes and the call runs. A "no": the microphone closes.
 fn answered(mut s: State, call: &Validated, yes: bool) -> (State, Vec<Effect>) {
     let pc = s.source == Some(Source::Pc);
@@ -1469,7 +1504,11 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
             if !matches!(state.phase, Phase::Confirming { .. }) {
                 return (state.clone(), Vec::new());
             }
-            let other = ask != state.ask && text.as_ref().is_ok_and(|said| env.table.answer(said) == Some(true));
+            let call = match &state.phase {
+                Phase::Confirming { call, .. } => call.key,
+                _ => None,
+            };
+            let other = ask != state.ask && text.as_ref().is_ok_and(|said| card_answer(call, env, said) == Some(true));
             Event::Transcript(if other { Ok(String::new()) } else { text })
         }
         event => event,
@@ -1848,7 +1887,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
         (Phase::Confirming { ear: Ear::Open, .. }, Event::CaptureFailed(_)) => (hearing(s, Ear::Off), vec![Effect::StopCapture]),
         (Phase::Confirming { ear: Ear::Busy, .. }, Event::Transcript(Err(_)) | Event::ModelFailed(_)) => (hearing(s, Ear::Off), Vec::new()),
         // A spoken yes or no while a confirmation is open; anything else is not an answer.
-        (Phase::Confirming { call, ear, .. }, Event::Transcript(Ok(text))) => match env.table.answer(&text).filter(|yes| !*yes || !press_only(&call.call)) {
+        (Phase::Confirming { call, ear, .. }, Event::Transcript(Ok(text))) => match card_answer(call.key, env, &text).filter(|yes| !*yes || !press_only(&call.call)) {
             Some(yes) => answered(s, call, yes),
             None if *ear == Ear::Busy => (hearing(s, Ear::Open), vec![Effect::StartCapture]),
             None => (s, Vec::new()),
@@ -3264,6 +3303,49 @@ mod tests {
         assert_eq!(told(&to(&held, Event::Cancel).0), expected);
         let (failed, _) = to(&held, Event::NoSpeech);
         assert_eq!(told(&to(&failed, Event::Reset).0), expected);
+    }
+
+    /// T75.7: a card is answered with the word of its own button, said as the whole phrase; "yes", "no" and "cancel" go
+    /// with every card. Another card's word is no answer, and what needs a press by hand is not confirmed by voice.
+    #[test]
+    fn t757_the_word_of_the_button_answers_its_card() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let ask = |kind: &'static str, press_only| screen_question(&crate::voice::screentask::Ask { kind, what: "привет".into(), place: "Чат".into(), press_only, slot: 7 });
+        let card = |key: Option<&'static str>, kind, press_only| {
+            let mut call = ask(kind, press_only);
+            call.key = key.or(call.key);
+            step(&State::idle(), Event::Propose { id: "1".into(), call }, 0, &env).0
+        };
+        // What became of the card: Some(true) it was pressed, Some(false) it was refused, None it still waits.
+        let said = |from: &State, text: &str| {
+            let (next, effects) = step(from, Event::Transcript(Ok(text.into())), 0, &env);
+            match next.phase {
+                Phase::Confirming { .. } => None,
+                _ => Some(effects.iter().any(|e| matches!(e, Effect::Execute(_)))),
+            }
+        };
+        let send = card(None, "send", false);
+        for yes in ["отправить", "Отправь.", "отправляй", "отправить, пожалуйста", "пожалуйста отправь", "да"] {
+            assert_eq!(said(&send, yes), Some(true), "{yes}");
+        }
+        for no in ["не отправляй", "не надо", "отмена", "отмени", "нет"] {
+            assert_eq!(said(&send, no), Some(false), "{no}");
+        }
+        for other in ["удалить", "открыть", "отправить всё", "напиши отправить", "пожалуйста"] {
+            assert_eq!(said(&send, other), None, "{other}");
+        }
+        let delete = card(Some("voice.confirm.list_delete"), "press", false);
+        assert_eq!((said(&delete, "удали"), said(&delete, "удалить"), said(&delete, "отправить")), (Some(true), Some(true), None));
+        let close = card(Some("voice.confirm.close_window"), "press", false);
+        assert_eq!((said(&close, "закрывай"), said(&close, "отмена")), (Some(true), Some(false)));
+        // Paying, a password, an opening: a press by hand, whatever is said.
+        let by_hand = card(None, "open", true);
+        assert_eq!((said(&by_hand, "открыть"), said(&by_hand, "да"), said(&by_hand, "отмена")), (None, None, Some(false)));
+        // A word said to an earlier card does not answer the next one.
+        let old = Event::Spoken { ask: "0000000000000000".into(), text: Ok("отправить".into()) };
+        assert!(matches!(step(&send, old, 0, &env).0.phase, Phase::Confirming { .. }));
     }
 
     /// T43.2: an answer to a request of the PC is followed by a wait for the next command; silence ends it without a
