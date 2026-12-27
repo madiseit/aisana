@@ -1148,8 +1148,13 @@ fn may_search_folder(text: &str, env: &Env) -> bool {
 
 /// T75.3: what the phrase says about schedules; `None`: it goes on as usual.
 fn about_schedules(text: &str, env: &Env) -> Option<Talk> {
+    // T75.6: a message to a chat is a message, whatever it says about days and meetings.
+    if super::chats::ON && super::chats::wanted(text) {
+        return None;
+    }
     let command = || matches!(env.table.matches(text), Match::Hit(_));
-    if env.ctx.schedule_waits && !command() {
+    // While the PC asks, a whole phrase of a schedule is an answer too, and no other command takes it.
+    if env.ctx.schedule_waits && (!command() || matches!(said::read(text), said::Read::Schedule(_))) {
         return Some(Talk::Answer(text.to_string()));
     }
     if env.table.negated(text, &[]) {
@@ -1687,7 +1692,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 None => text,
             };
             // T75.3: "every morning at 9 ..." is one schedule, not commands of now: before the chain and the tasks.
-            if let Some(talk) = (!env.dictate && !env.ctx.chat_waits).then(|| about_schedules(&text, env)).flatten() {
+            let phone = s.source == Some(Source::Phone);
+            // T75.6: what the rules do not read is an ordinary question on the phone, not a refusal.
+            let about = (!env.dictate && !env.ctx.chat_waits).then(|| about_schedules(&text, env)).flatten().filter(|talk| !(phone && matches!(talk, Talk::Model(_))));
+            if let Some(talk) = about {
                 s.heard = Some(text.clone());
                 if s.source == Some(Source::Phone) && talk != Talk::List {
                     return finish_key(s, Phase::Done("Schedules are set up on the PC only.".into()), ReplyKey::plain("sched.say_pc_only"));
@@ -2628,6 +2636,34 @@ mod tests {
         assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Model(_)))]), "{effects:?}");
         let (_, effects) = step(&asked, Event::Executed(Ok(Tell::NotOne.encode())), 1, &env);
         assert!(!effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_)))) && !effects.is_empty(), "{effects:?}");
+    }
+
+    /// T75.6: a message to a chat is a message, and a question of the phone is a question - neither is a schedule.
+    #[test]
+    fn t756_a_message_is_not_a_schedule_and_a_question_of_the_phone_is_not_refused() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env).1;
+        let schedules = |effects: &[Effect]| effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_))));
+        for say in [
+            "напиши в телеграме Асету: до встречи",
+            "напиши Асету в телеграме позвоню после встречи",
+            "напиши в ватсапе маме что я приеду каждый день в 9",
+            "write to John in telegram: see you after the meeting",
+        ] {
+            assert!(!schedules(&typed(say)), "{say}: {:?}", typed(say));
+        }
+        let phone = |say: &str| {
+            let from = State { id: Some("1".into()), phase: Phase::Transcribing, source: Some(Source::Phone), ..State::idle() };
+            step(&from, Event::Transcript(Ok(say.to_string())), 0, &env)
+        };
+        for say in ["расскажи почему каждый человек спит", "tell me a story about every planet"] {
+            let (next, effects) = phone(say);
+            assert!(next.info().reply_key != Some("sched.say_pc_only") && !schedules(&effects), "{say}: {:?} {effects:?}", next.info().reply_key);
+        }
+        let (refused, _) = phone("каждое утро в 9 открой Telegram");
+        assert_eq!(refused.info().reply_key, Some("sched.say_pc_only"));
     }
 
     /// T73.14: "do it for me: open X" is "open X" with no model, over any window; "type in this window" types.

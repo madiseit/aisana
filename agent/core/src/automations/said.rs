@@ -416,7 +416,9 @@ fn step(part: &[Word]) -> Option<Do> {
         return Some(level.map_or_else(|| Do::Other(said(part)), |n| Do::Volume(n.min(u32::from(MAX_VOLUME)) as u8)));
     }
     if (verb(PLAY) || first == "музыка" || first == "music") && has(&["музык*", "music"]) {
-        return Some(Do::Music);
+        // T75.6: "turn off", "на паузу" ask for the opposite of the step: a schedule has no such one.
+        let stop = has(&["off", "stop", "pause", "паузу|паузе|пауза", "выключи|выключай|выключить|отключи|отключай|отключить|останови|останавливай|остановить|выруби|заглуши"]);
+        return Some(if stop { Do::Other(said(part)) } else { Do::Music });
     }
     if verb(TELL) {
         if has(&["погод*", "прогноз*", "weather", "forecast"]) {
@@ -681,6 +683,23 @@ mod tests {
         assert_eq!(read("открой почту"), Read::No);
         assert_eq!(read("какое у меня расписание на сегодня"), Read::No);
         assert_eq!(read("когда следующая встреча"), Read::No);
+    }
+
+    /// T75.6: "turn off the music" is never "turn it on": there is no such step, and that is said.
+    #[test]
+    fn t756_switching_the_music_off_is_not_the_step_that_starts_it() {
+        for say in [
+            "turn off the music before the meeting",
+            "every evening at 11 turn off the music",
+            "поставь музыку на паузу каждый день в 9",
+            "каждый день в 9 включи паузу в музыке",
+            "every day at 9 turn the music off",
+            "каждый вечер в 11 выключи музыку",
+        ] {
+            let said = schedule(say);
+            assert!(!said.steps.contains(&Do::Music) && said.steps.iter().any(|d| matches!(d, Do::Other(_))), "{say}: {:?}", said.steps);
+        }
+        assert_eq!(schedule("каждый день в 9 поставь музыку").steps, [Do::Music]);
     }
 
     #[test]

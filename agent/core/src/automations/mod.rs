@@ -255,6 +255,40 @@ struct Kept {
     /// Records of the file that could not be read at all: written back as they are.
     foreign: Vec<Value>,
     running: HashSet<String>,
+    /// The file is there and could not be read (another program holds it): nothing is written until it is.
+    unread: bool,
+}
+
+fn read_file(dir: &Path) -> Kept {
+    let mut kept = Kept::default();
+    let path = dir.join(FILE);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            kept.unread = e.kind() != std::io::ErrorKind::NotFound;
+            return kept;
+        }
+    };
+    let file: Option<Value> = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok();
+    match file.as_ref().filter(|f| f["version"] == 1).and_then(|f| f["items"].as_array()) {
+        Some(items) => {
+            for raw in items {
+                match serde_json::from_value::<Automation>(raw.clone()) {
+                    Ok(mut item) if kept.items.len() < MAX_ITEMS => {
+                        item.on &= item.parsed().is_some();
+                        kept.items.push(item);
+                    }
+                    _ => kept.foreign.push(raw.clone()),
+                }
+            }
+        }
+        // Not a file of this version: it is put aside, never written over.
+        None => {
+            tracing::error!("automations.json cannot be read; it is kept as automations.json.broken");
+            let _ = std::fs::rename(&path, dir.join(format!("{FILE}.broken")));
+        }
+    }
+    kept
 }
 
 /// The schedules of this PC. Every change is written at once (a temporary file, then rename).
@@ -266,33 +300,34 @@ pub struct Automations {
 
 impl Automations {
     pub fn load(dir: &Path) -> Automations {
-        let mut kept = Kept::default();
-        let path = dir.join(FILE);
-        if let Ok(bytes) = std::fs::read(&path) {
-            let file: Option<Value> = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok();
-            match file.as_ref().filter(|f| f["version"] == 1).and_then(|f| f["items"].as_array()) {
-                Some(items) => {
-                    for raw in items {
-                        match serde_json::from_value::<Automation>(raw.clone()) {
-                            Ok(mut item) if kept.items.len() < MAX_ITEMS => {
-                                item.on &= item.parsed().is_some();
-                                kept.items.push(item);
-                            }
-                            _ => kept.foreign.push(raw.clone()),
-                        }
-                    }
-                }
-                // Not a file of this version: it is put aside, never written over.
-                None => {
-                    tracing::error!("automations.json cannot be read; it is kept as automations.json.broken");
-                    let _ = std::fs::rename(&path, dir.join(format!("{FILE}.broken")));
-                }
-            }
+        let kept = read_file(dir);
+        if kept.unread {
+            tracing::warn!("automations.json cannot be opened now; it is read later and not written before that");
         }
         Automations { dir: dir.to_path_buf(), kept: Mutex::new(kept), changed: tokio::sync::watch::channel(0).0 }
     }
 
+    /// The records under their lock; a file that could not be read before is tried again.
+    fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
+        let mut kept = self.kept.lock().unwrap();
+        if kept.unread {
+            let again = read_file(&self.dir);
+            if !again.unread {
+                *kept = again;
+                self.touched();
+            }
+        }
+        kept
+    }
+
+    /// Whether the file is still to be read.
+    pub fn unread(&self) -> bool {
+        self.kept().unread
+    }
     fn save(&self, kept: &Kept) -> Result<(), String> {
+        if kept.unread {
+            return Err("automations.json cannot be read now".into());
+        }
         let items: Vec<Value> = kept.items.iter().map(|i| json!(i)).chain(kept.foreign.iter().cloned()).collect();
         let bytes = serde_json::to_vec_pretty(&json!({ "version": 1, "items": items })).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
@@ -312,21 +347,21 @@ impl Automations {
 
     /// The schedules for the window, newest first.
     pub fn list(&self) -> Vec<Value> {
-        let kept = self.kept.lock().unwrap();
+        let kept = self.kept();
         kept.items.iter().rev().map(|i| i.view(kept.running.contains(&i.id))).collect()
     }
 
     pub fn view(&self, id: &str) -> Option<Value> {
-        let kept = self.kept.lock().unwrap();
+        let kept = self.kept();
         kept.items.iter().find(|i| i.id == id).map(|i| i.view(kept.running.contains(id)))
     }
 
     pub fn items(&self) -> Vec<Automation> {
-        self.kept.lock().unwrap().items.clone()
+        self.kept().items.clone()
     }
 
     pub fn get(&self, id: &str) -> Option<Automation> {
-        self.kept.lock().unwrap().items.iter().find(|i| i.id == id).cloned()
+        self.kept().items.iter().find(|i| i.id == id).cloned()
     }
 
     /// Adds a schedule (no id) or replaces the one of this id. `now`: unix seconds and the clock of the PC.
@@ -334,7 +369,7 @@ impl Automations {
         let (trigger, steps) = check(draft, catalog)?;
         let trigger = json!(trigger);
         let steps: Vec<Value> = steps.iter().map(|s| json!(s)).collect();
-        let mut kept = self.kept.lock().unwrap();
+        let mut kept = self.kept();
         let before = kept.items.clone();
         let id = match draft.id.as_deref() {
             Some(id) => {
@@ -370,7 +405,7 @@ impl Automations {
 
     /// Switches a schedule on or off (the voice); the same rule of "from now" as the window.
     pub fn set_on(&self, id: &str, on: bool, now: i64) -> Result<(), String> {
-        let mut kept = self.kept.lock().unwrap();
+        let mut kept = self.kept();
         let before = kept.items.clone();
         let item = kept.items.iter_mut().find(|i| i.id == id).ok_or("There is no such schedule")?;
         if on && !item.on {
@@ -387,7 +422,7 @@ impl Automations {
     }
 
     pub fn delete(&self, id: &str) -> Result<(), String> {
-        let mut kept = self.kept.lock().unwrap();
+        let mut kept = self.kept();
         let before = kept.items.clone();
         kept.items.retain(|i| i.id != id);
         if kept.items.len() == before.len() {
@@ -405,16 +440,25 @@ impl Automations {
     /// Takes a fired moment before anything is done: its key is on the disk before the first step, so it runs once at
     /// most. Until the end is told, the result reads "failed": that is what a stop in the middle leaves behind.
     pub fn claim(&self, id: &str, key: &str, clock: &str) -> Result<Automation, Claim> {
-        let mut kept = self.kept.lock().unwrap();
+        let mut kept = self.kept();
         let at = kept.items.iter().position(|i| i.id == id).ok_or(Claim::No)?;
         if kept.items[at].handled.iter().any(|k| k == key) {
             return Err(Claim::No);
         }
+        let running = kept.running.contains(id);
         let before = kept.items[at].clone();
         let item = &mut kept.items[at];
         item.handled.push(key.to_string());
         let extra = item.handled.len().saturating_sub(HANDLED);
         item.handled.drain(..extra);
+        // T75.6: it runs already: this moment is spent, or it would start right after.
+        if running {
+            if let Err(e) = self.save(&kept) {
+                kept.items[at] = before;
+                return Err(Claim::NotSaved(e));
+            }
+            return Err(Claim::No);
+        }
         item.last = Some(Last { key: key.to_string(), at: clock.to_string(), result: Outcome::Failed, step: None });
         // "Only once" of a calendar trigger: it is off with its first moment.
         if matches!(item.parsed(), Some((Trigger::Calendar { once: Some(true), .. }, _))) {
@@ -430,7 +474,7 @@ impl Automations {
 
     /// "Check now": the same steps, outside of the trigger. The key of the trigger stays: a check does not make it fire again.
     pub fn claim_manual(&self, id: &str, clock: &str) -> Result<Automation, String> {
-        let mut kept = self.kept.lock().unwrap();
+        let mut kept = self.kept();
         let at = kept.items.iter().position(|i| i.id == id).ok_or("There is no such schedule")?;
         if kept.items[at].parsed().is_none() {
             return Err("This schedule contains a step from another version".into());
@@ -451,7 +495,7 @@ impl Automations {
 
     /// How a claimed run ended.
     pub fn finish(&self, id: &str, result: Outcome, step: Option<u8>) {
-        let mut kept = self.kept.lock().unwrap();
+        let mut kept = self.kept();
         kept.running.remove(id);
         let Some(last) = kept.items.iter_mut().find(|i| i.id == id).and_then(|i| i.last.as_mut()) else { return };
         last.result = result;

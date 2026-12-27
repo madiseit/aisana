@@ -87,6 +87,7 @@ fn a_time_fires_once_and_not_before() {
     assert_eq!(ran(&tick(&mut work, &store, at(12, 27, 9, 0), false)), 1);
     assert!(tick(&mut work, &store, at(12, 27, 9, 0) + 20, false).is_empty());
     assert_eq!(store.items()[0].last.as_ref().unwrap().key, "2026-12-27 09:00");
+    store.finish(&store.items()[0].id, Outcome::Done, None);
     assert_eq!(ran(&tick(&mut work, &store, at(12, 28, 9, 0), false)), 1, "the next day");
 }
 
@@ -128,9 +129,10 @@ fn what_was_due_before_it_was_switched_on_is_not_missed() {
 
 #[test]
 fn a_clock_set_back_does_not_run_it_again() {
-    let (_dir, store, _) = kept(&morning());
+    let (_dir, store, id) = kept(&morning());
     let mut work = Clockwork::default();
     assert_eq!(ran(&tick(&mut work, &store, at(12, 27, 9, 0), false)), 1);
+    store.finish(&id, Outcome::Done, None);
     assert_eq!(ran(&tick(&mut work, &store, at(12, 28, 9, 0), false)), 1);
     assert!(tick(&mut work, &store, at(12, 27, 9, 0), false).is_empty(), "yesterday is remembered");
 }
@@ -284,7 +286,9 @@ fn two_moments_of_one_schedule_each_fire_once() {
     let (_dir, store, id) = kept(&meeting);
     let both = || vec![Due { id: id.clone(), key: "a".into(), at: at(12, 27, 10, 0), as_of: None }, Due { id: id.clone(), key: "b".into(), at: at(12, 27, 10, 0), as_of: None }];
     let mut work = Clockwork::default();
-    assert_eq!(ran(&work.tick(&store, &Fixed(0), at(12, 27, 10, 0), false, both())), 2);
+    // T75.6: they come at once: the steps run once, and the second moment is spent with it.
+    assert_eq!(ran(&work.tick(&store, &Fixed(0), at(12, 27, 10, 0), false, both())), 1);
+    store.finish(&id, Outcome::Done, None);
     assert!(work.tick(&store, &Fixed(0), at(12, 27, 10, 1), false, both()).is_empty());
 }
 
@@ -403,6 +407,107 @@ fn what_is_connected_at_the_start_is_no_event() {
     let mut plugs = Plugs::start(&connected(&["head"]));
     plugs.seen(&connected(&["head"]), 10_000);
     assert!(told(&mut plugs, 100_000).is_empty());
+}
+
+/// A screen that is locked for the first `locked` looks; what was done, and how often the wait was told.
+struct Screen {
+    locked: Mutex<u32>,
+    patience: std::time::Duration,
+    done: Mutex<Vec<Step>>,
+    held: Mutex<u32>,
+}
+
+impl Screen {
+    fn new(locked: u32, patience_secs: u64) -> Screen {
+        Screen { locked: Mutex::new(locked), patience: std::time::Duration::from_secs(patience_secs), done: Mutex::default(), held: Mutex::default() }
+    }
+}
+
+impl Hands for Screen {
+    fn step<'a>(&'a self, step: &'a Step, _: &'a Trigger) -> Doing<'a> {
+        Box::pin(async move {
+            self.done.lock().unwrap().push(step.clone());
+            Ok(())
+        })
+    }
+    fn locked(&self) -> bool {
+        let mut left = self.locked.lock().unwrap();
+        let locked = *left > 0;
+        *left = left.saturating_sub(1);
+        locked
+    }
+    fn held(&self) {
+        *self.held.lock().unwrap() += 1;
+    }
+    fn patience(&self) -> std::time::Duration {
+        self.patience
+    }
+}
+
+#[tokio::test]
+async fn t756_a_step_waits_for_the_screen_and_is_not_done_on_a_locked_one() {
+    let two = draft(every_day("09:00"), json!([{ "do": "open_app", "app": "Outlook" }, { "do": "remind", "text": "tea" }]));
+    let (_dir, store, id) = kept(&two);
+    // Locked for two looks: the steps come after.
+    let item = store.claim(&id, "k1", "2026-12-27T09:00").unwrap();
+    let screen = Screen::new(2, 60);
+    run_steps(&store, &item, &screen).await;
+    assert_eq!(screen.done.lock().unwrap().len(), 2);
+    assert_eq!(store.items()[0].last.as_ref().unwrap().result, Outcome::Done);
+    // Locked longer than the patience: the program is not opened.
+    let item = store.claim(&id, "k2", "2026-12-27T09:01").unwrap();
+    let screen = Screen::new(1_000, 0);
+    run_steps(&store, &item, &screen).await;
+    assert!(screen.done.lock().unwrap().is_empty());
+    let last = store.items()[0].last.clone().unwrap();
+    assert_eq!((last.result, last.step), (Outcome::Failed, Some(1)));
+}
+
+#[tokio::test]
+async fn t756_a_reminder_waits_for_the_screen_and_says_that_it_waits() {
+    let (_dir, store, id) = kept(&draft(every_day("09:00"), json!([{ "do": "remind", "text": "tea" }])));
+    let item = store.claim(&id, "k1", "2026-12-27T09:00").unwrap();
+    let screen = Screen::new(2, 0);
+    run_steps(&store, &item, &screen).await;
+    assert_eq!((screen.done.lock().unwrap().len(), *screen.held.lock().unwrap()), (1, 1));
+}
+
+#[test]
+fn t756_a_screen_windows_does_not_tell_about_counts_as_locked() {
+    use super::session::locked_by;
+    assert!(locked_by(None) && locked_by(Some(0)) && locked_by(Some(-1)));
+    assert!(!locked_by(Some(1)));
+}
+
+#[cfg(windows)]
+#[test]
+fn t756_a_file_that_is_held_at_the_start_is_read_later_and_never_written_over() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, store, first) = kept(&morning());
+    drop(store);
+    let path = dir.path().join("automations.json");
+    let before = std::fs::read(&path).unwrap();
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+    let store = Automations::load(dir.path());
+    assert!(store.items().is_empty());
+    assert!(store.upsert(&morning(), &Pc, at(12, 26, 12, 0), "2026-12-26T12:00").is_err());
+    drop(held);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(store.items().iter().map(|i| i.id.clone()).collect::<Vec<_>>(), [first]);
+    store.upsert(&morning(), &Pc, at(12, 26, 12, 0), "2026-12-26T12:00").unwrap();
+    assert_eq!(Automations::load(dir.path()).items().len(), 2);
+}
+
+#[test]
+fn t756_nothing_starts_a_schedule_while_it_runs() {
+    let (_dir, store, id) = kept(&morning());
+    store.claim(&id, "k1", "2026-12-27T09:00").unwrap();
+    assert_eq!(store.claim(&id, "k2", "2026-12-27T09:00"), Err(Claim::No));
+    assert!(store.claim_manual(&id, "2026-12-27T09:00").is_err());
+    store.finish(&id, Outcome::Done, None);
+    // The moment that came while it ran is spent: it does not fire afterwards.
+    assert_eq!(store.claim(&id, "k2", "2026-12-27T09:00"), Err(Claim::No));
+    assert!(store.claim(&id, "k3", "2026-12-27T09:02").is_ok());
 }
 
 #[test]
