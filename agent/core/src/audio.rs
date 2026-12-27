@@ -78,6 +78,18 @@ pub fn scalar(percent: u8) -> f32 {
     f32::from(percent.min(100)) / 100.0
 }
 
+/// The id of the default output device; `None` = no output. Other platforms: `None`.
+pub fn default_output_id() -> Option<String> {
+    #[cfg(windows)]
+    {
+        win::default_output_id()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Sets the volume of the default output device to `percent` (voice tool `volume set`) and unmutes it.
 pub fn set_volume(percent: u8) -> Result<(), String> {
     #[cfg(windows)]
@@ -191,7 +203,7 @@ impl Drop for AudioCollector {
 mod win {
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, EDataFlow, IMMDeviceEnumerator, MMDeviceEnumerator};
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
 
     use super::{percent, AudioOp, AudioState};
 
@@ -261,6 +273,19 @@ mod win {
                 level.store(peak.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             }
         });
+    }
+
+    pub fn default_output_id() -> Option<String> {
+        with_com(|| {
+            // SAFETY: COM calls on an initialised thread; the string of the id is freed after it is copied.
+            unsafe {
+                let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+                let id = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.GetId().ok()?;
+                let text = id.to_string().ok();
+                CoTaskMemFree(Some(id.0.cast()));
+                text
+            }
+        })
     }
 
     pub fn set_volume(percent: u8) -> Result<(), String> {

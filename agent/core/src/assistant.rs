@@ -3,6 +3,7 @@
 //! arithmetic), and `list_toggle` from the phone. Everything is on this PC; the phone only sends ids that the agent issued.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -392,6 +393,8 @@ pub struct Assistant {
     inner: Mutex<(RemindersFile, ListsFile)>,
     /// Counts the saved changes; the agent publishes the phone sections when it moves (DATA_MODEL.md 13.7).
     changed: tokio::sync::watch::Sender<u64>,
+    /// A fired reminder that could not be written yet.
+    unsaved: AtomicBool,
 }
 
 fn read<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
@@ -422,7 +425,7 @@ impl Assistant {
         for l in &mut lists.lists {
             l.items.truncate(MAX_ITEMS);
         }
-        Assistant { dir: dir.to_path_buf(), inner: Mutex::new((rem, lists)), changed: tokio::sync::watch::channel(0).0 }
+        Assistant { dir: dir.to_path_buf(), inner: Mutex::new((rem, lists)), changed: tokio::sync::watch::channel(0).0, unsaved: AtomicBool::new(false) }
     }
 
     fn save_reminders(&self, f: &RemindersFile) -> Result<(), String> {
@@ -631,6 +634,10 @@ impl Assistant {
         let now_iso = now.iso();
         let mut due: Vec<Reminder> = g.0.reminders.iter().filter(|r| !r.done && r.at <= now_iso).cloned().collect();
         if due.is_empty() {
+            // T75.1: what could not be written is written again, or a restart would tell it a second time.
+            if self.unsaved.load(Ordering::SeqCst) {
+                self.keep_fired(&g.0);
+            }
             return due;
         }
         due.sort_by(|a, b| a.at.cmp(&b.at));
@@ -644,8 +651,17 @@ impl Assistant {
                 }
             }
         }
-        let _ = self.save_reminders(&g.0);
+        self.keep_fired(&g.0);
         due
+    }
+
+    /// Writes what has fired; a failure is logged and tried again at the next look. The reminder is told either way.
+    fn keep_fired(&self, f: &RemindersFile) {
+        let saved = self.save_reminders(f);
+        if let Err(e) = &saved {
+            tracing::warn!("reminders: what has fired is not saved: {e}");
+        }
+        self.unsaved.store(saved.is_err(), Ordering::SeqCst);
     }
 
     /// The next not finished reminders, soonest first.
@@ -893,6 +909,19 @@ mod tests {
         let rows = file["reminders"].as_array().unwrap();
         assert_eq!((rows[0]["repeat"].as_str(), rows[0]["done"].as_bool()), (Some("daily"), Some(false)));
         assert_eq!((rows[1]["repeat"].as_str(), rows[2].get("repeat")), (Some("weekdays"), None));
+    }
+
+    #[test]
+    fn t751_what_has_fired_is_written_again_when_the_disk_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = Assistant::load(dir.path());
+        a.add_reminder("pills", &When::At(at(2026, 11, 25, 15, 0)), &now()).unwrap();
+        // The temporary file cannot be made: the write of the firing fails.
+        std::fs::create_dir(dir.path().join("reminders.json.tmp")).unwrap();
+        assert_eq!(a.take_due(&at(2026, 11, 25, 15, 0)).len(), 1, "told all the same");
+        std::fs::remove_dir(dir.path().join("reminders.json.tmp")).unwrap();
+        assert!(a.take_due(&at(2026, 11, 25, 15, 1)).is_empty());
+        assert!(Assistant::load(dir.path()).take_due(&at(2026, 11, 25, 15, 2)).is_empty(), "not told twice after a restart");
     }
 
     #[test]

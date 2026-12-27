@@ -444,6 +444,8 @@ struct Inner {
     voice: crate::voice::VoiceHub,
     /// Reminders and lists of the voice assistant (DATA_MODEL.md 13.4).
     assistant: crate::assistant::Assistant,
+    /// M75: schedules and events (DATA_MODEL.md 25).
+    automations: std::sync::Arc<crate::automations::Automations>,
     /// What the user asked to remember (DATA_MODEL.md 13.6).
     memory: crate::voice::memory::Memory,
     /// M24: lyrics of the current track (off by default).
@@ -525,6 +527,7 @@ impl Agent {
                 battery: crate::battery::Hub::new(store.clone()),
                 voice: crate::voice::VoiceHub::new(),
                 assistant: crate::assistant::Assistant::load(&config_dir),
+                automations: std::sync::Arc::new(crate::automations::Automations::load(&config_dir)),
                 memory: crate::voice::memory::Memory::load(&config_dir),
                 lyrics: crate::lyrics::Lyrics::new(&config_dir, lyrics_dir(&config_dir, opts.config_dir.is_some())),
                 lyrics_pinned: AtomicBool::new(false),
@@ -1060,6 +1063,10 @@ impl Agent {
 
     pub fn assistant(&self) -> &crate::assistant::Assistant {
         &self.inner.assistant
+    }
+
+    pub fn automations(&self) -> &std::sync::Arc<crate::automations::Automations> {
+        &self.inner.automations
     }
 
     pub fn voice(&self) -> &crate::voice::VoiceHub {

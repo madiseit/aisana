@@ -33,6 +33,8 @@ use crate::ai::supervisor::SupState;
 use crate::installed::InstalledApp;
 use crate::model::{Action, ActionsFile, LayoutFile, LayoutItem, MediaOp, VarValue};
 
+mod schedules;
+
 /// A finished request stays on the screen this long, then the pipeline returns to idle and the pill goes away.
 pub const RESULT_SHOWN_MS: u64 = 4_000;
 /// T34.3: a result that is to be read and pasted by hand stays longer.
@@ -360,6 +362,19 @@ pub fn tool_action(call: &ToolCall) -> Result<(Action, String), String> {
         // The rest has no action of its own: `Ports::execute` runs it through `winops`, the timer and the host.
         _ => Err("not an action of its own".into()),
     }
+}
+
+/// The focus of a work mode: after `minutes` a note says that it is over, unless a newer one has begun.
+fn start_focus(handle: &tokio::runtime::Handle, agent: &Agent, timer: &Arc<super::modes::FocusTimer>, lang: &'static str, minutes: u32) {
+    let generation = timer.arm();
+    let (agent, timer) = (agent.clone(), timer.clone());
+    handle.spawn(async move {
+        tokio::time::sleep(Duration::from_secs(u64::from(minutes) * 60)).await;
+        if timer.finish(generation, Instant::now()) {
+            let title = super::modes::focus_over(lang).to_string();
+            agent.push_notification(crate::proto::NotifyReq { title, body: None, level: Some(crate::model::NotifLevel::Info), source: Some("focus".into()) });
+        }
+    });
 }
 
 /// The new files of a button made by voice, through the checked saves: a file that is not right is refused as a whole.
@@ -1507,6 +1522,8 @@ impl Host {
                 *inner.installed.lock().unwrap() = apps;
             }
         });
+        // M75: schedules and events.
+        schedules::start(&host.inner);
         // Reminders (13.4): what is due is announced every 20 s; what was missed while the PC was off, once at the start.
         let weak = Arc::downgrade(&host.inner);
         handle.spawn(async move {
@@ -3931,15 +3948,7 @@ impl Ports for Inner {
                             // T30.4: a mode with focus minutes starts the focus timer; its end is a note on the island and
                             // a notification (a toast on the phone).
                             let Some(minutes) = super::modes::focus_of(&super::modes::load(&slow_dir), &name) else { return Ok(done) };
-                            let generation = focus_timer.arm();
-                            let (agent, timer) = (agent.clone(), focus_timer.clone());
-                            handle.spawn(async move {
-                                tokio::time::sleep(Duration::from_secs(u64::from(minutes) * 60)).await;
-                                if timer.finish(generation, Instant::now()) {
-                                    let title = super::modes::focus_over(lang).to_string();
-                                    agent.push_notification(crate::proto::NotifyReq { title, body: None, level: Some(crate::model::NotifLevel::Info), source: Some("focus".into()) });
-                                }
-                            });
+                            start_focus(&handle, &agent, &focus_timer, lang, minutes);
                             Ok(said(&reply, Said::Focus(&done, u32::from(minutes))))
                         }
                         ToolCall::ModeSave { name } => super::modes::save(&slow_dir, &name).map(|_| said(&reply, Said::LayoutSaved(name.trim()))),

@@ -8,6 +8,7 @@ pub mod apk_update;
 pub mod assistant;
 pub mod ai;
 pub mod audio;
+pub mod automations;
 pub mod auth;
 pub mod collectors;
 pub mod config;
