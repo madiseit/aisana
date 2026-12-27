@@ -4,6 +4,13 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.97.0 — 2026-12-27
+
+### Added
+- Schedules: “when → what to do”. At a time on chosen days, when your headphones connect, or when a meeting of your calendar starts or ends, Aisana opens a program, turns on a work mode or music, sets the volume, says the weather or your day, or reminds you. Nothing that types, sends or deletes.
+- Make one in a new tab, “Schedules” in “Tasks”, or say it: “every morning at 9 open the mail and tell me the weather”, “when I plug in my headphones, turn on the music”, “when a meeting ends, remind me to send the notes”. Aisana shows what it understood and keeps it only after “Turn on”. “What are my schedules?” and “turn off the schedule …” work too.
+- What was missed while the PC was off is not run later: you get one note. On a locked screen only “Reminder” is shown.
+
 ## 0.96.1 — 2026-12-27
 
 ### Fixed
