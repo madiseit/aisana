@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::automations::clock::{self, Act, Clockwork, Doing, Hands};
-use crate::automations::{session, words, Automation, Step, Trigger as When, What};
+use crate::automations::{session, words, Automation, Catalog, Draft, Step, Trigger as When, What};
 use crate::calendar::PcZone;
 
 /// The loop looks at least this often: a PC that slept or whose clock was changed is noticed within it.
@@ -225,7 +225,72 @@ impl Inner {
     }
 }
 
+/// What a step may name on this PC: the installed programs that may be opened and the work modes without protected ones.
+pub(super) struct PcCatalog {
+    pub(super) apps: Vec<(String, String)>,
+    pub(super) modes: Vec<super::super::modes::Mode>,
+    pub(super) blocked: Vec<String>,
+}
+
+impl PcCatalog {
+    /// The same admission as `opener`: the real exe is known and not one of "Do not touch".
+    fn may_open(&self, program: &str) -> bool {
+        crate::installed::exe_of(program).is_some_and(|exe| super::super::screentask::blocked(&exe, "", &self.blocked).is_none()) && !crate::installed::forbidden(program, &self.blocked)
+    }
+
+    fn may_run(&self, mode: &super::super::modes::Mode) -> bool {
+        !mode.apps.iter().any(|a| crate::installed::forbidden(&a.exe, &self.blocked))
+    }
+}
+
+impl Catalog for PcCatalog {
+    fn app(&self, name: &str) -> Result<(), String> {
+        let (_, program) = self.apps.iter().find(|a| a.0 == name).ok_or("That program is not installed")?;
+        self.may_open(program).then_some(()).ok_or_else(|| super::super::screentask::PROTECTED_PROGRAM.to_string())
+    }
+
+    fn mode(&self, name: &str) -> Result<(), String> {
+        let mode = self.modes.iter().find(|m| m.name == name).ok_or("No such mode")?;
+        self.may_run(mode).then_some(()).ok_or_else(|| super::super::screentask::PROTECTED_PROGRAM.to_string())
+    }
+}
+
+impl Inner {
+    /// Reads the list of programs when the start has not yet (blocking).
+    pub(super) fn schedule_catalog(&self) -> PcCatalog {
+        let mut apps: Vec<(String, String)> = self.installed.lock().unwrap().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect();
+        if apps.is_empty() {
+            apps = crate::installed::list_installed_apps().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect();
+        }
+        PcCatalog { apps, modes: super::super::modes::load(self.agent.config_dir()), blocked: self.agent.assist_blocked_apps() }
+    }
+
+    /// Keeps a schedule of the window or of the voice, with the checks of this PC (blocking).
+    pub(super) fn schedule_keep(&self, draft: &Draft) -> Result<Value, String> {
+        self.agent.automations().upsert(draft, &self.schedule_catalog(), unix_now(), &crate::assistant::Local::now().iso())
+    }
+}
+
 impl Host {
+    /// What the window offers in the lists of a schedule (blocking).
+    pub fn automation_options(&self) -> Value {
+        let catalog = self.inner.schedule_catalog();
+        let mut apps: Vec<&String> = catalog.apps.iter().filter(|a| catalog.may_open(&a.1)).map(|a| &a.0).collect();
+        apps.sort_by_key(|n| n.to_lowercase());
+        apps.dedup();
+        let choice = |name: &str| json!({ "id": name, "name": name });
+        json!({
+            "apps": apps.iter().map(|n| choice(n)).collect::<Vec<_>>(),
+            "modes": catalog.modes.iter().filter(|m| catalog.may_run(m)).map(|m| choice(&m.name)).collect::<Vec<_>>(),
+            "audio": crate::audio::outputs(),
+            "calendar": self.inner.agent.config().calendar.is_some(),
+        })
+    }
+
+    pub fn automation_upsert(&self, draft: &Draft) -> Result<Value, String> {
+        self.inner.schedule_keep(draft)
+    }
+
     /// "Check now" of the window: the steps of one schedule at once; the schedule with its result comes back.
     pub async fn automation_run_now(&self, id: &str) -> Result<Value, String> {
         let store = self.inner.agent.automations().clone();

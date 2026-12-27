@@ -11,11 +11,17 @@ import { formatReminderLabel, isOverdue } from "../ui/TimePickerPopover";
 import { loadNotes } from "./m30Ipc";
 import NotesTab from "./NotesTab";
 import { ListsView, RemindersView } from "./RemindersTab";
+import { loadScheduleOptions, SCHEDULES_ENABLED, type SchedulesTransport } from "./schedulesIpc";
+import type { AutomationOptions } from "@aisana/shared";
+import SchedulesTab, { type SchedulesTabProps } from "./SchedulesTab";
 
-export type TasksFilter = "all" | "reminders" | "lists" | "notes";
+export type TasksFilter = "all" | "reminders" | "lists" | "notes" | "schedules";
 
 export interface TasksTabProps {
   initialFilter?: TasksFilter;
+  /** Hidden in production builds until T75.1 registers the §25 Rust commands. */
+  schedulesEnabled?: boolean;
+  schedulesProps?: Omit<SchedulesTabProps, "onError"> & { transport?: SchedulesTransport };
 }
 
 function isDueTodayOrPast(iso: string): boolean {
@@ -133,15 +139,56 @@ function AllTasksView({
   );
 }
 
+/** T75.4: the tab is shown once the lists of this PC are read; the editor offers only what a step may name. */
+function SchedulesView({ onError }: { onError: (e: unknown) => void }) {
+  const [options, setOptions] = useState<AutomationOptions | null>(null);
+  useEffect(() => {
+    let gone = false;
+    loadScheduleOptions()
+      .then((o) => !gone && setOptions(o))
+      .catch((e) => {
+        if (gone) return;
+        onError(e);
+        setOptions({ apps: [], modes: [], audio: [], calendar: false });
+      });
+    return () => {
+      gone = true;
+    };
+  }, [onError]);
+  if (!options) return null;
+  return (
+    <SchedulesTab
+      onError={onError}
+      initialApps={options.apps}
+      initialModes={options.modes}
+      initialAudioDevices={options.audio}
+      initialCalendarConnected={options.calendar}
+    />
+  );
+}
+
 /** T71.3 / T71.3a / T71.4c (D-61, §14): "Tasks" hub — one header, one row of borderless tabs, unified "All" list. */
-export default function TasksTab({ initialFilter = "all" }: TasksTabProps) {
-  const [filter, setFilter] = useState<TasksFilter>(initialFilter);
+export default function TasksTab({
+  initialFilter = "all",
+  schedulesEnabled = SCHEDULES_ENABLED,
+  schedulesProps,
+}: TasksTabProps) {
+  const safeInitial = initialFilter === "schedules" && !schedulesEnabled ? "all" : initialFilter;
+  const [filter, setFilter] = useState<TasksFilter>(safeInitial);
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((e: unknown) => setError(String(e)), []);
 
   useEffect(() => {
-    setFilter(initialFilter);
-  }, [initialFilter]);
+    setFilter(initialFilter === "schedules" && !schedulesEnabled ? "all" : initialFilter);
+  }, [initialFilter, schedulesEnabled]);
+
+  const tabOptions = [
+    { value: "all", label: t("tasks.filter_all") },
+    { value: "reminders", label: t("tasks.filter_reminders") },
+    { value: "lists", label: t("rem.tab_lists") },
+    { value: "notes", label: t("tasks.filter_notes") },
+    ...(schedulesEnabled ? [{ value: "schedules", label: t("sched.tab") }] : []),
+  ];
 
   return (
     <div className="hub-container">
@@ -149,12 +196,7 @@ export default function TasksTab({ initialFilter = "all" }: TasksTabProps) {
         <Segmented
           aria-label={t("nav.tasks")}
           value={filter}
-          options={[
-            { value: "all", label: t("tasks.filter_all") },
-            { value: "reminders", label: t("tasks.filter_reminders") },
-            { value: "lists", label: t("rem.tab_lists") },
-            { value: "notes", label: t("tasks.filter_notes") },
-          ]}
+          options={tabOptions}
           onChange={(val) => {
             setError(null);
             setFilter(val as TasksFilter);
@@ -173,6 +215,9 @@ export default function TasksTab({ initialFilter = "all" }: TasksTabProps) {
           )}
           {filter === "reminders" && <RemindersView onError={onError} />}
           {filter === "lists" && <ListsView onError={onError} />}
+          {filter === "schedules" && schedulesEnabled && (
+            schedulesProps ? <SchedulesTab onError={onError} {...schedulesProps} /> : <SchedulesView onError={onError} />
+          )}
         </div>
         {filter === "notes" && <NotesTab embedded />}
       </div>

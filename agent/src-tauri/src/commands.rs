@@ -172,6 +172,34 @@ fn reminder_json(r: &aisana_core::assistant::Reminder) -> serde_json::Value {
     v
 }
 
+/// M75 (DATA_MODEL.md 25): schedules and events. The checks are those of the voice; a phone has no such command.
+#[tauri::command]
+pub fn automations_get(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    Ok(agent(&app)?.automations().list())
+}
+
+#[tauri::command]
+pub async fn automation_upsert(app: AppHandle, automation: aisana_core::automations::Draft) -> Result<serde_json::Value, String> {
+    let host = wake(&app)?;
+    tauri::async_runtime::spawn_blocking(move || host.automation_upsert(&automation)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn automation_delete(app: AppHandle, id: String) -> Result<(), String> {
+    agent(&app)?.automations().delete(&id)
+}
+
+#[tauri::command]
+pub async fn automation_run_now(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
+    wake(&app)?.automation_run_now(&id).await
+}
+
+#[tauri::command]
+pub async fn automation_options(app: AppHandle) -> Result<serde_json::Value, String> {
+    let host = wake(&app)?;
+    tauri::async_runtime::spawn_blocking(move || host.automation_options()).await.map_err(|e| e.to_string())
+}
+
 /// M22 (DATA_MODEL.md 13.7): every reminder, finished ones too.
 #[tauri::command]
 pub fn reminders_get(app: AppHandle) -> Result<serde_json::Value, String> {

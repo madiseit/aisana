@@ -78,6 +78,26 @@ pub fn scalar(percent: u8) -> f32 {
     f32::from(percent.min(100)) / 100.0
 }
 
+/// One output device: connected ones and those Windows knows as unplugged (headphones that are off).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Output {
+    pub id: String,
+    pub name: String,
+    pub connected: bool,
+}
+
+/// The output devices of this PC. Other platforms: none.
+pub fn outputs() -> Vec<Output> {
+    #[cfg(windows)]
+    {
+        win::outputs()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 /// The id of the default output device; `None` = no output. Other platforms: `None`.
 pub fn default_output_id() -> Option<String> {
     #[cfg(windows)]
@@ -273,6 +293,32 @@ mod win {
                 level.store(peak.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             }
         });
+    }
+
+    pub fn outputs() -> Vec<super::Output> {
+        use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+        use windows::Win32::Media::Audio::{DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_UNPLUGGED};
+        use windows::Win32::System::Com::STGM_READ;
+        with_com(|| {
+            // SAFETY: COM calls on an initialised thread; the string of an id is freed after it is copied.
+            let listed = unsafe {
+                (|| -> windows::core::Result<Vec<super::Output>> {
+                    let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+                    let devices = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_UNPLUGGED.0))?;
+                    let mut out = Vec::new();
+                    for i in 0..devices.GetCount()? {
+                        let device = devices.Item(i)?;
+                        let raw = device.GetId()?;
+                        let id = raw.to_string().unwrap_or_default();
+                        CoTaskMemFree(Some(raw.0.cast()));
+                        let name = device.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?.to_string();
+                        out.push(super::Output { id, name, connected: device.GetState()? == DEVICE_STATE_ACTIVE });
+                    }
+                    Ok(out)
+                })()
+            };
+            listed.unwrap_or_default()
+        })
     }
 
     pub fn default_output_id() -> Option<String> {

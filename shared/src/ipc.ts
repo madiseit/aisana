@@ -5,6 +5,7 @@ import type { ConfigFile, DeviceInfo } from "./config";
 import type { PageTemplate } from "./templates";
 import type { SavedGuide, VoiceModelTier, WorkMode } from "./m27";
 import type { IslandSettings } from "./island";
+import type { Automation, AutomationDraft, AutomationOptions } from "./automations";
 
 /** T29.13b: the Screen help package on this PC. */
 export interface VisionPack {
@@ -376,6 +377,11 @@ export interface IpcCommands {
   wake_set(args: { enabled: boolean; sensitivity: WakeSensitivity }): WakeStatus; // the first time on downloads the files
   wake_test(args: { on: boolean }): WakeStatus;                // 15 s: a detection is only counted
   calendar_get(): CalendarStatus;
+  automations_get(): Automation[];                             // M75 (DATA_MODEL.md 25): newest first
+  automation_upsert(args: { automation: AutomationDraft }): Automation;
+  automation_delete(args: { id: string }): void;
+  automation_run_now(args: { id: string }): Automation;
+  automation_options(): AutomationOptions;                     // what the lists of the editor offer
   calendar_set(args: { url: string }): CalendarStatus;         // "" removes the calendar
   calendar_refresh(): void;
   tray_state(): TrayState;
