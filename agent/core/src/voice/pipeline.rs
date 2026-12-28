@@ -1822,6 +1822,13 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     return (State::idle(), Vec::new());
                 }
             }
+            // T75.8: "напечатаю ..." without the name is someone saying what they will do, not the order "напечатай".
+            if s.follow.is_some() && !env.dictate && words_at(&text).first().is_some_and(|w| w.1 == "напечатаю") {
+                if !cfg!(test) {
+                    super::mic::log_line("'I will type' in the follow-up window is no command: dropped");
+                }
+                return (State::idle(), Vec::new());
+            }
             let text = (!env.dictate).then(|| heard_order(&text)).flatten().unwrap_or(text);
             let text = without_particle(&text).unwrap_or(text);
             // T73.14: "type in this window ..." is typing into the active window, not something about a folder.
@@ -4030,6 +4037,23 @@ mod tests {
         let asked = Validated { call: ToolCall::Ask { question: "?".into() }, confirm: false, summary: "x".into(), key: None, args: Default::default() };
         let (s, _) = executing(State::idle(), &asked);
         assert_eq!(step(&s, Event::Executed(Ok("Pressed".into())), 1, &env).0.info().reply_key, None);
+    }
+
+    /// T75.8 p.9: "напечатаю отчёт завтра" said without the name, while a continuation is waited for, is talk in the room.
+    #[test]
+    fn t758_i_will_type_in_the_follow_up_window_is_no_command() {
+        let phrase = "Напечатаю отчёт завтра";
+        let typed = |fx: &[Effect]| fx.iter().any(|e| matches!(e, Effect::Execute(_)));
+        // After the name or the hotkey it is the misheard "напечатай", as before.
+        let (_, fx) = run(vec![start(Source::Pc), Event::AudioEnd, said(phrase)]);
+        assert!(typed(&fx), "{fx:?}");
+        let (s, fx) = run(vec![start(Source::Pc), Event::AudioEnd, said("volume up"), Event::Executed(Ok("Done".into())), Event::FollowUp { id: "2".into(), window_ms: 4000 }, Event::AudioEnd]);
+        assert!(s.follow.is_some(), "{s:?}");
+        let (t, c) = (table(), ctx());
+        let env = Env { table: &t, ctx: &c, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
+        let (after, more) = step(&s, said(phrase), 9_000, &env);
+        assert!(!more.iter().any(|e| matches!(e, Effect::Execute(_) | Effect::AskLlm(..))), "{more:?} {fx:?}");
+        assert_eq!(after.phase, Phase::Idle);
     }
 
     #[test]
