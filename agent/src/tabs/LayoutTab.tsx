@@ -842,7 +842,16 @@ export default function LayoutTab({ embedded = false }: { embedded?: boolean } =
             +
           </button>
         </div>
-        <GridPicker cols={cols} rows={rows} orientation={layout.display.orientation} onPick={requestGrid} />
+        <div className="deck-bar-tools">
+          {savedFlash && <span className="saved-flag">{t("common.saved")}</span>}
+          <button type="button" className="icon-btn" aria-label={t("layout.undo")} title={`${t("layout.undo")} (Ctrl+Z)`} disabled={!canUndo(hist!)} onClick={() => step(undo)}>
+            <PhIcon name="arrow-counter-clockwise" size={16} />
+          </button>
+          <button type="button" className="icon-btn" aria-label={t("layout.redo")} title={`${t("layout.redo")} (Ctrl+Y)`} disabled={!canRedo(hist!)} onClick={() => step(redo)}>
+            <PhIcon name="arrow-clockwise" size={16} />
+          </button>
+          <GridPicker cols={cols} rows={rows} orientation={layout.display.orientation} onPick={requestGrid} />
+        </div>
       </div>
 
       {page.popup === true ? (
@@ -861,25 +870,15 @@ export default function LayoutTab({ embedded = false }: { embedded?: boolean } =
             <span>{t("layout.group_stay_open")}</span>
           </label>
         </section>
-      ) : (
+      ) : pageIdx > 0 ? (
         <PageApps
           page={page}
-          isFirst={pageIdx === 0}
+          isFirst={false}
           onChange={setPage}
           contextEnabled={layout.display.contextPages !== false}
           onEnableContext={() => edit({ ...layout, display: { ...layout.display, contextPages: true } })}
-          onCreateAppPage={
-            layout.pages.length < 10
-              ? () => {
-                  const created: Page = { id: newPageId(), name: t("page.n", { n: layout.pages.length + 1 }), items: [] };
-                  edit({ ...layout, pages: [...layout.pages, created] });
-                  setPageIdx(layout.pages.length);
-                  setSelectedId(null);
-                }
-              : undefined
-          }
         />
-      )}
+      ) : null}
       <TemplateHint
         layout={layout}
         onAdded={() => {
@@ -910,13 +909,21 @@ export default function LayoutTab({ embedded = false }: { embedded?: boolean } =
             <div className="grow">
               <PhoneStrip />
             </div>
-            {savedFlash && <span className="saved-flag">{t("common.saved")}</span>}
-            <button type="button" className="icon-btn" aria-label={t("layout.undo")} title={`${t("layout.undo")} (Ctrl+Z)`} disabled={!canUndo(hist!)} onClick={() => step(undo)}>
-              <PhIcon name="arrow-counter-clockwise" size={16} />
-            </button>
-            <button type="button" className="icon-btn" aria-label={t("layout.redo")} title={`${t("layout.redo")} (Ctrl+Y)`} disabled={!canRedo(hist!)} onClick={() => step(redo)}>
-              <PhIcon name="arrow-clockwise" size={16} />
-            </button>
+            {page.popup !== true && pageIdx === 0 && layout.pages.length < 10 && (
+              <PageApps
+                page={page}
+                isFirst
+                onChange={setPage}
+                contextEnabled={layout.display.contextPages !== false}
+                onEnableContext={() => edit({ ...layout, display: { ...layout.display, contextPages: true } })}
+                onCreateAppPage={() => {
+                  const created: Page = { id: newPageId(), name: t("page.n", { n: layout.pages.length + 1 }), items: [] };
+                  edit({ ...layout, pages: [...layout.pages, created] });
+                  setPageIdx(layout.pages.length);
+                  setSelectedId(null);
+                }}
+              />
+            )}
           </div>
           <EditorCanvas
             layout={layout}

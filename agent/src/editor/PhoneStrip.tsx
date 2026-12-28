@@ -22,8 +22,10 @@ export default function PhoneStrip() {
   if (connected !== false) return null;
   return (
     <div className="phone-strip" role="status">
-      {t("strip.not_connected")} —{" "}
-      <button type="button" className="link" onClick={() => window.dispatchEvent(new CustomEvent("aisana:go", { detail: { tab: "pairing" } }))}>
+      <span className="phone-strip-dot" aria-hidden="true" />
+      <span>{t("strip.not_connected")}</span>
+      <span aria-hidden="true">·</span>
+      <button type="button" className="phone-strip-link" onClick={() => window.dispatchEvent(new CustomEvent("aisana:go", { detail: { tab: "pairing" } }))}>
         {t("strip.pair")}
       </button>
     </div>

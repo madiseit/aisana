@@ -135,9 +135,14 @@ export default function ActionsTab() {
               const showSub = Boolean(sub && sub.trim().toLowerCase() !== a.name.trim().toLowerCase());
               return (
                 <li key={id}>
-                  <button className={id === selected ? "list-item active" : "list-item"} onClick={() => select(id)}>
+                  <button
+                    type="button"
+                    className={id === selected ? "list-item active" : "list-item"}
+                    onClick={() => select(id)}
+                    title={showSub ? `${a.name} — ${sub}` : a.name}
+                  >
                     <strong className="actions-row-name">{a.name}</strong>
-                    {showSub && <span className="muted actions-row-sub">{sub}</span>}
+                    {showSub && <span className="muted actions-row-sub" title={sub}>{sub}</span>}
                   </button>
                 </li>
               );
