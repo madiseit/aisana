@@ -242,7 +242,97 @@ pub fn pressable() -> Option<Snapshot> {
 }
 
 pub(super) fn send_buttons() -> Option<Snapshot> {
-    patient(|wait| filtered(true, wait))
+    send_read(front_is_web(), |wait| filtered(true, wait))
+}
+
+/// T75.6: how long the one read of a window a web engine draws is waited for before a send.
+const SLOW_WINDOW: Duration = Duration::from_secs(8);
+
+/// Whether a web engine draws the window (WhatsApp for Windows, a browser): it builds its tree when it is asked and can
+/// answer after several seconds.
+#[cfg(windows)]
+pub(super) fn front_is_web() -> bool {
+    let front = super::winops::foreground_handle();
+    let class = super::target::window_class(front as isize);
+    class.starts_with("Chrome_WidgetWin") || class == "WinUIDesktopWin32WindowClass" || !super::webview::content_windows(front).is_empty()
+}
+
+#[cfg(not(windows))]
+pub(super) fn front_is_web() -> bool {
+    false
+}
+
+/// The reading a send depends on. A web window is asked once and waited for: a second request beside the first one only
+/// makes both slower. Another window keeps the limits it had (T73.24); a quick answer is taken at once either way.
+fn send_read<T>(web: bool, read: impl Fn(Duration) -> Option<T>) -> Option<T> {
+    if web { read(SLOW_WINDOW) } else { patient(read) }
+}
+
+/// The limit of the reading of the chat: the same as that of the Send button.
+pub(super) fn chat_wait(web: bool) -> Duration {
+    if web { SLOW_WINDOW } else { EVERYTHING_TIMEOUT }
+}
+
+/// The answer of `job`, run on a thread of its own, or `None` when it takes longer than `limit`.
+pub(super) fn within<T: Send + 'static>(limit: Duration, job: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(job());
+    });
+    rx.recv_timeout(limit).ok().flatten()
+}
+
+/// T75.6: after the "yes" the button that was found is looked at where it stands, not searched for in the whole window.
+/// Something else at that place: the window is searched as before. No answer in time: nothing more is asked of it.
+pub(super) fn send_button_at(at: Rect) -> Option<Snapshot> {
+    let started = std::time::Instant::now();
+    let there = within(chat_wait(front_is_web()), move || button_at(at));
+    log_read("send at place", None, there.as_ref().map(|s| s.elements.len()), started.elapsed());
+    match there? {
+        found if !found.elements.is_empty() => Some(found),
+        _ => send_buttons(),
+    }
+}
+
+#[cfg(not(windows))]
+fn button_at(_: Rect) -> Option<Snapshot> {
+    None
+}
+
+/// The Send button that stands exactly at `at`: an empty snapshot when something else is there.
+#[cfg(windows)]
+fn button_at(at: Rect) -> Option<Snapshot> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
+
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `look` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let look = || -> Option<Snapshot> {
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let walker = automation.ControlViewWalker().ok()?;
+            let mut next = automation.ElementFromPoint(POINT { x: at.x + at.width / 2, y: at.y + at.height / 2 }).ok();
+            let mut out = Snapshot::default();
+            // The point may hit the picture or the text inside the button.
+            for _ in 0..5 {
+                let Some(e) = next else { break };
+                let name = cut(&e.CurrentName().map(|s| s.to_string()).unwrap_or_default());
+                let here = e.CurrentBoundingRectangle().is_ok_and(|r| Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top } == at);
+                if here && e.CurrentControlType().is_ok_and(|t| t.0 == 50000) && e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) && super::screenhelp::is_send(&name) {
+                    out.elements.push(Element { id: 1, role: role(50000).0.to_string(), name, automation_id: e.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default(), rect: at, parent_name: String::new() });
+                    break;
+                }
+                next = walker.GetParentElement(&e).ok();
+            }
+            Some(out)
+        };
+        let out = look();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
 }
 
 /// T73.24: a window of Chromium (WhatsApp) builds its tree when it is first asked for it and may answer too late: it is
@@ -253,11 +343,7 @@ fn patient<T>(read: impl Fn(Duration) -> Option<T>) -> Option<T> {
 
 fn filtered(send_only: bool, wait: Duration) -> Option<Snapshot> {
     let started = std::time::Instant::now();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(read_pressable(send_only));
-    });
-    let out = rx.recv_timeout(wait).ok().flatten();
+    let out = within(wait, move || read_pressable(send_only));
     log_read(if send_only { "send" } else { "press" }, None, out.as_ref().map(|s| s.elements.len()), started.elapsed());
     out
 }
@@ -317,8 +403,15 @@ fn read_pressable(send_only: bool) -> Option<Snapshot> {
                 cache.AddProperty(property).ok()?;
             }
             let mut found_in = Vec::new();
+            // T75.6: which of the windows is the slow one is in the log: only numbers, no name and no text.
+            let mut took = Vec::new();
             for root in roots(&automation, hwnd)? {
+                let began = std::time::Instant::now();
                 found_in.push(root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?);
+                took.push(began.elapsed().as_millis().to_string());
+            }
+            if send_only && !cfg!(test) {
+                super::mic::log_line(&format!("read send: window by window {} ms", took.join(" + ")));
             }
             let mut out = Snapshot::default();
             for (found, i) in found_in.iter().flat_map(|f| (0..f.Length().unwrap_or(0)).map(move |i| (f, i))) {
@@ -913,6 +1006,30 @@ mod tests {
         assert_eq!((read(1), asked.borrow().len()), (Some("read"), 1));
         assert_eq!((read(2), asked.borrow().clone()), (Some("read"), vec![PRESSABLE_TIMEOUT, EVERYTHING_TIMEOUT]));
         assert_eq!((read(3), asked.borrow().len()), (None, 2));
+    }
+
+    /// T75.6: a window a web engine draws (WhatsApp) is asked once and waited for up to 8 s; no second request is made
+    /// beside it. Another window keeps its limits.
+    #[test]
+    fn t756_a_slow_window_is_read_once_and_waited_for() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let s = Duration::from_secs;
+        let read = |web: bool, answers_after: Duration| {
+            asked.borrow_mut().clear();
+            let got = send_read(web, |wait| {
+                asked.borrow_mut().push(wait);
+                (wait >= answers_after).then_some("read")
+            });
+            (got.is_some(), asked.borrow().clone())
+        };
+        assert_eq!(read(true, s(5)), (true, vec![SLOW_WINDOW]), "the answer after 5 s is taken");
+        assert_eq!(read(true, s(60)), (false, vec![SLOW_WINDOW]), "no answer: given up, not asked twice");
+        assert_eq!(read(false, s(0)), (true, vec![PRESSABLE_TIMEOUT]));
+        assert_eq!(read(false, s(60)), (false, vec![PRESSABLE_TIMEOUT, EVERYTHING_TIMEOUT]));
+        // The chat is read with the same limit.
+        assert_eq!((chat_wait(true), chat_wait(false)), (SLOW_WINDOW, EVERYTHING_TIMEOUT));
+        assert_eq!(within(chat_wait(true), move || { std::thread::sleep(s(3)); Some("chat") }), Some("chat"), "the chat after 3 s");
+        assert_eq!(within(Duration::from_millis(20), move || { std::thread::sleep(s(1)); Some(()) }), None);
     }
 
     /// T73.13: Windows cuts the fraction of an absolute move; every pixel of a desktop, wherever it starts, comes back.

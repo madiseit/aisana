@@ -41,7 +41,10 @@ pub(super) fn start(inner: &Arc<Inner>) {
                 headphones = Some((Watch::start(plugged.clone()), Plugs::start(&connected), connected));
             }
             if !work.is_waiting() && !items.iter().any(|i| i.live().is_some()) {
-                if changed.changed().await.is_err() {
+                // A file another program held at the start is tried again; there is nothing to wake for it.
+                if store.unread() {
+                    tokio::time::sleep(Duration::from_secs(LOOK)).await;
+                } else if changed.changed().await.is_err() {
                     break;
                 }
                 continue;
@@ -105,6 +108,16 @@ struct PcHands {
 }
 
 impl Hands for PcHands {
+    fn locked(&self) -> bool {
+        session::locked()
+    }
+
+    fn held(&self) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.schedule_notify(inner.schedule_word("sched.notify_reminder", &[]), None);
+        }
+    }
+
     fn step<'a>(&'a self, step: &'a Step, trigger: &'a When) -> Doing<'a> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or("Aisana is closing")?;

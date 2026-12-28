@@ -54,6 +54,63 @@ fn distance(a: &[char], b: &[char]) -> usize {
     row[b.len()]
 }
 
+/// T75.7: a Latin name in Cyrillic letters, roughly as it is read: "Codex" is "кодекс", "Downloads" is "даунлоадс".
+fn read_latin(name: &str) -> String {
+    const PAIRS: [(&str, &str); 9] = [("sh", "ш"), ("ch", "ч"), ("ph", "ф"), ("th", "т"), ("ck", "к"), ("oo", "у"), ("ee", "и"), ("ow", "ау"), ("ou", "ау")];
+    let mut rest = name.to_lowercase();
+    let mut out = String::new();
+    while let Some(c) = rest.chars().next() {
+        if let Some((pair, sound)) = PAIRS.iter().find(|(pair, _)| rest.starts_with(pair)) {
+            out.push_str(sound);
+            rest.drain(..pair.len());
+            continue;
+        }
+        rest.drain(..c.len_utf8());
+        out.push_str(match c {
+            'a' => "а",
+            'b' => "б",
+            'c' if rest.starts_with(['e', 'i', 'y']) => "с",
+            'c' | 'k' | 'q' => "к",
+            'd' => "д",
+            'e' => "е",
+            'f' => "ф",
+            'g' => "г",
+            'h' => "х",
+            'i' | 'y' => "и",
+            'j' => "дж",
+            'l' => "л",
+            'm' => "м",
+            'n' => "н",
+            'o' => "о",
+            'p' => "п",
+            'r' => "р",
+            's' => "с",
+            't' => "т",
+            'u' => "у",
+            'v' | 'w' => "в",
+            'x' => "кс",
+            'z' => "з",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        });
+    }
+    out
+}
+
+/// T75.7: how far two names are by sound, whichever letters each is written in; `None`: they do not sound alike.
+pub fn name_distance(a: &str, b: &str) -> Option<usize> {
+    let sound = |name: &str| key(&read_latin(name)).chars().collect::<Vec<char>>();
+    let (a, b) = (sound(a), sound(b));
+    let shorter = a.len().min(b.len());
+    if shorter < 3 {
+        return None;
+    }
+    let allowed = if shorter < MIN_KEY { 0 } else { shorter / PER_EDIT };
+    Some(distance(&a, &b)).filter(|d| *d <= allowed)
+}
+
 /// The words as they sound: a Latin word takes its pronunciation. `None`: a word nobody told how to say.
 pub fn spoken(words: &[String], sounds: &std::collections::BTreeMap<String, String>) -> Option<String> {
     let said: Option<Vec<&str>> = words.iter().map(|w| if w.chars().any(|c| c.is_ascii_alphabetic()) { sounds.get(w).map(String::as_str) } else { Some(w.as_str()) }).collect();

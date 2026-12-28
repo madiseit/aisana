@@ -76,6 +76,8 @@ pub struct PageRef {
 pub struct Context {
     /// Language of the phrase table in use: picks the case suffixes cut from spoken names.
     pub lang: String,
+    /// T75.7: the language of the interface: the words on the buttons of a card are said as they are shown.
+    pub ui_lang: String,
     pub actions: Vec<ActionRef>,
     pub buttons: Vec<ButtonRef>,
     pub apps: Vec<AppRef>,
@@ -1509,6 +1511,7 @@ mod tests {
 
     fn ctx() -> Context {
         Context {
+            ui_lang: "en".into(),
             actions: vec![
                 ActionRef { id: "lock".into(), name: "Lock".into() },
                 ActionRef { id: "obs-rec".into(), name: "Start recording".into() },

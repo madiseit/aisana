@@ -715,6 +715,7 @@ mod tests {
     fn ctx() -> Context {
         Context {
             lang: "en".into(),
+            ui_lang: "en".into(),
             actions: vec![ActionRef { id: "lock".into(), name: "Lock".into() }, ActionRef { id: "rec".into(), name: "Record".into() }],
             buttons: vec![ButtonRef { label: "Mute mic".into(), action_id: "rec".into() }],
             apps: vec![AppRef { name: "Calculator".into(), program: "C:\\calc.exe".into() }],

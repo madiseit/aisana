@@ -387,13 +387,15 @@ const TYPE_CHUNK: usize = 200;
 pub const MAX_PENDING: usize = 4;
 pub const PROTECTED_PROGRAM: &str = "This program is protected";
 pub const OPEN_FOLDER_FIRST: &str = "Open the folder and say it again";
+/// T75.6: the chat or its Send button cannot be read: nothing is pressed.
+pub(crate) const UNSENT: &str = "Cannot read the chat, the message was not sent";
 
 #[derive(Debug, Clone)]
 pub enum Pending {
     /// `window` and `title`: where the element was when the question was asked.
     /// `mark`: the recipient and the text of the field, of a press that sends (T73.5).
-    /// `scene` and `files`: the window it was read in and what it opens (T73.18).
-    Act { step: RecipeStep, action: UiAction, process: String, window: u64, title: String, mark: Option<Mark>, scene: Scene, files: Files },
+    /// `scene` and `files`: the window it was read in and what it opens (T73.18). `at`: where the element stood.
+    Act { step: RecipeStep, at: Rect, action: UiAction, process: String, window: u64, title: String, mark: Option<Mark>, scene: Scene, files: Files },
     /// `mark`: the window, its title and the field (T73.10).
     Type { text: String, process: String, mark: Mark, scene: Scene },
     Task(TaskData),
@@ -497,6 +499,7 @@ pub fn reply_of(outcome: Outcome) -> TaskReply {
                 "The model did not answer" => "voice.reply.task_no_model",
                 "I did not understand what to do next" => "voice.reply.task_unclear",
                 "Cannot read this window" => "voice.reply.task_unreadable",
+                UNSENT => "voice.reply.chat_unread_not_sent",
                 "It is not on the screen any more" => "voice.reply.task_gone",
                 "Nothing to scroll" => "voice.reply.task_no_scroll",
                 super::shellguard::NO_COMMAND_LINE => "voice.reply.task_no_command",
@@ -1000,7 +1003,7 @@ impl ScreenRun {
         let _watching = self.watch_one();
         let grant = self.command_grant(consent);
         match pending {
-            Pending::Act { step, action, process, window, title, mark, scene, files } => {
+            Pending::Act { step, at, action, process, window, title, mark, scene, files } => {
                 if self.show_only() {
                     return Err(CHANGED.into());
                 }
@@ -1019,19 +1022,20 @@ impl ScreenRun {
                     return Err(CHANGED.into());
                 }
                 if sends {
-                    let snap = self.screen.send_buttons().ok_or("Cannot read this window")?;
+                    let snap = self.screen.send_button_at(at).ok_or(UNSENT)?;
                     let [e] = snap.elements.as_slice() else { return Err("It is not on the screen any more".into()) };
                     if RecipeStep::of(e) != step || e.role != "button" {
                         return Err("It is not on the screen any more".into());
                     }
-                    // T73.5: another chat, another text, or they cannot be read: nothing is pressed, the question comes again.
+                    // T73.5: another chat, another text, or they cannot be read: nothing is pressed.
                     let chat = self.screen.chat();
-                    let now = chat.as_ref().map(|c| Mark::of_chat(window, c, ""));
                     if self.screen.foreground() != window || self.screen.process() != process {
                         return Err(CHANGED.into());
                     }
-                    if now.is_none() || now != mark {
-                        return Ok(self.ask_press(e, action, false, chat, &self.scene()));
+                    // T75.6: not read is said as it is; the question comes again only when the chat or the text changed.
+                    let Some(chat) = chat else { return Err(UNSENT.into()) };
+                    if Some(Mark::of_chat(window, &chat, "")) != mark {
+                        return Ok(self.ask_press(e, action, false, Some(chat), &self.scene()));
                     }
                     self.highlighter.clear();
                     let aim = self.aim_at(&scene, e.rect)?;
@@ -1150,7 +1154,14 @@ impl ScreenRun {
                 return Outcome::Failed("The window changed, nothing was pressed".into());
             }
             let (now, chat) = self.mark_of(&planned);
-            if (now.is_none() || now != data.mark) && data.chat.is_some() {
+            // T75.6: a chat that cannot be read is not a chat that changed.
+            if now.is_none() && data.chat.is_some() {
+                return Outcome::Chat { key: "voice.reply.chat_unread_not_sent", name: String::new() };
+            }
+            if now.is_none() && self.sends(&planned) {
+                return Outcome::Failed(UNSENT.into());
+            }
+            if now != data.mark && data.chat.is_some() {
                 return Outcome::Chat { key: "voice.reply.chat_changed", name: String::new() };
             }
             if now.is_none() || now != data.mark {

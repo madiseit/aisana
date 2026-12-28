@@ -213,7 +213,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         }
         _ => (None, BTreeMap::new()),
     };
-    ConfirmInfo { ask: String::new(), text: cut(&v.summary), key, args }
+    ConfirmInfo { ask: String::new(), text: cut(&v.summary), key, args, voice: false }
 }
 
 /// The i18n key of a fixed text of an executor (the English text is its fallback).
@@ -232,6 +232,7 @@ pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
         "It is not on the screen any more" => Some("voice.reply.task_gone"),
         "No other candidates" => Some("voice.reply.no_candidates"),
         "Cannot read this window" | "No window to look at" => Some("voice.reply.cannot_read_window"),
+        crate::voice::screentask::UNSENT => Some("voice.reply.chat_unread_not_sent"),
         "Cannot see any buttons in this window" => Some("voice.reply.no_buttons"),
         "No guide is running" => Some("voice.reply.no_guide"),
         "A guide is already running" => Some("voice.reply.guide_busy"),
@@ -409,6 +410,8 @@ pub struct State {
     pub guessing: bool,
     /// T72.7: the request was started by the orb of the field of the Talk screen (`voice_listen`).
     pub listen: Option<ListenMode>,
+    /// T75.7: how a task ended, or what it asks, when a request was in progress: it is told when that one is over.
+    pub held: Option<Box<Event>>,
 }
 
 /// T72.7: what the orb of the input field does with the phrase.
@@ -433,7 +436,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None }
+        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: None }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -494,6 +497,9 @@ pub struct ConfirmInfo {
     pub key: Option<&'static str>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub args: BTreeMap<String, String>,
+    /// T75.7: a spoken word answers this question: the card says which ones.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
 }
 
 fn cut(s: &str) -> String {
@@ -509,8 +515,9 @@ impl State {
             Phase::Executing if self.model_wait => ("loading", None, None),
             Phase::Thinking | Phase::Executing => ("thinking", None, None),
             Phase::Loading => ("loading", None, None),
-            Phase::Confirming { call, .. } => {
-                ("confirm", None, Some(ConfirmInfo { ask: self.ask.clone(), text: cut(&call.summary), key: call.key, args: call.args.clone() }))
+            Phase::Confirming { call, ear, .. } => {
+                let voice = *ear != Ear::Off && !press_only(&call.call);
+                ("confirm", None, Some(ConfirmInfo { ask: self.ask.clone(), text: cut(&call.summary), key: call.key, args: call.args.clone(), voice }))
             }
             Phase::Done(r) => ("done", Some(cut(r)), None),
             Phase::Failed(r) => ("error", Some(cut(r)), None),
@@ -569,6 +576,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::Cancel => "Cancel",
         Event::Typed { .. } => "Typed",
         Event::Announce { .. } => "Announce",
+        Event::Propose { .. } => "Propose",
         Event::ModelLoading => "ModelLoading",
         Event::ModelReady => "ModelReady",
         Event::Transcript(_) => "Transcript",
@@ -1089,6 +1097,37 @@ fn confirming(mut s: State, call: Validated, now_ms: u64, env: &Env) -> (State, 
     (s, effects)
 }
 
+/// What a phrase says to the card `key`: "yes" and "no" of the table, or the word of one of its own two buttons.
+fn card_answer(key: Option<&str>, env: &Env, text: &str) -> Option<bool> {
+    env.table.answer(text).or_else(|| button_answer(key, [&env.ctx.ui_lang, &env.ctx.lang], text))
+}
+
+/// T75.7: the label of the card's "yes" button or a form of it, or the same of "Cancel", said as the whole phrase
+/// ("please" may go with it). The words are those of the dictionaries the window reads.
+fn button_answer(key: Option<&str>, langs: [&str; 2], text: &str) -> Option<bool> {
+    use super::matcher::tokens;
+    use crate::automations::words::{confirm_action, phrase};
+    let action = confirm_action(key.unwrap_or_default());
+    langs.iter().find_map(|lang| {
+        let forms = |of: &str| phrase(lang, of).into_iter().flat_map(|w| w.split('|')).map(tokens).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+        let please = forms("voice.word.please");
+        let mut said = tokens(text);
+        for polite in &please {
+            if said.starts_with(polite) {
+                said.drain(..polite.len());
+            }
+            if said.ends_with(polite) {
+                said.truncate(said.len() - polite.len());
+            }
+        }
+        if forms(&format!("voice.word.{action}")).contains(&said) {
+            Some(true)
+        } else {
+            forms("voice.word.common.cancel").contains(&said).then_some(false)
+        }
+    })
+}
+
 /// A "yes": the microphone closes and the call runs. A "no": the microphone closes.
 fn answered(mut s: State, call: &Validated, yes: bool) -> (State, Vec<Effect>) {
     let pc = s.source == Some(Source::Pc);
@@ -1121,7 +1160,7 @@ fn hearing(mut s: State, ear: Ear) -> State {
 /// T73.4: whether a phrase said over an open folder may be a search there: what no fast command reads, and what the tables take
 /// for a search. Everything the tables know is done at once as before.
 fn may_search_folder(text: &str, env: &Env) -> bool {
-    if !env.ctx.folder_front || env.dictate {
+    if !env.ctx.folder_front || env.dictate || orders_to_type(text) {
         return false;
     }
     let search = |raw: &RawCall| raw.tool == "find_on_screen" || raw.tool == "web_search" && raw.args.get("site").and_then(|v| v.as_str()).is_none_or(|site| site == "web");
@@ -1148,8 +1187,13 @@ fn may_search_folder(text: &str, env: &Env) -> bool {
 
 /// T75.3: what the phrase says about schedules; `None`: it goes on as usual.
 fn about_schedules(text: &str, env: &Env) -> Option<Talk> {
+    // T75.6: a message to a chat is a message, whatever it says about days and meetings.
+    if super::chats::ON && super::chats::wanted(text) {
+        return None;
+    }
     let command = || matches!(env.table.matches(text), Match::Hit(_));
-    if env.ctx.schedule_waits && !command() {
+    // While the PC asks, a whole phrase of a schedule is an answer too, and no other command takes it.
+    if env.ctx.schedule_waits && (!command() || matches!(said::read(text), said::Read::Schedule(_))) {
         return Some(Talk::Answer(text.to_string()));
     }
     if env.table.negated(text, &[]) {
@@ -1264,6 +1308,58 @@ fn is_search_order(text: &str) -> bool {
     let words = words_at(text);
     let asks = words.first().is_some_and(|first| ORDERS.iter().any(|(order, forms)| matches!(*order, "введи" | "набери") && forms.contains(&first.1.as_str())));
     asks && words.windows(2).any(|w| (w[0].1 == "в" || w[0].1 == "на") && PLACES.contains(&w[1].1.as_str()))
+}
+
+/// T75.7: what the recognition writes for "напечатай".
+const MISHEARD_ORDERS: [&str; 4] = ["напечатая", "напечатаю", "печатай", "печатайте"];
+
+/// Verbs that begin a command which opens something: what follows their "и" or comma may be another order.
+const OPENS: [&str; 8] = ["открой", "открыть", "запусти", "запустить", "перейди", "переключись", "open", "launch"];
+
+/// T75.7: the phrase with a misheard "напечатай" put right: at its start, or after "и", "потом" or a comma of a phrase
+/// that opens something. `None`: nothing to put right. The words of a message are never touched.
+fn heard_order(text: &str) -> Option<String> {
+    let words = words_at(text);
+    let opens = OPENS.contains(&words.first()?.1.as_str());
+    let at = (0..words.len()).find_map(|i| {
+        let begins = i == 0 || opens && (["и", "потом", "затем"].contains(&words[i - 1].1.as_str()) || text[..words[i].0].trim_end().ends_with(','));
+        if !begins {
+            return None;
+        }
+        if MISHEARD_ORDERS.contains(&words[i].1.as_str()) {
+            return Some((i, i));
+        }
+        let split = words[i].1 == "на" && words.get(i + 1).is_some_and(|next| next.1 == "печатай" || MISHEARD_ORDERS.contains(&next.1.as_str()));
+        split.then_some((i, i + 1))
+    })?;
+    let token = |i: usize| text[words[i].0..].split_whitespace().next().unwrap_or_default();
+    let from = words[at.0].0 + token(at.0).find(char::is_alphanumeric).unwrap_or(0);
+    let to = words[at.1].0 + token(at.1).trim_end_matches(|c: char| !c.is_alphanumeric()).len();
+    Some(format!("{}напечатай{}", &text[..from], &text[to..]))
+}
+
+/// T75.7: whether the phrase begins with an order to type: what nothing reads of it is never a search or a program.
+fn orders_to_type(text: &str) -> bool {
+    let said = heard_order(text);
+    let first = words_at(said.as_deref().unwrap_or(text)).into_iter().next();
+    first.is_some_and(|first| ORDERS.iter().any(|(_, forms)| forms.contains(&first.1.as_str()))) && !is_search_order(text) && !(super::chats::ON && super::chats::wanted(text))
+}
+
+/// Verbs a further command may begin with that the phrase table does not have.
+const MORE_ORDERS: [&str; 22] = ["напечатай", "напиши", "введи", "набери", "заведи", "создай", "запиши", "добавь", "отправь", "найди", "сделай", "поставь", "покажи", "проверь", "переведи", "прочитай", "вставь", "нажми", "сохрани", "type", "write", "create"];
+
+/// T75.7: whether the phrase holds a second command after "и", "потом" or a comma, which one call leaves undone.
+fn holds_more(text: &str, table: &Table) -> bool {
+    if table.is_written(text) || table.holds_connector(text) {
+        return false;
+    }
+    let said = heard_order(text);
+    let text = said.as_deref().unwrap_or(text);
+    let words = words_at(text);
+    (1..words.len()).any(|i| {
+        let parted = ["и", "а", "потом", "затем", "and", "then"].contains(&words[i - 1].1.as_str()) || text[..words[i].0].trim_end().ends_with(',');
+        parted && (MORE_ORDERS.contains(&words[i].1.as_str()) || table.begins_command(&text[words[i].0..]))
+    })
 }
 
 /// T73.24: the words of a phrase that begins with an order to type ("напечатай ...", also "напечатать" and
@@ -1451,6 +1547,10 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
     }
 }
 
+fn type_unclear(s: State) -> (State, Vec<Effect>) {
+    finish_key(s, Phase::Failed("I did not get what to type".into()), ReplyKey::plain("voice.reply.type_unclear"))
+}
+
 /// The state machine. Events that make no sense in the current phase change nothing.
 pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
     // T73.20: a "yes" answers the question that stood on the screen when it was said. Said to another one, or recognised
@@ -1460,11 +1560,23 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
             if !matches!(state.phase, Phase::Confirming { .. }) {
                 return (state.clone(), Vec::new());
             }
-            let other = ask != state.ask && text.as_ref().is_ok_and(|said| env.table.answer(said) == Some(true));
+            let call = match &state.phase {
+                Phase::Confirming { call, .. } => call.key,
+                _ => None,
+            };
+            let other = ask != state.ask && text.as_ref().is_ok_and(|said| card_answer(call, env, said) == Some(true));
             Event::Transcript(if other { Ok(String::new()) } else { text })
         }
         event => event,
     };
+    // T75.7: how a task ended, or what it asks, is never lost while a request is in progress: it waits for its end.
+    if matches!(event, Event::Announce { .. } | Event::Propose { .. }) && !free_for_a_task(state) {
+        return (State { held: Some(Box::new(event)), ..state.clone() }, Vec::new());
+    }
+    // The answer of that request has been on show: what waited comes now, instead of the next listening.
+    if state.held.is_some() && matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) && matches!(event, Event::FollowUp { .. } | Event::Reset) {
+        return give(state, now_ms, env, Vec::new());
+    }
     let succeeded = state.phase == Phase::Executing && matches!(event, Event::Executed(Ok(_)));
     let (mut next, mut effects) = advance(state, event, now_ms, env);
     // T44.2: what was carried out is what "save this as a button" saves, once the whole request is done. A result
@@ -1478,6 +1590,25 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
             effects.push(Effect::Remember(super::savebutton::Saved { calls: done, said }));
         }
     }
+    next.held = state.held.clone();
+    // The request ended with nothing to show (silence, "cancel"): what waited comes at once.
+    if next.phase == Phase::Idle && next.held.is_some() {
+        return give(&next, now_ms, env, effects);
+    }
+    (next, effects)
+}
+
+/// T75.7: whether the island can tell how a task ended: nothing is in progress, or a continuation nobody has begun.
+fn free_for_a_task(state: &State) -> bool {
+    matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking)
+}
+
+/// Tells what waited (`State::held`), after `effects` of the step that freed the island.
+fn give(state: &State, now_ms: u64, env: &Env, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
+    let mut from = state.clone();
+    let Some(held) = from.held.take() else { return (from, effects) };
+    let (next, more) = advance(&from, *held, now_ms, env);
+    effects.extend(more);
     (next, effects)
 }
 
@@ -1542,7 +1673,13 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), ..State::idle() };
             advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
         }
-        // M72: a task in the background says how it ended. A request in progress is not interrupted.
+        // T75.7: a continuation nobody has begun gives way to the end of a task and to its question.
+        (Phase::Listening, event @ (Event::Announce { .. } | Event::Propose { .. })) if free_for_a_task(state) => {
+            let (next, mut effects) = advance(&State::idle(), event, now_ms, env);
+            effects.insert(0, Effect::StopCapture);
+            (next, effects)
+        }
+        // M72: a task in the background says how it ended.
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Announce { id, text, key }) => {
             finish_key(State { id: Some(id), source: Some(Source::Pc), ..State::idle() }, Phase::Done(text), key)
         }
@@ -1668,6 +1805,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     return (State::idle(), Vec::new());
                 }
             }
+            let text = (!env.dictate).then(|| heard_order(&text)).flatten().unwrap_or(text);
             let text = without_particle(&text).unwrap_or(text);
             // T73.14: "type in this window ..." is typing into the active window, not something about a folder.
             if let Some(words) = (!env.dictate).then(|| into_this_window(&text)).flatten() {
@@ -1687,7 +1825,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                 None => text,
             };
             // T75.3: "every morning at 9 ..." is one schedule, not commands of now: before the chain and the tasks.
-            if let Some(talk) = (!env.dictate && !env.ctx.chat_waits).then(|| about_schedules(&text, env)).flatten() {
+            let phone = s.source == Some(Source::Phone);
+            // T75.6: what the rules do not read is an ordinary question on the phone, not a refusal.
+            let about = (!env.dictate && !env.ctx.chat_waits).then(|| about_schedules(&text, env)).flatten().filter(|talk| !(phone && matches!(talk, Talk::Model(_))));
+            if let Some(talk) = about {
                 s.heard = Some(text.clone());
                 if s.source == Some(Source::Phone) && talk != Talk::List {
                     return finish_key(s, Phase::Done("Schedules are set up on the PC only.".into()), ReplyKey::plain("sched.say_pc_only"));
@@ -1731,6 +1872,8 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             }
         }
         (Phase::Thinking | Phase::Loading | Phase::Transcribing, Event::LlmAnswer(answer)) => match answer {
+            // T75.7: an order to type that nothing reads.
+            None if s.heard.as_deref().is_some_and(orders_to_type) => type_unclear(s),
             None => no_answer(s, env, msg::DIDNT_GET, now_ms),
             // The model may remember something only when the user asked for it in so many words (13.6).
             Some((raw, _)) if raw.tool == "memory_add" && !s.heard.as_deref().is_some_and(super::memory::asks_to_remember) => {
@@ -1739,6 +1882,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             Some((raw, say)) => {
                 let mut s = s;
                 s.say = say.filter(|t| !t.trim().is_empty());
+                // T75.7: what was to be typed is not searched for, told as the weather or started as a program.
+                const NOT_TYPING: [&str; 10] = ["web_search", "find_on_screen", "status", "open_app", "switch_app", "close_app", "open_url", "run_action", "youtube_play", "media"];
+                if NOT_TYPING.contains(&raw.tool.as_str()) && s.heard.as_deref().is_some_and(orders_to_type) {
+                    return type_unclear(s);
+                }
                 // T30.7: the rules the model does not always keep.
                 let raw = match s.heard.as_deref() {
                     Some(heard) => super::llm::adjust(raw, heard, env.table, env.ctx, &env.ctx.lang),
@@ -1803,7 +1951,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
         (Phase::Confirming { ear: Ear::Open, .. }, Event::CaptureFailed(_)) => (hearing(s, Ear::Off), vec![Effect::StopCapture]),
         (Phase::Confirming { ear: Ear::Busy, .. }, Event::Transcript(Err(_)) | Event::ModelFailed(_)) => (hearing(s, Ear::Off), Vec::new()),
         // A spoken yes or no while a confirmation is open; anything else is not an answer.
-        (Phase::Confirming { call, ear, .. }, Event::Transcript(Ok(text))) => match env.table.answer(&text).filter(|yes| !*yes || !press_only(&call.call)) {
+        (Phase::Confirming { call, ear, .. }, Event::Transcript(Ok(text))) => match card_answer(call.key, env, &text).filter(|yes| !*yes || !press_only(&call.call)) {
             Some(yes) => answered(s, call, yes),
             None if *ear == Ear::Busy => (hearing(s, Ear::Open), vec![Effect::StartCapture]),
             None => (s, Vec::new()),
@@ -1921,6 +2069,14 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             s.paste = Some(hint);
             s.actions = false;
             finish(s, Phase::Done(text.to_string()))
+        }
+        // T75.7: the program was opened and the rest of the phrase was not understood.
+        (Phase::Executing, Event::Executed(Ok(_))) if !s.chain && matches!(s.doing, Some(ToolCall::OpenApp { .. } | ToolCall::SwitchApp { .. } | ToolCall::RunAction { .. })) && s.heard.as_deref().is_some_and(|heard| holds_more(heard, env.table)) => {
+            let reply = match &s.doing {
+                Some(ToolCall::OpenApp { name, .. }) => ReplyKey::with("voice.reply.rest_lost_open", "name", name),
+                _ => ReplyKey::plain("voice.reply.rest_lost"),
+            };
+            finish_key(s, Phase::Done("Done in part. I did not get the rest, say it again".into()), reply)
         }
         (Phase::Executing, Event::Executed(Ok(reply))) => {
             match (s.say.clone(), reply.is_empty()) {
@@ -2431,7 +2587,8 @@ impl Driver {
                 let reply = next.reply_key.as_ref().map(|k| format!(" reply={}", k.key)).unwrap_or_default();
                 super::mic::log_line(&format!("event {name}{} t={now_ms}ms {before} -> {}{reply}", tag(&next), phase_name(&next.phase)));
             }
-            let changed = next != sh.state;
+            // T75.7: a result that only went to wait changes nothing anyone sees.
+            let changed = next != State { held: next.held.clone(), ..sh.state.clone() };
             let begins = next.is_hearing() && !sh.state.is_hearing();
             // A new recording starts empty (a phone request has no capture of its own).
             if effects.contains(&Effect::StartCapture) || begins {
@@ -2596,6 +2753,62 @@ mod tests {
         Context { lang: lang.into(), apps: apps.iter().map(|n| AppRef { name: n.to_string(), program: program(n) }).collect(), ..Context::default() }
     }
 
+    /// T75.7: two commands of one phrase are both done, a misheard "напечатай" still types, and what was left undone is
+    /// said.
+    #[test]
+    fn t757_the_second_command_of_a_phrase_is_not_lost() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env);
+        for say in ["на печатай привет", "напечатая привет", "напечатаю, привет", "печатай привет"] {
+            let effects = typed(say).1;
+            assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::TypeText { text })] if text == "привет"), "{say}: {effects:?}");
+        }
+        assert!(!typed("не печатай привет").1.iter().any(|e| matches!(e, Effect::Execute(ToolCall::TypeText { .. }))));
+        for (say, rest) in [
+            ("открой Spotify и на печатай привет", "напечатай привет"),
+            ("открой Spotify и напечатаю привет", "напечатай привет"),
+            ("открой Spotify, напечатай привет", "напечатай привет"),
+            ("открой Spotify, сделай громче", "сделай громче"),
+            ("открой Spotify и напечатай привет, сделай громче", "напечатай привет, сделай громче"),
+        ] {
+            let (next, effects) = typed(say);
+            assert!(matches!(effects.as_slice(), [Effect::HoldChain, Effect::Execute(ToolCall::OpenApp { .. })]), "{say}: {effects:?}");
+            assert_eq!(next.rest, [rest], "{say}");
+        }
+        // Words of a message stay as they are said, commas and all.
+        let effects = typed("напечатай привет, открой дверь и на печатай").1;
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::TypeText { text })] if text == "привет, открой дверь и на печатай"), "{effects:?}");
+
+        // An order to type that nothing reads never becomes a search, the weather or a program.
+        let thinking = |heard: &str| {
+            let mut s = State::idle();
+            s.phase = Phase::Thinking;
+            s.heard = Some(heard.into());
+            s
+        };
+        for (tool, args) in [("web_search", serde_json::json!({ "query": "погода", "site": "web" })), ("status", serde_json::json!({ "topic": "weather" })), ("open_app", serde_json::json!({ "name": "Spotify" }))] {
+            let answer = Some((RawCall { tool: tool.into(), args }, None));
+            let (told, effects) = step(&thinking("напечатай"), Event::LlmAnswer(answer), 1, &env);
+            assert_eq!(told.reply_key.as_ref().map(|k| k.key), Some("voice.reply.type_unclear"), "{tool}: {effects:?}");
+        }
+        assert_eq!(step(&thinking("на печатай"), Event::LlmAnswer(None), 1, &env).0.reply_key.map(|k| k.key), Some("voice.reply.type_unclear"));
+
+        // The model did the first command only: the answer says so.
+        let answer = Some((RawCall { tool: "open_app".into(), args: serde_json::json!({ "name": "Spotify" }) }, Some("Открываю".into())));
+        let (running, _) = step(&thinking("открой мой плеер и заведи в нём заметку"), Event::LlmAnswer(answer.clone()), 1, &env);
+        assert_eq!(running.phase, Phase::Executing);
+        let (told, _) = step(&running, Event::Executed(Ok(String::new())), 2, &env);
+        assert_eq!(told.reply_key.map(|k| (k.key, k.args.get("name").cloned())), Some(("voice.reply.rest_lost_open", Some("Spotify".into()))));
+        // Nothing was left of one command, a name with "и" in it among them.
+        for heard in ["открой мой плеер", "открой плеер, пожалуйста", "открой плеер Тома и Джерри"] {
+            let (running, _) = step(&thinking(heard), Event::LlmAnswer(answer.clone()), 1, &env);
+            let (told, _) = step(&running, Event::Executed(Ok(String::new())), 2, &env);
+            assert_ne!(told.reply_key.map(|k| k.key), Some("voice.reply.rest_lost_open"), "{heard}");
+        }
+    }
+
     /// T75.3: a schedule said aloud is shown as a card and kept only after the "yes"; a phrase that turns out to be none
     /// goes on as usual.
     #[test]
@@ -2628,6 +2841,34 @@ mod tests {
         assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Model(_)))]), "{effects:?}");
         let (_, effects) = step(&asked, Event::Executed(Ok(Tell::NotOne.encode())), 1, &env);
         assert!(!effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_)))) && !effects.is_empty(), "{effects:?}");
+    }
+
+    /// T75.6: a message to a chat is a message, and a question of the phone is a question - neither is a schedule.
+    #[test]
+    fn t756_a_message_is_not_a_schedule_and_a_question_of_the_phone_is_not_refused() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let typed = |say: &str| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env).1;
+        let schedules = |effects: &[Effect]| effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_))));
+        for say in [
+            "напиши в телеграме Асету: до встречи",
+            "напиши Асету в телеграме позвоню после встречи",
+            "напиши в ватсапе маме что я приеду каждый день в 9",
+            "write to John in telegram: see you after the meeting",
+        ] {
+            assert!(!schedules(&typed(say)), "{say}: {:?}", typed(say));
+        }
+        let phone = |say: &str| {
+            let from = State { id: Some("1".into()), phase: Phase::Transcribing, source: Some(Source::Phone), ..State::idle() };
+            step(&from, Event::Transcript(Ok(say.to_string())), 0, &env)
+        };
+        for say in ["расскажи почему каждый человек спит", "tell me a story about every planet"] {
+            let (next, effects) = phone(say);
+            assert!(next.info().reply_key != Some("sched.say_pc_only") && !schedules(&effects), "{say}: {:?} {effects:?}", next.info().reply_key);
+        }
+        let (refused, _) = phone("каждое утро в 9 открой Telegram");
+        assert_eq!(refused.info().reply_key, Some("sched.say_pc_only"));
     }
 
     /// T73.14: "do it for me: open X" is "open X" with no model, over any window; "type in this window" types.
@@ -3147,6 +3388,92 @@ mod tests {
             wrong.extend(ok.into_iter().filter(|o| !o.1).map(|(say, _)| format!("{lang} {say}: {:?}", call(say))));
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// T75.7: how a task ended, and its question, are not lost while something is listened for: a continuation nobody
+    /// has begun gives way; a phrase that is being said, or a request by name, ends first.
+    #[test]
+    fn t757_the_end_of_a_task_is_not_lost_while_it_listens() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let to = |s: &State, e: Event| step(s, e, 0, &env);
+        let news = || Event::Announce { id: "t".into(), text: "Мышь у тебя, я жду".into(), key: ReplyKey::plain("voice.reply.task_paused") };
+        let told = |s: &State| (s.phase.clone(), s.reply_key.as_ref().map(|k| k.key));
+        let expected = (Phase::Done("Мышь у тебя, я жду".into()), Some("voice.reply.task_paused"));
+        let answered = State { phase: Phase::Done("Готово".into()), id: Some("1".into()), source: Some(Source::Pc), ..State::idle() };
+        let (waiting, _) = to(&answered, Event::FollowUp { id: "2".into(), window_ms: 4000 });
+        // Nobody speaks yet: the result takes its place, the microphone is closed.
+        let (shown, effects) = to(&waiting, news());
+        assert_eq!(told(&shown), expected);
+        assert_eq!(effects, [Effect::StopCapture]);
+        // A question of the task too.
+        let ask = crate::voice::screentask::Ask { kind: "press", what: "Далее".into(), place: "Программа".into(), press_only: false, slot: 0 };
+        let (card, effects) = to(&waiting, Event::Propose { id: "t".into(), call: screen_question(&ask) });
+        assert!(matches!(card.phase, Phase::Confirming { .. }) && effects.first() == Some(&Effect::StopCapture), "{:?} {effects:?}", card.phase);
+        // Somebody speaks: the phrase is heard out and answered, then the result comes, instead of the next listening.
+        let (speaking, _) = to(&waiting, Event::SpeechStarted);
+        let (held, effects) = to(&speaking, news());
+        assert_eq!((held.phase.clone(), effects), (Phase::Listening, Vec::new()));
+        let (heard, _) = to(&held, Event::AudioEnd);
+        let (doing, _) = to(&heard, Event::Transcript(Ok("следующий трек".into())));
+        let (done, _) = to(&doing, Event::Executed(Ok("OK".into())));
+        assert!(matches!(done.phase, Phase::Done(_)) && told(&done) != expected, "their own answer first: {:?}", done.phase);
+        for next in [Event::FollowUp { id: "3".into(), window_ms: 4000 }, Event::Reset] {
+            let (shown, _) = to(&done, next);
+            assert_eq!(told(&shown), expected);
+            assert!(to(&shown, Event::Reset).0 == State::idle(), "told once");
+        }
+        // A request by name or by the key is not interrupted; with nothing said in it, the result comes at once.
+        let (listening, _) = to(&State::idle(), Event::Start { id: "4".into(), source: Source::Pc });
+        let (held, effects) = to(&listening, news());
+        assert_eq!((held.phase.clone(), effects), (Phase::Listening, Vec::new()));
+        assert_eq!(told(&to(&held, Event::Cancel).0), expected);
+        let (failed, _) = to(&held, Event::NoSpeech);
+        assert_eq!(told(&to(&failed, Event::Reset).0), expected);
+    }
+
+    /// T75.7: a card is answered with the word of its own button, said as the whole phrase; "yes", "no" and "cancel" go
+    /// with every card. Another card's word is no answer, and what needs a press by hand is not confirmed by voice.
+    #[test]
+    fn t757_the_word_of_the_button_answers_its_card() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let ask = |kind: &'static str, press_only| screen_question(&crate::voice::screentask::Ask { kind, what: "привет".into(), place: "Чат".into(), press_only, slot: 7 });
+        let card = |key: Option<&'static str>, kind, press_only| {
+            let mut call = ask(kind, press_only);
+            call.key = key.or(call.key);
+            step(&State::idle(), Event::Propose { id: "1".into(), call }, 0, &env).0
+        };
+        // What became of the card: Some(true) it was pressed, Some(false) it was refused, None it still waits.
+        let said = |from: &State, text: &str| {
+            let (next, effects) = step(from, Event::Transcript(Ok(text.into())), 0, &env);
+            match next.phase {
+                Phase::Confirming { .. } => None,
+                _ => Some(effects.iter().any(|e| matches!(e, Effect::Execute(_)))),
+            }
+        };
+        let send = card(None, "send", false);
+        for yes in ["отправить", "Отправь.", "отправляй", "отправить, пожалуйста", "пожалуйста отправь", "да"] {
+            assert_eq!(said(&send, yes), Some(true), "{yes}");
+        }
+        for no in ["не отправляй", "не надо", "отмена", "отмени", "нет"] {
+            assert_eq!(said(&send, no), Some(false), "{no}");
+        }
+        for other in ["удалить", "открыть", "отправить всё", "напиши отправить", "пожалуйста"] {
+            assert_eq!(said(&send, other), None, "{other}");
+        }
+        let delete = card(Some("voice.confirm.list_delete"), "press", false);
+        assert_eq!((said(&delete, "удали"), said(&delete, "удалить"), said(&delete, "отправить")), (Some(true), Some(true), None));
+        let close = card(Some("voice.confirm.close_window"), "press", false);
+        assert_eq!((said(&close, "закрывай"), said(&close, "отмена")), (Some(true), Some(false)));
+        // Paying, a password, an opening: a press by hand, whatever is said.
+        let by_hand = card(None, "open", true);
+        assert_eq!((said(&by_hand, "открыть"), said(&by_hand, "да"), said(&by_hand, "отмена")), (None, None, Some(false)));
+        // A word said to an earlier card does not answer the next one.
+        let old = Event::Spoken { ask: "0000000000000000".into(), text: Ok("отправить".into()) };
+        assert!(matches!(step(&send, old, 0, &env).0.phase, Phase::Confirming { .. }));
     }
 
     /// T43.2: an answer to a request of the PC is followed by a wait for the next command; silence ends it without a

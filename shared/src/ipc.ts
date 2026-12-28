@@ -151,7 +151,7 @@ export interface TaskCard {
   reply?: string;
   replyKey?: string;
   replyArgs?: Record<string, string>;
-  confirm?: { text?: string; key?: string; args?: Record<string, string>; physicalOnly: boolean; answer?: boolean; ask?: string };  // T73.10: ask = the number of this question
+  confirm?: { text?: string; key?: string; args?: Record<string, string>; physicalOnly: boolean; answer?: boolean; ask?: string; voice?: boolean };  // T73.10: ask = the number of this question
   steps: { label?: string; key?: string; args?: Record<string, string>; state: "pending" | "running" | "done" | "failed" | "skipped" }[];
   startedAt: number;
   endedAt?: number;

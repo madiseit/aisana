@@ -4,12 +4,20 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
-## 0.97.0 — 2026-12-27
+## 0.97.0 — 2026-12-28
 
 ### Added
 - Schedules: “when → what to do”. At a time on chosen days, when your headphones connect, or when a meeting of your calendar starts or ends, Aisana opens a program, turns on a work mode or music, sets the volume, says the weather or your day, or reminds you. Nothing that types, sends or deletes.
 - Make one in a new tab, “Schedules” in “Tasks”, or say it: “every morning at 9 open the mail and tell me the weather”, “when I plug in my headphones, turn on the music”, “when a meeting ends, remind me to send the notes”. Aisana shows what it understood and keeps it only after “Turn on”. “What are my schedules?” and “turn off the schedule …” work too.
 - What was missed while the PC was off is not run later: you get one note. On a locked screen only “Reminder” is shown.
+- A card is answered by the word on its button (“send”, “cancel” and so on), and it says which words. Payments and passwords are still never confirmed by voice.
+
+### Fixed
+- “Send” in a slow window such as WhatsApp is pressed after one question; when the chat cannot be read, nothing is sent and Aisana says so.
+- How a task ended (for example “The mouse is yours, I am waiting”) is no longer lost while Aisana listens for a continuation.
+- Two commands in one phrase are both done, also with a comma between them; what was left undone is said. A misheard “напечатай” types instead of searching.
+- “Избранное” opens your chat with yourself; a folder or file is found when its name is said in one alphabet and written in the other.
+- Times said aloud (“завтра в девять”, “в ноль часов десять минут”) are read the same way by reminders and schedules.
 
 ## 0.96.1 — 2026-12-27
 

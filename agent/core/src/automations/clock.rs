@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use super::{minutes_of, Automation, Automations, Claim, Outcome, Step, Trigger};
 use crate::assistant::Local;
@@ -162,12 +163,40 @@ pub type Doing<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a
 /// What carries out the steps: the voice host, or a fake in a test.
 pub trait Hands: Send + Sync {
     fn step<'a>(&'a self, step: &'a Step, trigger: &'a Trigger) -> Doing<'a>;
+
+    /// Whether the screen is locked now; asked before each step.
+    fn locked(&self) -> bool {
+        false
+    }
+
+    /// A reminder waits for the screen to be open: told once.
+    fn held(&self) {}
+
+    /// How long a step that does something waits for the screen.
+    fn patience(&self) -> Duration {
+        Duration::from_secs(LATE as u64)
+    }
 }
 
 /// The steps of a claimed schedule, in order; the first that fails ends the run and is named by its number.
 pub async fn run_steps(store: &Automations, item: &Automation, hands: &dyn Hands) {
     let Some((trigger, steps)) = item.parsed() else { return store.finish(&item.id, Outcome::Failed, None) };
+    let (began, mut told) = (tokio::time::Instant::now(), false);
     for (i, step) in steps.iter().enumerate() {
+        // T75.6: the screen may have been locked while the step before was running.
+        while hands.locked() {
+            if matches!(step, Step::Remind { .. }) {
+                // Words wait as long as it takes: they are shown to the one who unlocks.
+                if !told {
+                    told = true;
+                    hands.held();
+                }
+            } else if began.elapsed() >= hands.patience() {
+                tracing::warn!("automations: {} not done from step {}: the screen stayed locked", item.id, i + 1);
+                return store.finish(&item.id, Outcome::Failed, Some(i as u8 + 1));
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
         if let Err(e) = hands.step(step, &trigger).await {
             tracing::warn!("automations: {} failed at step {}: {e}", item.id, i + 1);
             return store.finish(&item.id, Outcome::Failed, Some(i as u8 + 1));

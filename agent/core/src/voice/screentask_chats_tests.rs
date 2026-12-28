@@ -72,6 +72,16 @@ async fn t7316_another_chat_or_another_text_after_the_question_is_not_sent() {
     }
 }
 
+/// T75.6: after the "yes" the chat cannot be read: nothing is sent, and that is what is said (not that it changed).
+#[tokio::test]
+async fn t756_a_chat_that_cannot_be_read_after_the_yes_is_not_sent() {
+    let (run, w, _d) = messenger(listed(&["Асет"]));
+    let Outcome::Confirm(ask) = say(&run, SEND, &[&read("Асет", "буду в пять")]).await else { panic!("not asked") };
+    *w.messenger.as_ref().unwrap().open.lock().unwrap() = None;
+    assert_eq!(key_of(&yes(&run, &ask).await).0, "voice.reply.chat_unread_not_sent");
+    assert_eq!(sent(&w), 0);
+}
+
 /// T73.19: the text was seen in the field, then the field or the chat changed before the mark of the question was read:
 /// there is no question with another text than the one an Enter would send, and nothing is sent.
 #[tokio::test]
@@ -241,4 +251,21 @@ async fn t7316_live_ten_requests_read_by_the_model() {
         }
     }
     println!("RIGHT {right}/{}", ASKED.len());
+}
+
+/// T75.7: "Избранное" is the chat with oneself under any of its names; the ending of a name does not count.
+#[test]
+fn t757_the_saved_messages_are_found_by_any_of_their_names() {
+    let row = |t: &str| Row { title: t.into(), rect: Rect { x: 0, y: 0, width: 1, height: 1 } };
+    for said in ["избранное", "Избранные", "в избранном", "сохранённые", "Saved Messages"] {
+        for title in ["Избранное", "Saved Messages"] {
+            let to = said.trim_start_matches("в ");
+            assert!(matches!(pick(&[row("Мама"), row(title)], to), Pick::One(r) if r.title == title), "{said} / {title}");
+        }
+    }
+    // The very name wins; two that could be meant are asked about.
+    assert!(matches!(pick(&[row("Избранные"), row("Избранное")], "Избранные"), Pick::One(r) if r.title == "Избранные"));
+    assert_eq!(pick(&[row("Избранное"), row("Saved Messages")], "избранные"), Pick::Which(vec!["Избранное".into(), "Saved Messages".into()]));
+    assert_eq!(pick(&[row("Мама")], "избранное"), Pick::Nobody);
+    assert_eq!(pick(&[row("Рабочие чаты")], "рабочий чат"), Pick::Which(vec!["Рабочие чаты".into()]));
 }

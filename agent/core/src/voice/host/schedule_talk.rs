@@ -28,6 +28,9 @@ pub(super) struct Asked {
     said: Said,
     slot: Slot,
     options: Vec<String>,
+    /// The line of the question, and whether it was asked a second time.
+    key: String,
+    again: bool,
 }
 
 pub(super) type Waiting = Arc<Mutex<Option<Asked>>>;
@@ -55,8 +58,21 @@ impl Voice {
 
     fn ask(&self, said: Said, slot: Slot, options: Vec<String>, key: &str) -> Tell {
         let shown = options.iter().take(OFFERED).cloned().collect::<Vec<_>>().join(" / ");
-        *self.asked.lock().unwrap() = Some(Asked { at: Instant::now(), said, slot, options });
+        *self.asked.lock().unwrap() = Some(Asked { at: Instant::now(), said, slot, options, key: key.to_string(), again: false });
         Tell::say(key, &[("options", &shown)])
+    }
+
+    /// T75.6: an answer that is not understood: the same question once more, then that it was not. The phrase goes
+    /// nowhere else, so the model makes no reminder of it.
+    fn again(&self, mut asked: Asked) -> Tell {
+        if asked.again {
+            return Tell::say(if matches!(asked.slot, Slot::Time) { "sched.say_no_time" } else { "sched.say_not_read" }, &[]);
+        }
+        (asked.again, asked.at) = (true, Instant::now());
+        let shown = asked.options.iter().take(OFFERED).cloned().collect::<Vec<_>>().join(" / ");
+        let tell = Tell::say(&asked.key, &[("options", &shown)]);
+        *self.asked.lock().unwrap() = Some(asked);
+        tell
     }
 
     /// Everything but the question to the model (blocking).
@@ -166,35 +182,30 @@ impl Voice {
 
     fn answer(&self, text: &str) -> Result<Tell, String> {
         let Some(mut asked) = self.asked.lock().unwrap().take().filter(|a| a.at.elapsed() < WAITS) else { return Ok(Tell::NotOne) };
-        Ok(match &asked.slot {
-            Slot::Time => match (said::time_of(text), &mut asked.said.when) {
-                (Some(time), SaidWhen::Time { at, .. }) => {
-                    *at = Some(time);
-                    self.resolve(asked.said)
-                }
-                _ => Tell::NotOne,
-            },
-            Slot::Device => match chosen(text, &asked.options) {
-                Some(i) => {
-                    asked.said.when = SaidWhen::Audio { device: asked.options[i].clone() };
-                    self.resolve(asked.said)
-                }
-                None => Tell::NotOne,
-            },
-            Slot::Step(at) => match (chosen(text, &asked.options), asked.said.steps.get_mut(*at)) {
-                (Some(i), Some(step)) => {
-                    *step = Do::Open(asked.options[i].clone());
-                    self.resolve(asked.said)
-                }
-                _ => Tell::NotOne,
-            },
-            Slot::Off(ids) => match chosen(text, &asked.options) {
-                Some(i) => self.turn_off(&ids[i], &asked.options[i])?,
-                None => Tell::NotOne,
+        if matches!(asked.slot, Slot::Time) {
+            return Ok(match time_answer(&asked.said, text) {
+                Some(said) => self.resolve(said),
+                None => self.again(asked),
+            });
+        }
+        let picked = chosen(text, &asked.options);
+        Ok(match (&asked.slot, picked) {
+            (Slot::Device, Some(i)) => {
+                asked.said.when = SaidWhen::Audio { device: asked.options[i].clone() };
+                self.resolve(asked.said)
+            }
+            (Slot::Step(at), Some(i)) if *at < asked.said.steps.len() => {
+                asked.said.steps[*at] = Do::Open(asked.options[i].clone());
+                self.resolve(asked.said)
+            }
+            (Slot::Off(ids), Some(i)) => self.turn_off(&ids[i], &asked.options[i])?,
+            // A whole new phrase instead of the choice.
+            _ => match said::read(text) {
+                said::Read::Schedule(said) => self.resolve(said),
+                _ => self.again(asked),
             },
         })
     }
-
     /// (id, how it is called, on) of every schedule that can be said.
     fn kept(&self) -> Vec<(String, String, bool)> {
         self.agent
@@ -308,6 +319,18 @@ fn pick_app(words: &str, catalog: &PcCatalog, lang: &str) -> Vec<String> {
     found
 }
 
+/// What the answer to "at what time?" gives: the time for what was asked, or the whole phrase said again.
+fn time_answer(asked: &Said, text: &str) -> Option<Said> {
+    if let said::Read::Schedule(new) = said::read(text) {
+        return (!matches!(new.when, SaidWhen::Time { at: None, .. })).then_some(new);
+    }
+    let time = said::time_of(text)?;
+    let mut with = asked.clone();
+    let SaidWhen::Time { at, .. } = &mut with.when else { return None };
+    *at = Some(time);
+    Some(with)
+}
+
 /// The outputs the words mean: a name of the list, any headphones, or the outputs that have a word of it.
 fn pick_device<'a>(said: &str, outputs: &'a [Output]) -> Vec<&'a Output> {
     let lower = said.to_lowercase();
@@ -373,6 +396,18 @@ mod tests {
         let offered: Vec<&str> = may_be_headphones(&outputs).iter().map(|o| o.name.as_str()).collect();
         assert_eq!(offered, ["Динамики (MCHOSE V9 PRO)"]);
         assert!(says_headphones("мои наушники") && !says_headphones("телевизор"));
+    }
+
+    /// T75.6: the owner said the whole phrase again instead of the time: it is read as that schedule.
+    #[test]
+    fn t756_the_answer_to_at_what_time_is_a_time_or_the_whole_phrase_again() {
+        let asked = Said { when: SaidWhen::Time { at: None, days: vec![1, 2, 3, 4, 5, 6, 7] }, steps: vec![Do::Weather] };
+        let at = |text: &str| time_answer(&asked, text).map(|s| (s.when, s.steps.len()));
+        let time = |at: &str| SaidWhen::Time { at: Some(at.into()), days: vec![1, 2, 3, 4, 5, 6, 7] };
+        assert_eq!(at("в девять"), Some((time("09:00"), 1)));
+        assert_eq!(at("каждый день двенадцать часов ночи и пять минут открой калькулятор и скажи погоду"), Some((time("00:05"), 2)));
+        assert_eq!(at("каждый день открой калькулятор"), None, "still no time");
+        assert_eq!(at("ну как обычно"), None);
     }
 
     #[test]

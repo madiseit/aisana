@@ -88,11 +88,16 @@ pub fn split(phrase: &str, table: &Table, ctx: &Context) -> Split {
     }
     // Cutting a word that merely begins with that letter does no harm: a cut counts only before a known command.
     let all = if table.lang == "ar" { cut_arabic_and(words(phrase)) } else { words(phrase) };
+    // T75.7: a comma parts two commands as "and" does, but not in a message to a chat, where it is one of its words.
+    let commas = !(super::chats::ON && super::chats::wanted(phrase));
     // (first word of a connector, the word after it)
     let mut cuts: Vec<(usize, usize)> = Vec::new();
     let mut at = 1;
     while at < all.len() {
         let Some(mut len) = connector(&all, at, connectors) else {
+            if commas && phrase[all[at - 1].end..all[at].start].contains([',', '\u{ff0c}', '\u{3001}', '\u{060c}']) {
+                cuts.push((at, at));
+            }
             at += 1;
             continue;
         };
@@ -113,6 +118,11 @@ pub fn split(phrase: &str, table: &Table, ctx: &Context) -> Split {
     let mut starts: Vec<(usize, usize)> = Vec::new();
     for (i, &(before, after)) in cuts.iter().enumerate() {
         let next = cuts.get(i + 1).map_or(all.len(), |c| c.0);
+        // A comma inside free words ("напиши привет, как дела") is one of them.
+        let head_from = starts.last().map_or(0, |s| s.1);
+        if before == after && matches!(table.matches(&slice(head_from, before)), Match::Hit(h) if FREE_TEXT.contains(&h.tool.as_str())) {
+            continue;
+        }
         if is_command(&slice(after, next), table, ctx) || next != all.len() && is_command(&slice(after, all.len()), table, ctx) {
             starts.push((before, after));
         } else if all.len() - after >= 2 && table.begins_command(&slice(after, all.len())) {

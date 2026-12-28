@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 const LANGS: [&str; 11] = ["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "kk"];
-const WANTED: [&str; 3] = ["sched.", "voice.status.weather", "voice.status.none.weather"];
+const WANTED: [&str; 4] = ["sched.", "voice.status.weather", "voice.status.none.weather", "voice.word."];
 
 /// `\uXXXX` of TypeScript is `\u{XXXX}` in Rust; the other escapes of the dictionaries are the same in both.
 fn rust_literal(value: &str) -> String {
@@ -46,6 +46,17 @@ fn main() {
         }
     }
     code.push_str("        _ => None,\n    }\n}\n");
+    // T75.7: which button each card has, from the table the window reads.
+    let table = dictionaries.join("../confirm.ts");
+    println!("cargo:rerun-if-changed={}", table.display());
+    let text = std::fs::read_to_string(&table).unwrap_or_else(|e| panic!("{}: {e}", table.display()));
+    code.push_str("pub fn confirm_action(card: &str) -> &'static str {\n    match card {\n");
+    for line in text.lines() {
+        if let Some((card, action)) = line.trim().trim_end_matches(',').strip_prefix('"').and_then(|l| l.split_once("\": ")) {
+            let _ = writeln!(code, "        \"{card}\" => {action},");
+        }
+    }
+    code.push_str("        _ => \"talk.btn_confirm_action\",\n    }\n}\n");
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo")).join("words.rs");
     std::fs::write(out, code).expect("words.rs");
 }

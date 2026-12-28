@@ -1156,6 +1156,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         lists: Vec::new(),
         last_done: None,
         lang: lang.to_string(),
+        ui_lang: lang.to_string(),
         actions: actions.actions.iter().map(|(id, a)| ActionRef { id: id.clone(), name: a.name().to_string() }).collect(),
         buttons,
         apps: crate::installed::one_per_name(installed).into_iter().take(crate::installed::MAX_APPS).map(|a| AppRef { name: a.name.clone(), program: a.voice_target().to_string() }).collect(),
@@ -3305,6 +3306,7 @@ impl Ports for Inner {
         let (installed, on) = (self.service.vision_installed(), self.agent.voice_context_enabled());
         ctx.vision_ready = installed && on;
         ctx.vision_off = installed && !on;
+        ctx.ui_lang = self.language().to_string();
         ctx.heavy = fresh_heavy(&self.heavy);
         ctx.ha = self.agent.ha_voice_entities();
         ctx.no_reply = self.answers.lock().unwrap().fresh(Instant::now()).is_none();

@@ -800,17 +800,34 @@ fn t735_the_chat_changed_after_the_question_nothing_is_pressed() {
         let ask = Ask::decode(&run.act(Some("the send button"), UiAction::Click).unwrap()).unwrap();
         assert_eq!((ask.what.as_str(), ask.place.as_str()), ("hello", "Aset · Chrome"), "the recipient and the text are named");
         *w.chat.lock().unwrap() = changed;
-        let again = Ask::decode(&run.confirmed(run.take_pending().unwrap()).unwrap()).expect("asked again");
+        let out = run.confirmed(run.take_pending().unwrap());
         assert!(log(&w).is_empty(), "nothing was pressed");
         if let Some((to, _)) = changed {
+            let again = Ask::decode(&out.unwrap()).expect("asked again");
             assert_eq!(again.place, format!("{to} · Chrome"));
             // The yes to the new question, with nothing changed since, presses.
             assert_eq!(run.confirmed(run.take_pending().unwrap()), Ok("Pressed".into()));
             assert_eq!(log(&w), ["click Send"]);
         } else {
-            assert!(Ask::decode(&run.confirmed(run.take_pending().unwrap()).unwrap()).is_some(), "what cannot be read is never pressed");
-            assert!(log(&w).is_empty());
+            // T75.6: a chat that cannot be read is not asked about again.
+            assert_eq!(out, Err("Cannot read the chat, the message was not sent".into()), "what cannot be read is never pressed");
         }
+    }
+}
+
+/// T75.6: a chat that cannot be read after the "yes" ends the command: nothing is pressed, the words say it was not sent,
+/// and the same question is not asked a second time.
+#[test]
+fn t756_a_chat_that_cannot_be_read_is_said_as_not_sent() {
+    for before in [Some(("Aset", "hello")), None] {
+        let (run, w, _d) = up(&["Attach"], "chrome.exe");
+        w.deep.lock().unwrap().push("Send");
+        *w.chat.lock().unwrap() = before;
+        let _ = run.act(Some("the send button"), UiAction::Click).unwrap();
+        *w.chat.lock().unwrap() = None;
+        assert_eq!(run.confirmed(run.take_pending().unwrap()), Err("Cannot read the chat, the message was not sent".into()), "{before:?}");
+        assert!(run.take_pending().is_none(), "{before:?}");
+        assert!(log(&w).is_empty(), "{before:?}");
     }
 }
 

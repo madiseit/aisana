@@ -20,7 +20,7 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey } from "@aisana/shared";
+import { CONFIRM_ACTIONS, DEFAULT_CONFIRM_ACTION, getLanguage, LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey } from "@aisana/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
 import { compactWidth, currentWraps } from "./compactWidth";
@@ -290,41 +290,41 @@ export interface ConfirmSpec {
  * Content (`what`, `text`, `name`) NEVER influences the button label or destructive color.
  */
 export const CONFIRM_SPECS: Record<string, ConfirmSpec> = {
-  "voice.confirm.chat_send": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
-  "voice.confirm.chat_send_unread": { actionKey: "talk.btn_send", destructive: false, layout: "send_unread" },
-  "voice.confirm.screen_enter": { actionKey: "talk.btn_send", destructive: false, layout: "send" },
-  "voice.confirm.screen_enter_form": { actionKey: "island.act_press", destructive: false, layout: "enter_form" },
-  "voice.confirm.screen_press": { actionKey: "island.act_press", destructive: false, layout: "press" },
-  "voice.confirm.screen_type": { actionKey: "island.act_type", destructive: false, layout: "type" },
-  "voice.confirm.screen_open": { actionKey: "common.open", destructive: false, layout: "open" },
-  "voice.confirm.screen_run": { actionKey: "island.act_run", destructive: false, layout: "run" },
-  "voice.confirm.agent_screen": { actionKey: "perm.allow", destructive: false, layout: "template" },
-  "voice.confirm.agent_question": { actionKey: "talk.answer_send", destructive: false, layout: "template" },
-  "voice.confirm.shutdown": { actionKey: "island.act_shutdown", destructive: false, layout: "template" },
-  "voice.confirm.shutdown_in": { actionKey: "island.act_shutdown", destructive: false, layout: "template" },
-  "voice.confirm.restart": { actionKey: "island.act_restart", destructive: false, layout: "template" },
-  "voice.confirm.sign_out": { actionKey: "island.act_sign_out", destructive: false, layout: "template" },
-  "voice.confirm.empty_bin": { actionKey: "island.act_empty", destructive: true, layout: "template" },
-  "voice.confirm.list_delete": { actionKey: "common.delete", destructive: true, layout: "template" },
-  "voice.confirm.close_force": { actionKey: "common.close", destructive: true, layout: "template" },
-  "voice.confirm.close_heavy": { actionKey: "common.close", destructive: false, layout: "template" },
-  "voice.confirm.close_window": { actionKey: "common.close", destructive: false, layout: "template" },
-  "voice.confirm.lock": { actionKey: "island.act_lock", destructive: false, layout: "template" },
-  "voice.confirm.sleep": { actionKey: "island.act_sleep", destructive: false, layout: "template" },
-  "voice.confirm.screen_pack": { actionKey: "island.act_download", destructive: false, layout: "template" },
-  "voice.confirm.screen_on": { actionKey: "island.act_enable", destructive: false, layout: "template" },
-  "voice.confirm.ask_web": { actionKey: "island.act_search", destructive: false, layout: "template" },
-  "voice.confirm.add_button": { actionKey: "island.act_add", destructive: false, layout: "template" },
-  "voice.confirm.save_button": { actionKey: "island.act_add", destructive: false, layout: "template" },
-  "voice.confirm.run": { actionKey: "island.act_exec", destructive: false, layout: "template" },
-  "voice.confirm.forget": { actionKey: "island.act_forget", destructive: false, layout: "template" },
-  "voice.confirm.ha": { actionKey: "island.act_toggle", destructive: false, layout: "template" },
-  "voice.confirm.guess": { actionKey: "talk.btn_confirm_action", destructive: false, layout: "template" },
-  "voice.confirm.schedule": { actionKey: "sched.talk_turn_on", destructive: false, layout: "template" },
+  "voice.confirm.chat_send": { actionKey: CONFIRM_ACTIONS["voice.confirm.chat_send"], destructive: false, layout: "send" },
+  "voice.confirm.chat_send_unread": { actionKey: CONFIRM_ACTIONS["voice.confirm.chat_send_unread"], destructive: false, layout: "send_unread" },
+  "voice.confirm.screen_enter": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_enter"], destructive: false, layout: "send" },
+  "voice.confirm.screen_enter_form": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_enter_form"], destructive: false, layout: "enter_form" },
+  "voice.confirm.screen_press": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_press"], destructive: false, layout: "press" },
+  "voice.confirm.screen_type": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_type"], destructive: false, layout: "type" },
+  "voice.confirm.screen_open": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_open"], destructive: false, layout: "open" },
+  "voice.confirm.screen_run": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_run"], destructive: false, layout: "run" },
+  "voice.confirm.agent_screen": { actionKey: CONFIRM_ACTIONS["voice.confirm.agent_screen"], destructive: false, layout: "template" },
+  "voice.confirm.agent_question": { actionKey: CONFIRM_ACTIONS["voice.confirm.agent_question"], destructive: false, layout: "template" },
+  "voice.confirm.shutdown": { actionKey: CONFIRM_ACTIONS["voice.confirm.shutdown"], destructive: false, layout: "template" },
+  "voice.confirm.shutdown_in": { actionKey: CONFIRM_ACTIONS["voice.confirm.shutdown_in"], destructive: false, layout: "template" },
+  "voice.confirm.restart": { actionKey: CONFIRM_ACTIONS["voice.confirm.restart"], destructive: false, layout: "template" },
+  "voice.confirm.sign_out": { actionKey: CONFIRM_ACTIONS["voice.confirm.sign_out"], destructive: false, layout: "template" },
+  "voice.confirm.empty_bin": { actionKey: CONFIRM_ACTIONS["voice.confirm.empty_bin"], destructive: true, layout: "template" },
+  "voice.confirm.list_delete": { actionKey: CONFIRM_ACTIONS["voice.confirm.list_delete"], destructive: true, layout: "template" },
+  "voice.confirm.close_force": { actionKey: CONFIRM_ACTIONS["voice.confirm.close_force"], destructive: true, layout: "template" },
+  "voice.confirm.close_heavy": { actionKey: CONFIRM_ACTIONS["voice.confirm.close_heavy"], destructive: false, layout: "template" },
+  "voice.confirm.close_window": { actionKey: CONFIRM_ACTIONS["voice.confirm.close_window"], destructive: false, layout: "template" },
+  "voice.confirm.lock": { actionKey: CONFIRM_ACTIONS["voice.confirm.lock"], destructive: false, layout: "template" },
+  "voice.confirm.sleep": { actionKey: CONFIRM_ACTIONS["voice.confirm.sleep"], destructive: false, layout: "template" },
+  "voice.confirm.screen_pack": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_pack"], destructive: false, layout: "template" },
+  "voice.confirm.screen_on": { actionKey: CONFIRM_ACTIONS["voice.confirm.screen_on"], destructive: false, layout: "template" },
+  "voice.confirm.ask_web": { actionKey: CONFIRM_ACTIONS["voice.confirm.ask_web"], destructive: false, layout: "template" },
+  "voice.confirm.add_button": { actionKey: CONFIRM_ACTIONS["voice.confirm.add_button"], destructive: false, layout: "template" },
+  "voice.confirm.save_button": { actionKey: CONFIRM_ACTIONS["voice.confirm.save_button"], destructive: false, layout: "template" },
+  "voice.confirm.run": { actionKey: CONFIRM_ACTIONS["voice.confirm.run"], destructive: false, layout: "template" },
+  "voice.confirm.forget": { actionKey: CONFIRM_ACTIONS["voice.confirm.forget"], destructive: false, layout: "template" },
+  "voice.confirm.ha": { actionKey: CONFIRM_ACTIONS["voice.confirm.ha"], destructive: false, layout: "template" },
+  "voice.confirm.guess": { actionKey: CONFIRM_ACTIONS["voice.confirm.guess"], destructive: false, layout: "template" },
+  "voice.confirm.schedule": { actionKey: CONFIRM_ACTIONS["voice.confirm.schedule"], destructive: false, layout: "template" },
 };
 
 const DEFAULT_CONFIRM_SPEC: ConfirmSpec = {
-  actionKey: "talk.btn_confirm_action",
+  actionKey: DEFAULT_CONFIRM_ACTION,
   destructive: false,
   layout: "template",
 };
@@ -367,6 +367,12 @@ export function resolveConfirmView(voice: IslandEvent["voice"]): ConfirmView {
       return { title, meta: "", body, actionLabel, destructive: spec.destructive };
     }
   }
+}
+
+/** «Say "send" or "cancel"»: the words of the two buttons; German nouns keep their capital. */
+function sayHint(yes: string): string {
+  const word = (label: string) => (getLanguage() === "de" ? label : label.toLocaleLowerCase(getLanguage()));
+  return t("island.say_hint", { yes: word(yes), no: word(t("common.cancel")) });
 }
 
 function isChatQuestionKey(key: string | undefined): boolean {
@@ -1257,6 +1263,8 @@ export default function Island({
                     {t("common.cancel")}
                   </button>
                 </div>
+                {/* T75.7: the words that answer this card; nothing where only a press does. */}
+                {voice?.confirm?.voice && <div className="island-hint-text">{sayHint(confirmView.actionLabel)}</div>}
               </>
             ) : voice?.phase === "error" ? (
               <>
