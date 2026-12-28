@@ -14,7 +14,8 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ### Fixed
 - “Send” in WhatsApp for Windows works: one question, one press, and the message goes once. If the field does not empty after the press, Aisana says she is not sure the message went; nothing is pressed twice. A slow chat window is waited for no longer than 20 seconds, and Esc or your mouse stop it at once; when the chat cannot be read, nothing is sent.
-- “Tomorrow evening at 7” is 19:00 and “tomorrow at 3” in a reminder is 15:00; a number that is no time (“go to 2 shops”) sets no reminder by the clock. “Quieter” no longer starts the music.
+- A part of the day said before the hour counts, also with words between: “tomorrow evening at 7” and “tonight at 6” are in the evening, “tomorrow morning call mom at 6” is 06:00. Without it, 1 to 4 in a reminder is the afternoon (“tomorrow at 3” is 15:00) and 5 to 12 are as said. Midnight said with a day (“tomorrow evening at 12”) is the night after that day.
+- A number that is no time (“go to 2 shops”) sets no reminder by the clock. “Quieter” no longer starts the music.
 - A folder or file with another number or another name is not opened in place of the one you said; when the name only sounds alike, Aisana shows the real name and asks.
 - What Aisana answers herself after a press, about timers, lists and reminders, or in the day brief without the model is said in the language you asked in.
 - “Напечатаю …” said without the name, while Aisana listens for a continuation, is not typed.
