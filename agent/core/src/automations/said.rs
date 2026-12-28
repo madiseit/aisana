@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Draft, Edge, MAX_OFFSET, MAX_STEPS, MAX_TEXT, MAX_VOLUME, MIN_OFFSET};
-use crate::voice::timephrase::clock_at;
+use crate::voice::timephrase::{clock_at, ENGLISH_NIGHTS, EVENINGS, MORNINGS, NIGHTS};
 
 /// When, in words: the time, the output or the meeting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,8 +258,10 @@ enum Daytime {
     Any,
     /// "every evening at 9" is 21:00.
     Evening,
-    /// "every night at 3" is 03:00, "at 11" is 23:00.
+    /// "каждую ночь в 3" is 03:00, "в 11" is 23:00.
     Night,
+    /// T75.9: "every night at 6" is 18:00, as "tonight" is.
+    EnglishNight,
 }
 
 /// "в 9", "в 9:30", "ноль часов пять минут", "at 9 pm": the clock and the words it took.
@@ -273,9 +275,10 @@ fn clock(words: &[Word], daytime: Daytime) -> Option<(String, usize, usize)> {
         }
         let pm = |from: u32| (from..12).contains(&said.hour);
         let hour = match daytime {
-            Daytime::Evening | Daytime::Night if !said.part && said.hour == 12 => 0,
+            Daytime::Evening | Daytime::Night | Daytime::EnglishNight if !said.part && said.hour == 12 => 0,
             Daytime::Evening if !said.part && pm(1) => said.hour + 12,
             Daytime::Night if !said.part && pm(7) => said.hour + 12,
+            Daytime::EnglishNight if !said.part && pm(5) => said.hour + 12,
             _ => said.hour,
         };
         let from = said.before.map_or(at - usize::from(after), |(from, _)| from);
@@ -321,12 +324,14 @@ fn series(words: &[Word]) -> Option<(Vec<u8>, Daytime, usize, usize)> {
             return Some((days, Daytime::Any, at, end));
         }
     }
-    let fixed: [(&[&str], &[u8], Daytime); 5] = [
+    let fixed: [(&[&str], &[u8], Daytime); 7] = [
         (&["по будн* дням", "по будням", "в будни", "по рабочим дням", "в рабочие дни", "on weekdays", "every weekday", "each weekday", "every working day", "on work days"], &[1, 2, 3, 4, 5], Daytime::Any),
         (&["по выходным дням", "по выходным", "в выходные", "on weekends", "every weekend", "each weekend"], &[6, 7], Daytime::Any),
-        (&["каждый вечер", "по вечерам", "every evening", "each evening"], &EVERY_DAY, Daytime::Evening),
-        (&["каждую ночь", "по ночам", "every night", "each night"], &EVERY_DAY, Daytime::Night),
-        (&["каждый день", "каждое утро", "по утрам", "ежедневно", "every day", "each day", "every morning", "each morning", "daily"], &EVERY_DAY, Daytime::Any),
+        (&EVENINGS, &EVERY_DAY, Daytime::Evening),
+        (&NIGHTS, &EVERY_DAY, Daytime::Night),
+        (&ENGLISH_NIGHTS, &EVERY_DAY, Daytime::EnglishNight),
+        (&MORNINGS, &EVERY_DAY, Daytime::Any),
+        (&["каждый день", "ежедневно", "every day", "each day", "daily"], &EVERY_DAY, Daytime::Any),
     ];
     fixed.iter().find_map(|(patterns, days, daytime)| find(words, patterns).map(|(a, b)| (days.to_vec(), *daytime, a, b)))
 }
