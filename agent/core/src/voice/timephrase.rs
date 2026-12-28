@@ -115,7 +115,8 @@ enum Found {
     /// A time of the day, and a day when it was said.
     /// `after_day`: the hour belongs to the night that follows the named day ("завтра вечером в 12"). `rolls`: an hour of
     /// the night that has passed today is the next one ("сегодня ночью в 2").
-    At { hour: u32, minute: u32, day: Option<&'static str>, after_day: bool, rolls: bool },
+    /// `nearest`: a bare 5..11 that today may be either of its two times (T75.10).
+    At { hour: u32, minute: u32, day: Option<&'static str>, after_day: bool, rolls: bool, nearest: bool },
 }
 
 fn minutes_unit(word: &str) -> Option<u32> {
@@ -387,6 +388,22 @@ fn counts(words: &[String], from: usize) -> bool {
     words.get(from).is_some_and(|w| w.ends_with('s') && !matches!(w.as_str(), "this" | "as" | "us" | "its" | "thanks"))
 }
 
+/// T75.10: what a morning word behind the hour is told by: right behind it, or behind the day that follows it, "рано"
+/// and "с" aside ("в 3 утром", "в 4 завтра рано утром"). Further on it is a word of the text. Where the word of a part
+/// behind the day stands, the words before it that go with it, and whether the morning was said.
+fn behind_hour(words: &[String], to: usize) -> (Option<(&'static str, usize)>, std::ops::Range<usize>, bool) {
+    let day = words.get(to).is_some_and(|w| day_word(w));
+    let from = to + usize::from(day);
+    let mut k = from;
+    while words.get(k).is_some_and(|w| matches!(w.as_str(), "рано" | "пораньше" | "early") || w == "с" && words.get(k + 1).is_some_and(|n| n == "утра")) {
+        k += 1;
+    }
+    let early = words[from..k].iter().any(|w| w == "рано");
+    let part = part_word(words, k).filter(|_| day || k > from && morning(words, k));
+    let said = early || part.is_some() && morning(words, k);
+    (part.map(|p| (p, k)), if part.is_some() { from..k } else { from..from }, said)
+}
+
 /// A time of the day, and a day when it was said. `habit` is the part of the day of the series cut from the words
 /// ("every evening").
 fn find(words: &[String], habit: Option<&'static str>) -> Option<(Found, Vec<usize>)> {
@@ -425,13 +442,13 @@ fn find(words: &[String], habit: Option<&'static str>) -> Option<(Found, Vec<usi
         let prep = i > 0 && PREPS.contains(&words[i - 1].as_str());
         // T75.9: the part of the day of this hour: said with it, behind the day that follows it ("at 6 tomorrow night"),
         // or anywhere in front of it.
-        let behind = (!said.part && words.get(said.to).is_some_and(|w| day_word(w))).then(|| part_word(words, said.to + 1).map(|p| (p, said.to + 1))).flatten();
+        let (behind, between, morning_behind) = if said.part { (None, 0..0, false) } else { behind_hour(words, said.to) };
         let front = if said.part || behind.is_some() { None } else { part_in_front(words, i) };
         let habit = habit.filter(|_| !said.part && behind.is_none() && front.is_none());
         // A bare hour is a time after "в" only, when nothing it could count follows it (T75.8). English "at" needs the
         // day or the part of it: "remind me to call mom at 9" stays with the model, as before.
         let before = if i > 0 { words[i - 1].as_str() } else { "" };
-        let bare = matches!(before, "в" | "во" | "к") && time_goes_on(words, said.to) || before == "at" && (day_at.is_some() || front.is_some() || habit.is_some()) && !counts(words, said.to);
+        let bare = matches!(before, "в" | "во" | "к") && (time_goes_on(words, said.to) || behind.is_some()) || before == "at" && (day_at.is_some() || front.is_some() || habit.is_some()) && !counts(words, said.to);
         if !(said.clear || said.pair || bare) {
             continue;
         }
@@ -443,6 +460,7 @@ fn find(words: &[String], habit: Option<&'static str>) -> Option<(Found, Vec<usi
             hour = hour_after(hour, part)?;
         }
         used.extend(behind.map(|(_, k)| k));
+        used.extend(between);
         // The word that gave the hour its part is no text of the reminder: "маме утром позвонить в 6" is "маме позвонить".
         if let Some((_, k)) = front {
             if matches!(words[k].as_str(), "утром" | "днем" | "днём" | "вечером" | "ночью" | "tonight") {
@@ -463,12 +481,16 @@ fn find(words: &[String], habit: Option<&'static str>) -> Option<(Found, Vec<usi
             hour = 12;
         }
         let tonight = heard == Some("tonight") || said.part && spoken.clone().any(|k| part_word(words, k) == Some("tonight"));
-        // T75.9: a bare 1..4 is the hour of the day, 5..12 is as said. "утро" anywhere in the request keeps the morning.
-        // "3:00" and "03:30" are clocks and stay as written.
+        // T75.9: a bare 1..4 is the hour of the day, 5..12 is as said. A morning word in front of the hour or right
+        // behind it keeps the morning (T75.10). "3:00" and "03:30" are clocks and stay as written.
+        let morning_kept = morning_behind || (0..i).any(|k| morning(words, k));
+        let bare_hour = !has_part && !morning_kept;
         let exact = said.digital && (minute == 0 || words[i].starts_with('0'));
-        if !has_part && !exact && (1..=4).contains(&hour) && !(0..words.len()).any(|k| morning(words, k)) {
+        if bare_hour && !exact && (1..=4).contains(&hour) {
             hour += 12;
         }
+        // T75.10: "в 6" of today is six in the evening once six in the morning has passed. "06:30" stays.
+        let nearest = bare_hour && (5..=11).contains(&hour) && !words[i].starts_with('0');
         if prep {
             used.push(i - 1);
         }
@@ -523,7 +545,7 @@ fn find(words: &[String], habit: Option<&'static str>) -> Option<(Found, Vec<usi
         let night_said = has_part && !morning_said;
         let after_day = night_said && hour == 0 || tonight && (1..=4).contains(&hour);
         let rolls = night_said && hour <= 6;
-        return Some((Found::At { hour, minute, day, after_day, rolls }, used));
+        return Some((Found::At { hour, minute, day, after_day, rolls, nearest }, used));
     }
     None
 }
@@ -637,8 +659,11 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
         Found::In(m) => {
             args.insert("inMinutes".into(), json!(m));
         }
-        Found::At { hour, minute, day, after_day, rolls } => {
-            let ahead = (hour * 60 + minute) as i64 > now.minutes().rem_euclid(1440);
+        Found::At { hour, minute, day, after_day, rolls, nearest } => {
+            let later = |h: u32| (h * 60 + minute) as i64 > now.minutes().rem_euclid(1440);
+            // As said when it is still ahead today, else twelve hours on when that is.
+            let hour = if nearest && matches!(day, None | Some("today")) && !later(hour) && later(hour + 12) { hour + 12 } else { hour };
+            let ahead = later(hour);
             // A time without a day is the next such time: later today, else tomorrow.
             let day = match day {
                 Some("today") if rolls && !ahead => "tomorrow",
@@ -695,7 +720,7 @@ mod tests {
         assert_eq!(call("напомни в пятницу в 15:30 забрать посылку"), at("забрать посылку", "fri", "15:30"));
         assert_eq!(call("напомни в 12 ночи спать"), at("спать", "tomorrow", "00:00"));
         assert_eq!(call("remind me to call mom at 10 pm"), at("call mom", "today", "22:00"));
-        assert_eq!(call("remind me at 9:30 to send the report"), at("send the report", "tomorrow", "09:30"));
+        assert_eq!(call("remind me at 9:30 to send the report"), at("send the report", "today", "21:30"), "T75.10: the nearest 9:30");
         let (text, when) = call("напомни мне через 5 минут проверить чайник").unwrap();
         assert_eq!((text.as_str(), when["in"].clone()), ("проверить чайник", json!(5)));
         assert_eq!(call("напомни через два часа выключить духовку").unwrap().1["in"], json!(120));

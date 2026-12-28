@@ -57,7 +57,7 @@ const RU: &[(&str, &str)] = &[
     ("напомни завтра утром в 7 позвонить", "remind tomorrow 07:00 «позвонить»"),
     ("напомни вечером позвонить маме в 7", "remind today 19:00 «позвонить маме»"),
     ("напомни завтра вечером позвонить", "model"),
-    ("напомни поздравить с днём рождения в 9", "remind tomorrow 09:00 «поздравить с днём рождения»"),
+    ("напомни поздравить с днём рождения в 9", "remind today 21:00 «поздравить с днём рождения»"),
     // T75.8 p. 2: the night.
     ("напомни ночью в 3 проверить", "remind tomorrow 03:00 «проверить»"),
     ("напомни в 3 ночи проверить", "remind tomorrow 03:00 «проверить»"),
@@ -80,8 +80,8 @@ const RU: &[(&str, &str)] = &[
     ("напомни зайти в 2 магазина", "model"),
     ("напомни завтра в 2 раза больше воды выпить", "model"),
     ("напомни в пятницу в 9 отчёт", "model"),
-    ("напомни в 9 позвонить маме", "remind tomorrow 09:00 «позвонить маме»"),
-    ("напомни позвонить в 9", "remind tomorrow 09:00 «позвонить»"),
+    ("напомни в 9 позвонить маме", "remind today 21:00 «позвонить маме»"),
+    ("напомни позвонить в 9", "remind today 21:00 «позвонить»"),
     ("напомни в 9 завтра позвонить", "remind tomorrow 09:00 «позвонить»"),
     ("напомни завтра в 9 пожалуйста", "remind tomorrow 09:00 «пожалуйста»"),
     ("напомни позвонить завтра в 9 пожалуйста", "remind tomorrow 09:00 «позвонить пожалуйста»"),
@@ -93,8 +93,8 @@ const RU: &[(&str, &str)] = &[
     ("напомни в 3 позвонить", "remind today 15:00 «позвонить»"),
     ("напомни в 3 часа позвонить", "remind today 15:00 «позвонить»"),
     ("напомни в три позвонить", "remind today 15:00 «позвонить»"),
-    ("напомни в 6 позвонить", "remind tomorrow 06:00 «позвонить»"),
-    ("напомни в 7 позвонить", "remind tomorrow 07:00 «позвонить»"),
+    ("напомни в 6 позвонить", "remind today 18:00 «позвонить»"),
+    ("напомни в 7 позвонить", "remind today 19:00 «позвонить»"),
     ("напомни в 12 позвонить", "remind tomorrow 12:00 «позвонить»"),
     ("напомни в 3:00 позвонить", "remind tomorrow 03:00 «позвонить»"),
     ("напомни в 03:00 позвонить", "remind tomorrow 03:00 «позвонить»"),
@@ -189,7 +189,7 @@ const EN: &[(&str, &str)] = &[
     ("every day at 9 play the music", "schedule 09:00 x7 Music"),
     // What was said before.
     ("remind me to call mom at 10 pm", "remind today 22:00 «call mom»"),
-    ("remind me at 9:30 to send the report", "remind tomorrow 09:30 «send the report»"),
+    ("remind me at 9:30 to send the report", "remind today 21:30 «send the report»"),
     ("remind me in half an hour to stretch", "remind +30 «stretch»"),
     ("remind me to stand up in 45 minutes", "remind +45 «stand up»"),
     ("remind me to call mom at 9", "model"),
@@ -370,8 +370,8 @@ const PARTS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни завтра утром позвонить маме в 6", "remind tomorrow 06:00 «позвонить маме»"),
     (12, "ru", "напомни каждый вечер звонить маме в 7", "remind daily 19:00 «звонить маме»"),
     (12, "ru", "напомни завтра в 3 сказать, что вечером встреча", "remind tomorrow 15:00 «сказать, что вечером встреча»"),
-    (12, "ru", "напомни завтра в 3 сказать, что утром встреча", "remind tomorrow 03:00 «сказать, что утром встреча»"),
-    (12, "ru", "напомни в 5 30 выехать", "remind tomorrow 05:30 «выехать»"),
+    (12, "ru", "напомни завтра в 3 сказать, что утром встреча", "remind tomorrow 15:00 «сказать, что утром встреча»"),
+    (12, "ru", "напомни в 5 30 выехать", "remind today 17:30 «выехать»"),
     (12, "ru", "напомни в пятницу ночью в 12 позвонить", "remind sat 00:00 «позвонить»"),
     (12, "ru", "напомни завтра в 6 утра", "model"),
     (12, "ru", "напомни утром завтра в 6", "model"),
@@ -379,7 +379,7 @@ const PARTS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни с утра позвонить в 3", "remind tomorrow 03:00 «позвонить»"),
     (12, "ru", "напомни рано встать в 4", "remind tomorrow 04:00 «рано встать»"),
     (12, "ru", "напомни завтра рано в 3 выехать", "remind tomorrow 03:00 «рано выехать»"),
-    (12, "ru", "напомни сказать что вечером будет дождь в 7", "remind tomorrow 07:00 «сказать что вечером будет дождь»"),
+    (12, "ru", "напомни сказать что вечером будет дождь в 7", "remind today 19:00 «сказать что вечером будет дождь»"),
     (12, "ru", "напомни что вечером позвонить маме в 7", "remind today 19:00 «позвонить маме»"),
     (12, "ru", "напомни вечером что нужно позвонить в 7", "remind today 19:00 «позвонить»"),
     (12, "ru", "напомни вечером рано лечь спать в 11", "remind today 23:00 «рано лечь спать»"),
@@ -389,18 +389,18 @@ const PARTS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни в 03:30 позвонить", "remind tomorrow 03:30 «позвонить»"),
     (12, "ru", "напомни в 3 30 позвонить", "remind today 15:30 «позвонить»"),
     (12, "ru", "напомни в 4 позвонить", "remind today 16:00 «позвонить»"),
-    (12, "ru", "напомни в 5 позвонить", "remind tomorrow 05:00 «позвонить»"),
+    (12, "ru", "напомни в 5 позвонить", "remind today 17:00 «позвонить»"),
     (12, "ru", "напомни сегодня в 3 ночи позвонить", "remind tomorrow 03:00 «позвонить»"),
     (12, "ru", "напомни сегодня в полночь позвонить", "remind tomorrow 00:00 «позвонить»"),
     (12, "ru", "напомни каждую пятницу вечером в 12 выносить мусор", "remind weekly sat 00:00 «выносить мусор»"),
-    (12, "ru", "напомни купить батарейки для часов в 5", "remind tomorrow 05:00 «купить батарейки для часов»"),
+    (12, "ru", "напомни купить батарейки для часов в 5", "remind today 17:00 «купить батарейки для часов»"),
     (12, "en", "remind me tomorrow night at 12 to call mom", "remind thu 00:00 «call mom»"),
     (12, "en", "remind me tomorrow night at 2 to call mom", "remind thu 02:00 «call mom»"),
     (12, "en", "remind me on friday night at 6 to call mom", "remind fri 18:00 «call mom»"),
     (12, "en", "remind me tonight to call mom at 6", "remind today 18:00 «call mom»"),
     (12, "en", "remind me in the evening to call mom at 7", "remind today 19:00 «call mom»"),
     (12, "en", "remind me tomorrow morning to call mom at 3", "remind tomorrow 03:00 «call mom»"),
-    (12, "en", "remind me tomorrow at 3 to say good morning", "remind tomorrow 03:00 «say good morning»"),
+    (12, "en", "remind me tomorrow at 3 to say good morning", "remind tomorrow 15:00 «say good morning»"),
     (12, "en", "remind me to join the evening class at 7", "remind today 19:00 «join the evening class»"),
     (12, "en", "remind me at midnight tomorrow to call", "remind thu 00:00 «call»"),
     // Word order (T75.9).
@@ -433,11 +433,11 @@ const PARTS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни вечером купить молоко на утро в 6", "remind today 18:00 «купить молоко на утро»"),
     (12, "ru", "напомни поздравить с днём рождения в 3", "remind today 15:00 «поздравить с днём рождения»"),
     (12, "ru", "напомни перед вечером позвонить в 3", "remind today 15:00 «перед вечером позвонить»"),
-    (12, "ru", "напомни пожелать доброго утра в 9", "remind tomorrow 09:00 «пожелать доброго утра»"),
+    (12, "ru", "напомни пожелать доброго утра в 9", "remind today 21:00 «пожелать доброго утра»"),
     // In the morning.
     (8, "ru", "напомни в 9 позвонить маме", "remind today 09:00 «позвонить маме»"),
     (8, "ru", "напомни утром позвонить в 9", "remind today 09:00 «позвонить»"),
-    (8, "ru", "напомни в 6 позвонить", "remind tomorrow 06:00 «позвонить»"),
+    (8, "ru", "напомни в 6 позвонить", "remind today 18:00 «позвонить»"),
     (8, "ru", "напомни в 3 позвонить", "remind today 15:00 «позвонить»"),
     (8, "ru", "напомни вечером позвонить маме в 7", "remind today 19:00 «позвонить маме»"),
     (8, "ru", "напомни каждое утро в 6 делать зарядку", "remind daily 06:00 «делать зарядку»"),
@@ -466,6 +466,52 @@ const PARTS: &[(u32, &str, &str, &str)] = &[
 fn t759_the_part_of_the_day_and_the_bare_hour() {
     let mut wrong = Vec::new();
     for (hour, lang, phrase, expected) in PARTS {
+        let table = Table::parse(super::host::table_text(lang)).unwrap();
+        let got = answer_at(&table, phrase, *hour);
+        if got != *expected {
+            wrong.push(format!("{hour}h {phrase} => {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// T75.10: a bare 5..11 with no day or with "today" is the nearest of its two times; a morning word in the text of the
+/// reminder says nothing about the hour.
+const NEAREST: &[(u32, &str, &str, &str)] = &[
+    (12, "ru", "напомни сегодня в 6 позвонить", "remind today 18:00 «позвонить»"),
+    (12, "ru", "напомни в 5 позвонить", "remind today 17:00 «позвонить»"),
+    (12, "ru", "напомни в 9 позвонить", "remind today 21:00 «позвонить»"),
+    (12, "ru", "напомни сегодня в 6 30 позвонить", "remind today 18:30 «позвонить»"),
+    (12, "ru", "напомни сегодня в 6:30 позвонить", "remind today 18:30 «позвонить»"),
+    (12, "ru", "напомни сегодня в 6 часов позвонить", "remind today 18:00 «позвонить»"),
+    (12, "en", "remind me today at 6 to call mom", "remind today 18:00 «call mom»"),
+    (5, "ru", "напомни в 7 позвонить", "remind today 07:00 «позвонить»"),
+    (22, "ru", "напомни в 6 позвонить", "remind tomorrow 06:00 «позвонить»"),
+    // The reminder tool refuses this one: both times of today have passed.
+    (22, "ru", "напомни сегодня в 6 позвонить", "remind today 06:00 «позвонить»"),
+    (12, "ru", "напомни завтра в 6 встать", "remind tomorrow 06:00 «встать»"),
+    (12, "ru", "напомни утром позвонить в 6", "remind tomorrow 06:00 «позвонить»"),
+    // What stays as it is said.
+    (12, "ru", "напомни в 06:30 позвонить", "remind tomorrow 06:30 «позвонить»"),
+    (12, "ru", "напомни сегодня в 6 утра позвонить", "remind today 06:00 «позвонить»"),
+    (12, "ru", "напомни рано встать в 6", "remind tomorrow 06:00 «рано встать»"),
+    (12, "ru", "напомни в 6 часов рано встать", "remind tomorrow 06:00 «рано встать»"),
+    (12, "ru", "напомни в 12 позвонить", "remind tomorrow 12:00 «позвонить»"),
+    (12, "ru", "напомни в пятницу в 6 позвонить", "remind fri 06:00 «позвонить»"),
+    (12, "ru", "напомни каждый день в 6 позвонить", "remind daily 06:00 «позвонить»"),
+    // A morning word counts after the hour only right behind it or behind the day that follows it.
+    (12, "ru", "напомни завтра в 3 сказать, что утром встреча", "remind tomorrow 15:00 «сказать, что утром встреча»"),
+    (12, "en", "remind me tomorrow at 3 to say good morning", "remind tomorrow 15:00 «say good morning»"),
+    (12, "ru", "напомни в 3 утром позвонить", "remind tomorrow 03:00 «позвонить»"),
+    (12, "ru", "напомни в 4 завтра рано утром позвонить", "remind tomorrow 04:00 «позвонить»"),
+    (12, "ru", "напомни в 3 рано утром позвонить", "remind tomorrow 03:00 «позвонить»"),
+    (12, "ru", "напомни сегодня в 6 сказать, что утром встреча", "remind today 18:00 «сказать, что утром встреча»"),
+];
+
+#[test]
+fn t7510_a_bare_hour_of_today_is_the_nearest_one() {
+    let mut wrong = Vec::new();
+    for (hour, lang, phrase, expected) in NEAREST {
         let table = Table::parse(super::host::table_text(lang)).unwrap();
         let got = answer_at(&table, phrase, *hour);
         if got != *expected {
