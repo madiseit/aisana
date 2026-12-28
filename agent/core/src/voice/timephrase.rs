@@ -69,12 +69,13 @@ fn day_part(hour: u32, part: &str) -> Option<u32> {
         "дня" | "днем" | "днём" => {
             if (1..12).contains(&hour) { hour + 12 } else { hour }
         }
+        // T75.8: 1..6 is that night's morning, 7..11 the evening before it.
         "ночи" | "ночью" => match hour {
             12 => 0,
-            10 | 11 => hour + 12,
+            7..=11 => hour + 12,
             _ => hour,
         },
-        // "в 10 часов" is only the hour.
+        // "часов" keeps the hour as it is.
         "часов" | "часа" | "час" | "oclock" => hour,
         _ => return None,
     })
@@ -122,6 +123,10 @@ pub(crate) struct SaidClock {
     pub pair: bool,
     /// The first word after it.
     pub to: usize,
+    /// T75.8: the words of the part of the day said in front of the hour ("вечером" of "вечером в 7"), `[from, to)`.
+    pub before: Option<(usize, usize)>,
+    /// Written as a clock ("3:00", "в 0300", "3am", "03"): it is taken as it is.
+    pub digital: bool,
 }
 
 /// The number at `at` in digits or words ("двадцать два" is one number) and how many words it took.
@@ -141,16 +146,94 @@ fn part_at(words: &[String], at: usize) -> Option<(&str, usize)> {
         ("in", Some("the"), Some("morning")) => ("am", 3),
         ("in", Some("the"), Some("evening" | "afternoon")) => ("pm", 3),
         ("at", Some("night"), _) => ("ночи", 2),
+        ("tonight", ..) => ("ночи", 1),
         (w @ ("утра" | "утром" | "вечера" | "вечером" | "дня" | "днем" | "днём" | "ночи" | "ночью" | "am" | "a.m" | "pm" | "p.m"), ..) => (w, 1),
         _ => return None,
     })
 }
 
+fn day_word(word: &str) -> bool {
+    matches!(word, "завтра" | "tomorrow" | "сегодня" | "today") || weekday(word).is_some()
+}
+
+/// A part of the day as it stands in front of a time or of the whole request: "вечером", "tonight".
+fn leading_part(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "утром" => "утра",
+        "днем" | "днём" => "дня",
+        "вечером" => "вечера",
+        "ночью" | "tonight" => "ночи",
+        _ => return None,
+    })
+}
+
+/// T75.8: the hour after a part of the day said in front of it. "днём в 11" is eleven in the morning and "вечером в 12"
+/// is midnight, unlike the form that follows the hour.
+fn hour_after(hour: u32, part: &str) -> Option<u32> {
+    match (part, hour) {
+        ("дня", 7..=12) => Some(hour),
+        ("вечера", 12) => Some(0),
+        _ => day_part(hour, part),
+    }
+}
+
+/// T75.8: the part of the day in front of the hour, with only the words of the day between them: "вечером в 7",
+/// "вечером в пятницу в 8", "tomorrow evening at 7", "in the evening at 7". The part and its words.
+fn part_before(words: &[String], at: usize) -> Option<(&'static str, (usize, usize))> {
+    let mut end = at;
+    if end > 0 && PREPS.contains(&words[end - 1].as_str()) {
+        end -= 1;
+    }
+    loop {
+        if end == 0 {
+            return None;
+        }
+        let word = words[end - 1].as_str();
+        if day_word(word) || matches!(word, "в" | "во" | "на" | "on") && words.get(end).is_some_and(|w| day_word(w)) {
+            end -= 1;
+            continue;
+        }
+        break;
+    }
+    if let Some(part) = leading_part(&words[end - 1]) {
+        return Some((part, (end - 1, end)));
+    }
+    // English says the part by its bare name, so it needs "tomorrow", "this", a weekday or "in the" in front of it.
+    let part = match words[end - 1].as_str() {
+        "morning" => "am",
+        "afternoon" => "дня",
+        "evening" => "вечера",
+        "night" => "ночи",
+        _ => return None,
+    };
+    let word = |k: usize| end.checked_sub(k).map(|i| words[i].as_str());
+    match (word(2), word(3)) {
+        (Some("the"), Some("in")) => Some((part, (end - 3, end))),
+        (Some("this"), _) => Some((part, (end - 2, end))),
+        (Some(day), _) if day_word(day) => Some((part, (end - 1, end))),
+        _ => None,
+    }
+}
+
 /// The time that begins with the word `at` (the hour, not the "в" in front of it). `words` are normalised.
 pub(crate) fn clock_at(words: &[String], at: usize) -> Option<SaidClock> {
+    let mut said = clock_after(words, at)?;
+    // T75.8: "вечером в 7". Only a number after "в" or one that is a time anyway: "вечером 2 билета" is none.
+    let prep = at > 0 && PREPS.contains(&words[at - 1].as_str());
+    if !said.part && (prep || said.clear) {
+        if let Some((part, span)) = part_before(words, at) {
+            said.hour = hour_after(said.hour, part)?;
+            (said.part, said.clear, said.before) = (true, true, Some(span));
+        }
+    }
+    Some(said)
+}
+
+/// The time without what was said in front of it.
+fn clock_after(words: &[String], at: usize) -> Option<SaidClock> {
     let word = words.get(at)?.as_str();
     let prep = at > 0 && PREPS.contains(&words[at - 1].as_str());
-    let said = |hour, minute, part, clear, to| SaidClock { hour, minute, part, clear, pair: false, to };
+    let said = |hour, minute, part, clear, to| SaidClock { hour, minute, part, clear, pair: false, to, before: None, digital: false };
     if matches!(word, "полночь" | "полуночь" | "midnight") {
         return Some(said(0, 0, true, true, at + 1));
     }
@@ -163,11 +246,11 @@ pub(crate) fn clock_at(words: &[String], at: usize) -> Option<SaidClock> {
             Some((p, _)) => day_part(h, p)?,
             None => h,
         };
-        return Some(said(hour, m, part.is_some(), true, at + 1 + part.map_or(0, |p| p.1)));
+        return Some(SaidClock { digital: true, ..said(hour, m, part.is_some(), true, at + 1 + part.map_or(0, |p| p.1)) });
     }
     // "9am", "9pm"
     if let Some((h, half)) = word.strip_suffix("am").map(|h| (h, "am")).or_else(|| word.strip_suffix("pm").map(|h| (h, "pm"))).filter(|(h, _)| digits(h)) {
-        return Some(said(day_part(h.parse().ok()?, half)?, 0, true, true, at + 1));
+        return Some(SaidClock { digital: true, ..said(day_part(h.parse().ok()?, half)?, 0, true, true, at + 1) });
     }
     // "в час дня"
     let (hour, len) = if word == "час" && prep { (1, 1) } else { number_at(words, at)? };
@@ -200,13 +283,38 @@ pub(crate) fn clock_at(words: &[String], at: usize) -> Option<SaidClock> {
         Some((p, _)) => day_part(hour, p)?,
         None => hour,
     };
-    Some(SaidClock { hour, minute, part: part.is_some(), clear: clear || part.is_some(), pair, to: end })
+    let digital = word.len() > 1 && word.starts_with('0');
+    Some(SaidClock { hour, minute, part: part.is_some(), clear: clear || part.is_some(), pair, to: end, before: None, digital })
 }
 
 /// Whether a word is a verb that may follow a bare hour ("в 9 позвонить").
 fn verb(word: &str) -> bool {
     let russian = word.chars().count() >= 4 && !matches!(word, "ночь" | "дочь") && ["ть", "ться", "чь", "тись"].iter().any(|e| word.ends_with(e));
-    russian || matches!(word, "идти" | "найти" | "прийти" | "зайти" | "уйти" | "пойти" | "выйти")
+    const ORDERS: &[&str] = &[
+        "позвони", "перезвони", "напиши", "ответь", "отправь", "скинь", "купи", "закажи", "забери", "отнеси", "отвези", "проверь", "узнай", "спроси", "позови", "поздравь", "сходи", "зайди", "пойди", "иди",
+        "приди", "выйди", "выпей", "прими", "сделай", "приготовь", "подготовь", "запиши", "забронируй", "оплати", "сдай", "включи", "выключи", "открой", "закрой", "убери", "помой", "вынеси", "полей",
+        "покорми", "собери", "почини", "встань", "ложись",
+    ];
+    russian || matches!(word, "идти" | "найти" | "прийти" | "зайти" | "уйти" | "пойти" | "выйти") || ORDERS.contains(&word)
+}
+
+/// T75.8: whether what follows a bare hour leaves it a time: the end, a verb, a day, or a word no counted thing begins
+/// with. "в 2 магазина" and "в 3 банка" are no times.
+fn time_goes_on(words: &[String], from: usize) -> bool {
+    let mut rest = words.iter().skip(from).map(String::as_str).filter(|w| !w.is_empty());
+    let Some(next) = rest.next() else { return true };
+    let after = rest.next();
+    verb(next)
+        || day_word(next)
+        || leading_part(next).is_some()
+        || matches!(next, "пожалуйста" | "ровно" | "про" | "о" | "об" | "что" | "чтобы" | "мне" | "по" | "насчет" | "насчёт")
+        || matches!(next, "и" | "а") && after.is_some_and(verb)
+        || matches!(next, "в" | "во" | "на") && after.is_some_and(day_word)
+}
+
+/// English "at 2 shops": the number counts the word after it.
+fn counts(words: &[String], from: usize) -> bool {
+    words.get(from).is_some_and(|w| w.ends_with('s') && !matches!(w.as_str(), "this" | "as" | "us" | "its" | "thanks"))
 }
 
 /// A time of the day, and a day when it was said.
@@ -244,16 +352,30 @@ fn find(words: &[String]) -> Option<(Found, Vec<usize>)> {
     for i in 0..words.len() {
         let Some(said) = clock_at(words, i) else { continue };
         let prep = i > 0 && PREPS.contains(&words[i - 1].as_str());
-        // A bare hour is a time after "в" only, and with a day, a verb or the end of the phrase (T75.6). English "at" needs
-        // the day: "remind me to call mom at 9" stays with the model, as before.
+        // A bare hour is a time after "в" only, when nothing it could count follows it (T75.8). English "at" needs the
+        // day: "remind me to call mom at 9" stays with the model, as before.
         let before = if i > 0 { words[i - 1].as_str() } else { "" };
-        let ends = said.to == words.len() || words.get(said.to).is_some_and(|w| verb(w));
-        let bare = matches!(before, "в" | "во" | "к") && (day_at.is_some() || ends) || before == "at" && day_at.is_some();
+        let bare = matches!(before, "в" | "во" | "к") && time_goes_on(words, said.to) || before == "at" && day_at.is_some() && !counts(words, said.to);
         if !(said.clear || said.pair || bare) {
             continue;
         }
-        let (hour, minute) = (said.hour, said.minute);
+        let (mut hour, minute) = (said.hour, said.minute);
         let mut used: Vec<usize> = (i..said.to).collect();
+        used.extend(said.before.map_or(0..0, |(from, to)| from..to));
+        let mut part = said.part;
+        // "вечером позвонить маме в 7": the part of the day that begins the request belongs to its time too.
+        let lead = words.iter().position(|w| !(day_word(w) || matches!(w.as_str(), "в" | "во" | "на" | "on")));
+        if let Some(lead) = lead.filter(|l| !part && *l < i) {
+            if let Some(said_first) = leading_part(&words[lead]) {
+                hour = hour_after(hour, said_first)?;
+                part = true;
+                used.push(lead);
+            }
+        }
+        // T75.8: nobody is reminded at three at night without saying so: a bare 1..6 is the hour of the day.
+        if !part && !said.digital && (1..=6).contains(&hour) {
+            hour += 12;
+        }
         if prep {
             used.push(i - 1);
         }
@@ -268,6 +390,10 @@ fn find(words: &[String]) -> Option<(Found, Vec<usize>)> {
         }
         used.sort_unstable();
         used.dedup();
+        // "tonight at 9" and "this evening at 7" are today's.
+        if day.is_none() && hour >= 12 && used.iter().any(|k| matches!(words[*k].as_str(), "tonight" | "this")) {
+            day = Some("today");
+        }
         return Some((Found::At { hour, minute, day }, used));
     }
     None
@@ -425,7 +551,8 @@ mod tests {
     fn t756_a_bare_hour_with_a_day_a_verb_or_at_the_end_is_a_time() {
         assert_eq!(call("напомни завтра в девять позвонить"), at("позвонить", "tomorrow", "09:00"));
         assert_eq!(call("напомни завтра в 9 позвонить"), at("позвонить", "tomorrow", "09:00"));
-        assert_eq!(call("напомни в пятницу в 9 отчёт"), at("отчёт", "fri", "09:00"));
+        // T75.8 p. 3: a noun after a bare hour may be what it counts ("в 3 банка"): the model reads it.
+        assert_eq!(call("напомни в пятницу в 9 отчёт"), None);
         assert_eq!(call("напомни в 9 позвонить маме"), at("позвонить маме", "tomorrow", "09:00"));
         assert_eq!(call("напомни позвонить в 9"), at("позвонить", "tomorrow", "09:00"));
         assert_eq!(call("напомни мне в 5 яблок"), None);

@@ -88,6 +88,8 @@ pub mod quick;
 pub mod sites;
 pub mod appnames;
 pub mod timephrase;
+#[cfg(test)]
+mod timetable_tests;
 pub mod tools;
 pub mod training;
 pub mod transcript;

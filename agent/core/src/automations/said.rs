@@ -275,10 +275,11 @@ fn clock(words: &[Word], daytime: Daytime) -> Option<(String, usize, usize)> {
         let hour = match daytime {
             Daytime::Evening | Daytime::Night if !said.part && said.hour == 12 => 0,
             Daytime::Evening if !said.part && pm(1) => said.hour + 12,
-            Daytime::Night if !said.part && pm(6) => said.hour + 12,
+            Daytime::Night if !said.part && pm(7) => said.hour + 12,
             _ => said.hour,
         };
-        Some((format!("{hour:02}:{:02}", said.minute), at - usize::from(after), said.to))
+        let from = said.before.map_or(at - usize::from(after), |(from, _)| from);
+        Some((format!("{hour:02}:{:02}", said.minute), from, said.to))
     })
 }
 const WEEKDAYS: [&str; 7] = [
@@ -393,9 +394,13 @@ fn step(part: &[Word]) -> Option<Do> {
         return Some(level.map_or_else(|| Do::Other(said(part)), |n| Do::Volume(n.min(u32::from(MAX_VOLUME)) as u8)));
     }
     if (verb(PLAY) || first == "музыка" || first == "music") && has(&["музык*", "music"]) {
-        // T75.6: "turn off", "на паузу" ask for the opposite of the step: a schedule has no such one.
-        let stop = has(&["off", "stop", "pause", "паузу|паузе|пауза", "выключи|выключай|выключить|отключи|отключай|отключить|останови|останавливай|остановить|выруби|заглуши"]);
-        return Some(if stop { Do::Other(said(part)) } else { Do::Music });
+        // T75.6: "turn off", "на паузу" ask for the opposite of the step: a schedule has no such one. T75.8: nor has it
+        // one that makes what plays quieter or louder; a level said by number is the step of the loudness above.
+        let other = has(&[
+            "off", "stop", "pause", "паузу|паузе|пауза", "выключи|выключай|выключить|отключи|отключай|отключить|останови|останавливай|остановить|выруби|заглуши",
+            "down|up|lower|louder|quieter", "потише|тише|погромче|громче",
+        ]);
+        return Some(if other { Do::Other(said(part)) } else { Do::Music });
     }
     if verb(TELL) {
         if has(&["погод*", "прогноз*", "weather", "forecast"]) {
