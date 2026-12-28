@@ -164,7 +164,8 @@ pub fn next_monitor(current: usize, count: usize) -> Option<usize> {
 
 /// The answer to "which monitor": 1-based.
 pub fn monitor_text(index: usize, count: usize) -> String {
-    format!("Monitor {} of {}", index + 1, count)
+    let (number, count) = ((index + 1).to_string(), count.to_string());
+    super::status::encode(&super::status::Answer { key: "voice.reply.monitor", text: format!("Monitor {number} of {count}"), args: [("number".to_string(), number), ("count".to_string(), count)].into() })
 }
 
 /// `win` moved from the work area `from` to the work area `to`: the same relative position and the same size, shrunk when
@@ -244,7 +245,7 @@ pub fn timer_notice(minutes: u32, label: Option<&str>) -> (String, String) {
 
 /// The reply of a timer that was set.
 pub fn timer_set_text(minutes: u32) -> String {
-    format!("Timer set for {minutes} min")
+    super::status::encode(&super::status::Answer { key: "voice.reply.timer_set", args: [("minutes".to_string(), minutes.to_string())].into(), text: format!("Timer set for {minutes} min") })
 }
 
 /// The reply of a finished volume change, translated by the island (`voice.reply.volume`).
@@ -1139,8 +1140,9 @@ mod tests {
 
     #[test]
     fn the_monitor_text_is_one_based() {
-        assert_eq!(monitor_text(1, 2), "Monitor 2 of 2");
-        assert_eq!(monitor_text(0, 3), "Monitor 1 of 3");
+        let said = |index, count| super::super::status::decode(&monitor_text(index, count)).map(|(key, _, text)| (key, text)).unwrap();
+        assert_eq!(said(1, 2), ("voice.reply.monitor", "Monitor 2 of 2".to_string()));
+        assert_eq!(said(0, 3), ("voice.reply.monitor", "Monitor 1 of 3".to_string()));
     }
 
     #[test]
@@ -1194,7 +1196,8 @@ mod tests {
         assert_eq!(timer_notice(5, Some("pasta")), ("Timer".to_string(), "pasta".to_string()));
         assert_eq!(timer_notice(5, Some("  ")).1, "5 min");
         assert_eq!(timer_notice(25, None).1, "25 min");
-        assert_eq!(timer_set_text(5), "Timer set for 5 min");
+        let (key, args, text) = super::super::status::decode(&timer_set_text(5)).unwrap();
+        assert_eq!((key, args["minutes"].as_str(), text.as_str()), ("voice.reply.timer_set", "5", "Timer set for 5 min"));
         let (key, args, text) = super::super::status::decode(&volume_text(30)).unwrap();
         assert_eq!((key, args["value"].as_str(), text.as_str()), ("voice.reply.volume", "30", "Volume 30%"));
     }

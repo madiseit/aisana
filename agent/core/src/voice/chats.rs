@@ -301,6 +301,8 @@ impl ScreenRun {
         if request.to.is_empty() {
             return self.ask_and_wait(talk, "voice.reply.chat_who", "", Vec::new(), false);
         }
+        // T75.8: every reading of the chat is left at once on Esc or the mouse, also in the middle of it.
+        let left = || self.escaped() || self.moved(grant);
         macro_rules! go_on {
             () => {
                 if self.stop.load(std::sync::atomic::Ordering::SeqCst) || self.screen.esc_down() {
@@ -325,7 +327,7 @@ impl ScreenRun {
             let Some(program) = program else { return said_of("voice.reply.chat_no_app", app.name()) };
             done!(self.screen.open_app(&self.permit(grant, &self.scene()), program));
             for _ in 0..20 {
-                if App::of_process(&self.screen.process()) == Some(app) {
+                if App::of_process(&self.screen.process()) == Some(app) || left() {
                     break;
                 }
                 tokio::time::sleep(self.settle * 2).await;
@@ -342,12 +344,18 @@ impl ScreenRun {
         // The chat is read and written in this one window.
         let scene = self.scene();
         let window = scene.front.handle;
-        let header = || self.screen.chat().map(|c| c.to);
+        // T75.8: the chat that was asked for is waited for no longer than this in all, however slow the window.
+        let until = Instant::now() + self.chat_total;
+        let waited = || left() || Instant::now() >= until;
+        let header = || self.screen.chat_until(&waited).map(|c| c.to);
+        let rows = || pick(&self.screen.chat_rows_until(&waited), &request.to);
         let open = header().filter(|h| same(h, &request.to));
+        go_on!();
         let name = match open {
             Some(name) => name,
             None => {
-                let mut found = pick(&self.screen.chat_rows(), &request.to);
+                let mut found = rows();
+                go_on!();
                 // The list shows only its top: a second chat of this name is further down, so it is always searched.
                 if let Some(field) = self.screen.chat_search_box() {
                     let aim = match self.aim_at(&scene, field) {
@@ -371,11 +379,12 @@ impl ScreenRun {
                     let mut after = Pick::Nobody;
                     for _ in 0..6 {
                         tokio::time::sleep(self.settle * 2).await;
-                        after = pick(&self.screen.chat_rows(), &request.to);
-                        if matches!(after, Pick::One(_)) {
+                        after = rows();
+                        if matches!(after, Pick::One(_)) || waited() {
                             break;
                         }
                     }
+                    go_on!();
                     // A search that found nothing of the name takes back what the list showed: its places have moved.
                     found = match (after, found) {
                         (Pick::Nobody, Pick::Which(names)) => Pick::Which(names),
@@ -388,6 +397,8 @@ impl ScreenRun {
                         let list = names.join(", ");
                         return self.ask_and_wait(talk, "voice.reply.chat_which", &list, names, false);
                     }
+                    // A window that was not read in time has not said that there is no such chat.
+                    Pick::Nobody if Instant::now() >= until => return said_of("voice.reply.chat_failed", app.name()),
                     Pick::Nobody => return said_of("voice.reply.chat_none", &request.to),
                 };
                 if self.screen.foreground() != window {
@@ -400,12 +411,13 @@ impl ScreenRun {
                 done!(self.screen.perform(&self.permit(grant, &scene).on(aim), row.rect, UiAction::Click));
                 let mut seen = header();
                 for _ in 0..6 {
-                    if seen.as_deref().is_some_and(|h| same(h, &row.title)) {
+                    if seen.as_deref().is_some_and(|h| same(h, &row.title)) || waited() {
                         break;
                     }
                     tokio::time::sleep(self.settle * 2).await;
                     seen = header();
                 }
+                go_on!();
                 // The head of the chat must say the very name that was pressed: nothing is typed into another one.
                 match seen {
                     Some(h) if same(&h, &row.title) => h,
@@ -425,7 +437,9 @@ impl ScreenRun {
             };
         }
         go_on!();
-        let Some(chat) = self.screen.chat().filter(|c| same(&c.to, &name)) else { return said_of("voice.reply.chat_failed", app.name()) };
+        let chat = self.screen.chat_until(&left).filter(|c| same(&c.to, &name));
+        go_on!();
+        let Some(chat) = chat else { return said_of("voice.reply.chat_failed", app.name()) };
         if !chat.draft.trim().is_empty() {
             return said_of("voice.reply.chat_draft", &name);
         }
@@ -439,11 +453,14 @@ impl ScreenRun {
             done!(self.screen.perform(&self.permit(grant, &scene).on(aim), field, UiAction::Click));
         }
         let focused = self.screen.focused();
-        if !focused.editable || focused.password || self.screen.foreground() != window || !self.screen.chat().is_some_and(|c| same(&c.to, &name) && c.draft.trim().is_empty()) {
+        let empty = focused.editable && !focused.password && self.screen.foreground() == window && self.screen.chat_until(&left).is_some_and(|c| same(&c.to, &name) && c.draft.trim().is_empty());
+        go_on!();
+        if !empty {
             return said_of("voice.reply.chat_failed", app.name());
         }
         done!(self.screen.type_text(&self.permit(grant, &scene), &request.text));
-        let written = self.screen.chat().is_some_and(|c| same(&c.to, &name) && c.draft.trim() == request.text.trim());
+        let written = self.screen.chat_until(&left).is_some_and(|c| same(&c.to, &name) && c.draft.trim() == request.text.trim());
+        go_on!();
         if !written {
             return said_of("voice.reply.chat_failed", app.name());
         }

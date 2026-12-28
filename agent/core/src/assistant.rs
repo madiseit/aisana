@@ -770,6 +770,11 @@ pub fn list_text(l: &ListView) -> String {
 
 /// The reminders as one line for the pill: `18:30 call mom; tomorrow 09:00 pay rent`.
 pub fn reminders_text(list: &[Reminder], now: &Local) -> String {
+    reminders_in(list, now, "tomorrow")
+}
+
+/// T75.8: the same with the word for "tomorrow" in the language of the request.
+pub fn reminders_in(list: &[Reminder], now: &Local, tomorrow: &str) -> String {
     if list.is_empty() {
         return "No reminders".into();
     }
@@ -779,7 +784,7 @@ pub fn reminders_text(list: &[Reminder], now: &Local) -> String {
             let at = Local::parse_iso(&r.at);
             let when = match at {
                 Some(l) if l.minutes().div_euclid(1440) == today => format!("{:02}:{:02}", l.hour, l.minute),
-                Some(l) if l.minutes().div_euclid(1440) == today + 1 => format!("tomorrow {:02}:{:02}", l.hour, l.minute),
+                Some(l) if l.minutes().div_euclid(1440) == today + 1 => format!("{tomorrow} {:02}:{:02}", l.hour, l.minute),
                 Some(l) => format!("{:02}.{:02} {:02}:{:02}", l.day, l.month, l.hour, l.minute),
                 None => r.at.clone(),
             };

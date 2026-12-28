@@ -1022,24 +1022,40 @@ impl ScreenRun {
                     return Err(CHANGED.into());
                 }
                 if sends {
-                    let snap = self.screen.send_button_at(at).ok_or(UNSENT)?;
+                    // T75.8: both readings are left at once on Esc or the mouse.
+                    let escaped = std::sync::atomic::AtomicBool::new(false);
+                    let halt = || {
+                        if self.screen.esc_down() {
+                            escaped.store(true, Ordering::SeqCst);
+                        }
+                        escaped.load(Ordering::SeqCst) || self.moved(&grant)
+                    };
+                    let left = || if escaped.load(Ordering::SeqCst) { STOPPED } else if self.moved(&grant) { PERSON } else { UNSENT };
+                    let snap = self.screen.send_button_at_until(at, &halt).ok_or_else(left)?;
                     let [e] = snap.elements.as_slice() else { return Err("It is not on the screen any more".into()) };
                     if RecipeStep::of(e) != step || e.role != "button" {
                         return Err("It is not on the screen any more".into());
                     }
                     // T73.5: another chat, another text, or they cannot be read: nothing is pressed.
-                    let chat = self.screen.chat();
+                    let chat = self.screen.chat_until(&halt);
                     if self.screen.foreground() != window || self.screen.process() != process {
                         return Err(CHANGED.into());
                     }
                     // T75.6: not read is said as it is; the question comes again only when the chat or the text changed.
-                    let Some(chat) = chat else { return Err(UNSENT.into()) };
+                    let Some(chat) = chat else { return Err(left().into()) };
                     if Some(Mark::of_chat(window, &chat, "")) != mark {
                         return Ok(self.ask_press(e, action, false, Some(chat), &self.scene()));
                     }
                     self.highlighter.clear();
                     let aim = self.aim_at(&scene, e.rect)?;
-                    return self.screen.perform(&self.permit(&grant, &scene).on(aim), e.rect, action);
+                    self.screen.perform(&self.permit(&grant, &scene).on(aim), e.rect, action)?;
+                    // T75.8: what a press that sends did is told by the field, not by the press.
+                    let (key, text) = if self.left_the_field(window, &chat.to) {
+                        ("voice.reply.chat_sent", "Sent")
+                    } else {
+                        ("voice.reply.chat_maybe_sent", "Pressed Send, but I am not sure it went. Check the chat")
+                    };
+                    return Ok(super::status::encode(&super::status::Answer { key, args: Default::default(), text: text.into() }));
                 }
                 let snap = self.screen.targets().ok_or("Cannot read this window")?;
                 let e = step.find(&snap).filter(|e| e.name == step.name).ok_or("It is not on the screen any more")?;
@@ -1126,6 +1142,41 @@ impl ScreenRun {
         Outcome::Paused
     }
 
+    /// T75.8: what a reading of the chat is left for: Esc (for a running task it is its "stop") and the "stop" of that
+    /// task.
+    pub(super) fn escaped(&self) -> bool {
+        let running = self.task_running.load(Ordering::SeqCst);
+        if self.screen.esc_down() {
+            if running {
+                self.stop.store(true, Ordering::SeqCst);
+            }
+            return true;
+        }
+        running && self.stop.load(Ordering::SeqCst)
+    }
+
+    /// T75.8: one look at whether the message left, that is whether the field of that chat in that window is empty:
+    /// `Some(true)` it is, `Some(false)` the wait is over (or Esc) and it was not seen, `None` look again. Only looked
+    /// at: nothing is pressed a second time.
+    fn field_emptied(&self, window: u64, to: &str, until: Instant) -> Option<bool> {
+        let halt = || self.escaped() || Instant::now() >= until;
+        if self.screen.foreground() == window && self.screen.chat_until(&halt).is_some_and(|c| c.to == to && c.draft.trim().is_empty()) {
+            return Some(true);
+        }
+        halt().then_some(false)
+    }
+
+    /// The same, waited for on a thread that may block.
+    fn left_the_field(&self, window: u64, to: &str) -> bool {
+        let until = Instant::now() + self.sent_wait;
+        loop {
+            std::thread::sleep(self.settle * 2);
+            if let Some(sent) = self.field_emptied(window, to, until) {
+                return sent;
+            }
+        }
+    }
+
     /// Stopped by a word, or by Esc twice within a second.
     fn stopped(&self, esc: &mut EscTwice) -> bool {
         if esc.seen(self.screen.esc_down(), self.screen.now_ms()) {
@@ -1154,6 +1205,10 @@ impl ScreenRun {
                 return Outcome::Failed("The window changed, nothing was pressed".into());
             }
             let (now, chat) = self.mark_of(&planned);
+            // T75.8: Esc while the chat was read.
+            if self.stop.load(Ordering::SeqCst) {
+                return Outcome::Stopped;
+            }
             // T75.6: a chat that cannot be read is not a chat that changed.
             if now.is_none() && data.chat.is_some() {
                 return Outcome::Chat { key: "voice.reply.chat_unread_not_sent", name: String::new() };
@@ -1181,9 +1236,18 @@ impl ScreenRun {
                 return self.refused(why, data);
             }
             if data.chat.is_some() {
-                tokio::time::sleep(self.settle * 2).await;
-                // Sent: the field is empty again.
-                let key = if self.screen.chat().is_some_and(|c| c.draft.trim().is_empty()) { "voice.reply.chat_sent" } else { "voice.reply.chat_failed" };
+                // T75.8: pressed once; a field that did not empty in time says nothing about the message.
+                let mut sent = false;
+                if let Some(c) = &chat {
+                    let until = Instant::now() + self.sent_wait;
+                    sent = loop {
+                        tokio::time::sleep(self.settle * 2).await;
+                        if let Some(sent) = self.field_emptied(data.window, &c.to, until) {
+                            break sent;
+                        }
+                    };
+                }
+                let key = if sent { "voice.reply.chat_sent" } else { "voice.reply.chat_maybe_sent" };
                 return Outcome::Chat { key, name: String::new() };
             }
             if let Planned::OpenItem { path } = &planned {
@@ -1489,7 +1553,7 @@ impl ScreenRun {
         // A press has no field of its own; an Enter goes to the field, which must be told apart (T73.15).
         let focused = matches!(planned, Planned::Key { .. }).then(|| self.screen.focused());
         let field = focused.as_ref().map_or_else(|| " ".to_string(), |f| format!("{} {}", f.name, told_apart(&f.id)));
-        let chat = self.screen.chat();
+        let chat = self.screen.chat_until(&|| self.escaped());
         let mark = match &chat {
             Some(c) => Some(Mark::of_chat(window, c, &field)),
             // T73.6: a form has no recipient: the window, the field and its text must stay.

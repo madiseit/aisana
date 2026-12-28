@@ -801,10 +801,10 @@ async fn day_brief(agent: &Agent, sup: &crate::ai::supervisor::Supervisor, lang:
     let lists = assistant.lists();
     let facts = brief::facts(&store.get("weather"), &store.get("mail"), &store.get("ai"), &assistant.upcoming(50), &lists, &now);
     let facts = brief::with_events(facts, &store.get("calendar"), &now, crate::auth::now_ms() as i64);
-    let Some(facts) = facts else { return Ok(brief::NOTHING.into()) };
+    let Some(facts) = facts else { return Ok(super::worded::brief_none()) };
     let body = brief::request_body(&facts, lang);
     let answer = super::assist::chat_text(sup, &body, brief::BRIEF_TIMEOUT).await;
-    Ok(answer.and_then(|a| brief::check_brief(&facts, &a)).unwrap_or_else(|| brief::facts_text(&facts, &lists)))
+    Ok(answer.and_then(|a| brief::check_brief(&facts, &a)).unwrap_or_else(|| brief::facts_in(lang, &facts, &lists)))
 }
 
 /// The Screen help package, downloaded once with the consent given in the confirmation; `download` holds the percent while
@@ -3882,7 +3882,7 @@ impl Ports for Inner {
                     return tokio::task::spawn_blocking(move || {
                         gate.go()?;
                         let done = if close { winops::close_app(&program, &name) } else { winops::switch_app(&program, &name) };
-                        done.map(|_| if close { format!("Closing {name}") } else { format!("Switched to {name}") })
+                        done.map(|_| if close { super::worded::closing(&name) } else { super::worded::switched(&name) })
                     })
                     .await
                     .map_err(|e| format!("The action did not finish: {e}"))?;
@@ -4090,28 +4090,28 @@ impl Ports for Inner {
                     return tell.map(|t| t.encode());
                 }
                 ToolCall::DayBrief => {
-                    return day_brief(&agent, &sup, lang).await;
+                    return day_brief(&agent, &sup, &reply).await;
                 }
                 ToolCall::Remind { text, when, repeat } => {
                     let now = crate::assistant::Local::now();
                     let r = agent.assistant().add_reminder_repeat(text, when, *repeat, &now)?;
-                    return Ok(said(&reply, Said::Reminder(&crate::assistant::reminders_text(&[r], &now))));
+                    return Ok(said(&reply, Said::Reminder(&super::worded::reminders_line(&[r], &now, &reply))));
                 }
                 ToolCall::RemindersShow => {
                     let now = crate::assistant::Local::now();
-                    return Ok(crate::assistant::reminders_text(&agent.assistant().upcoming(5), &now));
+                    return Ok(super::worded::reminders(&agent.assistant().upcoming(5), &now, &reply));
                 }
                 ToolCall::ListAdd { list, item } => {
-                    return agent.assistant().list_add(list, item).map(|name| format!("Added to {name}"));
+                    return agent.assistant().list_add(list, item).map(|name| super::worded::list_added(&name));
                 }
                 ToolCall::ListShow { list } => {
-                    return agent.assistant().list_show(list).map(|l| crate::assistant::list_text(&l));
+                    return agent.assistant().list_show(list).map(|l| super::worded::list_shown(&l));
                 }
                 ToolCall::ListRemove { list, item: Some(item) } => {
-                    return agent.assistant().list_remove_item(list, item).map(|(name, gone)| format!("Removed {gone} from {name}"));
+                    return agent.assistant().list_remove_item(list, item).map(|(name, gone)| super::worded::list_removed(&gone, &name));
                 }
                 ToolCall::ListRemove { list, item: None } => {
-                    return agent.assistant().list_delete(list).map(|name| format!("Deleted the list {name}"));
+                    return agent.assistant().list_delete(list).map(|name| super::worded::list_deleted(&name));
                 }
                 ToolCall::Calc { expr } => {
                     return super::calc::answer(expr).map_err(|e| super::calc::error_text(&e).to_string());

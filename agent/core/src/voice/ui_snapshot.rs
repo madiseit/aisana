@@ -242,7 +242,11 @@ pub fn pressable() -> Option<Snapshot> {
 }
 
 pub(super) fn send_buttons() -> Option<Snapshot> {
-    send_read(front_is_web(), |wait| filtered(true, wait))
+    send_buttons_until(&|| false)
+}
+
+fn send_buttons_until(halt: &dyn Fn() -> bool) -> Option<Snapshot> {
+    send_read(front_is_web(), |wait| filtered_until(true, wait, halt))
 }
 
 /// T75.6: how long the one read of a window a web engine draws is waited for before a send.
@@ -275,22 +279,45 @@ pub(super) fn chat_wait(web: bool) -> Duration {
 
 /// The answer of `job`, run on a thread of its own, or `None` when it takes longer than `limit`.
 pub(super) fn within<T: Send + 'static>(limit: Duration, job: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    within_unless(limit, &|| false, job)
+}
+
+/// How often a reading that is waited for asks whether it is still wanted.
+const LOOK_UP: Duration = Duration::from_millis(50);
+
+/// T75.8: the same, given up as soon as `halt` says so. The reading ends by itself on its own thread and is dropped.
+pub(super) fn within_unless<T: Send + 'static>(limit: Duration, halt: &dyn Fn() -> bool, job: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    if halt() {
+        return None;
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(job());
     });
-    rx.recv_timeout(limit).ok().flatten()
+    let until = std::time::Instant::now() + limit;
+    loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left.min(LOOK_UP)) {
+            Ok(out) => return out,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !left.is_zero() && !halt() => {}
+            Err(_) => return None,
+        }
+    }
 }
 
 /// T75.6: after the "yes" the button that was found is looked at where it stands, not searched for in the whole window.
 /// Something else at that place: the window is searched as before. No answer in time: nothing more is asked of it.
 pub(super) fn send_button_at(at: Rect) -> Option<Snapshot> {
+    send_button_at_until(at, &|| false)
+}
+
+pub(super) fn send_button_at_until(at: Rect, halt: &dyn Fn() -> bool) -> Option<Snapshot> {
     let started = std::time::Instant::now();
-    let there = within(chat_wait(front_is_web()), move || button_at(at));
+    let there = within_unless(chat_wait(front_is_web()), halt, move || button_at(at));
     log_read("send at place", None, there.as_ref().map(|s| s.elements.len()), started.elapsed());
     match there? {
         found if !found.elements.is_empty() => Some(found),
-        _ => send_buttons(),
+        _ => send_buttons_until(halt),
     }
 }
 
@@ -342,8 +369,12 @@ fn patient<T>(read: impl Fn(Duration) -> Option<T>) -> Option<T> {
 }
 
 fn filtered(send_only: bool, wait: Duration) -> Option<Snapshot> {
+    filtered_until(send_only, wait, &|| false)
+}
+
+fn filtered_until(send_only: bool, wait: Duration, halt: &dyn Fn() -> bool) -> Option<Snapshot> {
     let started = std::time::Instant::now();
-    let out = within(wait, move || read_pressable(send_only));
+    let out = within_unless(wait, halt, move || read_pressable(send_only));
     log_read(if send_only { "send" } else { "press" }, None, out.as_ref().map(|s| s.elements.len()), started.elapsed());
     out
 }
@@ -470,11 +501,11 @@ pub fn chat_field(search: bool) -> Option<Rect> {
 }
 
 fn chats_read(field: Option<bool>) -> (Vec<super::chats::Row>, Option<Rect>) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(read_chats(field));
-    });
-    rx.recv_timeout(EVERYTHING_TIMEOUT).unwrap_or_default()
+    within(EVERYTHING_TIMEOUT, move || Some(read_chats(field))).unwrap_or_default()
+}
+
+pub(super) fn chat_rows_until(halt: &dyn Fn() -> bool) -> Vec<super::chats::Row> {
+    within_unless(EVERYTHING_TIMEOUT, halt, || Some(read_chats(None).0)).unwrap_or_default()
 }
 
 #[cfg(not(windows))]

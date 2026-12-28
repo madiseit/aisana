@@ -99,6 +99,7 @@ pub mod ui_snapshot;
 pub mod webview;
 pub mod winkeys;
 pub mod winops;
+pub mod worded;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

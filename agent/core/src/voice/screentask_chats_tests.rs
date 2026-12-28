@@ -82,6 +82,43 @@ async fn t756_a_chat_that_cannot_be_read_after_the_yes_is_not_sent() {
     assert_eq!(sent(&w), 0);
 }
 
+/// T75.8 p.7: Enter is pressed once. A field that empties a little later is "sent"; one that stays full is "not sure it
+/// went", not "did not work".
+#[tokio::test]
+async fn t758_a_field_that_stays_full_is_not_sure_and_nothing_is_pressed_twice() {
+    for (keeps, key) in [(Keeps::Readings(5), "voice.reply.chat_sent"), (Keeps::Forever, "voice.reply.chat_maybe_sent")] {
+        let (run, w, _d) = messenger(Messenger { keeps, ..listed(&["Асет"]) });
+        let run = run.with_chat_waits(Duration::from_millis(400), Duration::from_secs(5));
+        let Outcome::Confirm(ask) = say(&run, SEND, &[&read("Асет", "буду в пять")]).await else { panic!("not asked") };
+        assert_eq!(key_of(&yes(&run, &ask).await).0, key);
+        assert_eq!(sent(&w), 1, "{key}");
+    }
+}
+
+/// T75.8 p.8: a chat window that does not answer is waited for no longer than the limit, and that is not "no such chat";
+/// Esc ends the wait at once, in the middle of a reading.
+#[tokio::test]
+async fn t758_a_window_that_does_not_answer_is_left_in_time_and_on_esc() {
+    let slow = || Messenger { hangs: true, ..listed(&["Асет"]) };
+    let (run, w, _d) = messenger(slow());
+    let run = run.with_chat_waits(Duration::from_millis(50), Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    assert_eq!(key_of(&say(&run, SEND, &[&read("Асет", "буду в пять")]).await).0, "voice.reply.chat_failed");
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    assert_eq!(sent(&w), 0);
+    let (run, w, _d) = messenger(slow());
+    let esc = w.clone();
+    let pressed = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        *esc.esc.lock().unwrap() = true;
+    });
+    let started = std::time::Instant::now();
+    assert_eq!(say(&run, SEND, &[&read("Асет", "буду в пять")]).await, Outcome::Stopped);
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    pressed.join().unwrap();
+    assert!(log(&w).iter().all(|l| !l.starts_with("chat ") && !l.starts_with("type буду")), "{:?}", log(&w));
+}
+
 /// T73.19: the text was seen in the field, then the field or the chat changed before the mark of the question was read:
 /// there is no question with another text than the one an Enter would send, and nothing is sent.
 #[tokio::test]

@@ -52,9 +52,15 @@ pub fn without_counts(title: &str) -> String {
 /// The chat of the active window, or `None` when its field or its recipient cannot be read.
 #[cfg(windows)]
 pub fn read() -> Option<Chat> {
+    read_until(&|| false)
+}
+
+/// T75.8: the same, given up as soon as `halt` says so.
+#[cfg(windows)]
+pub fn read_until(halt: &dyn Fn() -> bool) -> Option<Chat> {
     let started = std::time::Instant::now();
     let limit = super::ui_snapshot::chat_wait(super::ui_snapshot::front_is_web());
-    let out = super::ui_snapshot::within(limit, win::read);
+    let out = super::ui_snapshot::within_unless(limit, halt, win::read);
     if !cfg!(test) {
         let found = if out.is_some() { "yes" } else { "no" };
         super::mic::log_line(&format!("read chat: found={found} in {} ms", started.elapsed().as_millis()));
@@ -64,6 +70,11 @@ pub fn read() -> Option<Chat> {
 
 #[cfg(not(windows))]
 pub fn read() -> Option<Chat> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn read_until(_: &dyn Fn() -> bool) -> Option<Chat> {
     None
 }
 

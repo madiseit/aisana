@@ -306,6 +306,23 @@ pub(crate) fn failure_key(why: &str) -> ReplyKey {
     })
 }
 
+/// T75.8: the fixed words the screen help and the guide answer with, under their keys. Only for their own commands: a
+/// model's answer is never touched.
+fn of_screen(doing: Option<&ToolCall>, reply: &str) -> Option<ReplyKey> {
+    if !matches!(doing, Some(ToolCall::UiAct { .. } | ToolCall::ScreenTask { .. } | ToolCall::Guide { .. } | ToolCall::GuideControl { .. } | ToolCall::FindOnScreen { .. } | ToolCall::ScreenNumbers)) {
+        return None;
+    }
+    Some(ReplyKey::plain(match reply {
+        "Pressed" => "voice.reply.pressed",
+        "Scrolled" => "voice.reply.scrolled",
+        "Tab closed" => "voice.reply.tab_closed",
+        "OK" | "Done" => key::DONE,
+        "Stopped" => "voice.reply.task_stopped",
+        "That is as far as I can guide" => "voice.reply.guide_end",
+        _ => return None,
+    }))
+}
+
 /// A fixed phrase as an i18n key with its arguments (PROTOCOL.md 3: `replyKey` / `replyArgs`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplyKey {
@@ -2049,6 +2066,14 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             }
         }
         (Phase::Executing, Event::Executed(Ok(_))) if s.silent => (State::idle(), Vec::new()),
+        // T75.7: the program was opened and the rest of the phrase was not understood.
+        (Phase::Executing, Event::Executed(Ok(_))) if !s.chain && matches!(s.doing, Some(ToolCall::OpenApp { .. } | ToolCall::SwitchApp { .. } | ToolCall::RunAction { .. })) && s.heard.as_deref().is_some_and(|heard| holds_more(heard, env.table)) => {
+            let reply = match &s.doing {
+                Some(ToolCall::OpenApp { name, .. }) => ReplyKey::with("voice.reply.rest_lost_open", "name", name),
+                _ => ReplyKey::plain("voice.reply.rest_lost"),
+            };
+            finish_key(s, Phase::Done("Done in part. I did not get the rest, say it again".into()), reply)
+        }
         // A `status` answer: a template key with its numbers, the text is the English fallback.
         (Phase::Executing, Event::Executed(Ok(reply))) if super::status::decode(&reply).is_some() => {
             let (k, args, text) = super::status::decode(&reply).unwrap_or(("", Default::default(), String::new()));
@@ -2058,6 +2083,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
         (Phase::Executing, Event::Executed(Ok(reply))) if reply.starts_with("Here: ") => {
             let name = reply.trim_start_matches("Here: ").to_string();
             finish_key(s, Phase::Done(reply), ReplyKey::with("voice.reply.found_here", "name", &name))
+        }
+        // T75.8: the words of the screen help ("Pressed") are said in the language of the request.
+        (Phase::Executing, Event::Executed(Ok(reply))) if s.say.is_none() && of_screen(s.doing.as_ref(), &reply).is_some() => {
+            let key = of_screen(s.doing.as_ref(), &reply).unwrap_or(ReplyKey::plain(key::DONE));
+            finish_key(s, Phase::Done(reply), key)
         }
         // T29.1: whatever the model said with the call ("Done"), the user must learn that the text is on the clipboard.
         (Phase::Executing, Event::Executed(Ok(reply))) if reply == msg::COPIED_PASTE => finish_key(s, Phase::Done(reply), ReplyKey::plain(key::COPIED_PASTE)),
@@ -2069,14 +2099,6 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             s.paste = Some(hint);
             s.actions = false;
             finish(s, Phase::Done(text.to_string()))
-        }
-        // T75.7: the program was opened and the rest of the phrase was not understood.
-        (Phase::Executing, Event::Executed(Ok(_))) if !s.chain && matches!(s.doing, Some(ToolCall::OpenApp { .. } | ToolCall::SwitchApp { .. } | ToolCall::RunAction { .. })) && s.heard.as_deref().is_some_and(|heard| holds_more(heard, env.table)) => {
-            let reply = match &s.doing {
-                Some(ToolCall::OpenApp { name, .. }) => ReplyKey::with("voice.reply.rest_lost_open", "name", name),
-                _ => ReplyKey::plain("voice.reply.rest_lost"),
-            };
-            finish_key(s, Phase::Done("Done in part. I did not get the rest, say it again".into()), reply)
         }
         (Phase::Executing, Event::Executed(Ok(reply))) => {
             match (s.say.clone(), reply.is_empty()) {
@@ -3964,6 +3986,50 @@ mod tests {
         // A stale Reset after a new Start changes nothing; the session goes on.
         let (s, _) = run(vec![start(Source::Pc), Event::NoSpeech, start(Source::Pc), Event::Reset]);
         assert_eq!(s.phase, Phase::Listening);
+    }
+
+    /// T75.8 p.11: what the PC itself answers never reaches a Russian request as English text without a key.
+    #[test]
+    fn t758_an_english_answer_without_a_key_does_not_pass() {
+        use crate::voice::tools::GuideCtl;
+        use crate::voice::{winops, worded};
+        let act = || ToolCall::UiAct { target: Some("send".into()), action: crate::voice::screenhelp::UiAction::Click };
+        let list = || crate::assistant::ListView { id: "1".into(), name: "покупки".into(), items: Vec::new() };
+        let replies: Vec<(ToolCall, String)> = vec![
+            (act(), "Pressed".into()),
+            (act(), "Scrolled".into()),
+            (act(), "Tab closed".into()),
+            (ToolCall::GuideControl { kind: GuideCtl::Next }, "OK".into()),
+            (ToolCall::Guide { goal: "цель".into() }, "Done".into()),
+            (ToolCall::Guide { goal: "цель".into() }, "Stopped".into()),
+            (ToolCall::Guide { goal: "цель".into() }, "That is as far as I can guide".into()),
+            (ToolCall::GuideRecord { goal: "цель".into() }, worded::recipe_saved("цель")),
+            (ToolCall::WhichMonitor, winops::monitor_text(1, 2)),
+            (ToolCall::Timer { minutes: 5, label: None }, winops::timer_set_text(5)),
+            (ToolCall::RemindersShow, worded::reminders(&[], &crate::assistant::Local::now(), "ru")),
+            (ToolCall::ListShow { list: "покупки".into() }, worded::list_shown(&list())),
+            (ToolCall::ListAdd { list: "покупки".into(), item: "хлеб".into() }, worded::list_added("покупки")),
+            (ToolCall::ListRemove { list: "покупки".into(), item: Some("хлеб".into()) }, worded::list_removed("хлеб", "покупки")),
+            (ToolCall::ListRemove { list: "покупки".into(), item: None }, worded::list_deleted("покупки")),
+            (ToolCall::SwitchApp { name: "Блокнот".into(), program: "notepad.exe".into() }, worded::switched("Блокнот")),
+            (ToolCall::CloseApp { name: "Блокнот".into(), program: "notepad.exe".into() }, worded::closing("Блокнот")),
+            (ToolCall::DayBrief, worded::brief_none()),
+        ];
+        let (t, c) = (table(), ctx());
+        let env = Env { table: &t, ctx: &c, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
+        for (call, reply) in replies {
+            let call = Validated { call, confirm: false, summary: "x".into(), key: None, args: Default::default() };
+            let (mut s, _) = executing(State::idle(), &call);
+            s.heard = Some("сделай это".into());
+            let (s, _) = step(&s, Event::Executed(Ok(reply.clone())), 1, &env);
+            let info = s.info();
+            assert!(info.reply_key.is_some(), "{reply:?} -> {:?}", info.reply);
+            assert!(info.reply.as_deref().is_some_and(|r| !r.starts_with('\u{1}')), "{:?}", info.reply);
+        }
+        // A model's answer is not touched, even when it is one of these words.
+        let asked = Validated { call: ToolCall::Ask { question: "?".into() }, confirm: false, summary: "x".into(), key: None, args: Default::default() };
+        let (s, _) = executing(State::idle(), &asked);
+        assert_eq!(step(&s, Event::Executed(Ok("Pressed".into())), 1, &env).0.info().reply_key, None);
     }
 
     #[test]

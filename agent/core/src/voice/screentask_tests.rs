@@ -24,6 +24,20 @@ struct Messenger {
     opens_other: Option<&'static str>,
     /// T73.19: right after the first reading that sees a written message, the open chat and its field become these.
     changes: Mutex<Option<(&'static str, &'static str)>>,
+    /// T75.8: how Enter leaves the field: at once, only after this many readings, or never.
+    keeps: Keeps,
+    /// T75.8: readings left before the field of a sent message is empty.
+    left: std::sync::atomic::AtomicUsize,
+    /// T75.8: the list of chats of a window that does not answer: each reading hangs until it is given up.
+    hangs: bool,
+}
+
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Keeps {
+    #[default]
+    Nothing,
+    Readings(usize),
+    Forever,
 }
 
 #[derive(Default)]
@@ -152,6 +166,10 @@ impl Screen for World {
     }
     fn chat(&self) -> Option<Chat> {
         if let Some(m) = &self.messenger {
+            use std::sync::atomic::Ordering::SeqCst;
+            if m.left.load(SeqCst) > 0 && m.left.fetch_sub(1, SeqCst) == 1 {
+                m.draft.lock().unwrap().clear();
+            }
             let now = m.open.lock().unwrap().clone().map(|to| Chat { to, draft: m.draft.lock().unwrap().clone() });
             if now.as_ref().is_some_and(|c| !c.draft.is_empty()) {
                 if let Some((to, draft)) = m.changes.lock().unwrap().take() {
@@ -176,6 +194,17 @@ impl Screen for World {
         let Some(m) = &self.messenger else { return Vec::new() };
         let shown = if m.searched.load(std::sync::atomic::Ordering::SeqCst) { &m.found } else { &m.listed };
         shown.iter().enumerate().map(|(i, t)| crate::voice::chats::Row { title: t.to_string(), rect: Rect { x: i as i32, y: 500, width: 10, height: 60 } }).collect()
+    }
+    fn chat_rows_until(&self, halt: &dyn Fn() -> bool) -> Vec<crate::voice::chats::Row> {
+        if !self.messenger.as_ref().is_some_and(|m| m.hangs) {
+            return self.chat_rows();
+        }
+        // Ten seconds at most, so that a wait that is never given up fails the test instead of hanging it.
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while !halt() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Vec::new()
     }
     fn chat_search_box(&self) -> Option<Rect> {
         self.messenger.as_ref().map(|_| Rect { x: 0, y: 40, width: 10, height: 10 })
@@ -240,7 +269,11 @@ impl Screen for World {
         self.gate(permit)?;
         self.sent(format!("key {key}"));
         if let (Some(m), "enter") = (&self.messenger, key) {
-            m.draft.lock().unwrap().clear();
+            match m.keeps {
+                Keeps::Nothing => m.draft.lock().unwrap().clear(),
+                Keeps::Readings(n) => m.left.store(n, std::sync::atomic::Ordering::SeqCst),
+                Keeps::Forever => {}
+            }
         }
         Ok(())
     }
@@ -805,8 +838,10 @@ fn t735_the_chat_changed_after_the_question_nothing_is_pressed() {
         if let Some((to, _)) = changed {
             let again = Ask::decode(&out.unwrap()).expect("asked again");
             assert_eq!(again.place, format!("{to} · Chrome"));
-            // The yes to the new question, with nothing changed since, presses.
-            assert_eq!(run.confirmed(run.take_pending().unwrap()), Ok("Pressed".into()));
+            // The yes to the new question, with nothing changed since, presses. The field stays full here, so what is said
+            // is that it may not have gone (T75.8).
+            let said = run.confirmed(run.take_pending().unwrap()).unwrap();
+            assert_eq!(crate::voice::status::decode(&said).map(|a| a.0), Some("voice.reply.chat_maybe_sent"), "{said}");
             assert_eq!(log(&w), ["click Send"]);
         } else {
             // T75.6: a chat that cannot be read is not asked about again.

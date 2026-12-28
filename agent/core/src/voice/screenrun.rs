@@ -193,6 +193,16 @@ pub trait Screen: Send + Sync {
     fn chat_rows(&self) -> Vec<super::chats::Row> {
         Vec::new()
     }
+    /// T75.8: the same three readings, left as soon as `halt` says so (Esc, the mouse, the end of the wait).
+    fn chat_until(&self, _halt: &dyn Fn() -> bool) -> Option<Chat> {
+        self.chat()
+    }
+    fn chat_rows_until(&self, _halt: &dyn Fn() -> bool) -> Vec<super::chats::Row> {
+        self.chat_rows()
+    }
+    fn send_button_at_until(&self, at: Rect, _halt: &dyn Fn() -> bool) -> Option<Snapshot> {
+        self.send_button_at(at)
+    }
     fn chat_search_box(&self) -> Option<Rect> {
         None
     }
@@ -286,6 +296,9 @@ pub struct ScreenRun {
     pub(super) before_click: Duration,
     /// T72.11: how long a browser that was just opened is waited for (window in front, address bar in the tree).
     pub(super) open_wait: Duration,
+    /// T75.8: how long the field is looked at after a send, and how long the chat that was asked for is waited for.
+    pub(super) sent_wait: Duration,
+    pub(super) chat_total: Duration,
     poll: Duration,
     quiet_look: Duration,
     safety_look: Duration,
@@ -331,6 +344,8 @@ impl ScreenRun {
             tick: screentask::TICK,
             before_click: screentask::STILL,
             open_wait: Duration::from_secs(3),
+            sent_wait: Duration::from_secs(8),
+            chat_total: Duration::from_secs(20),
             poll: POLL,
             settle: SETTLE,
             quiet_look: QUIET_LOOK,
@@ -343,6 +358,13 @@ impl ScreenRun {
         (self.poll, self.settle, self.quiet_look, self.safety_look) = (poll, settle, poll, poll);
         (self.tick, self.before_click) = (poll, settle);
         self.open_wait = settle * 12;
+        self.sent_wait = settle * 20;
+        self
+    }
+
+    /// T75.8: other limits of the waits of a chat (tests).
+    pub fn with_chat_waits(mut self, sent: Duration, total: Duration) -> ScreenRun {
+        (self.sent_wait, self.chat_total) = (sent, total);
         self
     }
 
@@ -721,7 +743,7 @@ impl ScreenRun {
         let result = loop {
             tokio::select! {
                 c = rx.recv() => match c {
-                    Some(GuideCtl::Done) => break self.guides.save(goal, &process, steps.clone(), "now").map(|_| format!("Remembered: {goal}")),
+                    Some(GuideCtl::Done) => break self.guides.save(goal, &process, steps.clone(), "now").map(|_| super::worded::recipe_saved(goal)),
                     Some(GuideCtl::Stop) | None => break Err("Recording cancelled".to_string()),
                     _ => {}
                 },
@@ -859,6 +881,15 @@ impl Screen for WinScreen {
     }
     fn chat_rows(&self) -> Vec<super::chats::Row> {
         super::ui_snapshot::chat_rows()
+    }
+    fn chat_until(&self, halt: &dyn Fn() -> bool) -> Option<Chat> {
+        super::chatmark::read_until(halt)
+    }
+    fn chat_rows_until(&self, halt: &dyn Fn() -> bool) -> Vec<super::chats::Row> {
+        super::ui_snapshot::chat_rows_until(halt)
+    }
+    fn send_button_at_until(&self, at: Rect, halt: &dyn Fn() -> bool) -> Option<Snapshot> {
+        super::ui_snapshot::send_button_at_until(at, halt)
     }
     fn chat_search_box(&self) -> Option<Rect> {
         super::ui_snapshot::chat_field(true)

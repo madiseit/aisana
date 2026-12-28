@@ -189,42 +189,50 @@ pub fn check_brief(facts: &Value, answer: &str) -> Option<String> {
 
 /// The facts as plain sentences (said when the model's text is refused or unavailable).
 pub fn facts_text(facts: &Value, lists: &[ListView]) -> String {
+    facts_in("en", facts, lists)
+}
+
+/// T75.8: the same in the language of the request. The names, titles and texts are the person's own.
+pub fn facts_in(lang: &str, facts: &Value, lists: &[ListView]) -> String {
+    let word = |key: &str, args: &[(&str, &str)]| crate::automations::words::say(lang, &format!("voice.brief.{key}"), args).unwrap_or_default();
+    let number = |v: &Value| v.to_string();
+    let of = |v: &Value| v.as_str().unwrap_or("").to_string();
+    // The words of the facts are ours: "partly cloudy" is `voice.brief.partly_cloudy`.
+    let sky = |v: &Value| word(&of(v).replace(' ', "_"), &[]);
     let mut parts: Vec<String> = Vec::new();
     if let Some(w) = facts.get("weather") {
-        parts.push(format!(
-            "{}: {}, {}°{}, today {} to {}.",
-            w["place"].as_str().unwrap_or(""),
-            w["now"].as_str().unwrap_or(""),
-            w["temperatureNow"],
-            w["unit"].as_str().unwrap_or("C"),
-            w["todayMin"],
-            w["todayMax"]
+        parts.push(word(
+            "weather",
+            &[("place", &of(&w["place"])), ("now", &sky(&w["now"])), ("temp", &number(&w["temperatureNow"])), ("unit", w["unit"].as_str().unwrap_or("C")), ("min", &number(&w["todayMin"])), ("max", &number(&w["todayMax"]))],
         ));
         if let Some(p) = w.get("precipitationExpected") {
-            let kind = p["kind"].as_str().unwrap_or("");
-            let mut kind = kind.to_string();
-            if let Some(first) = kind.get_mut(..1) {
-                first.make_ascii_uppercase();
+            let mut kind = sky(&p["kind"]);
+            if let Some(first) = kind.chars().next() {
+                kind.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
             }
-            parts.push(format!("{kind} expected around {}.", p["around"].as_str().unwrap_or("")));
+            parts.push(word("expected", &[("kind", &kind), ("time", &of(&p["around"]))]));
         }
     }
     for m in facts.get("unreadMail").and_then(Value::as_array).into_iter().flatten() {
-        parts.push(format!("{}: {} unread.", m["mailbox"].as_str().unwrap_or(""), m["unread"]));
+        parts.push(word("mail", &[("mailbox", &of(&m["mailbox"])), ("count", &number(&m["unread"]))]));
     }
     if let Some(events) = facts.get("eventsToday").and_then(Value::as_array) {
-        let said: Vec<String> = events.iter().map(|e| format!("{} {}", e["time"].as_str().unwrap_or(""), e["title"].as_str().unwrap_or("")).trim().to_string()).collect();
-        parts.push(format!("Calendar: {}.", said.join("; ")));
+        let said: Vec<String> = events.iter().map(|e| format!("{} {}", of(&e["time"]), of(&e["title"])).trim().to_string()).collect();
+        parts.push(word("calendar", &[("events", &said.join("; "))]));
     }
     if facts.get("remindersToday").is_some() {
-        let today: Vec<String> = facts["remindersToday"].as_array().into_iter().flatten().map(|r| format!("{} {}", r["time"].as_str().unwrap_or(""), r["text"].as_str().unwrap_or(""))).collect();
-        parts.push(format!("Today: {}.", today.join("; ")));
+        let today: Vec<String> = facts["remindersToday"].as_array().into_iter().flatten().map(|r| format!("{} {}", of(&r["time"]), of(&r["text"]))).collect();
+        parts.push(word("today", &[("items", &today.join("; "))]));
     }
     for l in lists.iter().filter(|l| l.items.iter().any(|i| !i.done)) {
-        parts.push(format!("{}.", list_text(l)));
+        let shown = super::worded::list_shown(l);
+        let (key, args, english) = super::status::decode(&shown).unwrap_or(("voice.reply.list_items", Default::default(), list_text(l)));
+        let name = key.trim_start_matches("voice.reply.");
+        let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        parts.push(format!("{}.", crate::automations::words::say(lang, &format!("voice.brief.{name}"), &args).unwrap_or(english)));
     }
     for l in facts.get("aiLimits").and_then(Value::as_array).into_iter().flatten() {
-        parts.push(format!("{} {}: {}% used.", l["provider"].as_str().unwrap_or(""), l["window"].as_str().unwrap_or(""), l["usedPercent"]));
+        parts.push(word("limit", &[("name", &format!("{} {}", of(&l["provider"]), of(&l["window"]))), ("percent", &number(&l["usedPercent"]))]));
     }
     super::textops::fit_reply(&parts.join(" ")).chars().take(MAX_ANSWER).collect()
 }
