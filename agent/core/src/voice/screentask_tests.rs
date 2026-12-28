@@ -30,6 +30,8 @@ struct Messenger {
     left: std::sync::atomic::AtomicUsize,
     /// T75.8: the list of chats of a window that does not answer: each reading hangs until it is given up.
     hangs: bool,
+    /// T75.8: how long one reading of the open chat takes; a reading that is given up returns nothing.
+    takes: Duration,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -194,6 +196,17 @@ impl Screen for World {
         let Some(m) = &self.messenger else { return Vec::new() };
         let shown = if m.searched.load(std::sync::atomic::Ordering::SeqCst) { &m.found } else { &m.listed };
         shown.iter().enumerate().map(|(i, t)| crate::voice::chats::Row { title: t.to_string(), rect: Rect { x: i as i32, y: 500, width: 10, height: 60 } }).collect()
+    }
+    fn chat_until(&self, halt: &dyn Fn() -> bool) -> Option<Chat> {
+        let takes = self.messenger.as_ref().map_or(Duration::ZERO, |m| m.takes);
+        let done = std::time::Instant::now() + takes;
+        while std::time::Instant::now() < done {
+            if halt() {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.chat()
     }
     fn chat_rows_until(&self, halt: &dyn Fn() -> bool) -> Vec<crate::voice::chats::Row> {
         if !self.messenger.as_ref().is_some_and(|m| m.hangs) {

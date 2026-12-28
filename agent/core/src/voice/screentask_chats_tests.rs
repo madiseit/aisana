@@ -95,6 +95,18 @@ async fn t758_a_field_that_stays_full_is_not_sure_and_nothing_is_pressed_twice()
     }
 }
 
+/// T75.8 p.7: the field is watched for `sent_wait` more after the first look. A window that takes most of that time for
+/// one reading, and shows the old text at the first one, is still seen to have sent.
+#[tokio::test]
+async fn t758_a_slow_window_is_looked_at_again_after_the_first_look() {
+    let slow = Messenger { keeps: Keeps::Readings(2), takes: Duration::from_millis(300), ..listed(&["Асет"]) };
+    let (run, w, _d) = messenger(slow);
+    let run = run.with_chat_waits(Duration::from_millis(500), Duration::from_secs(10));
+    let Outcome::Confirm(ask) = say(&run, SEND, &[&read("Асет", "буду в пять")]).await else { panic!("not asked") };
+    assert_eq!(key_of(&yes(&run, &ask).await).0, "voice.reply.chat_sent");
+    assert_eq!(sent(&w), 1);
+}
+
 /// T75.8 p.8: a chat window that does not answer is waited for no longer than the limit, and that is not "no such chat";
 /// Esc ends the wait at once, in the middle of a reading.
 #[tokio::test]

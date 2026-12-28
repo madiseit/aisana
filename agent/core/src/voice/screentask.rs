@@ -1156,10 +1156,11 @@ impl ScreenRun {
     }
 
     /// T75.8: one look at whether the message left, that is whether the field of that chat in that window is empty:
-    /// `Some(true)` it is, `Some(false)` the wait is over (or Esc) and it was not seen, `None` look again. Only looked
-    /// at: nothing is pressed a second time.
-    fn field_emptied(&self, window: u64, to: &str, until: Instant) -> Option<bool> {
-        let halt = || self.escaped() || Instant::now() >= until;
+    /// `Some(true)` it is, `Some(false)` the wait is over (or Esc) and it was not seen, `None` look again. The first
+    /// look has no `until`: a slow window is read to its end, and the wait is counted after it. Only looked at: nothing
+    /// is pressed a second time.
+    fn field_emptied(&self, window: u64, to: &str, until: Option<Instant>) -> Option<bool> {
+        let halt = || self.escaped() || until.is_some_and(|until| Instant::now() >= until);
         if self.screen.foreground() == window && self.screen.chat_until(&halt).is_some_and(|c| c.to == to && c.draft.trim().is_empty()) {
             return Some(true);
         }
@@ -1168,12 +1169,13 @@ impl ScreenRun {
 
     /// The same, waited for on a thread that may block.
     fn left_the_field(&self, window: u64, to: &str) -> bool {
-        let until = Instant::now() + self.sent_wait;
+        let mut until = None;
         loop {
             std::thread::sleep(self.settle * 2);
             if let Some(sent) = self.field_emptied(window, to, until) {
                 return sent;
             }
+            until.get_or_insert_with(|| Instant::now() + self.sent_wait);
         }
     }
 
@@ -1239,12 +1241,13 @@ impl ScreenRun {
                 // T75.8: pressed once; a field that did not empty in time says nothing about the message.
                 let mut sent = false;
                 if let Some(c) = &chat {
-                    let until = Instant::now() + self.sent_wait;
+                    let mut until = None;
                     sent = loop {
                         tokio::time::sleep(self.settle * 2).await;
                         if let Some(sent) = self.field_emptied(data.window, &c.to, until) {
                             break sent;
                         }
+                        until.get_or_insert_with(|| Instant::now() + self.sent_wait);
                     };
                 }
                 let key = if sent { "voice.reply.chat_sent" } else { "voice.reply.chat_maybe_sent" };
