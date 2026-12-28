@@ -233,9 +233,11 @@ impl ScreenRun {
         }
         let here = self.screen.shell_view(self.screen.foreground()).and_then(|v| v.folders.first().cloned());
         let wanted = openitem::Wanted { folder: true, name: text.trim().to_string() };
-        match openitem::resolve(&wanted, here.as_deref(), &self.screen.known_folders()).as_slice() {
-            [path] => Ok(Some(path.to_string_lossy().into_owned())),
-            [] => Err(format!("{NO_SUCH_FOLDER}{}", wanted.name)),
+        // T75.8: only a name that matches in full is typed as a path.
+        let (found, sure) = openitem::resolve_sure(&wanted, here.as_deref(), &self.screen.known_folders());
+        match found.as_slice() {
+            [path] if sure => Ok(Some(path.to_string_lossy().into_owned())),
+            _ if !sure || found.is_empty() => Err(format!("{NO_SUCH_FOLDER}{}", wanted.name)),
             many => Err(format!("{WHICH_FOLDER}{}", many.iter().take(4).map(|p| file_name(p)).collect::<Vec<_>>().join(", "))),
         }
     }

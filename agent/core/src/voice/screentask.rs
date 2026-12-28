@@ -1411,7 +1411,7 @@ impl ScreenRun {
             Some((handle, true)) => self.screen.shell_view(handle).and_then(|v| v.folders.first().cloned()),
             _ => None,
         };
-        let found = super::openitem::resolve(&wanted, here.as_deref(), &self.screen.known_folders());
+        let (found, sure) = super::openitem::resolve_sure(&wanted, here.as_deref(), &self.screen.known_folders());
         let path = match found.as_slice() {
             [path] => path.clone(),
             [] => {
@@ -1441,9 +1441,10 @@ impl ScreenRun {
         let scene = self.scene();
         let front = scene.front.handle;
         let files = self.files_of(&planned);
-        if self.must_ask(&planned, "", false, None).is_some() {
+        if !sure || self.must_ask(&planned, "", false, None).is_some() {
             let (mark, _) = self.mark_of(&planned);
-            let ask = self.must_ask(&planned, "", false, None)?;
+            // T75.8: a name that only sounds nearly so is shown as it is written and opened after a "yes".
+            let ask = self.must_ask(&planned, "", false, None).or_else(|| (!sure).then(|| Ask { kind: "open", what: name.chars().take(80).collect(), place: self.place(), press_only: false, slot: 0 }))?;
             (data.window, data.mark) = (front, mark);
             data.process = self.screen.process();
             (data.files, data.scene) = (files, scene);

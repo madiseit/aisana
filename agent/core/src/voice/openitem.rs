@@ -93,16 +93,52 @@ fn same_word(said: &str, name: &str) -> bool {
     common >= 4.max(a.min(b) - 2)
 }
 
-/// T75.7: the closest by sound of the named items; several equally close are all given, to be asked about.
-fn closest_sound<'a>(name: &str, items: impl Iterator<Item = (String, &'a PathBuf)>) -> Vec<PathBuf> {
-    let near: Vec<(usize, &PathBuf)> = items.filter_map(|(called, path)| super::soundlike::name_distance(name, &called).map(|d| (d, path))).collect();
+/// The runs of digits of a name, in order: "счет 117" and "Счет 118" are two things.
+fn numbers(name: &str) -> Vec<&str> {
+    name.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).collect()
+}
+
+/// Whether one of the two is written in Cyrillic letters only and the other in Latin ones only.
+fn crosses(a: &str, b: &str) -> bool {
+    let of = |s: &str| (s.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c)), s.chars().any(|c| c.is_ascii_alphabetic()));
+    matches!((of(a), of(b)), ((true, false), (false, true)) | ((false, true), (true, false)))
+}
+
+/// T75.8: how far two names are by sound. Only words written in different alphabets are compared so ("кодекс" and
+/// `Codex`); words of the same letters follow the rules of the names, and the numbers are the same or it is no match.
+fn sound_distance(said: &str, called: &str) -> Option<usize> {
+    if numbers(said) != numbers(called) {
+        return None;
+    }
+    if crosses(said, called) {
+        return super::soundlike::name_distance(said, called);
+    }
+    let (said, called) = (words(said), words(called));
+    if said.len() != called.len() {
+        return None;
+    }
+    let (mut total, mut crossed) = (0, false);
+    for (s, c) in said.iter().zip(&called) {
+        if crosses(s, c) {
+            total += super::soundlike::name_distance(s, c)?;
+            crossed = true;
+        } else if !same_word(s, c) {
+            return None;
+        }
+    }
+    crossed.then_some(total)
+}
+
+/// T75.7: the closest by sound of the named items; several equally close are all given, to be asked about. `true`: they
+/// sound exactly so.
+fn closest_sound<'a>(name: &str, items: impl Iterator<Item = (String, &'a PathBuf)>) -> (Vec<PathBuf>, bool) {
+    let near: Vec<(usize, &PathBuf)> = items.filter_map(|(called, path)| sound_distance(name, &called).map(|d| (d, path))).collect();
     let best = near.iter().map(|n| n.0).min();
     let mut out: Vec<PathBuf> = near.into_iter().filter(|n| Some(n.0) == best).map(|n| n.1.clone()).collect();
     out.sort();
     out.dedup();
-    out
+    (out, best == Some(0))
 }
-
 /// The paths among `entries` that are meant by `name`: those called exactly so, else those whose name has every word of it.
 fn meant(name: &str, entries: &[PathBuf]) -> Vec<PathBuf> {
     let text = |s: Option<&std::ffi::OsStr>| s.map(|s| lower(&s.to_string_lossy())).unwrap_or_default();
@@ -135,6 +171,12 @@ fn hidden(entry: &std::fs::DirEntry) -> bool {
 
 /// What the request means: items of the folder `here`; a folder that is not in it may be one of the known ones.
 pub fn resolve(wanted: &Wanted, here: Option<&Path>, known: &[Known]) -> Vec<PathBuf> {
+    resolve_sure(wanted, here, known).0
+}
+
+/// The same, and whether it is what was said: `false` for a name that only sounds nearly so, which is opened after a
+/// "yes" and is never typed anywhere (T75.8).
+pub fn resolve_sure(wanted: &Wanted, here: Option<&Path>, known: &[Known]) -> (Vec<PathBuf>, bool) {
     let entries: Vec<PathBuf> = here
         .into_iter()
         .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok).take(MAX_ENTRIES))
@@ -147,16 +189,17 @@ pub fn resolve(wanted: &Wanted, here: Option<&Path>, known: &[Known]) -> Vec<Pat
         let name = lower(&wanted.name);
         found = known.iter().filter(|(names, _)| names.iter().any(|n| same_word(&name, n))).map(|(_, p)| p.clone()).collect();
     }
+    let mut sure = true;
     // T75.7: nothing is called so: a name said in one alphabet and written in the other ("кодекс", "Codex").
     if found.is_empty() {
         let called = |p: &PathBuf| if wanted.folder { p.file_name() } else { p.file_stem() }.map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        found = closest_sound(&wanted.name, entries.iter().map(|p| (called(p), p)));
+        (found, sure) = closest_sound(&wanted.name, entries.iter().map(|p| (called(p), p)));
     }
     if found.is_empty() && wanted.folder {
-        found = closest_sound(&wanted.name, known.iter().flat_map(|(names, p)| names.iter().map(move |n| (n.to_string(), p))));
+        (found, sure) = closest_sound(&wanted.name, known.iter().flat_map(|(names, p)| names.iter().map(move |n| (n.to_string(), p))));
     }
     found.sort();
-    found
+    (found, sure)
 }
 
 /// The months (1..=12) and the years a text speaks of.
@@ -369,6 +412,22 @@ mod tests {
             assert!(names(nothing, &root).is_empty(), "{nothing}");
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn t758_a_number_or_a_name_that_only_sounds_alike_is_not_opened() {
+        let here = tempfile::tempdir().unwrap();
+        for d in ["Отчеты 2025", "Счета июль", "Project"] {
+            std::fs::create_dir(here.path().join(d)).unwrap();
+        }
+        for f in ["Договор 13.docx", "Счет 118.pdf", "Смета Марина.xlsx"] {
+            std::fs::write(here.path().join(f), b"x").unwrap();
+        }
+        let found = |folder, name: &str| resolve(&Wanted { folder, name: name.into() }, Some(here.path()), &[]);
+        for (folder, name) in [(true, "отчеты 2024"), (true, "счета июнь"), (false, "договор 12"), (false, "счет 117"), (false, "смета марата")] {
+            assert_eq!(found(folder, name), Vec::<PathBuf>::new(), "{name}");
+        }
+        assert_eq!(found(false, "договор 13"), [here.path().join("Договор 13.docx")]);
     }
 
     #[test]

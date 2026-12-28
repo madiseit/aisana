@@ -951,6 +951,23 @@ async fn t737_open_a_folder_or_a_file_by_its_name_without_the_model() {
     assert_eq!(log(&w).last().unwrap(), "path setup.exe");
 }
 
+/// T75.8: a name heard with an error is asked about with the real name, and never typed into an address bar.
+#[tokio::test]
+async fn t758_a_name_heard_with_an_error_is_asked_about() {
+    let (run, w, _d, _h) = folder_window(&["Codex", "Project"], &[]);
+    assert_eq!(open(&run, "открой папку кодекс").await, Outcome::Opened { name: "Codex".into() });
+    let Outcome::Confirm(ask) = open(&run, "открой папку проджектс").await else { panic!("no question") };
+    assert_eq!((ask.kind, ask.what.as_str(), ask.press_only), ("open", "Project", false));
+    assert_eq!(log(&w), ["path Codex"]);
+    let Some(Pending::Task(data)) = run.take_pending() else { panic!("nothing kept") };
+    assert!(run.claim_task());
+    assert_eq!(run.run_task(data, &[], &model(&[])).await, Outcome::Opened { name: "Project".into() });
+    assert_eq!(log(&w).last().unwrap(), "path Project");
+    *w.focused.lock().unwrap() = Focused { name: "Адресная строка TextBox".into(), editable: true, ..Focused::default() };
+    assert!(run.address_words("проджектс").is_err());
+    assert!(run.address_words("кодекс").is_ok_and(|w| w.is_some_and(|p| p.ends_with("Codex"))));
+}
+
 #[tokio::test]
 async fn t737_a_name_alone_becomes_a_full_path_in_the_address_bar() {
     let (run, w, _d, here) = folder_window(&["Отчёты"], &[]);
