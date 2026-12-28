@@ -13,11 +13,18 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - A card is answered by the word on its button (“send”, “cancel” and so on), and it says which words. Payments and passwords are still never confirmed by voice.
 
 ### Fixed
-- “Send” in a slow window such as WhatsApp is pressed after one question; when the chat cannot be read, nothing is sent and Aisana says so.
+- “Send” in WhatsApp for Windows works: one question, one press, and the message goes once. If the field does not empty after the press, Aisana says she is not sure the message went; nothing is pressed twice. A slow chat window is waited for no longer than 20 seconds, and Esc or your mouse stop it at once; when the chat cannot be read, nothing is sent.
+- “Tomorrow evening at 7” is 19:00 and “tomorrow at 3” in a reminder is 15:00; a number that is no time (“go to 2 shops”) sets no reminder by the clock. “Quieter” no longer starts the music.
+- A folder or file with another number or another name is not opened in place of the one you said; when the name only sounds alike, Aisana shows the real name and asks.
+- What Aisana answers herself after a press, about timers, lists and reminders, or in the day brief without the model is said in the language you asked in.
+- “Напечатаю …” said without the name, while Aisana listens for a continuation, is not typed.
 - How a task ended (for example “The mouse is yours, I am waiting”) is no longer lost while Aisana listens for a continuation.
 - Two commands in one phrase are both done, also with a comma between them; what was left undone is said. A misheard “напечатай” types instead of searching.
 - “Избранное” opens your chat with yourself; a folder or file is found when its name is said in one alphabet and written in the other.
 - Times said aloud (“завтра в девять”, “в ноль часов десять минут”) are read the same way by reminders and schedules.
+
+### Changed
+- A calmer dark background, quieter hints in “Talk”, one accent for switches.
 
 ## 0.96.1 — 2026-12-27
 
