@@ -49,6 +49,15 @@ pub fn without_counts(title: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// T75.8: what a field holds, from its text and its value. Edge and Chrome give the label of an empty field as its
+/// text ("Message"), with an empty value: such a field is empty.
+fn field_text(text: String, value: Option<&str>, label: &str) -> String {
+    if value == Some("") && text.trim() == label.trim() {
+        return String::new();
+    }
+    text
+}
+
 /// The chat of the active window, or `None` when its field or its recipient cannot be read.
 #[cfg(windows)]
 pub fn read() -> Option<Chat> {
@@ -144,11 +153,13 @@ mod win {
     }
 
     unsafe fn text_of(e: &IUIAutomationElement) -> Option<String> {
+        let value = || e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|t| t.to_string());
         if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) {
-            return p.DocumentRange().ok()?.GetText(MAX_DRAFT).ok().map(|t| t.to_string());
+            let text = p.DocumentRange().ok()?.GetText(MAX_DRAFT).ok()?.to_string();
+            let label = e.CurrentName().ok().map(|n| n.to_string()).unwrap_or_default();
+            return Some(super::field_text(text, value().as_deref(), &label));
         }
-        let p = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?;
-        p.CurrentValue().ok().map(|t| t.to_string())
+        value()
     }
 
     unsafe fn chat() -> Option<super::Chat> {
@@ -231,6 +242,16 @@ mod tests {
         for other in [Mark::of_chat(2, &chat("Aset", "hi"), ""), Mark::of_chat(1, &chat("Asel", "hi"), ""), Mark::of_chat(1, &chat("Aset", "hi!"), ""), Mark::of_chat(1, &chat("Aset", "hi"), "Search"), Mark::of_chat(1, &chat("Aseth", "i"), "")] {
             assert_ne!(one, other);
         }
+    }
+
+    #[test]
+    fn t758_the_label_of_an_empty_field_is_not_its_text() {
+        assert_eq!(field_text("Сообщение".into(), Some(""), "Сообщение"), "");
+        assert_eq!(field_text("буду в пять".into(), Some("буду в пять"), "Сообщение"), "буду в пять");
+        // The label typed by hand is a text, and so is a text of a field that tells no value.
+        assert_eq!(field_text("Сообщение".into(), Some("Сообщение"), "Сообщение"), "Сообщение");
+        assert_eq!(field_text("буду в пять".into(), Some(""), "Сообщение"), "буду в пять");
+        assert_eq!(field_text("Сообщение".into(), None, "Сообщение"), "Сообщение");
     }
 
     #[test]
