@@ -1317,7 +1317,8 @@ mod tests {
         let handle = tokio::spawn(async move { runner.record("save as pdf").await });
         tokio::time::sleep(Duration::from_millis(400)).await;
         sr.control(GuideCtl::Done).unwrap();
-        assert_eq!(handle.await.unwrap().unwrap(), "Remembered: save as pdf");
+        let said = crate::voice::status::decode(&handle.await.unwrap().unwrap()).map(|(key, _, text)| (key, text));
+        assert_eq!(said, Some(("voice.reply.recipe_saved", "Remembered: save as pdf".to_string())));
         let r = sr.guides().find("save as pdf", "winword.exe").unwrap();
         assert_eq!(r.steps.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), vec!["File", "Save As"]);
     }
