@@ -277,6 +277,7 @@ impl Inner {
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
         self.plate(&text, false, 10);
+        let text = aloud(&text, lang);
         if lang == "kk" && self.piper.voice_for("kk").is_none() && super::super::speak::voices_of("kk") == 0 {
             return super::super::startsound::play_done();
         }
@@ -290,6 +291,14 @@ impl Inner {
         })
         .await;
     }
+}
+
+/// T75.9: the words of a step as they are read aloud. A keyed answer ("nothing to report") is its phrase, not its code;
+/// the plate translates the key by itself.
+fn aloud(text: &str, lang: &str) -> String {
+    let Some((key, args, english)) = super::super::status::decode(text) else { return text.to_string() };
+    let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    words::say(lang, key, &args).unwrap_or(english)
 }
 
 /// What a step may name on this PC: the installed programs that may be opened and the work modes without protected ones.
@@ -365,5 +374,22 @@ impl Host {
         let item = store.claim_manual(id, &clock)?;
         clock::run_steps(&store, &item, &PcHands { inner: Arc::downgrade(&self.inner), as_of: None }).await;
         store.view(id).ok_or_else(|| "There is no such schedule".to_string())
+    }
+}
+
+#[cfg(test)]
+mod aloud_tests {
+    use super::aloud;
+
+    #[test]
+    fn t759_an_empty_summary_is_read_as_a_phrase() {
+        let empty = crate::voice::worded::brief_none();
+        assert_eq!(aloud(&empty, "ru"), "Рассказывать нечего");
+        for lang in ["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "kk"] {
+            let said = aloud(&empty, lang);
+            assert!(!said.is_empty() && !said.contains("voice.") && !said.contains(['{', '\u{1}']), "{lang}: {said:?}");
+            assert!(lang == "en" || said != crate::voice::brief::NOTHING, "{lang}: the phrase of the language");
+        }
+        assert_eq!(aloud("Алматы: ясно, 5°C.", "ru"), "Алматы: ясно, 5°C.");
     }
 }
