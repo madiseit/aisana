@@ -17,6 +17,7 @@ use aisana_core::voice::dictation::DictationSettings;
 use aisana_core::voice::extra::{Alarm, Alarms};
 use aisana_core::voice::memory::Memory;
 use aisana_core::voice::modes::{self, Mode};
+use aisana_core::voice::timers::Timers;
 use aisana_core::SaveResult;
 use serde_json::{json, Value};
 
@@ -101,6 +102,16 @@ impl Store for Words {
     }
 }
 
+struct Countdowns(Timers);
+impl Store for Countdowns {
+    fn count(&self) -> usize {
+        self.0.list().len()
+    }
+    fn add(&mut self, n: usize) {
+        self.0.add(Some(format!("t{n}")), 3600, 4_000_000_000_000);
+    }
+}
+
 type Open = fn(&Path) -> Box<dyn Store>;
 
 fn stores() -> Vec<(&'static str, Open)> {
@@ -111,6 +122,7 @@ fn stores() -> Vec<(&'static str, Open)> {
         ("memory.json", |d| Box::new(Facts(Memory::load(d)))),
         ("modes.json", |d| Box::new(Modes(d.to_path_buf()))),
         ("dictation.json", |d| Box::new(Words(d.to_path_buf()))),
+        ("timers.json", |d| Box::new(Countdowns(Timers::load(d)))),
     ]
 }
 

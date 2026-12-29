@@ -887,6 +887,18 @@ pub fn task_answer(app: AppHandle, id: String, text: String, ask: Option<String>
     voice_host(&app)?.task_answer(&id, &text, ask.as_deref())
 }
 
+/// T78.1: the timers set by voice, the one that ends first at the top; then the event `aisana://voice_timers`.
+#[tauri::command]
+pub fn voice_timers_get(app: AppHandle) -> Result<Vec<aisana_core::voice::timers::View>, String> {
+    Ok(voice_host(&app)?.timers())
+}
+
+/// T78.1: a button of a timer: a minute or five more, cancel, or take a finished one off.
+#[tauri::command]
+pub fn voice_timer_change(app: AppHandle, id: String, op: String) -> Result<(), String> {
+    voice_host(&app)?.timer_change(&id, &op)
+}
+
 /// T76.6: a button of a question; only its number goes back.
 #[tauri::command]
 pub fn voice_choose(app: AppHandle, id: String, ask: String, index: u32) -> Result<(), String> {

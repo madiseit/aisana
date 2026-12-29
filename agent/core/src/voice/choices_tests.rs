@@ -167,3 +167,34 @@ fn t767_esc_and_cancel_end_the_question_with_its_buttons() {
         assert!(!gives_up(&table, "ru", word), "{word}");
     }
 }
+/// T78.1: "cancel the timer" with two running asks which one; a button, a number or a name answers.
+#[test]
+fn t781_which_timer_has_buttons_and_the_voice_answers_too() {
+    use crate::voice::timers::{Running, TimerOp};
+    let (table, mut ctx) = pc();
+    let timer = |id: &str, label: &str, ends_at: u64| Running { id: id.into(), label: Some(label.into()), total_sec: 300, ends_at };
+    ctx.timers = vec![timer("a", "чай", 1_000), timer("b", "паста", 2_000)];
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let cancels = |effects: &[Effect], wanted: &str| matches!(effects, [Effect::Execute(ToolCall::Timers(TimerOp::Cancel { id: Some(id), .. }))] if id == wanted);
+    let (asked, effects) = typed(&env, "отмени таймер");
+    assert!(effects.is_empty(), "{effects:?}");
+    let ask = ask_of(&asked);
+    assert!(choose(&asked, &ask, 2, &env).1.is_empty(), "out of the list");
+    let effects = choose(&asked, &ask, 1, &env).1;
+    assert!(cancels(&effects, "b"), "{effects:?}");
+    for (answer, id) in [("второй", "b"), ("чай", "a"), ("пасты", "b")] {
+        let effects = step(&asked, Event::Typed { id: "2".into(), text: answer.into() }, 1, &env).1;
+        assert!(cancels(&effects, id), "{answer}: {effects:?}");
+    }
+    // The same said in the listening after the question, one word without the name too.
+    let waiting = step(&asked, Event::FollowUp { id: "3".into(), window_ms: 6000 }, 2, &env).0;
+    let hearing = step(&step(&waiting, Event::SpeechStarted, 3, &env).0, Event::AudioEnd, 4, &env).0;
+    let effects = step(&hearing, Event::Transcript(Ok("второй".into())), 5, &env).1;
+    assert!(cancels(&effects, "b"), "{effects:?}");
+    // Another request drops the question and is what it was.
+    let effects = step(&asked, Event::Typed { id: "4".into(), text: "открой телеграм".into() }, 1, &env).1;
+    assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::OpenApp { .. })]), "{effects:?}");
+    // Its name leaves nothing to ask.
+    let effects = typed(&env, "отмени таймер пасты").1;
+    assert!(cancels(&effects, "b"), "{effects:?}");
+}

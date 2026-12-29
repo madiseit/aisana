@@ -446,7 +446,7 @@ pub fn run_control(runner: &dyn ActionRunner, call: &ToolCall, muted: impl FnOnc
 /// M50 (DATA_MODEL.md 12.5a): keys, the browser, settings, folders and programs of Windows, the brightness, the timers and
 /// small talk. Every key and place comes from `quick.rs`; whatever changes something goes through the runner. `front`: the
 /// file of the program in focus (asked only for a browser command).
-pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &super::quick::TimerBook, front: Option<&str>) -> Result<String, String> {
+pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, front: Option<&str>) -> Result<String, String> {
     use super::quick::{self as qk, answer, Open, Quick};
     let hotkey = |keys: &[&str]| runner.run("voice", &Action::Hotkey { name: "voice".into(), toggle_var: None, keys: keys.iter().map(|k| k.to_string()).collect() });
     let launch = |program: String, args: Option<Vec<String>>, hidden: bool| {
@@ -502,8 +502,6 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
             },
         }
         .map(|_| String::new()),
-        Quick::TimerList => Ok(qk::timers_answer(timers, Instant::now())),
-        Quick::TimerCancel => Ok(if timers.cancel_last() { answer("voice.reply.timer_cancelled", "Timer cancelled", &[]) } else { qk::timers_answer(timers, Instant::now()) }),
         Quick::ShutdownIn(m) => {
             launch(system32("shutdown.exe")?, Some(qk::shutdown_args(Some(m))), true)?;
             Ok(answer("voice.reply.shutdown_in", &format!("The computer will shut down in {m} min"), &[("minutes", m.to_string())]))
@@ -518,6 +516,45 @@ pub fn run_quick(runner: &dyn ActionRunner, q: super::quick::Quick, timers: &sup
 }
 
 /// M52 (DATA_MODEL.md 12.5b): what the third wave of commands does on this PC.
+/// T78.1: what was asked of the timers, and the answer.
+pub fn run_timers(book: &super::timers::Timers, op: &super::timers::TimerOp, now_ms: u64) -> Result<String, String> {
+    use super::quick::answer;
+    use super::timers::{named, TimerOp};
+    let running = book.running();
+    let none = |label: &Option<String>| match label {
+        Some(name) if !running.is_empty() => answer("voice.reply.timer_none_named", &format!("There is no timer \"{name}\""), &[("name", name.clone())]),
+        _ => answer("voice.reply.timers_none", "No timers are running", &[]),
+    };
+    Ok(match op {
+        TimerOp::Set { seconds, label } => {
+            let timer = book.add(label.clone(), u64::from(*seconds), now_ms).ok_or("Too many timers are running")?;
+            super::worded::timer_set(*seconds, timer.label.as_deref())
+        }
+        TimerOp::List { label } => {
+            let meant = named(&running, label.as_deref());
+            if meant.is_empty() { none(label) } else { super::worded::timers_left(&meant, now_ms, false) }
+        }
+        TimerOp::Add { seconds, id, label } => {
+            let id = id.clone().or_else(|| named(&running, label.as_deref()).first().map(|t| t.id.clone()));
+            match id.filter(|id| book.extend(id, u64::from(*seconds), now_ms)) {
+                Some(id) => super::worded::timers_left(&book.running().iter().filter(|t| t.id == id).collect::<Vec<_>>(), now_ms, true),
+                None => none(label),
+            }
+        }
+        TimerOp::Cancel { id, label } => {
+            let id = id.clone().or_else(|| named(&running, label.as_deref()).first().map(|t| t.id.clone()));
+            match id.and_then(|id| book.cancel(&id)) {
+                Some(_) => answer("voice.reply.timer_cancelled", "Timer cancelled", &[]),
+                None => none(label),
+            }
+        }
+        TimerOp::CancelAll => match book.cancel_all() {
+            0 => answer("voice.reply.timers_none", "No timers are running", &[]),
+            _ => answer("voice.reply.timers_cancelled", "All timers cancelled", &[]),
+        },
+    })
+}
+
 pub fn run_extra(runner: &dyn ActionRunner, call: &super::extra::Extra, alarms: &super::extra::Alarms, watch: &super::extra::Stopwatch) -> Result<String, String> {
     use super::extra::{self, AlarmOp, Extra};
     use super::quick::answer;
@@ -1146,7 +1183,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
-        chat_waits: false, pick_waits: false,
+        chat_waits: false, pick_waits: false, timers: Vec::new(),
         schedule_waits: false,
         reminder_asks: false,
         folder_front: false,
@@ -1268,8 +1305,8 @@ struct Inner {
     /// The slow path: durations of the last calls, and when the running one started.
     slow: Arc<Mutex<super::slowpath::Tracker>>,
     slow_since: Arc<Mutex<Option<Instant>>>,
-    /// Timers that are running now (at most `winops::MAX_TIMERS`).
-    timers: Arc<super::quick::TimerBook>,
+    /// T78.1: the timers, kept on the disk.
+    timers: Arc<super::timers::Timers>,
     /// M52: alarms (kept on the disk) and the stopwatch.
     alarms: Arc<super::extra::Alarms>,
     stopwatch: Arc<super::extra::Stopwatch>,
@@ -1416,7 +1453,7 @@ impl Host {
             chips:Arc::new(Mutex::new(Vec::new())),
             slow: Arc::new(Mutex::new(super::slowpath::Tracker::load(&config_dir))),
             slow_since: Arc::new(Mutex::new(None)),
-            timers: Arc::new(super::quick::TimerBook::default()),
+            timers: Arc::new(super::timers::Timers::load(&config_dir)),
             alarms: Arc::new(super::extra::Alarms::load(&config_dir)),
             stopwatch: Arc::default(),
             goto_seq: Arc::new(AtomicU64::new(0)),
@@ -2127,6 +2164,28 @@ impl Host {
         Some(format!("{:016x}", rand::random::<u64>()))
     }
 
+    /// T78.1 (`voice_timers_get`): the timers, the one that ends first at the top.
+    pub fn timers(&self) -> Vec<super::timers::View> {
+        self.inner.timers.views()
+    }
+
+    /// T78.1 (`voice_timer_change`): a button of a timer in a window of this PC. An unknown id does nothing.
+    pub fn timer_change(&self, id: &str, op: &str) -> Result<(), String> {
+        match op {
+            "add1" => _ = self.inner.timers.extend(id, 60, unix_ms()),
+            "add5" => _ = self.inner.timers.extend(id, 300, unix_ms()),
+            "cancel" => _ = self.inner.timers.cancel(id),
+            "dismiss" => self.inner.timers.dismiss(id),
+            _ => return Err("invalid_args: add1, add5, cancel or dismiss".into()),
+        }
+        Ok(())
+    }
+
+    /// Told the whole list after every change of the timers.
+    pub fn on_timers(&self, told: impl Fn(Vec<super::timers::View>) + Send + Sync + 'static) {
+        self.inner.timers.on_change(told);
+    }
+
     /// T76.6 (`voice_choose`): a button of a question. A foreign or used `ask` and a number out of its list change nothing.
     pub fn voice_choose(&self, id: &str, ask: &str, index: usize) {
         if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() {
@@ -2441,6 +2500,22 @@ impl Host {
     /// A detection is the same request as the voice key, but it never ends a recording that runs. Twice a second the
     /// wake word hears what is going on (a note, a full-screen game, "Check voice").
     fn start_wake(&self) {
+        // T78.1: the timers end by the clock of the PC, so a sleep does not shift them; those that ended while Aisana
+        // was off are told once, together.
+        let weak = Arc::downgrade(&self.inner);
+        self.inner.handle.spawn(async move {
+            let mut started = false;
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let Some(inner) = weak.upgrade() else { break };
+                if !std::mem::replace(&mut started, true) {
+                    inner.timers_missed(unix_ms());
+                }
+                for timer in inner.timers.tick(unix_ms()) {
+                    inner.timer_over(&timer);
+                }
+            }
+        });
         // M52: the alarms of this PC ring, also one that came while the agent was starting.
         let weak = Arc::downgrade(&self.inner);
         self.inner.handle.spawn(async move {
@@ -2959,6 +3034,45 @@ impl Inner {
         }
     }
 
+    /// T78.1: what the windows of this PC show and change.
+    fn say_of(&self, key: &str, args: &[(&str, &str)]) -> String {
+        crate::automations::words::say(&self.speech_language(), key, args).unwrap_or_default()
+    }
+
+    /// T78.1: one message about every timer that ended while Aisana was not running.
+    fn timers_missed(&self, now_ms: u64) {
+        let now = crate::assistant::Local::now();
+        let said: Vec<String> = self
+            .timers
+            .take_missed(now_ms)
+            .iter()
+            .map(|t| {
+                let at = crate::assistant::Local::from_minutes(now.minutes() - ((now_ms / 60_000).saturating_sub(t.ends_at / 60_000)) as i64);
+                self.say_of("voice.reply.timer_missed", &[("name", &t.name()), ("time", &format!("{:02}:{:02}", at.hour, at.minute))])
+            })
+            .collect();
+        if !said.is_empty() {
+            self.agent.push_notification(crate::proto::NotifyReq { title: "Timer".into(), body: Some(said.join("; ")), level: Some(crate::model::NotifLevel::Info), source: Some("voice".into()) });
+        }
+    }
+
+    /// The notification of a timer that ended, and its name aloud when the answers are spoken.
+    fn timer_over(&self, timer: &super::timers::Timer) {
+        let body = timer.label.clone().unwrap_or_else(|| if timer.total_sec % 60 == 0 { format!("{} min", timer.total_sec / 60) } else { super::timers::clock(timer.total_sec) });
+        self.agent.push_notification(crate::proto::NotifyReq { title: "Timer".into(), body: Some(body), level: Some(crate::model::NotifLevel::Info), source: Some("voice".into()) });
+        let lang = self.speech_language();
+        // T65.7: a Russian voice must not read Kazakh.
+        if cfg!(test) || !self.service.status().speak || lang == "kk" && self.piper.voice_for("kk").is_none() && super::speak::voices_of("kk") == 0 {
+            return;
+        }
+        let (text, style) = (self.say_of("voice.reply.timer_done", &[("name", &timer.name())]), self.service.speech_style());
+        std::thread::spawn(move || {
+            if let Err(e) = super::speak::answer(&text, &lang, style) {
+                tracing::warn!("saying that a timer ended: {e}");
+            }
+        });
+    }
+
     fn drop_hushed(&self) {
         if self.hush.lock().unwrap().is_some() {
             self.driver().handle_event(Event::Cancel);
@@ -3401,6 +3515,7 @@ impl Ports for Inner {
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
         ctx.chat_waits = self.screen.get().is_some_and(|s| s.chat_waits());
         ctx.pick_waits = self.screen.get().is_some_and(|s| s.pick_waits());
+        ctx.timers = self.timers.running();
         ctx.schedule_waits = schedule_talk::waits(&self.schedule_asked);
         ctx.reminder_asks = schedule_talk::reminder_waits(&self.schedule_asked);
         ctx.folder_front = super::winops::remembered_front().is_some_and(|(_, folder)| folder);
@@ -4283,21 +4398,7 @@ impl Ports for Inner {
                     *dictate.lock().unwrap() = Some(Instant::now() + DICTATE_WINDOW);
                     return Ok(said(&reply, Said::SayText));
                 }
-                ToolCall::Timer { minutes, label } => {
-                    let Some(id) = timers.add(*minutes, winops::MAX_TIMERS, Instant::now()) else {
-                        return Err("Too many timers are running".into());
-                    };
-                    let (minutes, label) = (*minutes, label.clone());
-                    handle.spawn(async move {
-                        tokio::time::sleep(Duration::from_secs(u64::from(minutes) * 60)).await;
-                        // M50: a cancelled timer ends in silence.
-                        if timers.finish(id) {
-                            let (title, body) = winops::timer_notice(minutes, label.as_deref());
-                            agent.push_notification(crate::proto::NotifyReq { title, body: Some(body), level: Some(crate::model::NotifLevel::Info), source: Some("voice".into()) });
-                        }
-                    });
-                    return Ok(winops::timer_set_text(minutes));
-                }
+                ToolCall::Timers(op) => return run_timers(&timers, op, unix_ms()),
                 ToolCall::Extra(extra) => {
                     let (runner, extra) = (hands.clone(), extra.clone());
                     return tokio::task::spawn_blocking(move || {
@@ -4313,7 +4414,7 @@ impl Ports for Inner {
                     return tokio::task::spawn_blocking(move || {
                         // The program in front decides whether a browser command may be sent; read only for those.
                         let front = if matches!(q, super::quick::Quick::Browser(_) | super::quick::Quick::Edit(super::quick::EditKey::NewFolder)) { crate::collectors::focus::foreground_app() } else { None };
-                        run_quick(runner.as_ref(), q, &timers, front.as_deref())
+                        run_quick(runner.as_ref(), q, front.as_deref())
                     })
                     .await
                     .map_err(|e| format!("The action did not finish: {e}"))?;
@@ -4898,7 +4999,7 @@ mod tests {
 
     fn quick_ran(q: crate::voice::quick::Quick, front: Option<&str>) -> (Vec<Action>, String) {
         let runner = Kept::default();
-        let said = run_quick(&runner, q, &crate::voice::quick::TimerBook::default(), front).unwrap();
+        let said = run_quick(&runner, q, front).unwrap();
         (runner.0.into_inner().unwrap(), said)
     }
 
@@ -4942,8 +5043,10 @@ mod tests {
                 assert!(said.contains("voice.reply.shutdown_in"));
             }
         }
-        let (ran, said) = quick_ran(Quick::TimerList, None);
-        assert!(ran.is_empty() && said.contains("voice.reply.timers_none"));
+        let dir = tempfile::tempdir().unwrap();
+        let book = crate::voice::timers::Timers::load(dir.path());
+        let said = run_timers(&book, &crate::voice::timers::TimerOp::List { label: None }, 0).unwrap();
+        assert!(said.contains("voice.reply.timers_none"));
     }
 
     /// T38.2: the window, the microphone and the winding of a track go through the runner: a copy with `--dry-run`
@@ -5292,7 +5395,7 @@ mod tests {
         assert!(matches!(tool_action(&ToolCall::Volume(VolumeOp::Mute)).unwrap().0, Action::Media { op: MediaOp::Mute, .. }));
         assert!(matches!(tool_action(&ToolCall::OpenUrl { url: "https://a.b".into() }).unwrap().0, Action::OpenUrl { .. }));
         // T61.2: "louder" / "quieter" by voice are not the key VolUp / VolDown any more, they step by 10 in `execute`.
-        for stub in [ToolCall::Volume(VolumeOp::Up), ToolCall::Volume(VolumeOp::Down), ToolCall::Volume(VolumeOp::Set(30)), ToolCall::Dictate, ToolCall::WhichMonitor, ToolCall::Timer { minutes: 5, label: None }] {
+        for stub in [ToolCall::Volume(VolumeOp::Up), ToolCall::Volume(VolumeOp::Down), ToolCall::Volume(VolumeOp::Set(30)), ToolCall::Dictate, ToolCall::WhichMonitor, ToolCall::Timers(crate::voice::timers::TimerOp::CancelAll)] {
             assert!(tool_action(&stub).is_err(), "{stub:?}");
         }
     }

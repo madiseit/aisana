@@ -92,6 +92,9 @@ struct RawTable {
     /// read as before.
     #[serde(default)]
     task_only: Vec<String>,
+    /// T78.1: the words of the timers.
+    #[serde(default)]
+    timers: super::timers::RawWords,
     /// T36.4: words that name the microphone, and words of winding a track.
     #[serde(default)]
     negated_orders: Vec<String>,
@@ -203,6 +206,7 @@ pub struct Table {
     fillers: Vec<Vec<String>>,
     negations: Vec<Vec<String>>,
     task_only: Vec<Vec<String>>,
+    timers: super::timers::Words,
     negated_orders: Vec<Vec<String>>,
     microphone_words: Vec<Vec<String>>,
     seek_words: Vec<Vec<String>>,
@@ -543,7 +547,7 @@ pub(crate) fn is_m50(tool: &str, args: &Map<String, Value>) -> bool {
             ("ui_act", "right_click" | "double_click" | "page_up" | "page_down" | "scroll_top" | "scroll_bottom")
                 | ("window", "switch" | "restore")
                 | ("media", "stop")
-                | ("timer", "list" | "cancel")
+                | ("timer", "list" | "left" | "add" | "cancel" | "cancel_all")
                 | ("system", "shutdown" | "restart" | "shutdown_in" | "cancel_shutdown" | "empty_recycle_bin")
         )
 }
@@ -709,6 +713,12 @@ impl Table {
         self.examples.iter().map(|(tool, text)| (tool.as_str(), text.as_str()))
     }
 
+    /// T78.1: the arguments of the tool `timer` the phrase asks for, the name of the assistant aside.
+    pub fn timer(&self, phrase: &str, running: &[super::timers::Running]) -> Option<serde_json::Value> {
+        let rest = super::namecheck::strip(phrase, &self.wake_forms);
+        self.timers.parse(rest.as_deref().unwrap_or(phrase), running)
+    }
+
     pub fn wake_forms(&self) -> &[String] {
         &self.wake_forms
     }
@@ -838,6 +848,7 @@ impl Table {
             fillers: words(raw.fillers),
             negations: words(raw.negations),
             task_only: words(raw.task_only),
+            timers: super::timers::Words::new(raw.timers),
             negated_orders: words(raw.negated_orders),
             microphone_words: words(raw.microphone_words),
             seek_words: words(raw.seek_words),

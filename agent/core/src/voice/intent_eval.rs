@@ -243,7 +243,9 @@ pub fn label(call: &ToolCall) -> String {
         ToolCall::SystemTheme(wanted) => format!("system_theme:{}", format!("{wanted:?}").to_lowercase()),
         ToolCall::AppearanceSettings => "system_theme:aisana".into(),
         ToolCall::Dictate => "dictate".into(),
-        ToolCall::Timer { minutes, .. } => format!("timer:{minutes}"),
+        ToolCall::Timers(super::timers::TimerOp::Set { seconds, .. }) => format!("timer:{}", seconds / 60),
+        ToolCall::Timers(super::timers::TimerOp::List { .. }) => "quick:timer_list".into(),
+        ToolCall::Timers(_) => "quick:timer_cancel".into(),
         ToolCall::System(op) => format!("system:{}", match op {
             SystemOp::Lock => "lock",
             SystemOp::Sleep => "sleep",
@@ -356,7 +358,17 @@ pub fn raw_of(call: &ToolCall) -> (&'static str, Value) {
         ToolCall::SystemTheme(_) => ("system_theme", json!({ "mode": tail })),
         ToolCall::AppearanceSettings => ("system_theme", json!({ "target": "aisana" })),
         ToolCall::Dictate => ("dictate", json!({})),
-        ToolCall::Timer { minutes, label } => ("timer", json!({ "minutes": minutes, "label": label })),
+        ToolCall::Timers(op) => {
+            use super::timers::TimerOp;
+            ("timer", match op {
+                TimerOp::Set { seconds, label } if seconds % 60 == 0 => json!({ "minutes": seconds / 60, "label": label }),
+                TimerOp::Set { seconds, label } => json!({ "seconds": seconds, "label": label }),
+                TimerOp::List { .. } => json!({ "op": "list" }),
+                TimerOp::Add { seconds, .. } => json!({ "op": "add", "seconds": seconds }),
+                TimerOp::Cancel { .. } => json!({ "op": "cancel" }),
+                TimerOp::CancelAll => json!({ "op": "cancel_all" }),
+            })
+        }
         ToolCall::System(_) => ("system", json!({ "op": tail })),
         ToolCall::TextTransform { op, lang, text } => ("text_transform", json!({ "op": op.name(), "lang": lang, "text": text })),
         ToolCall::ScreenAsk { question } => ("screen_ask", json!({ "question": question })),

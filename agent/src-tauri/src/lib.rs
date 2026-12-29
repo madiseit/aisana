@@ -263,6 +263,8 @@ pub fn run() {
             commands::reply_voice_remove,
             commands::voice_confirm,
             commands::voice_choose,
+            commands::voice_timers_get,
+            commands::voice_timer_change,
             commands::voice_stop,
             commands::voice_action,
             commands::island_rect,

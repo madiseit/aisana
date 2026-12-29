@@ -3,8 +3,6 @@
 //! never by the speaker or the model. The decisions are pure functions with tests; `win` is the thin layer over Win32.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -108,8 +106,6 @@ pub enum Quick {
     ScreenRecord { start: bool },
     Discord(DiscordKey),
     OpenSystem(SysTarget),
-    TimerList,
-    TimerCancel,
     ShutdownIn(u32),
     CancelShutdown,
     Talk(Talk),
@@ -131,8 +127,6 @@ impl Quick {
             Quick::ScreenRecord { start } => ("screen_record", json!({ "op": if *start { "start" } else { "stop" } })),
             Quick::Discord(k) => ("discord", json!({ "op": k.name() })),
             Quick::OpenSystem(t) => ("open_system", json!({ "target": t.name() })),
-            Quick::TimerList => ("timer", json!({ "op": "list" })),
-            Quick::TimerCancel => ("timer", json!({ "op": "cancel" })),
             Quick::ShutdownIn(m) => ("system", json!({ "op": "shutdown_in", "minutes": m })),
             Quick::CancelShutdown => ("system", json!({ "op": "cancel_shutdown" })),
             Quick::Talk(t) => ("smalltalk", json!({ "op": t.name() })),
@@ -377,61 +371,6 @@ pub fn talk_answer(t: Talk) -> String {
     let variants = talk_variants(t);
     let (key, text) = variants[TALK_TURN.fetch_add(1, Ordering::Relaxed) % variants.len()];
     answer(key, text, &[])
-}
-
-// ---- Timers -----------------------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-struct TimerEntry {
-    id: u64,
-    ends: Instant,
-}
-
-/// The timers of the voice that are running: "what timers", "cancel the timer".
-#[derive(Default)]
-pub struct TimerBook {
-    entries: Mutex<Vec<TimerEntry>>,
-    next: AtomicUsize,
-}
-
-impl TimerBook {
-    /// A new timer, unless `max` are running.
-    pub fn add(&self, minutes: u32, max: usize, now: Instant) -> Option<u64> {
-        let mut e = self.entries.lock().unwrap();
-        if e.len() >= max {
-            return None;
-        }
-        let id = self.next.fetch_add(1, Ordering::SeqCst) as u64;
-        e.push(TimerEntry { id, ends: now + Duration::from_secs(u64::from(minutes) * 60) });
-        Some(id)
-    }
-
-    /// The timer is over: `true` when it was still running (not cancelled), so its notice is shown.
-    pub fn finish(&self, id: u64) -> bool {
-        let mut e = self.entries.lock().unwrap();
-        let before = e.len();
-        e.retain(|t| t.id != id);
-        e.len() != before
-    }
-
-    /// Cancels the timer set last; `false` when none runs.
-    pub fn cancel_last(&self) -> bool {
-        self.entries.lock().unwrap().pop().is_some()
-    }
-
-    /// How many run, and the whole minutes left of the nearest one (at least 1).
-    pub fn summary(&self, now: Instant) -> Option<(usize, u64)> {
-        let e = self.entries.lock().unwrap();
-        let nearest = e.iter().map(|t| t.ends.saturating_duration_since(now)).min()?;
-        Some((e.len(), nearest.as_secs().div_ceil(60).max(1)))
-    }
-}
-
-pub fn timers_answer(book: &TimerBook, now: Instant) -> String {
-    match book.summary(now) {
-        None => answer("voice.reply.timers_none", "No timers are running", &[]),
-        Some((count, minutes)) => answer("voice.reply.timers", &format!("Timers: {count}. The nearest ends in {minutes} min"), &[("count", count.to_string()), ("minutes", minutes.to_string())]),
-    }
 }
 
 // ---- Windows ----------------------------------------------------------------------------------------------------
@@ -686,24 +625,6 @@ mod tests {
         assert_eq!(next_brightness(95, Brightness::Up), 100);
         assert_eq!(next_brightness(5, Brightness::Down), 0);
         assert_eq!(next_brightness(50, Brightness::Set(30)), 30);
-    }
-
-    #[test]
-    fn timers_are_listed_and_cancelled() {
-        let book = TimerBook::default();
-        let t0 = Instant::now();
-        assert!(book.summary(t0).is_none());
-        let a = book.add(5, 2, t0).unwrap();
-        let _b = book.add(10, 2, t0).unwrap();
-        assert!(book.add(1, 2, t0).is_none(), "at most two here");
-        assert_eq!(book.summary(t0), Some((2, 5)));
-        assert!(book.cancel_last());
-        assert_eq!(book.summary(t0), Some((1, 5)));
-        assert!(book.finish(a), "ran to its end");
-        assert!(!book.cancel_last());
-        let c = book.add(3, 2, t0).unwrap();
-        assert!(book.cancel_last());
-        assert!(!book.finish(c), "a cancelled timer shows no notice");
     }
 
     #[test]

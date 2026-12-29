@@ -98,7 +98,7 @@ fn args_schema(tool: &str, ctx: &Context) -> Value {
         "web_search" => obj(json!({ "query": { "type": "string", "minLength": 1, "maxLength": MAX_QUERY }, "site": { "enum": ["web", "youtube", "maps"] } }), &["query", "site"]),
         "open_site" => obj(json!({ "domain": { "type": "string", "minLength": 3, "maxLength": 253 } }), &["domain"]),
         "type_text" => obj(json!({ "text": { "type": "string", "minLength": 1, "maxLength": MAX_TEXT } }), &["text"]),
-        "timer" => obj(json!({ "minutes": { "type": "integer", "minimum": 1, "maximum": 180 }, "label": { "type": "string", "maxLength": 40 }, "op": { "enum": ["list", "cancel"] } }), &[]),
+        "timer" => obj(json!({ "minutes": { "type": "integer", "minimum": 1, "maximum": 1440 }, "seconds": { "type": "integer", "minimum": 5, "maximum": 86400 }, "label": { "type": "string", "maxLength": 60 }, "op": { "enum": ["add", "list", "left", "cancel", "cancel_all"] } }), &[]),
         "system" => obj(
             json!({ "op": { "enum": ["lock", "sleep", "sign_out", "shutdown", "restart", "shutdown_in", "cancel_shutdown", "empty_recycle_bin"] }, "minutes": { "type": "integer", "minimum": 1, "maximum": super::quick::MAX_SHUTDOWN_MINUTES } }),
             &["op"],
@@ -368,7 +368,7 @@ Tools:\n\
 - memory_top(): only \"which programs use the most RAM\" (\"что жрёт оперативку\").\n\
 - day_brief(): tells the summary of the day (\"расскажи сводку\", \"дела на сегодня\", \"расписание\") - it records nothing; calendar(when today|tomorrow|next): meetings of the calendar, next = when the next one is.\n\
 - remind(text, inMinutes | day today|tomorrow|mon..sun with time HH:MM; repeat daily|weekdays|weekly with time, weekly also day): a reminder, whatever its text says; reminders_show(): lists reminders.\n\
-- timer(minutes 1-180, label): a countdown (\"засеки\"); timer(op list|cancel): which timers run, cancel the last one.\n\
+- timer(minutes|seconds, label): a countdown (\"засеки\"); op list|left|cancel|cancel_all: timers; op add: more time.\n\
 - list_add(list, item), list_show(list), list_remove(list, item; without item deletes the list): lists; \"запиши X в список\" is list_add.\n\
 - memory_add(text) remembers a fact - ONLY when the user says remember / запомни / есіңде сақта or the like, never by yourself; memory_remove(text) forgets one.\n\
 - web_search(query, site web|youtube|maps): ONLY when told to find, search, google (\"найди\", \"поищи\"), or for weather of another city. open_site(domain like example.com).\n\
@@ -739,7 +739,7 @@ mod tests {
             heavy: vec![],
             memory: vec![],
         weather_place: None,
-        chat_waits: false, pick_waits: false,
+        chat_waits: false, pick_waits: false, timers: vec![],
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

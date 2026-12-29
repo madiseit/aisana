@@ -240,13 +240,13 @@ pub fn goes_into_front(call: &super::tools::ToolCall, places: &Places) -> bool {
     use super::quick::{Open, Quick};
     use super::tools::ToolCall as T;
     match call {
-        T::Volume(_) | T::Media(_) | T::MediaPlay | T::MediaSeek { .. } | T::Mic(_) | T::Status { .. } | T::Timer { .. } | T::Calc { .. } => false,
+        T::Volume(_) | T::Media(_) | T::MediaPlay | T::MediaSeek { .. } | T::Mic(_) | T::Status { .. } | T::Timers(_) | T::Calc { .. } => false,
         T::Remind { .. } | T::RemindersShow | T::ListAdd { .. } | T::ListShow { .. } | T::ListRemove { .. } | T::MemoryAdd { .. } | T::MemoryRemove { .. } | T::MemoryTop => false,
         T::Calendar { .. } | T::DayBrief | T::Ask { .. } | T::ReplyVoice(_) | T::StopReading | T::NotesRecord { .. } | T::Ha { .. } => false,
         T::DictationTranslate { .. } | T::LyricsWindow { .. } | T::GoPage { .. } | T::SystemTheme(_) | T::CloseHeavy { .. } => false,
         T::OpenApp { .. } | T::SwitchApp { .. } | T::CloseApp { .. } | T::OpenUrl { .. } | T::AppPlay { .. } | T::YoutubePlay { .. } => false,
         T::Quick(Quick::OpenSystem(target)) => matches!(super::quick::open_of(*target), Open::Keys(_)),
-        T::Quick(Quick::MediaStop | Quick::Brightness(_) | Quick::TimerList | Quick::TimerCancel | Quick::Talk(_) | Quick::ShutdownIn(_) | Quick::CancelShutdown) => false,
+        T::Quick(Quick::MediaStop | Quick::Brightness(_) | Quick::Talk(_) | Quick::ShutdownIn(_) | Quick::CancelShutdown) => false,
         T::Extra(extra) => matches!(extra, Extra::Desktop(_)),
         T::RunAction { action_id } => !matches!(
             (places.action)(action_id),

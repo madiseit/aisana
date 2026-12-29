@@ -47,6 +47,8 @@ pub enum Pick {
     Screen(Vec<String>),
     /// "In the morning or in the evening?"
     Half,
+    /// T78.1: "which timer?"; `names` as on the buttons, for the spoken answer.
+    Timer { op: super::timers::TimerOp, ids: Vec<String>, names: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -87,6 +87,29 @@ pub fn reminders(list: &[Reminder], now: &Local, lang: &str) -> String {
     keyed("voice.reply.reminders", line.clone(), &[("list", &line)])
 }
 
+/// T78.1: a timer was set; the length is a clock, which every language reads.
+pub fn timer_set(seconds: u32, label: Option<&str>) -> String {
+    let time = super::timers::clock(u64::from(seconds));
+    match label {
+        Some(name) => encode(&Answer { key: "voice.reply.timer_named", args: [("name".to_string(), name.to_string()), ("time".to_string(), time.clone())].into(), text: format!("Timer \"{name}\" set: {time}") }),
+        None => encode(&Answer { key: "voice.reply.timer_for", args: [("time".to_string(), time.clone())].into(), text: format!("Timer set: {time}") }),
+    }
+}
+
+/// T78.1: how long is left of each, the nearest first; `added` says that more time was just given.
+pub fn timers_left(list: &[&super::timers::Running], now_ms: u64, added: bool) -> String {
+    let list = list
+        .iter()
+        .map(|t| {
+            let left = super::timers::clock(t.ends_at.saturating_sub(now_ms).div_ceil(1000));
+            t.label.as_ref().map_or_else(|| left.clone(), |name| format!("{name} \u{2014} {left}"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (key, text) = if added { ("voice.reply.timer_added", format!("Added. Time left: {list}")) } else { ("voice.reply.timer_left", format!("Time left: {list}")) };
+    encode(&Answer { key, args: [("list".to_string(), list)].into(), text })
+}
+
 pub fn brief_none() -> String {
     keyed("voice.reply.brief_none", super::brief::NOTHING.into(), &[])
 }
