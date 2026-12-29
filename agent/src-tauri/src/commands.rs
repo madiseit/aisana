@@ -881,6 +881,13 @@ pub fn task_answer(app: AppHandle, id: String, text: String, ask: Option<String>
     voice_host(&app)?.task_answer(&id, &text, ask.as_deref())
 }
 
+/// T76.6: a button of a question; only its number goes back.
+#[tauri::command]
+pub fn voice_choose(app: AppHandle, id: String, ask: String, index: u32) -> Result<(), String> {
+    voice_host(&app)?.voice_choose(&id, &ask, index as usize);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn voice_listen_stop(app: AppHandle, id: String) -> Result<(), String> {
     voice_host(&app)?.voice_listen_stop(&id);

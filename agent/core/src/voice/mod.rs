@@ -56,6 +56,7 @@ pub mod commandgate;
 mod asked;
 pub mod chatmark;
 pub mod chats;
+pub mod choices;
 pub mod screenagent;
 pub mod savebutton;
 pub mod safety;

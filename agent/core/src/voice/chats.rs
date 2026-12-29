@@ -252,7 +252,41 @@ impl ScreenRun {
 
     /// Whether this task is a chat: asked for, continued, or the answer to a question of one.
     pub(super) fn is_chat(&self, data: &TaskData) -> bool {
-        ON && (data.chat.is_some() || data.done.is_empty() && data.planned.is_none() && data.search.is_none() && (wanted(&data.goal) || self.chat_waits()))
+        ON && (data.chat.is_some() || data.done.is_empty() && data.planned.is_none() && data.search.is_none() && !self.has_pick(&data.goal) && (wanted(&data.goal) || self.chat_waits()))
+    }
+
+    /// T76.6: the file of the question "which one?" that has this name, while the question stands.
+    fn has_pick(&self, name: &str) -> bool {
+        self.picks.lock().unwrap().as_ref().is_some_and(|(at, paths)| at.elapsed() < WAITS && paths.iter().any(|p| super::shellguard::file_name(p) == name))
+    }
+
+    /// The same, taken: a question is answered once.
+    pub(super) fn picked(&self, name: &str) -> Option<std::path::PathBuf> {
+        if !self.has_pick(name) {
+            return None;
+        }
+        self.picks.lock().unwrap().take()?.1.into_iter().find(|p| super::shellguard::file_name(p) == name)
+    }
+
+    /// T76.6: the buttons of the question a task ended with.
+    pub(super) fn offer_of(&self, outcome: &Outcome, card: &str) -> Option<super::choices::Offer> {
+        use super::choices::{Offer, Pick};
+        match outcome {
+            Outcome::Chat { key: "voice.reply.chat_which", .. } => {
+                let asked = self.asked.lock().unwrap();
+                let talk = &asked.as_ref()?.1;
+                let note = talk.request.as_ref().and_then(|r| r.app).map(App::name);
+                Offer::names(card, &talk.options, note, Pick::Screen(talk.options.clone()))
+            }
+            Outcome::Which { names } => Offer::names(card, names, None, Pick::Screen(names.clone())),
+            _ => None,
+        }
+    }
+
+    /// T76.6: "cancel" of a question with buttons: nothing waits for its answer any more.
+    pub fn forget_question(&self) {
+        *self.asked.lock().unwrap() = None;
+        *self.picks.lock().unwrap() = None;
     }
 
     fn ask_and_wait(&self, mut talk: Talk, key: &'static str, name: &str, options: Vec<String>, what: bool) -> Outcome {
@@ -268,7 +302,13 @@ impl ScreenRun {
             return Some(talk);
         }
         let waiting = self.asked.lock().unwrap().take().filter(|(at, _)| at.elapsed() < WAITS);
-        if let Some((_, mut talk)) = waiting.filter(|_| !wanted(&data.goal)) {
+        // T76.6: the very name of a button needs no reading, whatever it looks like.
+        let named = |t: &Talk| !t.what && t.options.contains(&data.goal);
+        if let Some((_, mut talk)) = waiting.filter(|(_, t)| named(t) || !wanted(&data.goal)) {
+            if named(&talk) {
+                talk.request.as_mut()?.to = data.goal.clone();
+                return Some(talk);
+            }
             let request = talk.request.as_mut()?;
             let answer = data.goal.trim().trim_end_matches(['.', '!', '?']).to_string();
             if talk.what {

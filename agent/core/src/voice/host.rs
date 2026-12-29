@@ -183,6 +183,10 @@ pub fn pill_payload(info: &VoiceInfo, hotkey: &[String], level: f32) -> Value {
         if let Some(ms) = info.follow_ms {
             o.insert("followMs".into(), json!(ms));
         }
+        // T76.6: the buttons of a question (the windows of the PC only).
+        if let Some(choices) = &info.choices {
+            o.insert("choices".into(), json!(choices));
+        }
         // T28.3: the stages of a command, "Heard" -> "Understood" -> "Doing it" (the window of the PC only).
         if let Some(u) = &info.understood {
             o.insert("understood".into(), json!(u));
@@ -1776,6 +1780,18 @@ impl Host {
         if self.inner.agent.mcp().confirm_asked(id, yes, ask) {
             return;
         }
+        // T76.6: "cancel" of a question with buttons gives the question up.
+        let state = self.inner.driver().state();
+        let asked = state.offer.as_ref().filter(|o| !yes && !matches!(state.phase, Phase::Confirming { .. }) && (o.card == id || o.on == id) && ask.is_none_or(|a| a == o.choices.ask));
+        if let Some(offer) = asked {
+            if let Some(screen) = self.inner.screen.get() {
+                screen.forget_question();
+            }
+            *self.inner.schedule_asked.lock().unwrap() = None;
+            let shown = state.id.as_deref() == Some(offer.on.as_str());
+            self.inner.driver().handle_event(if shown { Event::Cancel } else { Event::OfferOver { ask: offer.choices.ask.clone() } });
+            return;
+        }
         // A card on pause (PROTOCOL 9): "yes" goes on with the task, "no" is the same as "stop".
         let waits = self.inner.screen.get().is_some_and(|s| s.has_paused_task_of(id));
         match confirm_route(self.inner.tasks.is_paused(id), waits, yes) {
@@ -2077,13 +2093,31 @@ impl Host {
         if text.is_empty() || text.chars().count() > 500 {
             return Err("invalid_args: the text is 1 to 500 characters".into());
         }
-        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !matches!(self.inner.driver().state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
+        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !super::pipeline::takes_typed(&self.inner.driver().state()) {
             return Err("busy".into());
         }
         let id = format!("{:016x}", rand::random::<u64>());
         self.inner.tasks.typed(&id, text);
         self.inner.driver().handle_event(Event::Typed { id: id.clone(), text: text.to_string() });
         Ok(id)
+    }
+
+    /// T76.6 (`voice_choose`): a button of a question. A foreign or used `ask` and a number out of its list change nothing.
+    pub fn voice_choose(&self, id: &str, ask: &str, index: usize) {
+        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() {
+            return;
+        }
+        let state = self.inner.driver().state();
+        let busy = !super::pipeline::takes_typed(&state);
+        let Some(offer) = state.offer.filter(|o| !busy && (o.card == id || o.on == id) && o.takes(ask, index)) else { return };
+        let item = &offer.choices.items[index];
+        let said = match item.key {
+            Some(key) => crate::automations::words::say(&self.inner.speech_language(), key, &[]).unwrap_or_default(),
+            None => item.text.clone().unwrap_or_default(),
+        };
+        let new = format!("{:016x}", rand::random::<u64>());
+        self.inner.tasks.typed(&new, &said);
+        self.inner.driver().handle_event(Event::Choose { id: new, ask: ask.to_string(), index, said });
     }
 
     /// T73.6: the answer to a question of an agent, written in its card. Errors: `invalid_args: ...`, `not_found: ...`.
@@ -2584,9 +2618,10 @@ fn start_claimed(screen: Arc<super::screenrun::ScreenRun>, data: super::screenta
         let event = match outcome {
             Outcome::Confirm(ask) => Event::Propose { id: id.clone(), call: super::pipeline::screen_question(&ask) },
             end => {
+                let offer = screen.offer_of(&end, &id);
                 let reply = super::screentask::reply_of(end);
                 let args = reply.args.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-                Event::Announce { id: id.clone(), text: reply.text, key: ReplyKey { key: reply.key, args } }
+                Event::Announce { id: id.clone(), text: reply.text, key: ReplyKey { key: reply.key, args }, offer }
             }
         };
         driver.handle_event(event);
@@ -2953,6 +2988,7 @@ impl Inner {
             understood: None,
             executing: false,
             card: None,
+            choices: None,
         };
         self.show(&info("done", Some(text.chars().take(200).collect())), 0.0);
         let weak = Arc::downgrade(self);
@@ -3299,6 +3335,16 @@ pub fn weak_verdict(said: &str, command: &str, forms: &[String], table: &Table, 
 }
 
 impl Ports for Inner {
+    fn offered(&self, offer: Option<&super::choices::Offer>) {
+        self.tasks.choices(offer.map(|o| (o.card.as_str(), &o.choices)));
+        let Some(offer) = offer else { return };
+        let (driver, ask, wait) = (self.driver().clone(), offer.choices.ask.clone(), offer.until.saturating_duration_since(Instant::now()));
+        std::thread::spawn(move || {
+            std::thread::sleep(wait);
+            driver.handle_event(Event::OfferOver { ask });
+        });
+    }
+
     fn env(&self) -> (Arc<Table>, Context) {
         // M51: the table of the language the phrase was understood in.
         let speech = self.speech_language();
@@ -4968,7 +5014,7 @@ mod tests {
     }
 
     fn info(state: &'static str, source: Option<Source>) -> VoiceInfo {
-        VoiceInfo { state, id: Some("x".into()), source, heard: None, reply: None, reply_key: None, reply_args: Default::default(), lang: None, confirm: None, activity: None, follow_ms: None, actions: Vec::new(), understood: None, executing: false, card: None }
+        VoiceInfo { state, id: Some("x".into()), source, heard: None, reply: None, reply_key: None, reply_args: Default::default(), lang: None, confirm: None, activity: None, follow_ms: None, actions: Vec::new(), understood: None, executing: false, card: None, choices: None }
     }
 
     /// T70.5: the phone is told the language of the request, in each of the three languages.

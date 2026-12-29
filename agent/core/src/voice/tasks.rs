@@ -69,6 +69,9 @@ pub struct TaskCard {
     pub reply_args: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confirm: Option<Confirm>,
+    /// T76.6: the buttons of the question of this card, while it waits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<super::choices::Choices>,
     pub steps: Vec<Step>,
     pub started_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -335,6 +338,28 @@ impl Tasks {
         self.tell(changed);
     }
 
+    /// T76.6: the buttons of `card`; every other card has none.
+    pub fn choices(&self, card: Option<(&str, &super::choices::Choices)>) {
+        let changed: Vec<TaskCard> = {
+            let mut cards = self.cards.lock().unwrap();
+            cards
+                .list
+                .iter_mut()
+                .filter_map(|i| i.card.as_mut())
+                .filter_map(|c| {
+                    let now = card.filter(|(id, _)| *id == c.id).map(|(_, choices)| choices.clone());
+                    (c.choices != now).then(|| {
+                        c.choices = now;
+                        c.clone()
+                    })
+                })
+                .collect()
+        };
+        for card in changed {
+            self.tell(Some(card));
+        }
+    }
+
     fn tell(&self, card: Option<TaskCard>) {
         let (Some(card), Some(notify)) = (card, self.notify.lock().unwrap().clone()) else { return };
         notify(card);
@@ -353,6 +378,7 @@ impl TaskCard {
             reply_key: None,
             reply_args: BTreeMap::new(),
             confirm: None,
+            choices: None,
             steps: Vec::new(),
             started_at: now_ms(),
             ended_at: None,
