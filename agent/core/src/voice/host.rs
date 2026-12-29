@@ -1146,7 +1146,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
-        chat_waits: false,
+        chat_waits: false, pick_waits: false,
         schedule_waits: false,
         reminder_asks: false,
         folder_front: false,
@@ -1783,10 +1783,8 @@ impl Host {
         // T76.6: "cancel" of a question with buttons gives the question up.
         let state = self.inner.driver().state();
         let asked = state.offer.as_ref().filter(|o| !yes && !matches!(state.phase, Phase::Confirming { .. }) && (o.card == id || o.on == id) && ask.is_none_or(|a| a == o.choices.ask));
-        if let Some(offer) = asked {
-            self.inner.forget_asked();
-            let shown = state.id.as_deref() == Some(offer.on.as_str());
-            self.inner.driver().handle_event(if shown { Event::Cancel } else { Event::OfferOver { ask: offer.choices.ask.clone() } });
+        if asked.is_some() {
+            self.inner.driver().handle_event(Event::GiveUp);
             return;
         }
         // A card on pause (PROTOCOL 9): "yes" goes on with the task, "no" is the same as "stop".
@@ -2093,11 +2091,11 @@ impl Host {
         if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !super::pipeline::takes_typed(&self.inner.driver().state()) {
             return Err("busy".into());
         }
-        // T76.7: "cancel" typed while a question has buttons gives it up, as Esc does, and makes no card of its own.
-        let offer = self.inner.driver().state().offer;
-        if let Some(offer) = offer.filter(|_| gives_up(&self.inner.table(&self.inner.speech_language()), text)) {
-            self.confirm(&offer.card, false, None);
-            return Ok(offer.card);
+        // T76.7: "cancel" typed while a question waits gives it up, as Esc does, and makes no card of its own.
+        let state = self.inner.driver().state();
+        if self.inner.question_waits(&state) && super::pipeline::gives_up(&self.inner.table(&self.inner.speech_language()), &self.inner.language().to_string(), text) {
+            self.inner.driver().handle_event(Event::GiveUp);
+            return Ok(state.offer.map_or_else(|| format!("{:016x}", rand::random::<u64>()), |o| o.card));
         }
         let id = format!("{:016x}", rand::random::<u64>());
         self.inner.tasks.typed(&id, text);
@@ -3337,12 +3335,12 @@ pub fn weak_verdict(said: &str, command: &str, forms: &[String], table: &Table, 
     }
 }
 
-/// T76.7: the words that give a question up.
-pub(super) fn gives_up(table: &Table, text: &str) -> bool {
-    table.is_end(text) || table.answer(text) == Some(false)
-}
-
 impl Inner {
+    /// T76.9: whether anything asked by the PC waits for its answer.
+    fn question_waits(&self, state: &super::pipeline::State) -> bool {
+        state.offer.is_some() || self.screen.get().is_some_and(|s| s.chat_waits() || s.pick_waits()) || schedule_talk::waits(&self.schedule_asked)
+    }
+
     /// Nothing waits for an answer any more: the question about a chat, a folder or a schedule is over.
     fn forget_asked(&self) {
         if let Some(screen) = self.screen.get() {
@@ -3378,6 +3376,7 @@ impl Ports for Inner {
         ctx.weather_place = self.agent.store().get("weather").get("place").and_then(|p| p.as_str()).map(str::to_string);
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
         ctx.chat_waits = self.screen.get().is_some_and(|s| s.chat_waits());
+        ctx.pick_waits = self.screen.get().is_some_and(|s| s.pick_waits());
         ctx.schedule_waits = schedule_talk::waits(&self.schedule_asked);
         ctx.reminder_asks = schedule_talk::reminder_waits(&self.schedule_asked);
         ctx.folder_front = super::winops::remembered_front().is_some_and(|(_, folder)| folder);
@@ -4388,10 +4387,15 @@ impl Ports for Inner {
         }
     }
 
-    fn dismissed(&self) {
+    fn dismissed(&self, keep_task_question: bool) {
         self.dismissals.fetch_add(1, Ordering::SeqCst);
         // T76.7: Esc, "cancel" and "thanks" end the conversation, and the question that waited with it.
-        self.forget_asked();
+        // T76.9: a question of a task that waits for its turn is not the one that was given up.
+        if keep_task_question {
+            *self.schedule_asked.lock().unwrap() = None;
+        } else {
+            self.forget_asked();
+        }
     }
 
     fn chain_end(&self) {

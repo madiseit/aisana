@@ -157,13 +157,13 @@ fn t767_esc_and_cancel_end_the_question_with_its_buttons() {
     let (table, ctx) = pc();
     let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
     let waiting = step(&half(&env), Event::FollowUp { id: "2".into(), window_ms: 6000 }, 2, &env).0;
-    assert!(says_goodbye(&waiting, &Event::Cancel, &table, false));
+    assert!(says_goodbye(&waiting, &Event::Cancel, &table, &ctx, false));
     let (over, _) = step(&waiting, Event::Cancel, 3, &env);
     assert!(over.phase == Phase::Idle && over.offer.is_none());
     for word in ["отмена", "нет", "спасибо"] {
-        assert!(crate::voice::host::gives_up(&table, word), "{word}");
+        assert!(gives_up(&table, "ru", word), "{word}");
     }
     for word in ["вечером", "да", "открой хром"] {
-        assert!(!crate::voice::host::gives_up(&table, word), "{word}");
+        assert!(!gives_up(&table, "ru", word), "{word}");
     }
 }

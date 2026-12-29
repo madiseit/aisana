@@ -250,6 +250,11 @@ impl ScreenRun {
         self.asked.lock().unwrap().as_ref().is_some_and(|(at, _)| at.elapsed() < WAITS)
     }
 
+    /// T76.9: whether the question "which folder?" waits for its answer.
+    pub fn pick_waits(&self) -> bool {
+        self.picks.lock().unwrap().as_ref().is_some_and(|(at, _)| at.elapsed() < WAITS)
+    }
+
     /// Whether this task is a chat: asked for, continued, or the answer to a question of one.
     pub(super) fn is_chat(&self, data: &TaskData) -> bool {
         ON && (data.chat.is_some() || data.done.is_empty() && data.planned.is_none() && data.search.is_none() && !self.has_pick(&data.goal) && (wanted(&data.goal) || self.chat_waits()))

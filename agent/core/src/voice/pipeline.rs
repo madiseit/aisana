@@ -433,6 +433,9 @@ pub struct State {
     pub held: Vec<Event>,
     /// T76.6: the question with buttons that can still be answered.
     pub offer: Option<Offer>,
+    /// T76.9: the request began while a question with buttons waited (its buttons are gone by now): "cancel" said in it
+    /// is still meant for that question.
+    pub after_question: bool,
 }
 
 /// T72.7: what the orb of the input field does with the phrase.
@@ -457,7 +460,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: Vec::new(), offer: None }
+        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: Vec::new(), offer: None, after_question: false }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -600,6 +603,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::NoAudio => "NoAudio",
         Event::TooShort => "TooShort",
         Event::Cancel => "Cancel",
+        Event::GiveUp => "GiveUp",
         Event::Typed { .. } => "Typed",
         Event::Announce { .. } => "Announce",
         Event::Choose { .. } => "Choose",
@@ -658,6 +662,8 @@ pub enum Event {
     /// The recording is over (release, second hotkey press, silence, 30 s).
     AudioEnd,
     Cancel,
+    /// T76.9: the question that waits is given up (a word of cancel, a "cancel" button); no command is stopped.
+    GiveUp,
     /// The servers are starting.
     ModelLoading,
     /// T29.P: the model a running call waited for has loaded (or will not).
@@ -1323,15 +1329,38 @@ const ORDERS: [(&str, [&str; 3]); 4] = [
     ("набери", ["набери", "наберите", "набрать"]),
 ];
 
-/// T73.25: whether event is the user's own end of a listening for a continuation: Esc or "cancel", "thanks",
-/// "no". A silence is not one.
-fn says_goodbye(state: &State, event: &Event, table: &Table, dictate: bool) -> bool {
-    state.follow.is_some()
-        && match event {
-            Event::Cancel => true,
-            Event::Transcript(Ok(text)) => !dictate && (table.is_end(text.trim()) || table.answer(text.trim()) == Some(false)),
-            _ => false,
+/// T76.9: the one rule of "cancel" for a waiting question, for the voice and for typed words: the whole phrase is a word
+/// of cancel (`Table::is_cancel`), in the language of the speech or of the windows. A phrase that only begins so is an
+/// answer: "no, I will not come" is the text of a message.
+pub(crate) fn gives_up(table: &Table, ui_lang: &str, text: &str) -> bool {
+    let button = |lang: &str| crate::automations::words::say(lang, "common.cancel", &[]).unwrap_or_default();
+    let (spoken, shown) = (button(table.lang()), button(ui_lang));
+    let buttons = [spoken.as_str(), shown.as_str()];
+    table.is_cancel(text, &buttons) || super::matcher::shared_table(ui_lang).is_cancel(text, &buttons)
+}
+
+/// T76.9: whether a question of a chat, a folder, a program or a schedule waits for its answer.
+fn question_waits(state: &State, ctx: &Context) -> bool {
+    ctx.chat_waits || ctx.pick_waits || ctx.schedule_waits || state.after_question || state.offer.as_ref().is_some_and(|o| std::time::Instant::now() < o.until)
+}
+
+/// T73.25: whether event is the user's own end of a question or of a listening for a continuation: Esc, a word of cancel,
+/// "thanks". A silence is not one. The cards of "yes or no" are not judged here.
+fn says_goodbye(state: &State, event: &Event, table: &Table, ctx: &Context, dictate: bool) -> bool {
+    match event {
+        Event::GiveUp => true,
+        Event::Cancel => state.follow.is_some(),
+        Event::Typed { text, .. } => takes_typed(state) && question_waits(state, ctx) && gives_up(table, &ctx.ui_lang, text.trim()),
+        Event::Transcript(Ok(text)) if !dictate && matches!(state.phase, Phase::Transcribing | Phase::Loading) && state.listen != Some(ListenMode::Draft) => {
+            let text = text.trim();
+            if question_waits(state, ctx) {
+                gives_up(table, &ctx.ui_lang, text)
+            } else {
+                state.follow.is_some() && (table.is_end(text) || table.answer(text) == Some(false))
+            }
         }
+        _ => false,
+    }
 }
 
 /// T73.24: "напиши-ка ..." is "напиши ..." for the tables too, which would take "ка" for a part of the text.
@@ -1684,8 +1713,11 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
     let own = matches!(event, Event::Choose { .. } | Event::OfferOver { .. });
     let begins = matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. });
     let heard = matches!(event, Event::Transcript(Ok(_)));
-    let given_up = matches!(event, Event::Cancel) || says_goodbye(state, &event, env.table, env.dictate);
+    let given_up = matches!(event, Event::Cancel) || says_goodbye(state, &event, env.table, env.ctx, env.dictate);
     let (mut next, effects) = transition(state, event, now_ms, env);
+    if begins && next.id != state.id {
+        next.after_question |= state.offer.as_ref().is_some_and(|o| std::time::Instant::now() < o.until);
+    }
     let Some(old) = state.offer.as_ref().filter(|_| !own) else { return (next, effects) };
     if next.offer.as_ref().is_some_and(|new| new.choices.ask != old.choices.ask) {
         return (next, effects);
@@ -1794,12 +1826,14 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         (Phase::Idle, Event::Cancel) => (s, Vec::new()),
         // T71.3s: the typed words are what the recognition would have heard, with no microphone.
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Typed { id, text }) => {
-            let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), ..State::idle() };
+            let after_question = state.after_question || state.offer.is_some();
+            let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), after_question, ..State::idle() };
             advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
         }
         // T76.8: typed words end the listening for a continuation and are its answer, or a new request.
         (Phase::Listening, event @ Event::Typed { .. }) if state.follow.is_some() => {
-            let (next, mut effects) = advance(&State::idle(), event, now_ms, env);
+            let from = State { after_question: state.after_question || state.offer.is_some(), ..State::idle() };
+            let (next, mut effects) = advance(&from, event, now_ms, env);
             effects.insert(0, Effect::StopCapture);
             (next, effects)
         }
@@ -1846,6 +1880,9 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             (next, vec![Effect::StopCapture])
         }
         (_, Event::Cancel) => (State::idle(), vec![Effect::StopCapture]),
+        // T76.9: only what is on show for the question goes; a request in progress goes on.
+        (Phase::Listening, Event::GiveUp) if state.follow.is_some() => (State::idle(), vec![Effect::StopCapture]),
+        (Phase::Done(_) | Phase::Failed(_), Event::GiveUp) => (State::idle(), Vec::new()),
         (Phase::Done(_) | Phase::Failed(_), Event::Reset) => (State::idle(), Vec::new()),
         (Phase::Listening, Event::AudioEnd) => {
             let mut s = s;
@@ -1870,6 +1907,10 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         }
         (Phase::Transcribing | Phase::Loading, Event::Transcript(Ok(text))) => {
             let text = text.trim().to_string();
+            // T76.9: a word of cancel while a question waits: nothing is typed, searched or asked again.
+            if !env.dictate && question_waits(&s, env.ctx) && gives_up(env.table, &env.ctx.ui_lang, &text) {
+                return (State::idle(), Vec::new());
+            }
             // T43.2: nothing but noise, or "thanks", "that is all", "stop" ends the conversation.
             if s.follow.is_some() && (text.is_empty() || !env.dictate && env.table.is_end(&text)) {
                 return (State::idle(), Vec::new());
@@ -1918,6 +1959,11 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             if env.ctx.lyrics_open && env.table.is_fold(&text) {
                 let fold = Validated { call: ToolCall::LyricsFold, confirm: false, summary: "Hide the lyrics".into(), key: None, args: Default::default() };
                 return executing(s, &fold);
+            }
+            // T76.9: one "yes" without the name answers no question: two of them from somebody else would type a message
+            // and send it.
+            if s.follow.is_some() && !env.dictate && (env.ctx.chat_waits || env.ctx.schedule_waits) && env.table.is_lone_yes(&text) {
+                return (State::idle(), Vec::new());
             }
             // T70.14: without the name, one word in the follow-up window only steers; it never reaches the model.
             // But the one word that answers what was just asked ("вечером", "второй") is heard, unless it is a command.
@@ -2321,7 +2367,7 @@ pub trait Ports: Send + Sync + 'static {
     /// T73.21: "cancel" or Esc: what the commands in flight would still type or press is not theirs any more.
     fn cancelled(&self) {}
     /// T73.25: the user ended the listening for a continuation: the answer it stood under is done with.
-    fn dismissed(&self) {}
+    fn dismissed(&self, _keep_task_question: bool) {}
     /// T73.21: [`Ports::chain_begin`] for a phrase decided on with this ticket.
     fn chain_begin_for(&self, _ticket: Ticket) {
         self.chain_begin();
@@ -2729,10 +2775,13 @@ impl Driver {
             if matches!(event, Event::Cancel) {
                 self.ports.cancelled();
             }
-            let goodbye = says_goodbye(&sh.state, &event, env.table, env.dictate);
+            let goodbye = says_goodbye(&sh.state, &event, env.table, env.ctx, env.dictate);
+            let asked = matches!(event, Event::GiveUp) || question_waits(&sh.state, env.ctx);
+            // T76.9: a result that waits for its turn may have brought a question of its own: that one stays.
+            let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || key.key.starts_with("voice.reply.chat_")));
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
-            if goodbye && next.phase == Phase::Idle {
-                self.ports.dismissed();
+            if goodbye && (asked || next.phase == Phase::Idle) {
+                self.ports.dismissed(held_asks);
             }
             if matches!(next.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_) | Phase::Listening) {
                 next.chain = false;
@@ -2870,6 +2919,10 @@ impl Driver {
 #[cfg(test)]
 #[path = "choices_tests.rs"]
 mod choices_tests;
+
+#[cfg(test)]
+#[path = "cancel_tests.rs"]
+mod cancel_tests;
 
 #[cfg(test)]
 mod tests {
@@ -5176,6 +5229,7 @@ mod tests {
         dismissals: std::sync::atomic::AtomicU64,
         tickets: Mutex<Vec<Ticket>>,
         gates: Mutex<Vec<Arc<tokio::sync::Notify>>>,
+        kept: Mutex<Vec<bool>>,
     }
 
     impl Ports for Gated {
@@ -5197,7 +5251,8 @@ mod tests {
         fn cancelled(&self) {
             self.cancels.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
-        fn dismissed(&self) {
+        fn dismissed(&self, keep_task_question: bool) {
+            self.kept.lock().unwrap().push(keep_task_question);
             self.dismissals.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         fn execute_for(&self, _: ToolCall, ticket: Ticket) -> BoxFut<Result<String, String>> {
@@ -5275,17 +5330,17 @@ mod tests {
         let answered = State { phase: Phase::Done("Готово".into()), id: Some("1".into()), source: Some(Source::Pc), ..State::idle() };
         let (waiting, _) = step(&answered, Event::FollowUp { id: "2".into(), window_ms: 4000 }, 0, &env);
         let (heard, _) = step(&step(&waiting, Event::SpeechStarted, 0, &env).0, Event::AudioEnd, 0, &env);
-        assert!(says_goodbye(&waiting, &Event::Cancel, &ru, false) && says_goodbye(&heard, &Event::Cancel, &ru, false));
+        assert!(says_goodbye(&waiting, &Event::Cancel, &ru, &Context::default(), false) && says_goodbye(&heard, &Event::Cancel, &ru, &Context::default(), false));
         for word in ["Спасибо!", "всё, спасибо", "отмена", "стоп", "отбой"] {
             let said = Event::Transcript(Ok(word.into()));
             assert_eq!(step(&heard, said.clone(), 0, &env).0.phase, Phase::Idle, "{word}");
-            assert!(says_goodbye(&heard, &said, &ru, false), "{word}");
+            assert!(says_goodbye(&heard, &said, &ru, &Context::default(), false), "{word}");
         }
         for silent in [Event::NoSpeech, Event::Transcript(Ok(String::new())), Event::Transcript(Ok("громче".into()))] {
-            assert!(!says_goodbye(&heard, &silent, &ru, false), "{silent:?}");
+            assert!(!says_goodbye(&heard, &silent, &ru, &Context::default(), false), "{silent:?}");
         }
         // A request of its own, with no continuation waited for, takes nothing away.
-        assert!(!says_goodbye(&answered, &Event::Cancel, &ru, false));
+        assert!(!says_goodbye(&answered, &Event::Cancel, &ru, &Context::default(), false));
     }
 
     /// T73.25: the driver tells the host of it.
@@ -5311,6 +5366,32 @@ mod tests {
         d.handle_event(Event::FollowUp { id: "3344556677889900".into(), window_ms: 4000 });
         d.handle_event(Event::Cancel);
         assert_eq!((d.state().phase, count()), (Phase::Idle, 1), "Esc");
+    }
+
+    /// T76.9: a question is given up also when the result of another task waits for its turn; the question that result
+    /// brings stays, with its buttons.
+    #[tokio::test]
+    async fn t769_a_question_that_waits_for_its_turn_stays() {
+        use crate::voice::choices::{Offer, Pick};
+        let fake = Arc::new(Gated::default());
+        let d = Driver::new(tokio::runtime::Handle::current(), fake.clone());
+        let news = |id: &str, names: [&str; 2]| {
+            let names = names.map(String::from);
+            let offer = Offer::names(id, &names, None, Pick::Screen(names.to_vec()));
+            Event::Announce { id: id.into(), text: "?".into(), key: ReplyKey::plain("voice.reply.task_which"), offer }
+        };
+        d.handle_event(news("first", ["a", "b"]));
+        d.handle_event(Event::FollowUp { id: "1122334455667788".into(), window_ms: 4000 });
+        d.handle_event(Event::SpeechStarted);
+        d.handle_event(news("second", ["c", "d"]));
+        d.handle_event(Event::GiveUp);
+        let state = d.state();
+        assert_eq!((state.id.as_deref(), state.offer.map(|o| o.card)), (Some("second"), Some("second".to_string())));
+        assert_eq!(*fake.kept.lock().unwrap(), [true]);
+        // With nothing that waits, the question and all that belongs to it goes.
+        d.handle_event(Event::GiveUp);
+        assert_eq!((d.state().phase, d.state().offer), (Phase::Idle, None));
+        assert_eq!(*fake.kept.lock().unwrap(), [true, false]);
     }
 
     /// T73.20: a "yes" said to one question, recognised when another stands on the screen, answers nothing.

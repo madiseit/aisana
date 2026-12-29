@@ -15,6 +15,9 @@ const MAX_TEXT: usize = 120;
 const MAX_NOTE: usize = 40;
 /// How long the buttons stay: as long as a question of a chat or of a schedule waits for a spoken answer.
 pub const WAITS: Duration = Duration::from_secs(60);
+/// T76.9: the buttons go this much earlier: the question was asked a moment before them, and a press at the last instant
+/// must not find it gone and become a new task.
+const EARLIER: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Item {
@@ -59,7 +62,7 @@ pub struct Offer {
 
 impl Offer {
     fn new(card: &str, items: Vec<Item>, pick: Pick) -> Offer {
-        Offer { choices: Choices { ask: format!("{:016x}", rand::random::<u64>()), items }, pick, card: card.to_string(), on: card.to_string(), until: Instant::now() + WAITS }
+        Offer { choices: Choices { ask: format!("{:016x}", rand::random::<u64>()), items }, pick, card: card.to_string(), on: card.to_string(), until: Instant::now() + WAITS - EARLIER }
     }
 
     /// Buttons with names. `None`: fewer than two, more than five, or two that cannot be told apart.
@@ -96,6 +99,8 @@ mod tests {
             assert!(offer(none).is_none(), "{none:?}");
         }
         let five = offer(&["1", "2", "3", "4", "5"]).unwrap();
+        // T76.9: a button does not live as long as the question it answers.
+        assert!(five.until <= Instant::now() + WAITS - EARLIER);
         assert_eq!(serde_json::to_value(&five.choices.items[0]).unwrap(), serde_json::json!({ "text": "1", "note": "Telegram" }));
         assert!(five.takes(&five.choices.ask, 4));
         assert!(!five.takes(&five.choices.ask, 5) && !five.takes("another", 0));

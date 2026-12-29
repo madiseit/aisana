@@ -728,7 +728,7 @@ mod tests {
             heavy: vec![],
             memory: vec![],
         weather_place: None,
-        chat_waits: false,
+        chat_waits: false, pick_waits: false,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

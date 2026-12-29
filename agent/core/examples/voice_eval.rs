@@ -46,7 +46,7 @@ fn context(lang: &str) -> Context {
         memory: vec![],
         weather_place: None,
         guide_running: false, folder_front: false, show_recording: false,
-        lyrics_open: false, chat_waits: false, schedule_waits: false, reminder_asks: false,
+        lyrics_open: false, chat_waits: false, pick_waits: false, schedule_waits: false, reminder_asks: false,
         speech_interrupted: false,
         full_pages: vec![],
         current_page: None,

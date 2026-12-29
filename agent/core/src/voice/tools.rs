@@ -100,6 +100,8 @@ pub struct Context {
     pub weather_place: Option<String>,
     /// T73.16: a chat waits for the answer to its question ("to whom?").
     pub chat_waits: bool,
+    /// T76.9: the question "which folder?" waits for its answer.
+    pub pick_waits: bool,
     /// T75.3: the PC has asked which mail, which headphones or what time, and the next phrase may be the answer.
     pub schedule_waits: bool,
     /// T76.3: that question is "morning or evening?" of a reminder, which the phone may answer too.
@@ -1546,7 +1548,7 @@ mod tests {
             heavy: vec![],
             memory: vec![],
         weather_place: None,
-        chat_waits: false,
+        chat_waits: false, pick_waits: false,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

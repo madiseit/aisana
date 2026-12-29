@@ -880,6 +880,20 @@ impl Table {
         reach[toks.len()] == Some(true)
     }
 
+    /// T76.9: whether the whole phrase is a word of cancel: a "no", a word that ends a conversation or the word of a
+    /// "Cancel" button, with nothing beside it but the name of the assistant and polite words.
+    pub fn is_cancel(&self, phrase: &str, buttons: &[&str]) -> bool {
+        let words: Vec<Vec<String>> = self.no.iter().chain(&self.end_words).cloned().chain(buttons.iter().map(|b| tokens(b)).filter(|b| !b.is_empty())).collect();
+        self.only(&words, phrase)
+    }
+
+    /// T76.9: whether the phrase is one word that means "yes" (in Chinese and Japanese: one entry of the list).
+    pub fn is_lone_yes(&self, phrase: &str) -> bool {
+        let toks = tokens(phrase);
+        let single = matches!(self.lang(), "zh" | "ja") || phrase.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count() == 1;
+        single && self.yes.contains(&toks)
+    }
+
     /// T43.4: "hide", "put it away" with nothing named.
     pub fn is_fold(&self, phrase: &str) -> bool {
         self.only(&self.fold_words, phrase)
@@ -1501,6 +1515,18 @@ impl Table {
             _ => None,
         }
     }
+}
+
+/// T76.9: the built-in table of a language, read once: the language of the windows beside the one of the speech.
+pub fn shared_table(lang: &str) -> std::sync::Arc<Table> {
+    static READ: std::sync::Mutex<Vec<(String, std::sync::Arc<Table>)>> = std::sync::Mutex::new(Vec::new());
+    let mut read = READ.lock().unwrap();
+    if let Some((_, table)) = read.iter().find(|(l, _)| l == lang) {
+        return table.clone();
+    }
+    let table = std::sync::Arc::new(Table::parse(super::host::table_text(lang)).expect("a built-in table"));
+    read.push((lang.to_string(), table.clone()));
+    table
 }
 
 /// One distinct intent is a hit, several are ambiguous.
