@@ -2,6 +2,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import pkg from "../../package.json";
+import canvaTpl from "../../shared/templates/canva.json";
 import { setLanguage, type Language } from "@aisana/shared";
 import { recordSys, resetSysHistory } from "@aisana/ui";
 import VoiceFab from "../../client/src/voice/VoiceFab";
@@ -457,7 +458,11 @@ if (scene === "deck" || scene === "settings") {
         : { connected: false, host: null, masked: null, info: null },
       tray_favorites_get: { chosen: false, favorites: Object.keys((actionsFx.default as { actions: Record<string, unknown> }).actions).slice(0, 4) },
       lyrics_set: true,
-      get_actions: demoActions(actionsFx.default as { version: number; actions: Record<string, Record<string, unknown>> }, q.get("lang") ?? "ru", q.get("localize") === "1"),
+      get_actions: (() => {
+        const base = demoActions(actionsFx.default as { version: number; actions: Record<string, Record<string, unknown>> }, q.get("lang") ?? "ru", q.get("localize") === "1");
+        const canva = (canvaTpl as { actions?: Record<string, Record<string, unknown>> }).actions ?? {};
+        return { ...base, actions: { ...canva, ...base.actions } };
+      })(),
       get_update_status: { state: "idle" },
       get_status: { version: q.get("ver") === "pkg" ? pkg.version : "0.80.0", focusApp: null, listening: { bind: "0.0.0.0", port: 9247 }, lanIps: ["192.168.1.20"], clients: [{ deviceId: "demo", name: (q.get("lang") || "ru") === "ru" ? "Телефон" : (q.get("lang") === "kk" ? "Телефон" : "Phone"), remote: "192.168.1.31", connectedAt: Date.now() }], usb: { enabled: false, adbFound: false, devices: [] }, configDir: "C:\\Users\\demo\\AppData\\Roaming\\Aisana" },
       list_window_apps: ["code.exe", "chrome.exe", "obs64.exe"],
