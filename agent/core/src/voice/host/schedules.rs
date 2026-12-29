@@ -15,6 +15,9 @@ const LOOK: u64 = 30;
 const FORECAST: Duration = Duration::from_secs(5);
 /// How long "say" waits for a voice request that is going on.
 const QUIET: Duration = Duration::from_secs(60);
+/// T76.5: how long the list of audio outputs is waited for, and when it is asked for again after no answer.
+const OUTPUTS_WAIT: Duration = Duration::from_secs(2);
+const OUTPUTS_AGAIN: Duration = Duration::from_secs(5);
 
 fn unix_now() -> i64 {
     (crate::auth::now_ms() / 1000) as i64
@@ -29,7 +32,8 @@ pub(super) fn start(inner: &Arc<Inner>) {
     inner.handle.spawn(async move {
         let mut work = Clockwork::default();
         let plugged = Arc::new(tokio::sync::Notify::new());
-        let mut headphones: Option<(Watch, Plugs, HashSet<String>)> = None;
+        let mut headphones: Option<(Watch, Heard)> = None;
+        let mut reading = Reading::default();
         let mut look_again = false;
         loop {
             let items = store.items();
@@ -37,8 +41,8 @@ pub(super) fn start(inner: &Arc<Inner>) {
             if !waits_for_audio {
                 headphones = None;
             } else if headphones.is_none() {
-                let connected = connected_now().await;
-                headphones = Some((Watch::start(plugged.clone()), Plugs::start(&connected), connected));
+                headphones = Some((Watch::start(plugged.clone()), Heard::default()));
+                look_again = true;
             }
             if !work.is_waiting() && !items.iter().any(|i| i.live().is_some()) {
                 // A file another program held at the start is tried again; there is nothing to wake for it.
@@ -49,8 +53,9 @@ pub(super) fn start(inner: &Arc<Inner>) {
                 }
                 continue;
             }
-            if let Some((_, _, connected)) = headphones.as_mut().filter(|_| std::mem::take(&mut look_again)) {
-                *connected = connected_now().await;
+            if let Some((_, heard)) = headphones.as_mut().filter(|_| look_again) {
+                // Asked again soon when Windows did not say.
+                look_again = !heard.take(reading.get(crate::audio::outputs, OUTPUTS_WAIT).await);
             }
             let Some(inner) = weak.upgrade() else { break };
             let (now_ms, now) = (crate::auth::now_ms() as i64, unix_now());
@@ -60,7 +65,7 @@ pub(super) fn start(inner: &Arc<Inner>) {
                 due.extend(meetings::due(&items, calendar, &PcZone, now, read_ms / 1000));
             }
             let mut settling = None;
-            if let Some((_, plugs, connected)) = headphones.as_mut() {
+            if let Some((_, Heard(Some((plugs, connected))))) = headphones.as_mut() {
                 plugs.seen(connected, now_ms);
                 for (device, since) in plugs.due(now_ms) {
                     for item in &items {
@@ -89,6 +94,9 @@ pub(super) fn start(inner: &Arc<Inner>) {
             if let Some(ms) = settling {
                 wait = wait.min(Duration::from_millis(ms.max(100) as u64));
             }
+            if look_again && headphones.is_some() {
+                wait = wait.min(OUTPUTS_AGAIN);
+            }
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 () = plugged.notified() => look_again = true,
@@ -98,8 +106,42 @@ pub(super) fn start(inner: &Arc<Inner>) {
     });
 }
 
-async fn connected_now() -> HashSet<String> {
-    tokio::task::spawn_blocking(|| crate::audio::outputs().into_iter().filter(|o| o.connected).map(|o| o.id).collect()).await.unwrap_or_default()
+/// T76.5: the list of outputs as it was asked for. One question at a time, waited for no longer than `wait`: a driver
+/// that hangs holds neither the loop (the schedules of a time and of a meeting go on) nor more than one thread.
+#[derive(Default)]
+struct Reading(Option<tokio::task::JoinHandle<Option<HashSet<String>>>>);
+
+impl Reading {
+    /// The connected outputs; `None`: Windows did not say. A failed read is an empty list, so that is no answer too:
+    /// it does not say that everything was pulled out.
+    async fn get(&mut self, read: impl FnOnce() -> Vec<crate::audio::Output> + Send + 'static, wait: Duration) -> Option<HashSet<String>> {
+        let asked = self.0.get_or_insert_with(|| {
+            tokio::task::spawn_blocking(move || {
+                let list = read();
+                (!list.is_empty()).then(|| list.into_iter().filter(|o| o.connected).map(|o| o.id).collect())
+            })
+        });
+        let answer = tokio::time::timeout(wait, asked).await.ok()?;
+        self.0 = None;
+        answer.ok().flatten()
+    }
+}
+
+/// T76.5: what is known of the outputs: nothing until Windows has once said, and no answer changes nothing.
+#[derive(Default)]
+struct Heard(Option<(Plugs, HashSet<String>)>);
+
+impl Heard {
+    /// Whether there was an answer to take.
+    fn take(&mut self, answer: Option<HashSet<String>>) -> bool {
+        let Some(connected) = answer else { return false };
+        match &mut self.0 {
+            // What is connected when it is first said is no event.
+            None => self.0 = Some((Plugs::start(&connected), connected)),
+            Some((_, kept)) => *kept = connected,
+        }
+        true
+    }
 }
 
 struct PcHands {
@@ -374,6 +416,53 @@ impl Host {
         let item = store.claim_manual(id, &clock)?;
         clock::run_steps(&store, &item, &PcHands { inner: Arc::downgrade(&self.inner), as_of: None }).await;
         store.view(id).ok_or_else(|| "There is no such schedule".to_string())
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+    use crate::audio::Output;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn headset() -> Vec<Output> {
+        vec![Output { id: "h".into(), name: "Headphones".into(), connected: true }]
+    }
+
+    /// T76.5: a read that failed or hangs is "not known", not "all pulled out".
+    #[tokio::test]
+    async fn t765_a_failed_read_of_the_outputs_does_not_make_the_headphones_new() {
+        let mut reading = Reading::default();
+        let mut heard = Heard::default();
+        assert!(!heard.take(reading.get(Vec::new, OUTPUTS_WAIT).await), "nothing is known yet");
+        assert!(heard.take(reading.get(headset, OUTPUTS_WAIT).await));
+        assert!(!heard.take(reading.get(Vec::new, OUTPUTS_WAIT).await));
+        assert!(!heard.take(reading.get(|| panic!("the driver"), OUTPUTS_WAIT).await));
+        let (plugs, connected) = heard.0.as_mut().unwrap();
+        plugs.seen(connected, 10_000);
+        assert!(plugs.due(20_000).is_empty(), "they were there all along");
+    }
+
+    #[tokio::test]
+    async fn t765_a_hung_read_is_waited_for_once_and_not_started_again() {
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        let (release, hung) = std::sync::mpsc::channel::<()>();
+        let mut reading = Reading::default();
+        let short = Duration::from_millis(50);
+        let first = reading.get(move || {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            let _ = hung.recv();
+            headset()
+        }, short);
+        assert_eq!(first.await, None);
+        let second = reading.get(|| {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            headset()
+        }, short);
+        assert_eq!(second.await, None);
+        release.send(()).unwrap();
+        assert_eq!(reading.get(Vec::new, OUTPUTS_WAIT).await, Some(HashSet::from(["h".to_string()])), "the answer that came late");
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
     }
 }
 
