@@ -906,6 +906,28 @@ impl ScreenRun {
         waited || running
     }
 
+    /// T78.4: "stop" of one card. Its task ends and what it asks is forgotten; the question of another task stays.
+    /// 	rue: the task that runs was this card's, and its end closes the card.
+    pub fn stop_card(&self, card: &str) -> bool {
+        let of_card = |p: &Pending| matches!(p, Pending::Task(t) if t.card == card);
+        let running = self.running_card.lock().unwrap().clone().filter(|_| self.task_running());
+        let runs = running.as_deref() == Some(card);
+        let own = {
+            let mut all = self.pending.lock().unwrap();
+            let before = all.len();
+            all.retain(|(_, _, p)| !of_card(p));
+            all.len() != before
+        };
+        if runs {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+            self.stop.store(true, Ordering::SeqCst);
+        } else if !own && running.is_none() {
+            // Nothing tells whose it is (a single action): as "stop" does it.
+            self.stop_task();
+        }
+        runs
+    }
+
     // ---- T72.2 ---------------------------------------------------------------------------------------------------
 
     /// "Show numbers": a number over everything that can be pressed in the active window.
@@ -1105,6 +1127,7 @@ impl ScreenRun {
     /// Frees the screen: the watch of the person's input ends with the task.
     pub(super) fn release_task(&self) {
         *self.input_watch.lock().unwrap() = None;
+        *self.running_card.lock().unwrap() = None;
         self.task_running.store(false, Ordering::SeqCst);
     }
 
@@ -1127,6 +1150,7 @@ impl ScreenRun {
     /// Runs a claimed task until it ends or needs the person. `installed` are the names `open_app` may choose from.
     pub async fn run_task(&self, data: TaskData, installed: &[String], asker: &dyn StepAsker) -> Outcome {
         let goal = data.goal.clone();
+        *self.running_card.lock().unwrap() = Some(data.card.clone());
         // T73.15: also when the task panics or is cut off: the watch of the input goes and the screen is free.
         let running = Running(self);
         let out = self.task_loop(data, installed, asker).await;

@@ -2243,11 +2243,10 @@ impl Host {
             return Ok(());
         }
         if let Some(screen) = self.inner.screen.get() {
-            let running = screen.task_running();
-            if self.inner.tasks.is_held(id) || screen.has_paused_task() {
+            // T78.4: only what belongs to this card: another task and its question are not touched.
+            if self.inner.tasks.is_held(id) || screen.has_paused_task_of(id) {
                 super::speak::stop();
-                screen.stop_task();
-                if !running {
+                if !screen.stop_card(id) {
                     self.inner.tasks.cancel(id);
                 }
                 return Ok(());
