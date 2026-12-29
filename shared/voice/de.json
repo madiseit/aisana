@@ -6,6 +6,7 @@
   "show_save": ["merk dir das als {name}","speichere das als {name}","merke als {name}"],
   "show_cancel": ["abbrechen","aufnahme abbrechen","nicht merken","schau nicht mehr zu"],
   "end_words": ["danke","vielen dank","das wars","das ist alles","genug","es reicht","stopp","stop","fertig"],
+  "agree": ["ok","okay","gut","in ordnung","na gut"],
   "yes": [
     "ja",
     "sicher",

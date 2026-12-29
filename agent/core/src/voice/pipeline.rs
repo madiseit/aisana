@@ -1339,9 +1339,27 @@ pub(crate) fn gives_up(table: &Table, ui_lang: &str, text: &str) -> bool {
     table.is_cancel(text, &buttons) || super::matcher::shared_table(ui_lang).is_cancel(text, &buttons)
 }
 
-/// T76.9: whether a question of a chat, a folder, a program or a schedule waits for its answer.
+/// T76.10: whether the words stop or end what runs now: a guide or a task on the screen ("stop", "done"), or "show me
+/// once". Such a phrase goes its way at once, whatever question waits.
+pub(crate) fn stops_what_runs(table: &Table, guide: bool, show: bool, text: &str) -> bool {
+    guide && matches!(table.guide_control(text), Some("stop" | "done")) || show && table.is_show_cancel(text)
+}
+
+/// T76.9: whether a question of a chat, a folder, a program or a schedule is there now.
+fn asked_now(state: &State, ctx: &Context) -> bool {
+    ctx.chat_waits || ctx.pick_waits || ctx.schedule_waits || state.offer.as_ref().is_some_and(|o| std::time::Instant::now() < o.until)
+}
+
+/// The same, or the request began while one was there.
 fn question_waits(state: &State, ctx: &Context) -> bool {
-    ctx.chat_waits || ctx.pick_waits || ctx.schedule_waits || state.after_question || state.offer.as_ref().is_some_and(|o| std::time::Instant::now() < o.until)
+    state.after_question || asked_now(state, ctx)
+}
+
+/// Whether these words end the question: a word of cancel, or one that stops what runs (the question goes with it).
+fn ends_question(table: &Table, ctx: &Context, text: &str) -> bool {
+    // "Done" is said about a step of a guide: it takes a question with it only when it is a word of cancel too.
+    let stops = stops_what_runs(table, ctx.guide_running, ctx.show_recording, text) && !(ctx.guide_running && table.guide_control(text) == Some("done"));
+    gives_up(table, &ctx.ui_lang, text) || stops
 }
 
 /// T73.25: whether event is the user's own end of a question or of a listening for a continuation: Esc, a word of cancel,
@@ -1350,11 +1368,11 @@ fn says_goodbye(state: &State, event: &Event, table: &Table, ctx: &Context, dict
     match event {
         Event::GiveUp => true,
         Event::Cancel => state.follow.is_some(),
-        Event::Typed { text, .. } => takes_typed(state) && question_waits(state, ctx) && gives_up(table, &ctx.ui_lang, text.trim()),
+        Event::Typed { text, .. } => takes_typed(state) && asked_now(state, ctx) && ends_question(table, ctx, text.trim()),
         Event::Transcript(Ok(text)) if !dictate && matches!(state.phase, Phase::Transcribing | Phase::Loading) && state.listen != Some(ListenMode::Draft) => {
             let text = text.trim();
             if question_waits(state, ctx) {
-                gives_up(table, &ctx.ui_lang, text)
+                ends_question(table, ctx, text)
             } else {
                 state.follow.is_some() && (table.is_end(text) || table.answer(text) == Some(false))
             }
@@ -1826,13 +1844,14 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         (Phase::Idle, Event::Cancel) => (s, Vec::new()),
         // T71.3s: the typed words are what the recognition would have heard, with no microphone.
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Typed { id, text }) => {
-            let after_question = state.after_question || state.offer.is_some();
+            // T76.10: the note of a question lasts one request: only buttons that are still there make it.
+            let after_question = state.offer.is_some();
             let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), after_question, ..State::idle() };
             advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
         }
         // T76.8: typed words end the listening for a continuation and are its answer, or a new request.
         (Phase::Listening, event @ Event::Typed { .. }) if state.follow.is_some() => {
-            let from = State { after_question: state.after_question || state.offer.is_some(), ..State::idle() };
+            let from = State { offer: state.offer.clone(), ..State::idle() };
             let (next, mut effects) = advance(&from, event, now_ms, env);
             effects.insert(0, Effect::StopCapture);
             (next, effects)
@@ -1908,7 +1927,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         (Phase::Transcribing | Phase::Loading, Event::Transcript(Ok(text))) => {
             let text = text.trim().to_string();
             // T76.9: a word of cancel while a question waits: nothing is typed, searched or asked again.
-            if !env.dictate && question_waits(&s, env.ctx) && gives_up(env.table, &env.ctx.ui_lang, &text) {
+            // T76.10: unless it stops what runs: then it does that, and the question goes with it.
+            if !env.dictate && question_waits(&s, env.ctx) && gives_up(env.table, &env.ctx.ui_lang, &text) && !stops_what_runs(env.table, env.ctx.guide_running, env.ctx.show_recording, &text) {
                 return (State::idle(), Vec::new());
             }
             // T43.2: nothing but noise, or "thanks", "that is all", "stop" ends the conversation.
@@ -1960,9 +1980,9 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                 let fold = Validated { call: ToolCall::LyricsFold, confirm: false, summary: "Hide the lyrics".into(), key: None, args: Default::default() };
                 return executing(s, &fold);
             }
-            // T76.9: one "yes" without the name answers no question: two of them from somebody else would type a message
-            // and send it.
-            if s.follow.is_some() && !env.dictate && (env.ctx.chat_waits || env.ctx.schedule_waits) && env.table.is_lone_yes(&text) {
+            // T76.10: words of agreement without the name answer no question: somebody else's "yes, fine" would type a
+            // message, and the next "yes" send it. With the name, or typed, they are an answer.
+            if s.follow.is_some() && !env.dictate && question_waits(&s, env.ctx) && env.table.is_agreement(&text) && super::namecheck::strip(&text, env.table.wake_forms()).is_none() {
                 return (State::idle(), Vec::new());
             }
             // T70.14: without the name, one word in the follow-up window only steers; it never reaches the model.

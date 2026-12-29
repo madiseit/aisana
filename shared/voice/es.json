@@ -6,6 +6,7 @@
   "show_save": ["recuérdalo como {name}","guarda esto como {name}","recuerda como {name}"],
   "show_cancel": ["cancelar","cancela la grabación","no lo guardes","deja de mirar"],
   "end_words": ["gracias","muchas gracias","eso es todo","basta","para","ya está","nada más","suficiente","stop"],
+  "agree": ["vale","bueno","está bien","dale","ok"],
   "yes": [
     "sí",
     "si",

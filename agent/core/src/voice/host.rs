@@ -2093,7 +2093,10 @@ impl Host {
         }
         // T76.7: "cancel" typed while a question waits gives it up, as Esc does, and makes no card of its own.
         let state = self.inner.driver().state();
-        if self.inner.question_waits(&state) && super::pipeline::gives_up(&self.inner.table(&self.inner.speech_language()), &self.inner.language().to_string(), text) {
+        // T76.10: words that stop what runs go the usual way, which stops it and lets the question go.
+        let table = self.inner.table(&self.inner.speech_language());
+        let stops = super::pipeline::stops_what_runs(&table, self.inner.screen.get().is_some_and(|s| s.is_running()), self.inner.agent.show_recording(), text);
+        if self.inner.question_waits(&state) && !stops && super::pipeline::gives_up(&table, &self.inner.language().to_string(), text) {
             self.inner.driver().handle_event(Event::GiveUp);
             return Ok(state.offer.map_or_else(|| format!("{:016x}", rand::random::<u64>()), |o| o.card));
         }

@@ -52,6 +52,12 @@ struct RawTable {
     yes: Vec<String>,
     #[serde(default)]
     no: Vec<String>,
+    /// T76.10: words of agreement beyond `yes` ("fine", "go on"): by voice without the name they answer no question.
+    #[serde(default)]
+    agree: Vec<String>,
+    /// T76.10: words that give a waiting question up beyond `no` and `end_words`.
+    #[serde(default)]
+    give_up: Vec<String>,
     #[serde(default)]
     place_prepositions: Vec<String>,
     #[serde(default)]
@@ -175,6 +181,8 @@ pub struct Table {
     by_sound: Vec<(String, String)>,
     yes: Vec<Vec<String>>,
     no: Vec<Vec<String>>,
+    agree: Vec<Vec<String>>,
+    give_up: Vec<Vec<String>>,
     intents: Vec<(String, Map<String, Value>)>,
     patterns: Vec<Compiled>,
     /// The first template without a slot of each command, with its tool.
@@ -810,6 +818,8 @@ impl Table {
             translit: raw.translit.iter().flat_map(|(said, ways)| ways.iter().map(move |w| (normalize(w).replace(' ', ""), said.clone()))).collect(),
             yes: words(raw.yes),
             no: words(raw.no),
+            agree: words(raw.agree),
+            give_up: words(raw.give_up),
             intents,
             patterns,
             examples,
@@ -883,15 +893,14 @@ impl Table {
     /// T76.9: whether the whole phrase is a word of cancel: a "no", a word that ends a conversation or the word of a
     /// "Cancel" button, with nothing beside it but the name of the assistant and polite words.
     pub fn is_cancel(&self, phrase: &str, buttons: &[&str]) -> bool {
-        let words: Vec<Vec<String>> = self.no.iter().chain(&self.end_words).cloned().chain(buttons.iter().map(|b| tokens(b)).filter(|b| !b.is_empty())).collect();
+        let words: Vec<Vec<String>> = self.no.iter().chain(&self.end_words).chain(&self.give_up).cloned().chain(buttons.iter().map(|b| tokens(b)).filter(|b| !b.is_empty())).collect();
         self.only(&words, phrase)
     }
 
-    /// T76.9: whether the phrase is one word that means "yes" (in Chinese and Japanese: one entry of the list).
-    pub fn is_lone_yes(&self, phrase: &str) -> bool {
-        let toks = tokens(phrase);
-        let single = matches!(self.lang(), "zh" | "ja") || phrase.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count() == 1;
-        single && self.yes.contains(&toks)
+    /// T76.10: whether the phrase is words of agreement and nothing else: "yes yes", "all right", "go on".
+    pub fn is_agreement(&self, phrase: &str) -> bool {
+        let words: Vec<Vec<String>> = self.yes.iter().chain(&self.agree).cloned().collect();
+        self.only(&words, phrase)
     }
 
     /// T43.4: "hide", "put it away" with nothing named.

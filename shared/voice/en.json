@@ -28,6 +28,7 @@
   "show_save": ["remember as {name}","save this as {name}","remember it as {name}"],
   "show_cancel": ["cancel","cancel recording","stop watching","forget it"],
   "end_words": ["thanks","thank you","thats all","that is all","enough","thats enough","stop","never mind","nevermind","that will be all"],
+  "agree": ["ok","okay","alright","all right","fine","good"],
   "yes": [
     "yes",
     "yeah",

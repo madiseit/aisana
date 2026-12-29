@@ -15,7 +15,8 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - The folded menu of the window shows large icons with their own tooltips, and it opens unfolded at the first start.
 - The “Deck” page in the PC window is calmer: less frames and fills, the deck itself starts higher.
 - “Cancel”, “no”, “never mind” and Esc now drop the question itself, not only its buttons, whether you say it or type it, with her name or without. Nothing is typed into a chat or searched. “No, I will not come” is still the text of your message.
-- A single “yes” without her name no longer answers a question, so two stray “yes” cannot write and send a message.
+- Words of agreement without her name (“yes”, “yes yes”, “ok”, “fine”) no longer answer a question, so stray words cannot write and send a message.
+- While a question waits, “отмени” (Russian for “undo that”) drops the question instead of pressing Ctrl+Z.
 
 ### Fixed
 - The answer to a repeating reminder names the repeat (“every day at 21:00”). “After lunch” is the afternoon, “at 3:00” is 15:00 like “at 3”.

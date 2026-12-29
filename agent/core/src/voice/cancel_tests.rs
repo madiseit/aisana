@@ -128,8 +128,8 @@ fn t769_one_word_of_yes_without_the_name_answers_nothing() {
                 if does_something(&effects) {
                     failed.push(format!("no name {question:?} {word:?}: {effects:?}"));
                 }
-                // With the name, typed, or said in two words it is an answer.
-                for (way, said) in [(Way::VoiceWithName, word.to_string()), (Way::TypedWhileListening, word.to_string()), (Way::VoiceNoName, format!("{word}, {word}"))] {
+                // With the name, or typed, it is an answer.
+                for (way, said) in [(Way::VoiceWithName, word.to_string()), (Way::TypedWhileListening, word.to_string())] {
                     cases += 1;
                     let (_, effects) = give(question, way, &said, &env);
                     if question != Question::Schedule && !effects.iter().any(|e| matches!(e, Effect::Execute(_))) {
@@ -158,4 +158,165 @@ fn t769_the_host_hears_of_the_end_only_for_a_whole_word_of_cancel() {
     }
     // The language of the windows counts beside the one of the speech.
     assert!(gives_up(&table, "en", "never mind") && gives_up(&table, "kk", "Бас тарту") && !gives_up(&table, "ru", "never mind"));
+}
+const LANGS: [&str; 11] = ["en", "ru", "zh", "hi", "es", "ar", "fr", "pt", "de", "ja", "kk"];
+
+/// The words of a list of a table, as they are written.
+fn listed(lang: &str, key: &str) -> Vec<String> {
+    let json: serde_json::Value = serde_json::from_str(crate::voice::host::table_text(lang)).unwrap();
+    let list = if key == "stop" { &json["guide_controls"]["stop"] } else { &json[key] };
+    list.as_array().map(|l| l.iter().map(|w| w.as_str().unwrap().to_string()).collect()).unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Running {
+    Guide,
+    Show,
+}
+
+/// The same words with nothing asked: what 0.97.0 does, whatever waits.
+fn unasked(way: Way, word: &str, env: &Env) -> Vec<Effect> {
+    let news = Event::Announce { id: "c".into(), text: "ok".into(), key: ReplyKey::plain("voice.reply.done"), offer: None };
+    let shown = step(&State::idle(), news, 0, env).0;
+    let follow = step(&shown, Event::FollowUp { id: "2".into(), window_ms: 6000 }, 1, env).0;
+    let heard = |s: &State| {
+        let s = step(&step(s, Event::SpeechStarted, 2, env).0, Event::AudioEnd, 3, env).0;
+        step(&s, Event::Transcript(Ok(word.into())), 4, env).1
+    };
+    let typed = |s: &State| step(s, Event::Typed { id: "7".into(), text: word.into() }, 4, env).1;
+    match way {
+        Way::VoiceNoName => heard(&follow),
+        Way::VoiceWithName => heard(&step(&shown, Event::Start { id: "3".into(), source: Source::Pc }, 1, env).0),
+        Way::TypedWhileListening => typed(&follow),
+        Way::TypedAfter => typed(&step(&follow, Event::NoSpeech, 2, env).0),
+    }
+}
+
+fn done(effects: &[Effect]) -> Vec<String> {
+    effects.iter().filter(|e| matches!(e, Effect::Execute(_))).map(|e| format!("{e:?}")).collect()
+}
+
+fn stops(effects: &[Effect]) -> bool {
+    done(effects).iter().any(|e| e.contains("GuideControl") || e.contains("Show"))
+}
+
+#[test]
+fn t7610_stop_stops_what_runs_at_once_also_while_a_question_waits() {
+    let (mut cases, mut failed) = (0, Vec::new());
+    for lang in LANGS {
+        let mut words: Vec<String> = ["stop", "show_cancel", "no", "end_words"].iter().flat_map(|k| listed(lang, k)).collect();
+        words.sort();
+        words.dedup();
+        for running in [Running::Guide, Running::Show] {
+            for question in [Question::Whom, Question::Half, Question::Folder] {
+                let (table, mut ctx) = pc(lang, question);
+                let (_, mut free) = pc(lang, Question::Folder);
+                for c in [&mut ctx, &mut free] {
+                    (c.guide_running, c.show_recording) = (matches!(running, Running::Guide), matches!(running, Running::Show));
+                }
+                let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+                let env_free = Env { table: &table, ctx: &free, confirm_ms: 8000, dictate: false };
+                for way in WAYS {
+                    for word in &words {
+                        let before = unasked(way, word, &env_free);
+                        if !stops(&before) {
+                            continue;
+                        }
+                        cases += 1;
+                        let (next, effects) = give(question, way, word, &env);
+                        if done(&effects) != done(&before) || next.offer.is_some() {
+                            failed.push(format!("{lang} {running:?} {question:?} {way:?} {word:?}: {:?}", done(&effects)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    report(cases, failed);
+}
+
+#[test]
+fn t7610_words_of_agreement_without_the_name_answer_nothing() {
+    const WORDS: [(&str, &[&str]); 11] = [
+        ("ru", &["да", "да-да", "да, да", "ну да", "ага", "ок", "хорошо", "ладно", "давай", "давай, хорошо"]),
+        ("en", &["yes", "yes yes", "ok", "okay", "all right", "fine", "yeah sure"]),
+        ("zh", &["好", "好的", "嗯", "可以"]),
+        ("hi", &["हाँ", "अच्छा", "ठीक है", "चलो"]),
+        ("es", &["sí", "sí sí", "vale", "está bien"]),
+        ("ar", &["نعم", "حسنا", "طيب", "تمام"]),
+        ("fr", &["oui", "oui oui", "bon", "ça marche"]),
+        ("pt", &["sim", "sim sim", "está bem", "beleza"]),
+        ("de", &["ja", "ja ja", "gut", "in ordnung"]),
+        ("ja", &["はい", "うん", "いいよ", "わかった"]),
+        ("kk", &["иә", "жақсы", "мейлі", "иә иә"]),
+    ];
+    let (mut cases, mut failed) = (0, Vec::new());
+    for (lang, words) in WORDS {
+        for question in [Question::Whom, Question::What, Question::Schedule] {
+            let (table, ctx) = pc(lang, question);
+            let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+            for word in words {
+                cases += 1;
+                let (_, effects) = give(question, Way::VoiceNoName, word, &env);
+                if does_something(&effects) {
+                    failed.push(format!("no name {lang} {question:?} {word:?}: {effects:?}"));
+                }
+                if question == Question::Schedule {
+                    continue;
+                }
+                // Typed, or said with the name, it is an answer.
+                for (way, said) in [(Way::TypedWhileListening, word.to_string()), (Way::VoiceWithName, word.to_string()), (Way::VoiceNoName, format!("Aisana, {word}"))] {
+                    cases += 1;
+                    let (_, effects) = give(question, way, &said, &env);
+                    if done(&effects).is_empty() {
+                        failed.push(format!("{way:?} {lang} {question:?} {said:?}: {effects:?}"));
+                    }
+                }
+            }
+        }
+    }
+    report(cases, failed);
+}
+
+/// The note "a question waited" lasts one request: what comes after it means what it usually means.
+#[test]
+fn t7610_the_note_of_a_question_lasts_one_request() {
+    let (table, ctx) = pc("ru", Question::Folder);
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let typed = |s: &State, text: &str| step(s, Event::Typed { id: "7".into(), text: text.into() }, 4, &env);
+    let other = typed(&asked(Question::Folder, &env), "открой диспетчер задач").0;
+    let over = step(&other, Event::Executed(Ok("Opened".into())), 5, &env).0;
+    assert!(matches!(over.phase, Phase::Done(_)) && over.offer.is_none(), "{over:?}");
+    for word in ["стоп", "спасибо", "отмена"] {
+        assert_eq!(done(&typed(&over, word).1), done(&typed(&State::idle(), word).1), "{word}");
+        assert_eq!(says_goodbye(&over, &Event::Typed { id: "7".into(), text: word.into() }, &table, &ctx, false), false, "{word}");
+    }
+}
+
+/// «Отмени» alone gives a waiting question up; in a longer phrase, or with nothing asked, it is what it was.
+#[test]
+fn t7610_otmeni_gives_the_question_up_and_presses_nothing() {
+    let (mut cases, mut failed) = (0, Vec::new());
+    for question in QUESTIONS {
+        let (table, ctx) = pc("ru", question);
+        let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        for way in WAYS {
+            for word in ["отмени", "Отмени.", "Айсана, отмени"] {
+                cases += 1;
+                let (next, effects) = give(question, way, word, &env);
+                if does_something(&effects) || next.phase != Phase::Idle || next.offer.is_some() {
+                    failed.push(format!("{question:?} {way:?} {word:?}: {effects:?}"));
+                }
+            }
+            cases += 1;
+            let (_, effects) = give(question, way, "отмени встречу с Асетом", &env);
+            if done(&effects).is_empty() && !effects.iter().any(|e| matches!(e, Effect::AskLlm(_))) {
+                failed.push(format!("{question:?} {way:?} longer: {effects:?}"));
+            }
+        }
+    }
+    let (table, ctx) = pc("ru", Question::Folder);
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    assert!(!done(&unasked(Way::TypedAfter, "отмени", &env)).is_empty(), "with nothing asked it undoes as before");
+    report(cases, failed);
 }
