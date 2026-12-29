@@ -39,7 +39,7 @@ export function replyOf(voice: IslandVoiceState | null | undefined) {
   if (choices) {
     const raw = tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang) ?? voice.reply ?? "";
     const title = raw.split("\n")[0] ?? "";
-    return { mode: "choice" as const, text: title, id: voice.confirmId ?? "", choices, lang: voice.lang };
+    return { mode: "choice" as const, text: title, id: voice.confirmId ?? "", ask: choices.ask, choices, lang: voice.lang };
   }
   const heard = phase === "listening" || phase === "recognizing" || phase === "thinking";
   const text = heard ? voice.heard : (tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang) ?? voice.reply);

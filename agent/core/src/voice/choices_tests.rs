@@ -149,3 +149,21 @@ fn t766_the_buttons_go_with_the_question() {
     let (_, effects) = choose(&told, &offer.choices.ask, 1, &env);
     assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::ScreenTask { goal: Some(g), .. })] if g == "Б"), "{effects:?}");
 }
+
+/// T76.7: Esc or "cancel" in the listening after the question is the user's own end of it, which the host hears as
+/// `dismissed` and drops the question; the words that give a typed question up are the same.
+#[test]
+fn t767_esc_and_cancel_end_the_question_with_its_buttons() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let waiting = step(&half(&env), Event::FollowUp { id: "2".into(), window_ms: 6000 }, 2, &env).0;
+    assert!(says_goodbye(&waiting, &Event::Cancel, &table, false));
+    let (over, _) = step(&waiting, Event::Cancel, 3, &env);
+    assert!(over.phase == Phase::Idle && over.offer.is_none());
+    for word in ["отмена", "нет", "спасибо"] {
+        assert!(crate::voice::host::gives_up(&table, word), "{word}");
+    }
+    for word in ["вечером", "да", "открой хром"] {
+        assert!(!crate::voice::host::gives_up(&table, word), "{word}");
+    }
+}

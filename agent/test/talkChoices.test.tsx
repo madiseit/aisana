@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { setLanguage, type TaskCard } from "@aisana/shared";
 import TalkTab from "../src/tabs/TalkTab";
+import { replyOf } from "../src/TrayApp";
 
 describe("T76.7 TalkTab waiting choices", () => {
   const baseStatus = {
@@ -64,6 +65,11 @@ describe("T76.7 TalkTab waiting choices", () => {
     expect(html).toContain("Утра");
     expect(html).toContain("Вечера");
     expect(html).toContain("Скажи или нажми");
+  });
+
+  it("gives the tray the number of the question and the id its buttons and cancel belong to", () => {
+    const choices = { ask: "ask-half", items: [{ text: "Утра" }, { text: "Вечера" }] };
+    expect(replyOf({ active: false, phase: "done", reply: "В 6 утра или вечера?", confirmId: "c1", choices })).toMatchObject({ mode: "choice", id: "c1", ask: "ask-half" });
   });
 
   it("keeps done card without choices inside single-line history", () => {

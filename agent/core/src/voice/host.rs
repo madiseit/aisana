@@ -1784,10 +1784,7 @@ impl Host {
         let state = self.inner.driver().state();
         let asked = state.offer.as_ref().filter(|o| !yes && !matches!(state.phase, Phase::Confirming { .. }) && (o.card == id || o.on == id) && ask.is_none_or(|a| a == o.choices.ask));
         if let Some(offer) = asked {
-            if let Some(screen) = self.inner.screen.get() {
-                screen.forget_question();
-            }
-            *self.inner.schedule_asked.lock().unwrap() = None;
+            self.inner.forget_asked();
             let shown = state.id.as_deref() == Some(offer.on.as_str());
             self.inner.driver().handle_event(if shown { Event::Cancel } else { Event::OfferOver { ask: offer.choices.ask.clone() } });
             return;
@@ -2095,6 +2092,12 @@ impl Host {
         }
         if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !super::pipeline::takes_typed(&self.inner.driver().state()) {
             return Err("busy".into());
+        }
+        // T76.7: "cancel" typed while a question has buttons gives it up, as Esc does, and makes no card of its own.
+        let offer = self.inner.driver().state().offer;
+        if let Some(offer) = offer.filter(|_| gives_up(&self.inner.table(&self.inner.speech_language()), text)) {
+            self.confirm(&offer.card, false, None);
+            return Ok(offer.card);
         }
         let id = format!("{:016x}", rand::random::<u64>());
         self.inner.tasks.typed(&id, text);
@@ -3334,6 +3337,21 @@ pub fn weak_verdict(said: &str, command: &str, forms: &[String], table: &Table, 
     }
 }
 
+/// T76.7: the words that give a question up.
+pub(super) fn gives_up(table: &Table, text: &str) -> bool {
+    table.is_end(text) || table.answer(text) == Some(false)
+}
+
+impl Inner {
+    /// Nothing waits for an answer any more: the question about a chat, a folder or a schedule is over.
+    fn forget_asked(&self) {
+        if let Some(screen) = self.screen.get() {
+            screen.forget_question();
+        }
+        *self.schedule_asked.lock().unwrap() = None;
+    }
+}
+
 impl Ports for Inner {
     fn offered(&self, offer: Option<&super::choices::Offer>) {
         self.tasks.choices(offer.map(|o| (o.card.as_str(), &o.choices)));
@@ -4372,6 +4390,8 @@ impl Ports for Inner {
 
     fn dismissed(&self) {
         self.dismissals.fetch_add(1, Ordering::SeqCst);
+        // T76.7: Esc, "cancel" and "thanks" end the conversation, and the question that waited with it.
+        self.forget_asked();
     }
 
     fn chain_end(&self) {
