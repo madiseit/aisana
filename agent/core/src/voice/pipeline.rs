@@ -1342,7 +1342,7 @@ pub(crate) fn gives_up(table: &Table, ui_lang: &str, text: &str) -> bool {
 /// T76.10: whether the words stop or end what runs now: a guide or a task on the screen ("stop", "done"), or "show me
 /// once". Such a phrase goes its way at once, whatever question waits.
 pub(crate) fn stops_what_runs(table: &Table, guide: bool, show: bool, text: &str) -> bool {
-    guide && matches!(table.guide_control(text), Some("stop" | "done")) || show && table.is_show_cancel(text)
+    guide && (table.is_halt(text) || table.guide_control(text) == Some("done")) || show && table.is_show_cancel(text)
 }
 
 /// T76.9: whether a question of a chat, a folder, a program or a schedule is there now.
@@ -1374,7 +1374,8 @@ fn says_goodbye(state: &State, event: &Event, table: &Table, ctx: &Context, dict
             if question_waits(state, ctx) {
                 ends_question(table, ctx, text)
             } else {
-                state.follow.is_some() && (table.is_end(text) || table.answer(text) == Some(false))
+                // T77.1: a "stop" of what runs is a command for it, not the end of the conversation.
+                state.follow.is_some() && !stops_what_runs(table, ctx.guide_running, ctx.show_recording, text) && (table.is_end(text) || table.answer(text) == Some(false))
             }
         }
         _ => false,
@@ -1932,7 +1933,9 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                 return (State::idle(), Vec::new());
             }
             // T43.2: nothing but noise, or "thanks", "that is all", "stop" ends the conversation.
-            if s.follow.is_some() && (text.is_empty() || !env.dictate && env.table.is_end(&text)) {
+            // T77.1: but while something runs, "stop" stops it first.
+            let stops = stops_what_runs(env.table, env.ctx.guide_running, env.ctx.show_recording, &text);
+            if s.follow.is_some() && (text.is_empty() || !env.dictate && !stops && env.table.is_end(&text)) {
                 return (State::idle(), Vec::new());
             }
             if text.is_empty() {
@@ -1970,7 +1973,7 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             }
             // During a guide the words "next", "back", "stop", "done" are its controls, before anything else (T27.5).
             if env.ctx.guide_running {
-                if let Some(kind) = env.table.guide_control(&text) {
+                if let Some(kind) = env.table.guide_control(&text).or_else(|| env.table.is_halt(&text).then_some("stop")) {
                     let raw = RawCall { tool: "guide_control".into(), args: serde_json::json!({ "kind": kind }) };
                     return resolve(s, &raw, now_ms, env, false);
                 }

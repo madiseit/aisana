@@ -872,15 +872,34 @@ impl Table {
         self.only(&self.show_cancel, phrase)
     }
 
+    /// T77.1: whether the phrase is a word that stops what runs and nothing else but what may stand beside it: the name,
+    /// polite words, a repetition, a word that ends a conversation or cancels. "Don't stop" is not one.
+    pub fn is_halt(&self, phrase: &str) -> bool {
+        let Some((_, stop)) = self.guide_controls.iter().find(|(kind, _)| *kind == "stop") else { return false };
+        let toks = tokens(phrase);
+        let beside: Vec<Vec<String>> = self.end_words.iter().chain(&self.no).chain(&self.give_up).cloned().collect();
+        // A word with a negation in it, right before the word of stop, turns it round.
+        let negates = |word: &[String]| self.negations.iter().any(|n| word.windows(n.len()).any(|w| w == n.as_slice()));
+        let turned = beside.iter().chain(&self.negations).filter(|word| negates(word)).any(|word| {
+            stop.iter().any(|s| toks.windows(word.len() + s.len()).any(|w| w[..word.len()] == word[..] && w[word.len()..] == s[..]))
+        });
+        !turned && self.only_beside(stop, &beside, phrase)
+    }
+
     /// Whether the phrase is one of `list` and nothing else but the name of the assistant and polite words.
     fn only(&self, list: &[Vec<String>], phrase: &str) -> bool {
+        self.only_beside(list, &[], phrase)
+    }
+
+    /// The same, where the words of `beside` may stand there too.
+    fn only_beside(&self, list: &[Vec<String>], beside: &[Vec<String>], phrase: &str) -> bool {
         let toks = tokens(phrase);
         // `reach[i]`: the first `i` words are covered; the flag says that one of them is a word of the list.
         let mut reach: Vec<Option<bool>> = vec![None; toks.len() + 1];
         reach[0] = Some(false);
         for at in 0..toks.len() {
             let Some(found) = reach[at] else { continue };
-            for (words, of_list) in list.iter().map(|w| (w, true)).chain(self.fillers.iter().map(|w| (w, false))) {
+            for (words, of_list) in list.iter().map(|w| (w, true)).chain(self.fillers.iter().chain(beside).map(|w| (w, false))) {
                 if toks[at..].starts_with(words) {
                     let end = at + words.len();
                     reach[end] = Some(reach[end] == Some(true) || found || of_list);

@@ -25,12 +25,13 @@ enum Way {
 const QUESTIONS: [Question; 6] = [Question::Whom, Question::WhichOne, Question::What, Question::Half, Question::Folder, Question::Schedule];
 const WAYS: [Way; 4] = [Way::VoiceNoName, Way::VoiceWithName, Way::TypedWhileListening, Way::TypedAfter];
 
-fn pc(lang: &str, question: Question) -> (Table, Context) {
+fn pc(lang: &str, question: Question) -> (std::sync::Arc<Table>, Context) {
     let mut ctx = Context { lang: lang.into(), ui_lang: lang.into(), ..Context::default() };
     ctx.chat_waits = matches!(question, Question::Whom | Question::WhichOne | Question::What);
     ctx.schedule_waits = matches!(question, Question::Half | Question::Schedule);
     ctx.reminder_asks = question == Question::Half;
-    (Table::parse(crate::voice::host::table_text(lang)).unwrap(), ctx)
+    // Read once per language: reading a table for every combination made these tests take minutes.
+    (crate::voice::matcher::shared_table(lang), ctx)
 }
 
 /// The question on show: its answer is done, buttons where the question has them.
@@ -208,20 +209,24 @@ fn t7610_stop_stops_what_runs_at_once_also_while_a_question_waits() {
         words.sort();
         words.dedup();
         for running in [Running::Guide, Running::Show] {
-            for question in [Question::Whom, Question::Half, Question::Folder] {
-                let (table, mut ctx) = pc(lang, question);
-                let (_, mut free) = pc(lang, Question::Folder);
-                for c in [&mut ctx, &mut free] {
-                    (c.guide_running, c.show_recording) = (matches!(running, Running::Guide), matches!(running, Running::Show));
-                }
-                let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
-                let env_free = Env { table: &table, ctx: &free, confirm_ms: 8000, dictate: false };
-                for way in WAYS {
-                    for word in &words {
-                        let before = unasked(way, word, &env_free);
-                        if !stops(&before) {
-                            continue;
-                        }
+            let (table, mut free) = pc(lang, Question::Folder);
+            (free.guide_running, free.show_recording) = (matches!(running, Running::Guide), matches!(running, Running::Show));
+            let env_free = Env { table: &table, ctx: &free, confirm_ms: 8000, dictate: false };
+            for way in WAYS {
+                for word in &words {
+                    // Only a word of these two exact lists can have stopped anything; the others are not worth running.
+                    if table.guide_control(word).is_none() && !table.is_show_cancel(word) {
+                        continue;
+                    }
+                    // With nothing asked the outcome is one for all the questions: found once.
+                    let before = unasked(way, word, &env_free);
+                    if !stops(&before) {
+                        continue;
+                    }
+                    for question in [Question::Whom, Question::Half, Question::Folder] {
+                        let (_, mut ctx) = pc(lang, question);
+                        (ctx.guide_running, ctx.show_recording) = (free.guide_running, free.show_recording);
+                        let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
                         cases += 1;
                         let (next, effects) = give(question, way, word, &env);
                         if done(&effects) != done(&before) || next.offer.is_some() {
@@ -318,5 +323,198 @@ fn t7610_otmeni_gives_the_question_up_and_presses_nothing() {
     let (table, ctx) = pc("ru", Question::Folder);
     let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
     assert!(!done(&unasked(Way::TypedAfter, "отмени", &env)).is_empty(), "with nothing asked it undoes as before");
+    report(cases, failed);
+}
+/// T77.1: what runs while the words come.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Task {
+    Guide,
+    Show,
+    Nothing,
+}
+
+/// T77.1: what the PC does when they come.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum When {
+    FollowsAnAnswer,
+    AQuestionWaits,
+    Nothing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Said {
+    NoName,
+    WithName,
+    Typed,
+}
+
+fn say(task: Task, when: When, said: Said, lang: &str, word: &str) -> (State, Vec<Effect>, bool) {
+    let (table, mut ctx) = pc(lang, Question::Folder);
+    ctx.pick_waits = when == When::AQuestionWaits;
+    (ctx.guide_running, ctx.show_recording) = (task == Task::Guide, task == Task::Show);
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let shown = match when {
+        When::AQuestionWaits => asked(Question::Folder, &env),
+        When::FollowsAnAnswer => {
+            let news = Event::Announce { id: "c".into(), text: "ok".into(), key: ReplyKey::plain("voice.reply.done"), offer: None };
+            step(&State::idle(), news, 0, &env).0
+        }
+        When::Nothing => State::idle(),
+    };
+    let follow = |s: &State| if when == When::Nothing { s.clone() } else { step(s, Event::FollowUp { id: "2".into(), window_ms: 6000 }, 1, &env).0 };
+    let heard = |s: &State, text: &str| {
+        let s = step(s, Event::SpeechStarted, 2, &env).0;
+        let s = step(&s, Event::AudioEnd, 3, &env).0;
+        let event = Event::Transcript(Ok(text.into()));
+        let goodbye = says_goodbye(&s, &event, &table, &ctx, false);
+        let (next, effects) = step(&s, event, 4, &env);
+        (next, effects, goodbye)
+    };
+    let pressed = |s: &State| step(s, Event::Start { id: "3".into(), source: Source::Pc }, 1, &env).0;
+    match said {
+        // With nothing on show a phrase with no name comes by the voice key.
+        Said::NoName if when == When::Nothing => heard(&pressed(&shown), word),
+        Said::NoName => heard(&follow(&shown), word),
+        Said::WithName => heard(&pressed(&shown), word),
+        Said::Typed => {
+            let from = follow(&shown);
+            let event = Event::Typed { id: "7".into(), text: word.into() };
+            let goodbye = says_goodbye(&from, &event, &table, &ctx, false);
+            let (next, effects) = step(&from, event, 4, &env);
+            (next, effects, goodbye)
+        }
+    }
+}
+
+const WHENS: [When; 3] = [When::FollowsAnAnswer, When::AQuestionWaits, When::Nothing];
+const SAIDS: [Said; 3] = [Said::NoName, Said::WithName, Said::Typed];
+
+fn halted(effects: &[Effect]) -> bool {
+    done(effects).iter().any(|e| e.contains("GuideControl { kind: Stop }"))
+}
+
+/// Phrases that are a word of stop and nothing but what may stand beside it, in every language.
+fn stop_phrases(lang: &str) -> Vec<String> {
+    let name = match lang {
+        "ru" | "kk" => "Айсана",
+        "zh" => "艾萨娜",
+        "ja" => "アイサナ",
+        "hi" => "आइसाना",
+        _ => "Aisana",
+    };
+    let polite = match lang {
+        "ru" => "пожалуйста",
+        "en" => "please",
+        "zh" => "请",
+        "hi" => "कृपया",
+        "es" => "por favor",
+        "ar" => "من فضلك",
+        "fr" => "s il te plaît",
+        "pt" => "por favor",
+        "de" => "bitte",
+        "ja" => "お願いします",
+        _ => "өтінемін",
+    };
+    let end = listed(lang, "end_words").into_iter().next().unwrap();
+    listed(lang, "stop").iter().flat_map(|w| [w.clone(), format!("{name}, {w}"), format!("{w}, {polite}"), format!("{w}, {w}"), format!("{w}, {end}")]).collect()
+}
+
+#[test]
+fn t771_stop_stops_what_runs_however_it_is_said() {
+    let (mut cases, mut failed) = (0, Vec::new());
+    let own: [(&str, &[&str]); 2] = [
+        ("ru", &["стоп", "Стоп.", "Айсана, стоп", "стоп, хватит", "стоп-стоп", "стоп, пожалуйста", "стоп, спасибо", "отмена, стоп", "нет, стоп"]),
+        ("en", &["stop", "Aisana, stop", "stop, please", "stop stop", "stop, that's enough", "no, stop"]),
+    ];
+    let mut all: Vec<(&str, Vec<String>)> = own.iter().map(|(l, w)| (*l, w.iter().map(|w| w.to_string()).collect())).collect();
+    all.extend(LANGS.iter().map(|l| (*l, stop_phrases(l))));
+    for (lang, words) in &all {
+        for when in WHENS {
+            for said in SAIDS {
+                for word in words {
+                    cases += 1;
+                    let (next, effects, _) = say(Task::Guide, when, said, lang, word);
+                    if !halted(&effects) || next.offer.is_some() {
+                        failed.push(format!("{lang} {when:?} {said:?} {word:?}: {:?} {effects:?}", next.phase));
+                    }
+                }
+            }
+        }
+    }
+    report(cases, failed);
+}
+
+#[test]
+fn t771_more_than_a_stop_is_what_it_was_and_a_recording_is_not_stopped() {
+    let other: [(&str, &[&str]); 7] = [
+        ("ru", &["стоп-лист", "стоп, открой почту", "останови музыку", "спасибо", "не стоп"]),
+        ("en", &["don't stop", "do not stop", "stop and open the mail", "thanks"]),
+        ("zh", &["不要停止", "别停止"]),
+        ("es", &["no parar", "nunca parar"]),
+        ("pt", &["não parar"]),
+        ("ar", &["لا توقف"]),
+        ("hi", &["मत रोकें"]),
+    ];
+    let (mut cases, mut failed) = (0, Vec::new());
+    for (lang, words) in other {
+        for when in WHENS {
+            for said in SAIDS {
+                for word in words {
+                    cases += 1;
+                    let (_, effects, _) = say(Task::Guide, when, said, lang, word);
+                    if halted(&effects) {
+                        failed.push(format!("{lang} {when:?} {said:?} {word:?}: {effects:?}"));
+                    }
+                }
+            }
+        }
+    }
+    // "Stop" does not cancel "show me once"; nothing at all is stopped when nothing runs.
+    for (task, words) in [(Task::Show, ["стоп", "Айсана, стоп", "стоп, хватит"]), (Task::Nothing, ["стоп", "Айсана, стоп", "стоп, хватит"])] {
+        for when in WHENS {
+            for said in SAIDS {
+                for word in words {
+                    cases += 1;
+                    let (_, effects, _) = say(task, when, said, "ru", word);
+                    if done(&effects).iter().any(|e| e.contains("GuideControl") || e.contains("Show")) {
+                        failed.push(format!("{task:?} {when:?} {said:?} {word:?}: {effects:?}"));
+                    }
+                }
+            }
+        }
+    }
+    report(cases, failed);
+}
+
+/// With no task, the words that end a conversation end it as before, and the listening for more stops with no card.
+#[test]
+fn t771_with_nothing_running_stop_and_thanks_end_the_conversation() {
+    let (mut cases, mut failed) = (0, Vec::new());
+    for (lang, words) in [("ru", ["стоп", "спасибо", "хватит"]), ("en", ["stop", "thanks", "that's enough"])] {
+        for task in [Task::Nothing, Task::Show] {
+            for word in words {
+                cases += 1;
+                let (next, effects, goodbye) = say(task, When::FollowsAnAnswer, Said::NoName, lang, word);
+                if next.phase != Phase::Idle || does_something(&effects) || !goodbye {
+                    failed.push(format!("{lang} {task:?} {word:?}: {:?} {effects:?} {goodbye}", next.phase));
+                }
+            }
+        }
+    }
+    // While a task runs, only a stop stops it: "thanks" still just ends the conversation.
+    for (lang, word) in [("ru", "спасибо"), ("en", "thanks")] {
+        cases += 1;
+        let (next, effects, goodbye) = say(Task::Guide, When::FollowsAnAnswer, Said::NoName, lang, word);
+        if next.phase != Phase::Idle || does_something(&effects) || !goodbye {
+            failed.push(format!("{lang} guide {word:?}: {effects:?} {goodbye}"));
+        }
+    }
+    // A "stop" said while a task runs is a command of the task, not the user's goodbye.
+    for (lang, word) in [("ru", "стоп"), ("en", "stop")] {
+        cases += 1;
+        if say(Task::Guide, When::FollowsAnAnswer, Said::NoName, lang, word).2 {
+            failed.push(format!("{lang} {word:?} counted as a goodbye"));
+        }
+    }
     report(cases, failed);
 }
