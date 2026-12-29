@@ -1780,6 +1780,11 @@ pub(crate) fn takes_typed(state: &State) -> bool {
     matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.is_some()
 }
 
+/// T78.4: the island shows something else than the question whose buttons wait: how another task ended.
+fn shows_another(state: &State) -> bool {
+    state.offer.as_ref().is_some_and(|o| state.id.as_deref().is_some_and(|id| id != o.on && id != o.card))
+}
+
 /// T75.7: whether the island can tell how a task ended: nothing is in progress, or a continuation nobody has begun.
 fn free_for_a_task(state: &State) -> bool {
     matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking)
@@ -1994,6 +1999,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         }
         (_, Event::Cancel) => (State::idle(), vec![Effect::StopCapture]),
         // T76.9: only what is on show for the question goes; a request in progress goes on.
+        // T78.4: "cancel" on the card of a question closes that question only: another result on the island stays.
+        (_, Event::GiveUp) if shows_another(state) => (s, Vec::new()),
         (Phase::Listening, Event::GiveUp) if state.follow.is_some() => (State::idle(), vec![Effect::StopCapture]),
         (Phase::Done(_) | Phase::Failed(_), Event::GiveUp) => (State::idle(), Vec::new()),
         (Phase::Done(_) | Phase::Failed(_), Event::Reset) => (State::idle(), Vec::new()),
@@ -2905,7 +2912,10 @@ impl Driver {
             let goodbye = says_goodbye(&sh.state, &event, env.table, env.ctx, env.dictate);
             let asked = matches!(event, Event::GiveUp) || question_waits(&sh.state, env.ctx);
             // T76.9: a result that waits for its turn may have brought a question of its own: that one stays.
-            let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || key.key.strip_prefix("voice.reply.").is_some_and(|k| k.starts_with("chat_"))));
+            let chat_key = |key: &str| key.strip_prefix("voice.reply.").is_some_and(|k| k.starts_with("chat_"));
+            // T78.4: so does the question of the result on show, when it is another one that is given up.
+            let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || chat_key(key.key)))
+                || matches!(event, Event::GiveUp) && shows_another(&sh.state) && sh.state.reply_key.as_ref().is_some_and(|k| chat_key(k.key));
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
             if goodbye && (asked || next.phase == Phase::Idle) {
                 self.ports.dismissed(held_asks);

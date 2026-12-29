@@ -227,3 +227,20 @@ fn t782_the_questions_of_the_schedules_have_buttons() {
         }
     }
 }
+
+/// T78.4: "cancel" on the card of a question takes its buttons; how another task ended stays on the island.
+#[test]
+fn t784_giving_up_a_question_leaves_another_result() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let asked = typed(&env, "открой хром").0;
+    assert!(asked.offer.is_some());
+    // Alone on the island the question goes away with its view.
+    let gone = step(&asked, Event::GiveUp, 1, &env).0;
+    assert_eq!((&gone.phase, gone.offer.is_none()), (&Phase::Idle, true));
+    let news = Event::Announce { id: "b".into(), text: "Готово: отчёт".into(), key: ReplyKey::plain("voice.reply.task_done"), offer: None };
+    let shown = step(&asked, news, 1, &env).0;
+    assert!(shown.offer.is_some() && shown.id.as_deref() == Some("b"));
+    let after = step(&shown, Event::GiveUp, 2, &env).0;
+    assert_eq!((after.id.as_deref(), &after.phase, after.offer.is_none()), (Some("b"), &shown.phase, true));
+}
