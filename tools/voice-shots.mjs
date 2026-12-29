@@ -774,6 +774,15 @@ async function shootOnce(name, [size, query, click]) {
     }
     if (stable) {
       await loaded();
+      // GlassLayer creates its blurred canvas asynchronously via canvas.toBlob(), which is invisible to Network.* and rAF.
+      for (let i = 0; i < 200; i++) {
+        const ready = (await send("Runtime.evaluate", {
+          expression: "[...document.querySelectorAll('.wallpaper')].every((w) => w.dataset.status !== 'pending')",
+          returnByValue: true,
+        })).result?.value;
+        if (ready) break;
+        await sleep(50);
+      }
       await send("Runtime.evaluate", { expression: SETTLE });
       await sleep(400);
     }
