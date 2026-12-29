@@ -1,9 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { t, type FaceInfo, type TranslationKey } from "@aisana/shared";
 import { RingFace } from "@aisana/ui";
 import { call, onFace } from "../ipc";
 import PhIcon from "./PhIcon";
 import { revealAnchor, searchRegistry, targetForPage, type SearchEntry, type SearchTargetPage } from "./searchRegistry";
+import {
+  applyNarrowBoundary,
+  createInitialSidebarState,
+  isSidebarCollapsed,
+  setSidebarExpandedForSearch,
+  SIDEBAR_AUTO_COLLAPSE_QUERY,
+  SIDEBAR_STORAGE_KEY,
+  toggleSidebarLayout,
+  type SidebarLayoutState,
+} from "./sidebarState";
 
 export interface SidebarGroupDef {
   id: string;
@@ -11,7 +22,6 @@ export interface SidebarGroupDef {
   items: {
     id: SearchTargetPage;
     titleKey: TranslationKey;
-    shortTitleKey: TranslationKey;
     icon: string;
     dot?: boolean;
   }[];
@@ -47,14 +57,22 @@ export function sidebarGroups(updateAvailable?: boolean): SidebarGroupDef[] {
       id: "main",
       titleKey: "sidebar.group.assistant",
       items: [
-        { id: "home", titleKey: "nav.talk", shortTitleKey: "nav.short.talk", icon: "chat-circle-dots" },
-        { id: "assistant", titleKey: "nav.assistant", shortTitleKey: "nav.short.assistant", icon: "custom:assistant-cursor" },
-        { id: "deck", titleKey: "nav.deck", shortTitleKey: "nav.short.deck", icon: "squares-four" },
-        { id: "reminders", titleKey: "nav.tasks", shortTitleKey: "nav.short.tasks", icon: "check-square" },
-        { id: "settings", titleKey: "nav.settings", shortTitleKey: "nav.short.settings", icon: "gear-six", dot: updateAvailable },
+        { id: "home", titleKey: "nav.talk", icon: "chat-circle-dots" },
+        { id: "assistant", titleKey: "nav.assistant", icon: "custom:assistant-cursor" },
+        { id: "deck", titleKey: "nav.deck", icon: "squares-four" },
+        { id: "reminders", titleKey: "nav.tasks", icon: "check-square" },
+        { id: "settings", titleKey: "nav.settings", icon: "gear-six", dot: updateAvailable },
       ],
     },
   ];
+}
+
+interface TooltipState {
+  id: string;
+  label: string;
+  top: number;
+  left?: number;
+  right?: number;
 }
 
 export interface SidebarProps {
@@ -64,17 +82,30 @@ export interface SidebarProps {
   windowTheme?: "light" | "dark";
 }
 
+function getStorageSafe(): Storage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function queryIsNarrow(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia(SIDEBAR_AUTO_COLLAPSE_QUERY).matches;
+}
+
 export default function Sidebar({ activePage, onNavigate, updateAvailable, windowTheme }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem("decka.sidebar.v1") === "collapsed";
-    } catch {
-      return false;
-    }
-  });
+  const [layout, setLayout] = useState<SidebarLayoutState>(() =>
+    createInitialSidebarState(queryIsNarrow(), getStorageSafe()),
+  );
+  const collapsed = isSidebarCollapsed(layout);
 
   const [query, setQuery] = useState("");
   const [face, setFace] = useState<FaceInfo | null>(null);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+  const tooltipId = useId();
 
   useEffect(() => {
     call("face_get").then(setFace, () => {});
@@ -91,31 +122,90 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
       off?.();
     };
   }, []);
+
   const [results, setResults] = useState<SearchEntry[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [showDropdown, setShowDropdown] = useState(false);
   const searchWrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-collapse when window < 1100 px (DESIGN.md 4.14)
+  // Auto-collapse below 960 px without mutating saved user preference (DESIGN §14.18).
   useEffect(() => {
-    const mql = window.matchMedia("(max-width: 1099px)");
-    const onChange = (e: MediaQueryListEvent | MediaQueryList) => {
-      if (e.matches) {
-        setCollapsed(true);
-      }
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(SIDEBAR_AUTO_COLLAPSE_QUERY);
+    const onChange = (e: MediaQueryListEvent) => {
+      setLayout((prev) => applyNarrowBoundary(prev, e.matches));
     };
     mql.addEventListener("change", onChange);
-    if (mql.matches) setCollapsed(true);
     return () => mql.removeEventListener("change", onChange);
   }, []);
 
-  const toggleCollapsed = () => {
-    const next = !collapsed;
-    setCollapsed(next);
+  const clearTooltipTimer = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+
+  const hideTooltip = () => {
+    clearTooltipTimer();
+    setTooltip(null);
+  };
+
+  useEffect(() => {
+    if (!collapsed) hideTooltip();
+  }, [collapsed]);
+
+  useEffect(() => () => clearTooltipTimer(), []);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hideTooltip();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, []);
+
+  const showTooltipFor = (el: HTMLElement, id: string, label: string, immediate: boolean) => {
+    if (!collapsed) return;
+    clearTooltipTimer();
+    const open = () => {
+      const rect = el.getBoundingClientRect();
+      const sidebarRect = el.closest(".sidebar")?.getBoundingClientRect() ?? rect;
+      const isRtl =
+        typeof document !== "undefined" &&
+        (document.documentElement.dir === "rtl" || getComputedStyle(el).direction === "rtl");
+      const top = rect.top + rect.height / 2;
+      if (isRtl) {
+        setTooltip({ id, label, top, right: Math.max(8, window.innerWidth - sidebarRect.left + 8) });
+      } else {
+        setTooltip({ id, label, top, left: Math.max(8, sidebarRect.right + 8) });
+      }
+    };
+    if (immediate) open();
+    else hoverTimerRef.current = window.setTimeout(open, 300);
+  };
+
+  const persistChoice = (val: boolean | null) => {
+    if (val === null) return;
     try {
-      localStorage.setItem("decka.sidebar.v1", next ? "collapsed" : "expanded");
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, val ? "collapsed" : "expanded");
     } catch {}
+  };
+
+  const toggleCollapsed = () => {
+    hideTooltip();
+    const { next, persistCollapsed } = toggleSidebarLayout(layout);
+    setLayout(next);
+    persistChoice(persistCollapsed);
+  };
+
+  const expandForSearch = () => {
+    hideTooltip();
+    const { next, persistCollapsed } = setSidebarExpandedForSearch(layout);
+    setLayout(next);
+    persistChoice(persistCollapsed);
+    setTimeout(() => inputRef.current?.focus(), 190);
   };
 
   const onSearchChange = (val: string) => {
@@ -137,7 +227,6 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
     onNavigate(targetForPage(entry.page));
 
     if (entry.anchor) {
-      // The page is mounted (and may load its data) after the click: look for the element for up to 2 s.
       let tries = 0;
       const look = () => {
         if (!revealAnchor(entry) && ++tries < 20) setTimeout(look, 100);
@@ -168,7 +257,6 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
     }
   };
 
-  // Close search dropdown on click outside
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
@@ -187,24 +275,30 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
   }, []);
 
   const groups = sidebarGroups(updateAvailable);
+  const iconSize = collapsed ? 24 : 18;
+  const searchLabel = t("sidebar.search");
+  const toggleLabel = collapsed ? t("sidebar.expand") : t("sidebar.collapse");
 
   return (
     <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
-      {/* Brand header (DESIGN §10.2) */}
+      {/* Brand header (DESIGN §10.2 / §14.18) */}
       <div className="sidebar-header">
         <button
           type="button"
           className="sidebar-brand-btn"
-          title={t("home.cta.talk")}
           aria-label={t("home.cta.talk")}
-          // DESIGN §10.2: a click on the ring is the same as Ctrl+Alt+Space.
+          aria-describedby={tooltip?.id === "brand" ? tooltipId : undefined}
+          onMouseEnter={(e) => showTooltipFor(e.currentTarget, "brand", t("home.cta.talk"), false)}
+          onMouseLeave={hideTooltip}
+          onFocus={(e) => showTooltipFor(e.currentTarget, "brand", t("home.cta.talk"), true)}
+          onBlur={hideTooltip}
           onClick={() => call("voice_listen").catch(() => {})}
         >
           <RingFace
             state={face?.state ?? "idle"}
             variant="mini"
             theme={windowTheme ?? (typeof document !== "undefined" && document.documentElement.dataset.windowTheme === "light" ? "light" : "dark")}
-            size={28}
+            size={collapsed ? 32 : 28}
             progress={face?.progress}
             level={face?.level}
           />
@@ -220,14 +314,15 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
           <button
             type="button"
             className="sidebar-search-btn-collapsed"
-            aria-label={t("sidebar.search")}
-            title={t("sidebar.search")}
-            onClick={() => {
-              setCollapsed(false);
-              setTimeout(() => inputRef.current?.focus(), 150);
-            }}
+            aria-label={searchLabel}
+            aria-describedby={tooltip?.id === "search" ? tooltipId : undefined}
+            onMouseEnter={(e) => showTooltipFor(e.currentTarget, "search", searchLabel, false)}
+            onMouseLeave={hideTooltip}
+            onFocus={(e) => showTooltipFor(e.currentTarget, "search", searchLabel, true)}
+            onBlur={hideTooltip}
+            onClick={expandForSearch}
           >
-            <PhIcon name="magnifying-glass" size={16} />
+            <PhIcon name="magnifying-glass" size={24} />
           </button>
         ) : (
           <div className="sidebar-search-box">
@@ -238,7 +333,7 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
               ref={inputRef}
               type="text"
               className="sidebar-search-input"
-              placeholder={t("sidebar.search")}
+              placeholder={searchLabel}
               value={query}
               onChange={(e) => onSearchChange(e.target.value)}
               onKeyDown={onKeyDown}
@@ -302,12 +397,20 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
                     key={item.id}
                     type="button"
                     className={`sidebar-item${isMain ? " is-main" : ""}${isActive ? " active" : ""}`}
-                    title={collapsed ? label : undefined}
+                    aria-label={collapsed ? label : undefined}
+                    aria-describedby={tooltip?.id === item.id ? tooltipId : undefined}
                     aria-current={isActive ? "page" : undefined}
-                    onClick={() => onNavigate(targetForPage(item.id))}
+                    onMouseEnter={(e) => showTooltipFor(e.currentTarget, item.id, label, false)}
+                    onMouseLeave={hideTooltip}
+                    onFocus={(e) => showTooltipFor(e.currentTarget, item.id, label, true)}
+                    onBlur={hideTooltip}
+                    onClick={() => {
+                      hideTooltip();
+                      onNavigate(targetForPage(item.id));
+                    }}
                   >
-                    <PhIcon name={item.icon} size={18} />
-                    <span className="sidebar-item-label">{collapsed ? t(item.shortTitleKey) : label}</span>
+                    <PhIcon name={item.icon} size={iconSize} />
+                    <span className="sidebar-item-label">{label}</span>
                     {item.dot && <span className="sidebar-item-dot" aria-hidden="true" />}
                   </button>
                 );
@@ -322,15 +425,39 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
         <button
           type="button"
           className="sidebar-collapse-btn"
-          title={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
-          aria-label={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
+          aria-label={toggleLabel}
+          aria-describedby={tooltip?.id === "toggle" ? tooltipId : undefined}
           aria-expanded={!collapsed}
+          onMouseEnter={(e) => showTooltipFor(e.currentTarget, "toggle", toggleLabel, false)}
+          onMouseLeave={hideTooltip}
+          onFocus={(e) => showTooltipFor(e.currentTarget, "toggle", toggleLabel, true)}
+          onBlur={hideTooltip}
           onClick={toggleCollapsed}
         >
-          <PhIcon name={collapsed ? "caret-right" : "sidebar-simple"} size={18} />
-          <span>{collapsed ? t("sidebar.expand") : t("sidebar.collapse")}</span>
+          <PhIcon name={collapsed ? "caret-right" : "sidebar-simple"} size={iconSize} />
+          <span>{toggleLabel}</span>
         </button>
       </div>
+
+      {/* Portal tooltip: never clipped by sidebar overflow, mirrors to the left in RTL */}
+      {collapsed &&
+        tooltip &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            id={tooltipId}
+            role="tooltip"
+            className="sidebar-tooltip"
+            style={{
+              top: tooltip.top,
+              ...(tooltip.left !== undefined ? { left: tooltip.left } : {}),
+              ...(tooltip.right !== undefined ? { right: tooltip.right } : {}),
+            }}
+          >
+            {tooltip.label}
+          </div>,
+          document.body,
+        )}
     </aside>
   );
 }

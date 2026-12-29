@@ -248,9 +248,14 @@ export default function ActionForm({ draft, onChange }: FormProps) {
 
       <div className="type-seg" role="group" aria-label={t("form.type")}>
         {actionTypes().map((kind) => (
-          <button key={kind.id} type="button" className={draft.type === kind.id ? "on" : ""} onClick={() => set("type", kind.id)}>
+          <button
+            key={kind.id}
+            type="button"
+            className={`${draft.type === kind.id ? "on" : ""}${kind.id === "ha" ? " type-seg-wide" : ""}`.trim()}
+            onClick={() => set("type", kind.id)}
+          >
             <PhIcon name={kind.icon} size={18} />
-            {kind.label}
+            <span>{kind.label}</span>
           </button>
         ))}
       </div>
