@@ -1912,7 +1912,9 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                 return executing(s, &fold);
             }
             // T70.14: without the name, one word in the follow-up window only steers; it never reaches the model.
-            if s.follow.is_some() && !env.dictate && super::safety::one_word(&text, env.table) {
+            // But the one word that answers what was just asked ("вечером", "второй") is heard, unless it is a command.
+            let answers = (env.ctx.schedule_waits || env.ctx.chat_waits) && !matches!(env.table.matches(&text), Match::Hit(_));
+            if s.follow.is_some() && !env.dictate && !answers && super::safety::one_word(&text, env.table) {
                 // "Next" and "back" are controls of a guide; with none running they steer what plays.
                 let track = match env.table.guide_control(&text) {
                     Some("next") => Some("next"),

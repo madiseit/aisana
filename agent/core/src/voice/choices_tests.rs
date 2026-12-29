@@ -78,6 +78,22 @@ fn t766_morning_or_evening_has_buttons_and_the_voice_answers_as_before() {
     assert!(said.offer.is_none());
 }
 
+/// The name of the assistant is not needed for the answer, one word as it is; without a question one word stays nothing.
+#[test]
+fn t763_a_one_word_answer_in_the_listening_after_the_question_is_heard() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let waiting = step(&half(&env), Event::FollowUp { id: "2".into(), window_ms: 6000 }, 2, &env).0;
+    let hearing = step(&step(&waiting, Event::SpeechStarted, 3, &env).0, Event::AudioEnd, 4, &env).0;
+    let heard = |ctx: &Context, word: &str| step(&hearing, Event::Transcript(Ok(word.into())), 5, &Env { table: &table, ctx, confirm_ms: 8000, dictate: false }).1;
+    assert!(heard(&ctx, "вечером").is_empty(), "nothing is asked: one word is noise");
+    let mut asked = ctx.clone();
+    (asked.schedule_waits, asked.reminder_asks) = (true, true);
+    assert!(matches!(heard(&asked, "вечером").as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Answer(a)))] if a == "вечером"));
+    let chat = Context { chat_waits: true, ..ctx.clone() };
+    assert!(matches!(heard(&chat, "второй").as_slice(), [Effect::Execute(ToolCall::ScreenTask { goal: Some(g), .. })] if g == "второй"));
+}
+
 #[test]
 fn t766_the_buttons_go_with_the_question() {
     let (table, ctx) = pc();
