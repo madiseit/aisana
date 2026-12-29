@@ -149,7 +149,7 @@
   --surface-shadow: none;
   --text: #f0f0f2;
   --muted: #9898a0;
-  --faint: #62626a;
+  --faint: #8c8c96; /* §14 / WCAG AA >= 4.5:1 on --bg and --panel */
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.13);
   --border: var(--line);
@@ -168,7 +168,7 @@
     --surface-shadow: none;
     --text: #f0f0f2;
     --muted: #9898a0;
-    --faint: #62626a;
+    --faint: #8c8c96; /* §14 / WCAG AA >= 4.5:1 on --bg and --panel */
     --line: rgba(255, 255, 255, 0.08);
     --line-strong: rgba(255, 255, 255, 0.13);
     --border: var(--line);
@@ -208,7 +208,7 @@
   --surface-shadow: none;
   --text: #1a1a1f;
   --muted: #5f6672;
-  --faint: #6f7682;
+  --faint: #656c78; /* §14 / WCAG AA >= 4.5:1 on --bg and --panel */
   --line: #e3e6ea;
   --line-strong: #c3c8cf;
   --border: #e3e6ea;
@@ -231,7 +231,7 @@
   --surface-shadow: none;
   --text: #e8e8ee;
   --muted: #9ca3af;
-  --faint: #6b7280;
+  --faint: #8c93a0; /* §14 / WCAG AA >= 4.5:1 on --bg and --panel */
   --line: #262a32;
   --line-strong: #363b45;
   --border: #262a32;
@@ -252,7 +252,7 @@
     --surface-shadow: none;
     --text: #e8e8ee;
     --muted: #9ca3af;
-    --faint: #6b7280;
+    --faint: #8c93a0; /* §14 / WCAG AA >= 4.5:1 on --bg and --panel */
     --line: #262a32;
     --line-strong: #363b45;
     --border: #262a32;
@@ -445,7 +445,6 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; }
   color: var(--muted);
 }
 .sidebar-search-box:focus-within {
-  outline: none;
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 .sidebar-search-clear {

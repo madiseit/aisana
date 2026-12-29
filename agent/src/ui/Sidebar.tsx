@@ -334,6 +334,7 @@ export default function Sidebar({ activePage, onNavigate, updateAvailable, windo
               type="text"
               className="sidebar-search-input"
               placeholder={searchLabel}
+              aria-label={searchLabel}
               value={query}
               onChange={(e) => onSearchChange(e.target.value)}
               onKeyDown={onKeyDown}
