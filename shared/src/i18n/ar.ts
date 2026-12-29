@@ -2494,7 +2494,7 @@ export const ar: Dictionary = {
   "sched.cal_connect_hint": "صله في الإعدادات لمتابعة الاجتماعات.",
   "sched.audio_disconnected": "غير متصلة الآن",
   "sched.app_missing": "لم يتم العثور على {app}",
-  "sched.unsupported_item": "يحتوي هذا الجدول على خطوة من إصدار آخر وتم إيقافه.",
+  "sched.unsupported_item": "تحقّق من هذا الجدول: لا تستطيع آيسانا قراءة إحدى قيمه، لذلك هو متوقف.",
   "sched.delete_confirm": "هل تريد حذف هذا الجدول؟",
   "sched.unsaved_title": "حفظ التغييرات؟",
   "sched.unsaved_discard": "تجاهل",

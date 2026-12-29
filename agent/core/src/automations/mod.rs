@@ -123,11 +123,12 @@ pub struct Automation {
 }
 
 impl Automation {
-    /// `None`: a trigger or a step of another version (or a broken one): the schedule is shown as off and never runs.
+    /// `None`: a trigger or a step of another version, or a time, a day or a volume that cannot be (T76.5): the schedule
+    /// is shown as off, to be checked, and never runs.
     pub fn parsed(&self) -> Option<(Trigger, Vec<Step>)> {
         let trigger = serde_json::from_value(self.trigger.clone()).ok()?;
         let steps: Vec<Step> = self.steps.iter().map(|s| serde_json::from_value(s.clone()).ok()).collect::<Option<_>>()?;
-        (!steps.is_empty() && steps.len() <= MAX_STEPS).then_some((trigger, steps))
+        (!steps.is_empty() && steps.len() <= MAX_STEPS && sound(&trigger, &steps)).then_some((trigger, steps))
     }
 
     /// Whether it may fire: on and understood.
@@ -148,6 +149,16 @@ impl Automation {
         }
         v
     }
+}
+
+/// T76.5: whether the values are ones `check` could have kept. A hand in the file may have written others.
+fn sound(trigger: &Trigger, steps: &[Step]) -> bool {
+    let when = match trigger {
+        Trigger::Time { at, days } => minutes_of(at).is_some() && !days.is_empty() && days.iter().all(|d| (1..=7).contains(d)),
+        Trigger::Calendar { offset_min, .. } => (MIN_OFFSET..=MAX_OFFSET).contains(offset_min),
+        Trigger::Audio { .. } => true,
+    };
+    when && !steps.iter().any(|s| matches!(s, Step::Volume { level } if *level > MAX_VOLUME))
 }
 
 /// What the window or the voice asks to keep.
@@ -477,7 +488,7 @@ impl Automations {
         let mut kept = self.kept();
         let at = kept.items.iter().position(|i| i.id == id).ok_or("There is no such schedule")?;
         if kept.items[at].parsed().is_none() {
-            return Err("This schedule contains a step from another version".into());
+            return Err("This schedule has a value to check".into());
         }
         if kept.running.contains(id) {
             return Err("This schedule runs already".into());

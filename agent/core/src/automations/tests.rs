@@ -230,6 +230,37 @@ fn a_step_of_another_version_switches_it_off_and_the_file_keeps_it() {
     assert!(text.contains("send_mail") && text.contains("\"strange\":true"), "{text}");
 }
 
+/// T76.5: a time, a day or a volume that cannot be: that schedule is off, to be checked, and the others go on.
+#[test]
+fn t765_a_wrong_value_switches_one_schedule_off_and_the_file_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let item = |id: &str, trigger: Value, steps: Value| json!({ "id": id, "name": id, "on": true, "createdAt": "x", "trigger": trigger, "steps": steps });
+    let music = json!([{ "do": "music_play" }]);
+    let file = json!({ "version": 1, "items": [
+        item("good", every_day("09:00"), music.clone()),
+        item("time", every_day("25:00"), music.clone()),
+        item("short time", every_day("9:00"), music.clone()),
+        item("day", json!({ "type": "time", "at": "09:00", "days": [1, 9] }), music.clone()),
+        item("no days", json!({ "type": "time", "at": "09:00", "days": [] }), music.clone()),
+        item("loud", every_day("09:00"), json!([{ "do": "volume", "level": 100 }])),
+        item("offset", json!({ "type": "calendar", "edge": "start", "offsetMin": 5000 }), music.clone()),
+    ] })
+    .to_string();
+    std::fs::write(dir.path().join("automations.json"), &file).unwrap();
+    let store = Automations::load(dir.path());
+    let shown: Vec<(String, bool, bool)> = store.list().iter().rev().map(|i| (i["id"].as_str().unwrap().to_string(), i["on"].as_bool().unwrap(), i["unsupported"].as_bool().unwrap_or(false))).collect();
+    assert_eq!(shown[0], ("good".to_string(), true, false));
+    assert_eq!(shown.len(), 7);
+    assert!(shown[1..].iter().all(|(_, on, check)| !on && *check), "{shown:?}");
+    assert_eq!(store.items().iter().filter(|i| i.live().is_some()).count(), 1);
+    assert_eq!(ran(&tick(&mut Clockwork::default(), &store, at(12, 27, 9, 0), false)), 1, "the good one runs");
+    assert!(store.claim_manual("loud", "x").is_err());
+    let (dir, file) = (tempfile::tempdir().unwrap(), file);
+    std::fs::write(dir.path().join("automations.json"), &file).unwrap();
+    let _ = Automations::load(dir.path()).list();
+    assert_eq!(std::fs::read_to_string(dir.path().join("automations.json")).unwrap(), file, "reading writes nothing");
+}
+
 #[test]
 fn a_file_that_cannot_be_read_is_put_aside() {
     let dir = tempfile::tempdir().unwrap();

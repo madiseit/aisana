@@ -2430,7 +2430,7 @@ export const hi: Dictionary = {
   "sched.cal_connect_hint": "मीटिंग ट्रैक करने के लिए इसे सेटिंग्स में कनेक्ट करें।",
   "sched.audio_disconnected": "अभी कनेक्ट नहीं हैं",
   "sched.app_missing": "{app} ऐप नहीं मिला",
-  "sched.unsupported_item": "इस शेड्यूल में दूसरे संस्करण का चरण है और यह बंद है।",
+  "sched.unsupported_item": "इस शेड्यूल को जाँचें: आइसाना इसका एक मान नहीं पढ़ पाई, इसलिए यह बंद है।",
   "sched.delete_confirm": "यह शेड्यूल हटाएँ?",
   "sched.unsaved_title": "बदलाव सहेजें?",
   "sched.unsaved_discard": "सहेजें नहीं",

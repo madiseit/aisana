@@ -2430,7 +2430,7 @@ export const de: Dictionary = {
   "sched.cal_connect_hint": "Verbinde ihn in den Einstellungen für Termine.",
   "sched.audio_disconnected": "Gerade nicht verbunden",
   "sched.app_missing": "App {app} nicht gefunden",
-  "sched.unsupported_item": "Dieser Zeitplan enthält einen Schritt aus einer anderen Version und ist aus.",
+  "sched.unsupported_item": "Prüfe diesen Zeitplan: Aisana kann einen seiner Werte nicht lesen, darum ist er aus.",
   "sched.delete_confirm": "Diesen Zeitplan löschen?",
   "sched.unsaved_title": "Änderungen speichern?",
   "sched.unsaved_discard": "Verwerfen",

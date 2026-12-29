@@ -2430,7 +2430,7 @@ export const zh: Dictionary = {
   "sched.cal_connect_hint": "在设置中连接日历以跟踪会议。",
   "sched.audio_disconnected": "当前未连接",
   "sched.app_missing": "未找到 {app}",
-  "sched.unsupported_item": "此计划包含其他版本的步骤，已自动关闭。",
+  "sched.unsupported_item": "请检查此计划：艾萨娜无法读取其中一个值，已将其关闭。",
   "sched.delete_confirm": "删除此定时？",
   "sched.unsaved_title": "保存更改？",
   "sched.unsaved_discard": "不保存",
