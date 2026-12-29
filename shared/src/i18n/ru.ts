@@ -1381,7 +1381,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.timer_for": "Таймер на {time}",
   "voice.reply.timer_named": "Таймер «{name}» на {time}",
   "voice.reply.timer_left": "Осталось: {list}",
-  "voice.reply.timer_added": "Добавил. {list}",
+  "voice.reply.timer_added": "Добавила. {list}",
   "voice.reply.timers_cancelled": "Все таймеры отменены",
   "voice.reply.timer_none_named": "Таймера «{name}» нет",
   "voice.reply.timer_which": "Какой таймер?",
