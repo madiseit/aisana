@@ -2778,7 +2778,7 @@ impl Driver {
             let goodbye = says_goodbye(&sh.state, &event, env.table, env.ctx, env.dictate);
             let asked = matches!(event, Event::GiveUp) || question_waits(&sh.state, env.ctx);
             // T76.9: a result that waits for its turn may have brought a question of its own: that one stays.
-            let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || key.key.starts_with("voice.reply.chat_")));
+            let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || key.key.strip_prefix("voice.reply.").is_some_and(|k| k.starts_with("chat_"))));
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
             if goodbye && (asked || next.phase == Phase::Idle) {
                 self.ports.dismissed(held_asks);
