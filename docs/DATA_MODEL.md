@@ -935,6 +935,7 @@ export interface CatalogSet {
 | `system` ⚠ (дополнить) | `shutdown`, `restart`, `shutdown_in` + `minutes` 1..240, `cancel_shutdown`, `empty_recycle_bin` | Всегда подтверждение «Да/Нет» (§12.4 п. 5); `cancel_shutdown` — без подтверждения |
 | `open_system` | см. ниже | Только по таблице ПК: `target` → URI `ms-settings:` или известная папка (`SHGetKnownFolderPath`) или системная программа по полному пути из `System32` |
 | `timer` (дополнить) | `list`, `cancel` | Ответ — список таймеров / «Таймер отменён» |
+| `timer` (0.99.0, T78.1) | `seconds` 5..86400 или `minutes` 1..1440, `label?` ≤ 60; `list`, `cancel`, `add` (`seconds`) — с `label?`; `cancel_all` | Хранится время окончания; переживает перезапуск и сон ПК (файл в `%APPDATA%\Aisana`, рядом с `alarms.json`) |
 | `smalltalk` | `hello`, `how_are_you`, `thanks`, `who_are_you`, `what_can_you_do` | Готовые ответы из словаря, 2–3 варианта по очереди; `what_can_you_do` = `help`. Ничего не выполняет |
 
 **`open_system`, перечень `target`:** настройки — `settings`, `sound`, `display`, `night_light`, `focus`, `bluetooth`, `wifi`, `apps`, `startup_apps`, `storage`, `windows_update`, `about`; программы — `explorer`, `calculator`, `task_manager`, `notepad`, `paint`, `terminal`, `snipping`, `magnifier`, `clock`, `calendar`, `photos`, `camera`, `run_dialog`, `emoji_panel` (`Win+.`), `clipboard_history` (`Win+V`); папки — `downloads`, `documents`, `desktop`, `pictures`, `screenshots`, `recycle_bin`.
