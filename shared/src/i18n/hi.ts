@@ -1332,6 +1332,7 @@ export const hi: Dictionary = {
   "voice.reply.list_items_done": "{name}: {items} (हो चुका: {done})",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "कोई रिमाइंडर नहीं",
+  "voice.reply.remind_too_far": "इतनी दूर का रिमाइंडर नहीं लग सकता: एक साल के भीतर का कोई दिन बताओ",
   "voice.reply.brief_none": "बताने को कुछ नहीं",
   "voice.reply.guide_end": "मैं यहीं तक बता सकती हूँ",
   "voice.reply.recipe_saved": "याद कर लिया: {goal}",

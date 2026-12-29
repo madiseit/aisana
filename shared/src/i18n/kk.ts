@@ -1339,6 +1339,7 @@ export const kk: Dictionary = {
   "voice.reply.list_items_done": "{name}: {items} (орындалды: {done})",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "Еске салғыштар жоқ",
+  "voice.reply.remind_too_far": "Мұнша алысқа еске салғыш қойылмайды: бір жылдан аспайтын күнді айт",
   "voice.reply.brief_none": "Айтатын ештеңе жоқ",
   "voice.reply.guide_end": "Бұдан әрі бағыттай алмаймын",
   "voice.reply.recipe_saved": "Есте сақтадым: {goal}",

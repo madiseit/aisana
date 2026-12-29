@@ -246,6 +246,17 @@ pub fn adjust(call: RawCall, phrase: &str, table: &super::matcher::Table, ctx: &
                     args.insert("time".into(), json!(clock));
                 }
             }
+            // T77.3: a distance the rules did not set ("через месяц") is never set for today instead: without its
+            // date the call is refused. A day of the week can stand for some days ahead, not for months.
+            if let (Some(months), Value::Object(args)) = (super::timephrase::far_span(phrase), &mut call.args) {
+                let today = args.get("day").is_none_or(|d| d.as_str() == Some("today"));
+                let soon = args.get("inMinutes").and_then(Value::as_u64).is_none_or(|m| m < 24 * 60);
+                if !args.contains_key("at") && (months || today && soon) {
+                    for key in ["day", "time", "inMinutes"] {
+                        args.remove(key);
+                    }
+                }
+            }
             if let (Some((repeat, day)), Value::Object(args)) = (super::timephrase::series_of(phrase), &mut call.args) {
                 // A series needs its clock time; without one the call stays as the model made it.
                 if args.contains_key("time") {
@@ -839,6 +850,13 @@ mod tests {
         assert_eq!((weekly.args["repeat"].as_str(), weekly.args["day"].as_str()), (Some("weekly"), Some("fri")));
         let work = fixed("remind", json!({ "text": "standup", "time": "09:15", "repeat": "daily" }), "alert me on weekdays at 09:15 about standup", &en, "en");
         assert_eq!((work.args["repeat"].as_str(), work.args.get("day")), (Some("weekdays"), None));
+        // T77.3: a distance in months is never set for today, whatever the model made of it.
+        let month = fixed("remind", json!({ "text": "позвонить", "day": "today", "time": "21:00" }), "через месяц напомни позвонить", &ru, "ru");
+        assert_eq!((month.args.get("day"), month.args.get("time")), (None, None));
+        let days = fixed("remind", json!({ "text": "позвонить", "inMinutes": 60 }), "напомни позвонить через несколько дней", &ru, "ru");
+        assert_eq!(days.args.get("inMinutes"), None);
+        let dated = fixed("remind", json!({ "text": "позвонить", "day": "fri", "time": "09:00" }), "напомни позвонить в пятницу через неделю", &ru, "ru");
+        assert_eq!(dated.args["day"].as_str(), Some("fri"));
     }
 
     #[test]

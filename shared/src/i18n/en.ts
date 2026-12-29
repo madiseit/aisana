@@ -1341,6 +1341,7 @@ export const en = {
   "voice.reply.list_items_done": "{name}: {items} (done: {done})",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "No reminders",
+  "voice.reply.remind_too_far": "Reminders can be set at most a year ahead. Name a day within that.",
   "voice.reply.brief_none": "Nothing to report",
   "voice.reply.guide_end": "That is as far as I can guide",
   "voice.reply.recipe_saved": "Remembered: {goal}",

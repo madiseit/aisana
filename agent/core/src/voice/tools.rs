@@ -964,7 +964,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 }
                 let day = args.get("day").and_then(Value::as_str).and_then(Day::parse);
                 match (r, day) {
-                    (crate::assistant::Repeat::Weekly, Some(Day::Weekday(_))) => {}
+                    (crate::assistant::Repeat::Weekly, Some(Day::Weekday(_) | Day::Weekdays(_))) => {}
                     (crate::assistant::Repeat::Weekly, _) => return Err(reject("a weekly reminder needs a weekday")),
                     (_, None) if args.get("day").is_none() => {}
                     _ => return Err(reject("only a weekly reminder takes a day")),
@@ -980,7 +980,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                     When::InMinutes(m as u32)
                 }
                 (None, Some(d), Some(t), None) => {
-                    let day = d.as_str().and_then(Day::parse).ok_or_else(|| reject("unknown day"))?;
+                    let day = d.as_str().and_then(Day::parse).filter(|day| repeat.is_some() || !matches!(day, Day::Weekdays(_))).ok_or_else(|| reject("unknown day"))?;
                     let (hour, minute) = t.as_str().and_then(clock).ok_or_else(|| reject("time must be HH:MM"))?;
                     When::Day { day, hour, minute }
                 }

@@ -378,6 +378,7 @@ pub fn raw_of(call: &ToolCall) -> (&'static str, Value) {
                         Day::Today => "today".to_string(),
                         Day::Tomorrow => "tomorrow".to_string(),
                         Day::Weekday(d) => ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].get(*d as usize).copied().unwrap_or("?").to_string(),
+                        Day::Weekdays(mask) => crate::assistant::days_of(*mask).map(|d| ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][d as usize]).collect::<Vec<_>>().join(","),
                     };
                     args.insert("day".into(), json!(day));
                 }

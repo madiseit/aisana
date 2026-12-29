@@ -1332,6 +1332,7 @@ export const ja: Dictionary = {
   "voice.reply.list_items_done": "{name}：{items}（完了：{done}）",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "リマインダーはありません",
+  "voice.reply.remind_too_far": "そんなに先のリマインダーは設定できません。1年以内の日付を言ってください",
   "voice.reply.brief_none": "お知らせすることはありません",
   "voice.reply.guide_end": "案内できるのはここまでです",
   "voice.reply.recipe_saved": "覚えました：{goal}",

@@ -221,6 +221,8 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
 pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
     match text {
         msg::COPIED_PASTE => Some(key::COPIED_PASTE),
+        // T77.3
+        crate::assistant::TOO_FAR => Some("voice.reply.remind_too_far"),
         msg::PASTED_CHECK => Some(key::PASTED_CHECK),
         crate::voice::addbutton::NO_ROOM => Some(key::NO_ROOM),
         // T44.2: why a request could not be saved as a button.

@@ -1332,6 +1332,7 @@ export const zh: Dictionary = {
   "voice.reply.list_items_done": "{name}：{items}（已完成：{done}）",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "没有提醒",
+  "voice.reply.remind_too_far": "提醒不能设这么远：请说一年以内的日期",
   "voice.reply.brief_none": "没有可汇报的内容",
   "voice.reply.guide_end": "我只能引导到这里",
   "voice.reply.recipe_saved": "已记住：{goal}",

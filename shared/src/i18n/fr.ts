@@ -1332,6 +1332,7 @@ export const fr: Dictionary = {
   "voice.reply.list_items_done": "{name} : {items} (fait : {done})",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "Aucun rappel",
+  "voice.reply.remind_too_far": "Je ne peux pas programmer un rappel si loin : indique un jour dans l’année à venir",
   "voice.reply.brief_none": "Rien à signaler",
   "voice.reply.guide_end": "Je ne peux pas guider plus loin",
   "voice.reply.recipe_saved": "Retenu : {goal}",

@@ -1384,6 +1384,7 @@ export const ar: Dictionary = {
   "voice.reply.list_items_done": "{name}: {items} (تم: {done})",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "لا توجد تذكيرات",
+  "voice.reply.remind_too_far": "لا يمكن ضبط تذكير بهذا البعد: اذكر يومًا خلال سنة على الأكثر",
   "voice.reply.brief_none": "لا يوجد ما أخبرك به",
   "voice.reply.guide_end": "لا أستطيع الإرشاد أكثر من هذا",
   "voice.reply.recipe_saved": "حفظت: {goal}",

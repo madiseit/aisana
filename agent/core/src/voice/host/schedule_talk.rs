@@ -120,8 +120,9 @@ impl Voice {
         let Slot::Half { text, when, repeat } = &asked.slot else { return Ok(Tell::NotOne) };
         let Some((hour, minute)) = half_answer(answer, hour_of(when)) else { return Ok(self.again(asked)) };
         let now = Local::now();
-        let r = self.agent.assistant().add_reminder_repeat(text, &moved(when, hour, minute), *repeat, &now)?;
-        let line = crate::voice::worded::reminder_set(&r, &now, &self.lang);
+        let when = moved(when, hour, minute);
+        let r = self.agent.assistant().add_reminder_repeat(text, &when, *repeat, &now)?;
+        let line = crate::voice::worded::reminder_set_as(&r, &when, &now, &self.lang);
         // A key that no dictionary of schedules has: the text is already in the language of the request.
         let text = crate::voice::said::said(&self.lang, crate::voice::said::Said::Reminder(&line));
         Ok(Tell::Say { key: String::new(), args: Vec::new(), text })

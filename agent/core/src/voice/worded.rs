@@ -52,16 +52,26 @@ pub fn reminders_line(list: &[Reminder], now: &Local, lang: &str) -> String {
 
 /// T76.3: the line of a reminder that was just set. A series is named by how it repeats: "каждый день в 21:00: ...".
 pub fn reminder_set(r: &Reminder, now: &Local, lang: &str) -> String {
-    series_line(r, lang).unwrap_or_else(|| reminders_line(std::slice::from_ref(r), now, lang))
+    series_line(r, None, lang).unwrap_or_else(|| reminders_line(std::slice::from_ref(r), now, lang))
 }
 
-fn series_line(r: &Reminder, lang: &str) -> Option<String> {
+/// T77.3: the same for what was asked as `when`: a series of several days names all of them.
+pub fn reminder_set_as(r: &Reminder, when: &crate::assistant::When, now: &Local, lang: &str) -> String {
+    use crate::assistant::{Day, When};
+    match when {
+        When::Day { day: Day::Weekdays(mask), .. } => series_line(r, Some(crate::assistant::days_of(*mask).map(|d| d as u8 + 1).collect()), lang),
+        _ => None,
+    }
+    .unwrap_or_else(|| reminder_set(r, now, lang))
+}
+
+fn series_line(r: &Reminder, several: Option<Vec<u8>>, lang: &str) -> Option<String> {
     use crate::assistant::Repeat;
     let at = Local::parse_iso(&r.at)?;
     let days: Vec<u8> = match r.repeat? {
         Repeat::Daily => (1..=7).collect(),
         Repeat::Weekdays => (1..=5).collect(),
-        Repeat::Weekly => vec![at.weekday() as u8 + 1],
+        Repeat::Weekly => several.unwrap_or_else(|| vec![at.weekday() as u8 + 1]),
     };
     let when = crate::automations::phrase::at_time(lang, &format!("{:02}:{:02}", at.hour, at.minute), &days);
     let mut letters = when.chars();

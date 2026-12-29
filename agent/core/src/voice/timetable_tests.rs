@@ -32,6 +32,12 @@ fn answer_at(table: &Table, phrase: &str, hour: u32) -> String {
                         let on = s("at").unwrap_or_else(|| format!("{}{day}{}", s("repeat").map(|r| format!("{r} ")).unwrap_or_default(), s("time").unwrap_or_default()));
                         return format!("ask {on} «{text}»");
                     }
+                    // T77.3: a date the keeper refuses is said to be too far, whatever it was asked for.
+                    if let Some(at) = s("at").and_then(|at| Local::parse_iso(&at)) {
+                        if crate::assistant::resolve(&crate::assistant::When::At(at), &now) == Err(crate::assistant::TOO_FAR) {
+                            return format!("too far «{text}»");
+                        }
+                    }
                     if let Some(at) = s("at") {
                         return format!("remind {at} «{text}»");
                     }
@@ -557,6 +563,53 @@ const FAR: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни в 9 сказать что после обеда встреча", "remind today 21:00 «сказать что после обеда встреча»"),
 ];
 
+/// T77.3: a series said in the plural with a clock hour, and spans of months and years. 2026-11-24 is a Tuesday.
+const SERIES_AND_YEARS: &[(u32, &str, &str, &str)] = &[
+    (12, "ru", "напомни по пятницам в 5 позвонить", "ask weekly fri 05:00 «позвонить»"),
+    (12, "ru", "напомни позвонить по пятницам в 5", "ask weekly fri 05:00 «позвонить»"),
+    (12, "ru", "напомни по будням в 6 позвонить", "ask weekdays 06:00 «позвонить»"),
+    (12, "ru", "напомни по понедельникам и средам в 9 позвонить", "remind weekly mon,wed 09:00 «позвонить»"),
+    (12, "ru", "напомни по понедельникам и средам в 6 позвонить", "ask weekly mon,wed 06:00 «позвонить»"),
+    (12, "ru", "напомни по понедельникам, средам и пятницам в 8 утра выпить таблетку", "remind weekly mon,wed,fri 08:00 «выпить таблетку»"),
+    (12, "ru", "напомни каждый понедельник и среду в 9 позвонить", "remind weekly mon,wed 09:00 «позвонить»"),
+    (12, "ru", "напомни по понедельникам в 6 зарядка", "remind weekly mon 06:00 «зарядка»"),
+    (12, "ru", "напомни по выходным в 10 позвонить", "remind weekly sat,sun 10:00 «позвонить»"),
+    (12, "ru", "напомни по субботам в 7 вечера позвонить маме", "remind weekly sat 19:00 «позвонить маме»"),
+    (12, "ru", "напомни в 9 сказать что по пятницам выходной", "remind today 21:00 «сказать что по пятницам выходной»"),
+    (12, "en", "remind me on Fridays at 5 to call mom", "ask weekly fri 05:00 «call mom»"),
+    (12, "en", "remind me on Mondays and Fridays at 9 to send the report", "remind weekly mon,fri 09:00 «send the report»"),
+    (12, "en", "remind me on weekends at 10 to call mom", "remind weekly sat,sun 10:00 «call mom»"),
+    (12, "ru", "напомни через год в 9 позвонить", "remind 2027-11-24T09:00 «позвонить»"),
+    (8, "ru", "напомни через год в 9 позвонить", "remind 2027-11-24T09:00 «позвонить»"),
+    (12, "ru", "напомни через месяц в 9 позвонить", "remind 2026-12-24T09:00 «позвонить»"),
+    (12, "ru", "напомни через 2 месяца в 6 позвонить", "ask 2027-01-24T06:00 «позвонить»"),
+    (12, "ru", "напомни через пару месяцев в 9 позвонить", "remind 2027-01-24T09:00 «позвонить»"),
+    (12, "ru", "напомни через полгода в 10 позвонить", "remind 2027-05-24T10:00 «позвонить»"),
+    (12, "en", "remind me in a year at 9 to call mom", "remind 2027-11-24T09:00 «call mom»"),
+    (12, "en", "remind me to call mom in a month at 9", "remind 2026-12-24T09:00 «call mom»"),
+    (12, "ru", "напомни через 2 года в 9 позвонить", "too far «позвонить»"),
+    (12, "ru", "напомни через два года позвонить", "too far «позвонить»"),
+    (12, "ru", "напомни через пару лет в 9 позвонить", "too far «позвонить»"),
+    (12, "ru", "напомни через несколько месяцев в 9 позвонить", "too far «позвонить»"),
+    (12, "en", "remind me in 2 years at 9 to call mom", "too far «to call mom»"),
+    (12, "ru", "напомни через месяц позвонить", "model"),
+    (12, "ru", "напомни в 9 сказать что отчёт через год", "remind today 21:00 «сказать что отчёт через год»"),
+];
+
+#[test]
+fn t773_a_series_with_an_hour_and_spans_of_months_and_years() {
+    let mut wrong = Vec::new();
+    for (hour, lang, phrase, expected) in SERIES_AND_YEARS {
+        let table = Table::parse(super::host::table_text(lang)).unwrap();
+        let got = answer_at(&table, phrase, *hour);
+        if got != *expected {
+            wrong.push(format!("{hour}h {phrase} => {got}"));
+        }
+    }
+    println!("rows: {}, wrong: {}", SERIES_AND_YEARS.len(), wrong.len());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn t763_far_days_the_question_about_five_and_six_and_after_lunch() {
     let mut wrong = Vec::new();
@@ -581,4 +634,22 @@ fn t7510_a_bare_hour_of_today_is_the_nearest_one() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// T77.3: a series of two days is two weekly reminders and one answer that names both.
+#[test]
+fn t773_two_days_are_two_weekly_reminders_named_in_one_answer() {
+    use crate::assistant::{Assistant, Day, Repeat, When};
+    let dir = tempfile::tempdir().unwrap();
+    let keeper = Assistant::load(dir.path());
+    // 2026-11-24, a Tuesday.
+    let now = Local::new(2026, 11, 24, 12, 0).unwrap();
+    let when = When::Day { day: Day::parse("mon,wed").unwrap(), hour: 9, minute: 0 };
+    let first = keeper.add_reminder_repeat("позвонить", &when, Some(Repeat::Weekly), &now).unwrap();
+    assert_eq!(first.at, "2026-11-25T09:00", "the nearer of the two");
+    let kept: Vec<String> = keeper.upcoming(5).into_iter().map(|r| r.at).collect();
+    assert_eq!(kept, ["2026-11-25T09:00", "2026-11-30T09:00"]);
+    let line = super::worded::reminder_set_as(&first, &when, &now, "ru");
+    assert!(line.contains("понедельник") && line.contains("сред") && line.ends_with("позвонить"), "{line}");
+    assert!(Day::parse("mon,mon").is_none() && Day::parse("mon,").is_none());
 }

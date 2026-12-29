@@ -1332,6 +1332,7 @@ export const es: Dictionary = {
   "voice.reply.list_items_done": "{name}: {items} (hecho: {done})",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "No hay recordatorios",
+  "voice.reply.remind_too_far": "No puedo poner un recordatorio tan lejos: di un día dentro de un año como máximo",
   "voice.reply.brief_none": "No hay nada que contar",
   "voice.reply.guide_end": "Hasta aquí puedo guiarte",
   "voice.reply.recipe_saved": "Recordado: {goal}",

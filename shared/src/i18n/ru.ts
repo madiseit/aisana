@@ -1369,6 +1369,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.list_items_done": "{name}: {items} (сделано: {done})",
   "voice.reply.reminders": "{list}",
   "voice.reply.reminders_none": "Напоминаний нет",
+  "voice.reply.remind_too_far": "Так далеко напоминание не ставится: назови день не дальше года вперёд",
   "voice.reply.brief_none": "Рассказывать нечего",
   "voice.reply.guide_end": "Дальше подсказать не могу",
   "voice.reply.recipe_saved": "Запомнила: {goal}",

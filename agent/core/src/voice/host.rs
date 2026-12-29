@@ -4165,7 +4165,7 @@ impl Ports for Inner {
                     let r = agent.assistant().add_reminder_repeat(text, when, *repeat, &now)?;
                     // T76.3: the reminder was said again in full: the question about its morning is over.
                     *schedule_asked.lock().unwrap() = None;
-                    return Ok(said(&reply, Said::Reminder(&super::worded::reminder_set(&r, &now, &reply))));
+                    return Ok(said(&reply, Said::Reminder(&super::worded::reminder_set_as(&r, when, &now, &reply))));
                 }
                 ToolCall::RemindersShow => {
                     let now = crate::assistant::Local::now();
