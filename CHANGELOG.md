@@ -4,6 +4,23 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+## 0.98.0 — 2026-12-29
+
+### Added
+- When Aisana asks “to whom?”, “morning or evening?” or which of several programs or folders you mean, the answers are now buttons: on the island, in “Talk” and in the tray panel. Press one or just say it. “Send?” is still asked after you pick a chat.
+- You can answer with one word, without saying her name first: “evening”, “the second one”. Typing the answer right after the question works too, instead of “busy”.
+- “The day after tomorrow”, “in 3 days” and “in a week” work in reminders. A bare 5 or 6 on a named day or in a repeating reminder is asked about: morning or evening.
+
+### Changed
+- The folded menu of the window shows large icons with their own tooltips, and it opens unfolded at the first start.
+- The “Deck” page in the PC window is calmer: less frames and fills, the deck itself starts higher.
+- “Cancel” and Esc now drop the question itself, not only its buttons.
+
+### Fixed
+- The answer to a repeating reminder names the repeat (“every day at 21:00”). “After lunch” is the afternoon, “at 3:00” is 15:00 like “at 3”.
+- If Aisana could not see the text in the field before she pressed “Send”, she says she is not sure it went, and nothing is pressed twice.
+- Schedules: a failed read of the audio devices does not count as new headphones; a wrong time in the file switches off only that schedule; a deleted work mode is skipped and named instead of being replaced by a similar one; several finished results are all told in turn; “turn on a song every day” and searches are not taken for schedules.
+
 ## 0.97.0 — 2026-12-28
 
 ### Added
