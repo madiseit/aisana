@@ -2475,6 +2475,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "sched.cal_connect_hint": "Подключи его в Настройках, чтобы отслеживать встречи.",
   "sched.audio_disconnected": "Сейчас не подключены",
   "sched.app_missing": "Программа {app} не найдена",
+  "sched.mode_deleted": "Режим удалён",
   "sched.unsupported_item": "Проверь это расписание: Aisana не понимает одно из его значений, поэтому оно выключено.",
   "sched.delete_confirm": "Удалить это расписание?",
   "sched.unsaved_title": "Сохранить изменения?",

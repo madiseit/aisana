@@ -43,6 +43,8 @@ export interface ScheduleAppOption {
 export interface ScheduleModeOption {
   id: string;
   name: string;
+  /** It has a program of "Do not touch": a step may not take it, but it is not a deleted one. */
+  blocked?: boolean;
 }
 
 export interface ScheduleAudioOption {
@@ -213,7 +215,9 @@ export default function SchedulesTab({
 
   const stepFocusRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const apps = initialApps ?? [];
-  const modes = initialModes ?? [];
+  const modes = (initialModes ?? []).filter((m) => !m.blocked);
+  // T76.5: a mode the schedule names and the PC has no more (`undefined`: the list is not known).
+  const modeDeleted = (id: string) => Boolean(initialModes && id.trim() && !initialModes.some((m) => m.id === id));
   const audioDevices = initialAudioDevices ?? [];
   const appIds = useMemo(() => (initialApps ? new Set(initialApps.map((a) => a.id)) : null), [initialApps]);
   const appName = useCallback(
@@ -221,8 +225,8 @@ export default function SchedulesTab({
     [apps],
   );
   const modeName = useCallback(
-    (id: string) => modes.find((m) => m.id === id)?.name ?? id,
-    [modes],
+    (id: string) => initialModes?.find((m) => m.id === id)?.name ?? id,
+    [initialModes],
   );
 
   const reportError = useCallback(
@@ -582,6 +586,14 @@ export default function SchedulesTab({
         </span>
       );
     }
+    if (item.steps.some((s) => s.do === "mode" && modeDeleted(s.modeId))) {
+      return (
+        <span className="sched-meta">
+          <span className="talk-status-dot" aria-hidden="true" />
+          <span>{t("sched.mode_deleted")}</span>
+        </span>
+      );
+    }
     if (item.trigger.type === "calendar" && !initialCalendarConnected) {
       return (
         <span className="sched-meta">
@@ -818,11 +830,9 @@ export default function SchedulesTab({
                         placeholder={t("sched.mode_placeholder")}
                         value={step.modeId}
                         options={
-                          modeOptions.length > 0
+                          !step.modeId || modeOptions.some((o) => o.value === step.modeId)
                             ? modeOptions
-                            : step.modeId
-                              ? [{ value: step.modeId, label: step.modeId }]
-                              : []
+                            : [{ value: step.modeId, label: modeDeleted(step.modeId) ? t("sched.mode_deleted") : modeName(step.modeId) }, ...modeOptions]
                         }
                         onChange={(modeId) => updateStep(idx, { do: "mode", modeId })}
                       />

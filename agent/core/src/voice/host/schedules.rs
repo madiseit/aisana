@@ -243,17 +243,21 @@ impl Inner {
             }
             Step::Mode { mode_id } => {
                 let (dir, name) = (agent.config_dir().to_path_buf(), mode_id.clone());
-                let (mode, minutes) = blocking(move || {
+                let started = blocking(move || {
                     let modes = super::super::modes::load(&dir);
                     let blocked = agent.assist_blocked_apps();
-                    let chosen = super::super::modes::find(&modes, &name).ok_or("No such mode")?;
+                    let Some(chosen) = scheduled_mode(&modes, &name) else { return Ok(None) };
                     if chosen.apps.iter().any(|a| crate::installed::forbidden(&a.exe, &blocked)) {
                         return Err(super::super::screentask::PROTECTED_PROGRAM.to_string());
                     }
                     let minutes = super::super::modes::focus_of(&modes, &name);
-                    super::super::modes::run(&dir, &name).map(|_| (name, minutes))
+                    super::super::modes::run(&dir, &name).map(|_| Some((name, minutes)))
                 })
                 .await?;
+                let Some((mode, minutes)) = started else {
+                    tracing::info!("automations: the work mode of a step was deleted, the step is skipped");
+                    return Ok(());
+                };
                 tracing::info!("automations: work mode started ({} letters)", mode.chars().count());
                 if let Some(minutes) = minutes {
                     start_focus(&self.handle, &self.agent, &self.focus_timer, self.language(), minutes);
@@ -343,6 +347,11 @@ fn aloud(text: &str, lang: &str) -> String {
     words::say(lang, key, &args).unwrap_or(english)
 }
 
+/// T76.5: the mode of a step, by its whole name only: one that was deleted is not replaced by one that is called alike.
+fn scheduled_mode<'a>(modes: &'a [super::super::modes::Mode], name: &str) -> Option<&'a super::super::modes::Mode> {
+    modes.iter().find(|m| m.name == name)
+}
+
 /// What a step may name on this PC: the installed programs that may be opened and the work modes without protected ones.
 pub(super) struct PcCatalog {
     pub(super) apps: Vec<(String, String)>,
@@ -368,7 +377,8 @@ impl Catalog for PcCatalog {
     }
 
     fn mode(&self, name: &str) -> Result<(), String> {
-        let mode = self.modes.iter().find(|m| m.name == name).ok_or("No such mode")?;
+        // T76.5: a deleted mode stays in its schedule (the step is skipped), which can still be switched and changed.
+        let Some(mode) = scheduled_mode(&self.modes, name) else { return Ok(()) };
         self.may_run(mode).then_some(()).ok_or_else(|| super::super::screentask::PROTECTED_PROGRAM.to_string())
     }
 }
@@ -399,7 +409,8 @@ impl Host {
         let choice = |name: &str| json!({ "id": name, "name": name });
         json!({
             "apps": apps.iter().map(|n| choice(n)).collect::<Vec<_>>(),
-            "modes": catalog.modes.iter().filter(|m| catalog.may_run(m)).map(|m| choice(&m.name)).collect::<Vec<_>>(),
+            // T76.5: a mode that may not be run is not offered, and is not called deleted either.
+            "modes": catalog.modes.iter().map(|m| json!({ "id": m.name, "name": m.name, "blocked": !catalog.may_run(m) })).collect::<Vec<_>>(),
             "audio": crate::audio::outputs(),
             "calendar": self.inner.agent.config().calendar.is_some(),
         })
@@ -463,6 +474,24 @@ mod output_tests {
         release.send(()).unwrap();
         assert_eq!(reading.get(Vec::new, OUTPUTS_WAIT).await, Some(HashSet::from(["h".to_string()])), "the answer that came late");
         assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+    use crate::voice::modes::{find, Mode, ModeApp};
+
+    /// T76.5: "Работа" was deleted and "Работа 2" is like it: the schedule starts nothing instead.
+    #[test]
+    fn t765_a_deleted_mode_is_not_replaced_by_one_called_alike() {
+        let modes = [Mode { name: "Работа 2".into(), apps: vec![ModeApp { exe: "C:/a.exe".into(), monitor: None, rect: None }], focus_minutes: None }];
+        assert!(find(&modes, "Работа").is_some(), "the search by likeness would take it");
+        assert!(scheduled_mode(&modes, "Работа").is_none());
+        assert_eq!(scheduled_mode(&modes, "Работа 2").map(|m| m.name.as_str()), Some("Работа 2"));
+        // The schedule that names the deleted one is still kept, switched and changed.
+        let catalog = PcCatalog { apps: Vec::new(), modes: modes.to_vec(), blocked: Vec::new() };
+        assert_eq!(catalog.mode("Работа"), Ok(()));
     }
 }
 

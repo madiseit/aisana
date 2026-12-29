@@ -2441,6 +2441,7 @@ export const en = {
   "sched.cal_connect_hint": "Connect it in Settings to track meetings.",
   "sched.audio_disconnected": "Not connected right now",
   "sched.app_missing": "App {app} not found",
+  "sched.mode_deleted": "Mode deleted",
   "sched.unsupported_item": "Check this schedule: Aisana cannot read one of its values, so it is off.",
   "sched.delete_confirm": "Delete this schedule?",
   "sched.unsaved_title": "Save changes?",

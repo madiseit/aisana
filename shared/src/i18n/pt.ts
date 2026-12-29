@@ -2430,6 +2430,7 @@ export const pt: Dictionary = {
   "sched.cal_connect_hint": "Conecte em Configurações para acompanhar reuniões.",
   "sched.audio_disconnected": "Não conectado agora",
   "sched.app_missing": "App {app} não encontrado",
+  "sched.mode_deleted": "Modo excluído",
   "sched.unsupported_item": "Confira este horário: a Aisana não consegue ler um dos valores, então ele está desativado.",
   "sched.delete_confirm": "Excluir este horário?",
   "sched.unsaved_title": "Salvar alterações?",

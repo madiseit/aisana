@@ -2437,6 +2437,7 @@ export const kk: Dictionary = {
   "sched.cal_connect_hint": "Кездесулерді бақылау үшін оны Баптауларда қос.",
   "sched.audio_disconnected": "Қазір қосылмаған",
   "sched.app_missing": "{app} бағдарламасы табылмады",
+  "sched.mode_deleted": "Режим жойылған",
   "sched.unsupported_item": "Бұл кестені тексер: Aisana оның бір мәнін түсінбейді, сондықтан ол өшірулі.",
   "sched.delete_confirm": "Бұл кестені өшірейін бе?",
   "sched.unsaved_title": "Өзгерістерді сақтайын ба?",

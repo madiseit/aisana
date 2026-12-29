@@ -2430,6 +2430,7 @@ export const ja: Dictionary = {
   "sched.cal_connect_hint": "会議を検知するには設定で接続してください。",
   "sched.audio_disconnected": "現在未接続です",
   "sched.app_missing": "{app} が見つかりません",
+  "sched.mode_deleted": "モードは削除されました",
   "sched.unsupported_item": "このスケジュールを確認してください。読み取れない値があるためオフになっています。",
   "sched.delete_confirm": "このスケジュールを削除しますか？",
   "sched.unsaved_title": "変更を保存しますか？",
