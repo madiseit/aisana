@@ -141,7 +141,8 @@ export default function LayoutTab({ embedded = false }: { embedded?: boolean } =
   }, [load]);
 
   // The library is a column only while the content is wide enough; narrower, it opens from a button above the preview.
-  const loaded = layout !== null;
+  // Both files: the editor is drawn only with them, and the widths below are measured once it is there.
+  const loaded = layout !== null && actions !== null;
   const editorRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
