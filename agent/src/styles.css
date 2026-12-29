@@ -2664,6 +2664,10 @@ textarea:focus {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.type-seg button.type-seg-wide {
+  grid-column: 1 / -1;
+  white-space: nowrap;
+}
 .type-seg button:hover {
   background: color-mix(in srgb, var(--hover) 65%, transparent);
   color: var(--text);
@@ -2718,10 +2722,40 @@ textarea:focus {
 .check-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 
-.preview-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 28px; margin-bottom: 4px; }
-.preview-bar .grow { flex: 1; min-width: 0; }
+.preview-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-height: 32px;
+  margin-bottom: 4px;
+}
+.preview-bar .grow {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.preview-bar .library-toggle {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+.preview-bar .pageapps-quiet-row {
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+}
+.preview-bar .pageapps-quiet-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  min-height: 32px;
+  line-height: 1;
+}
 .preview-bar .saved-flag { position: static; }
-.phone-strip { margin-bottom: 0; }
+.phone-strip { margin-bottom: 0; min-height: 32px; line-height: 1; }
+.phone-strip-link { line-height: 1; }
 
 
 /* T14.12: key form - two columns when wide, a calmer icon picker, tidier controls */
