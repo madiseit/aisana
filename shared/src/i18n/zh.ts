@@ -1182,6 +1182,8 @@ export const zh: Dictionary = {
   "sched.say_not_read": "没听懂这个定时任务。例如说：“每天9点打开邮件”。",
   "sched.say_no_time": "没听懂时间，什么都没有添加。",
   "sched.say_half": "{hour}点是早上还是晚上？",
+  "sched.half_morning": "上午",
+  "sched.half_evening": "晚上",
   "sched.say_no_reminder": "没听清是早上还是晚上，所以没有设置提醒。",
   "voice.reply.not_found_screen": "屏幕上没有找到",
   "voice.reply.no_candidates": "没有其他匹配项",

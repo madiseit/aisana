@@ -1189,6 +1189,8 @@ export const kk: Dictionary = {
   "sched.say_not_read": "Кестені түсінбедім. Мысалы: «күн сайын 9-да поштаны аш».",
   "sched.say_no_time": "Уақытты түсінбедім, сондықтан ештеңе қосылмады.",
   "sched.say_half": "Сағат {hour}: таңертең бе, кешке ме?",
+  "sched.half_morning": "Таңғы",
+  "sched.half_evening": "Кешкі",
   "sched.say_no_reminder": "Таң ба, кеш пе — түсінбедім. Еске салғыш қойылмады.",
   "voice.reply.not_found_screen": "Экраннан таппадым",
   "voice.reply.no_candidates": "Басқа нұсқа жоқ",

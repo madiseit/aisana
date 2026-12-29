@@ -12,6 +12,7 @@ fn info(state: &'static str, id: &str, heard: Option<&str>) -> VoiceInfo {
         reply: None,
         reply_key: None,
         reply_args: BTreeMap::new(),
+        choices: None,
         lang: None,
         confirm: None,
         activity: None,
@@ -195,4 +196,18 @@ fn a_card_goes_over_the_wire_as_the_protocol_writes_it() {
         assert!(v.get(key).is_some(), "{key}");
     }
     assert!(v.get("endedAt").is_none() && v.get("confirm").is_none());
+}
+
+/// T76.6: the buttons are on the card of the question only, and go with it.
+#[test]
+fn t766_the_buttons_are_on_one_card() {
+    let tasks = Tasks::default();
+    tasks.typed("a", "напиши Асету");
+    tasks.typed("b", "открой хром");
+    let choices = crate::voice::choices::Offer::half("a").choices;
+    let shown = || tasks.recent().iter().map(|c| (c.id.clone(), c.choices.is_some())).collect::<Vec<_>>();
+    tasks.choices(Some(("a", &choices)));
+    assert_eq!(shown(), [("b".to_string(), false), ("a".to_string(), true)]);
+    tasks.choices(None);
+    assert_eq!(shown(), [("b".to_string(), false), ("a".to_string(), false)]);
 }

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use super::choices::{Choices, Offer, Pick};
 use super::matcher::{Intent, Match, Table};
 use crate::automations::said::{self, Talk, Tell};
 use super::permit::Ticket;
@@ -430,6 +431,8 @@ pub struct State {
     pub listen: Option<ListenMode>,
     /// T75.7: how a task ended, or what it asks, when a request was in progress: it is told when that one is over.
     pub held: Vec<Event>,
+    /// T76.6: the question with buttons that can still be answered.
+    pub offer: Option<Offer>,
 }
 
 /// T72.7: what the orb of the input field does with the phrase.
@@ -454,7 +457,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: Vec::new() }
+        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: Vec::new(), offer: None }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -502,6 +505,9 @@ pub struct VoiceInfo {
     /// T34.3: `(hint, whole text)` of a result that was not pasted; for the window of the PC only.
     #[serde(skip)]
     pub card: Option<(&'static str, String)>,
+    /// T76.6: the buttons of the question that is on show; for the windows of the PC only.
+    #[serde(skip)]
+    pub choices: Option<Choices>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -567,6 +573,8 @@ impl State {
                 (Phase::Done(text), Some(hint)) => Some((hint, text.clone())),
                 _ => None,
             },
+            // Under the answer that asked, and while its continuation is waited for.
+            choices: self.offer.as_ref().filter(|o| self.id.as_deref() == Some(o.on.as_str()) && (matches!(state, "done" | "error") || waiting.is_some())).map(|o| o.choices.clone()),
         }
     }
 }
@@ -594,6 +602,8 @@ fn event_name(e: &Event) -> &'static str {
         Event::Cancel => "Cancel",
         Event::Typed { .. } => "Typed",
         Event::Announce { .. } => "Announce",
+        Event::Choose { .. } => "Choose",
+        Event::OfferOver { .. } => "OfferOver",
         Event::Propose { .. } => "Propose",
         Event::ModelLoading => "ModelLoading",
         Event::ModelReady => "ModelReady",
@@ -684,7 +694,11 @@ pub enum Event {
     /// T71.3s: a request typed in the field of the Talk screen: it goes the way of recognised words.
     Typed { id: String, text: String },
     /// M72: the end of a task that ran by itself, or why it waits.
-    Announce { id: String, text: String, key: ReplyKey },
+    Announce { id: String, text: String, key: ReplyKey, offer: Option<Offer> },
+    /// T76.6 (`voice_choose`): a button of the question `ask` was pressed; `said` is what its card says was answered.
+    Choose { id: String, ask: String, index: usize, said: String },
+    /// The time of the buttons is over, or their question was given up.
+    OfferOver { ask: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -979,7 +993,18 @@ fn resolve(s: State, raw: &RawCall, now_ms: u64, env: &Env, from_model: bool) ->
         s.phase = Phase::Thinking;
         return (s, vec![Effect::AskLlm(heard)]);
     }
-    proceed(s, validate(raw, env.ctx), now_ms, env, from_model)
+    let resolved = validate(raw, env.ctx);
+    offering(s, raw, resolved, now_ms, env, from_model)
+}
+
+/// `proceed`, with buttons when the question is which of several programs.
+fn offering(mut s: State, raw: &RawCall, resolved: Resolved, now_ms: u64, env: &Env, from_model: bool) -> (State, Vec<Effect>) {
+    if let (Resolved::Ask { options, .. }, "open_app" | "switch_app" | "close_app" | "app_play") = (&resolved, raw.tool.as_str()) {
+        let pick = Pick::Program { raw: raw.clone(), names: options.clone(), heard: s.heard.clone(), said: s.said.clone(), from_model };
+        let card = s.id.clone().unwrap_or_default();
+        s.offer = Offer::names(&card, options, None, pick);
+    }
+    proceed(s, resolved, now_ms, env, from_model)
 }
 
 /// T47.5: commands whose own words are a negation ("не то", "stop reading", "don't remember").
@@ -1549,7 +1574,7 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
                 if !cfg!(test) {
                     super::mic::log_line(&format!("command heard by sound: {}", raw.tool));
                 }
-                return proceed(s, resolved, now_ms, env, false);
+                return offering(s, &raw, resolved, now_ms, env, false);
             }
             // T38.1: the words tell the command; only one that can be done as it is, else the model reads it.
             if let Some(intent) = env.table.cue(&text) {
@@ -1646,9 +1671,72 @@ fn give(state: &State, now_ms: u64, env: &Env, mut effects: Vec<Effect>) -> (Sta
     (from, effects)
 }
 
+/// T76.6: `transition` with the question that has buttons: it lives until it is answered (by voice, by text or by a
+/// button), another request begins, it is given up, a "yes" is asked for, or its time is over.
 fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    // These two say themselves what becomes of it.
+    let own = matches!(event, Event::Choose { .. } | Event::OfferOver { .. });
+    let begins = matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. });
+    let heard = matches!(event, Event::Transcript(Ok(_)));
+    let given_up = matches!(event, Event::Cancel) || says_goodbye(state, &event, env.table, env.dictate);
+    let (mut next, effects) = transition(state, event, now_ms, env);
+    let Some(old) = state.offer.as_ref().filter(|_| !own) else { return (next, effects) };
+    if next.offer.as_ref().is_some_and(|new| new.choices.ask != old.choices.ask) {
+        return (next, effects);
+    }
+    let over = given_up
+        || begins && next.id != state.id
+        || heard && next.phase != Phase::Idle
+        || matches!(next.phase, Phase::Confirming { .. })
+        || std::time::Instant::now() >= old.until;
+    next.offer = (!over).then(|| {
+        let mut kept = old.clone();
+        // The listening for a continuation shows it under its own number.
+        if next.follow.is_some() && state.id.as_deref() == Some(kept.on.as_str()) {
+            kept.on = next.id.clone().unwrap_or_default();
+        }
+        kept
+    });
+    (next, effects)
+}
+
+/// T76.6: a button does what the spoken answer would do, with the same checks.
+fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
+    let waiting = state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking);
+    let Some(offer) = state.offer.as_ref().filter(|o| o.takes(ask, index)) else { return (state.clone(), Vec::new()) };
+    if !waiting && !matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
+        return (state.clone(), Vec::new());
+    }
+    let from = |heard: Option<String>, said: Option<String>| State { phase: Phase::Transcribing, id: Some(id.clone()), source: Some(Source::Pc), heard, said, ..State::idle() };
+    let answer = |call: ToolCall| executing(from(Some(said.clone()), Some(said.clone())), &Validated { call, confirm: false, summary: "Answer".into(), key: None, args: Default::default() });
+    let (next, mut effects) = match &offer.pick {
+        Pick::Program { raw, names, heard, said: phrase, from_model } => {
+            let mut raw = raw.clone();
+            raw.args["name"] = names[index].clone().into();
+            // The very program of the button, however many others are called alike.
+            let mut only = env.ctx.clone();
+            only.apps.retain(|a| a.name == names[index]);
+            resolve(from(heard.clone(), phrase.clone()), &raw, now_ms, &Env { ctx: &only, ..*env }, *from_model)
+        }
+        Pick::Screen(names) => answer(ToolCall::ScreenTask { goal: Some(names[index].clone()), press_only: false, slot: 0 }),
+        // The words the question of the reminder reads.
+        Pick::Half => answer(ToolCall::Schedules(Talk::Answer(["утром", "вечером"][index].into()))),
+    };
+    if waiting {
+        effects.insert(0, Effect::StopCapture);
+    }
+    (next, effects)
+}
+
+fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
     let s = state.clone();
     match (&state.phase, event) {
+        (_, Event::Choose { id, ask, index, said }) => choose(state, id, &ask, index, said, now_ms, env),
+        (_, Event::OfferOver { ask }) => {
+            let mut s = s;
+            s.offer = s.offer.filter(|o| o.choices.ask != ask);
+            (s, Vec::new())
+        }
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Start { id, source }) => {
             let effects = if source == Source::Pc { vec![Effect::StartCapture] } else { Vec::new() };
             (State { phase: Phase::Listening, id: Some(id), source: Some(source), activity: env.dictate.then_some("dictate"), ..State::idle() }, effects)
@@ -1714,8 +1802,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             (next, effects)
         }
         // M72: a task in the background says how it ended.
-        (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Announce { id, text, key }) => {
-            finish_key(State { id: Some(id), source: Some(Source::Pc), ..State::idle() }, Phase::Done(text), key)
+        (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Announce { id, text, key, offer }) => {
+            // Buttons that came with another question stay until this one brings its own.
+            let offer = offer.or_else(|| s.offer.clone());
+            finish_key(State { id: Some(id), source: Some(Source::Pc), offer, ..State::idle() }, Phase::Done(text), key)
         }
         (Phase::Listening, Event::CaptureFailed(e)) => {
             tracing::warn!("voice microphone: {e}");
@@ -1966,7 +2056,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                         return (s, vec![Effect::AskAgain { text: heard, tool: raw.tool, action }]);
                     }
                 }
-                proceed(s, resolved, now_ms, env, true)
+                offering(s, &raw, resolved, now_ms, env, true)
             }
         },
         (Phase::Thinking | Phase::Loading | Phase::Transcribing, Event::ModelFailed(why)) => {
@@ -2081,7 +2171,12 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
                     confirming(s, Validated { call, confirm: true, summary: phrase, key: Some("voice.confirm.schedule"), args }, now_ms, env)
                 }
                 Tell::Say { key, args, text } => match said::SAY_KEYS.iter().find(|k| **k == key) {
-                    Some(key) => finish_key(s, Phase::Done(text), ReplyKey { key, args: args.into_iter().collect() }),
+                    Some(key) => {
+                        if *key == "sched.say_half" {
+                            s.offer = Some(Offer::half(s.id.as_deref().unwrap_or_default()));
+                        }
+                        finish_key(s, Phase::Done(text), ReplyKey { key, args: args.into_iter().collect() })
+                    }
                     None => finish(s, Phase::Done(text)),
                 },
                 Tell::NotOne => {
@@ -2250,6 +2345,8 @@ pub trait Ports: Send + Sync + 'static {
     fn draft(&self, _id: String, _text: String) {}
     /// The new `voice` section.
     fn publish(&self, info: VoiceInfo);
+    /// T76.6: the question with buttons is another one, or there is none now: the card of the Talk screen follows.
+    fn offered(&self, _offer: Option<&Offer>) {}
 }
 
 struct Shared {
@@ -2565,11 +2662,11 @@ impl Driver {
         }
         // T72.12: the window in front is taken before the island or the window of Aisana can take the focus. (T73.4: also of a
         // continuation, and before the context is made: it tells whether a folder is in front.)
-        if !cfg!(test) && matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. } | Event::FollowUp { .. }) {
+        if !cfg!(test) && matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. } | Event::Choose { .. } | Event::FollowUp { .. }) {
             super::winops::remember_front();
         }
         // T73.14: the person's request has just ended (their words, typed or heard, or a "yes" they pressed).
-        if !cfg!(test) && matches!(event, Event::Typed { .. } | Event::Transcript(Ok(_)) | Event::Spoken { text: Ok(_), .. } | Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
+        if !cfg!(test) && matches!(event, Event::Typed { .. } | Event::Choose { .. } | Event::Transcript(Ok(_)) | Event::Spoken { text: Ok(_), .. } | Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
             super::front::asked();
         }
         let (table, ctx) = self.ports.env();
@@ -2604,6 +2701,7 @@ impl Driver {
         let question;
         // T73.21: what the commands decided on now carry.
         let ticket;
+        let offer;
         let (info, effects, pcm, begins) = {
             let mut sh = self.shared.lock().unwrap();
             let before = phase_name(&sh.state.phase);
@@ -2636,7 +2734,9 @@ impl Driver {
                 super::mic::log_line(&format!("event {name}{} t={now_ms}ms {before} -> {}{reply}", tag(&next), phase_name(&next.phase)));
             }
             // T75.7: a result that only went to wait changes nothing anyone sees.
-            let changed = next != State { held: next.held.clone(), ..sh.state.clone() };
+            // T76.6: nor do buttons that go away while nothing is on show.
+            let changed = next != State { held: next.held.clone(), offer: next.offer.clone(), ..sh.state.clone() } || next.info() != sh.state.info();
+            offer = (next.offer.as_ref().map(|o| &o.choices.ask) != sh.state.offer.as_ref().map(|o| &o.choices.ask)).then(|| next.offer.clone());
             let begins = next.is_hearing() && !sh.state.is_hearing();
             // A new recording starts empty (a phone request has no capture of its own).
             if effects.contains(&Effect::StartCapture) || begins {
@@ -2667,6 +2767,10 @@ impl Driver {
         }
         if let Some(info) = info {
             self.ports.publish(info);
+        }
+        // After the state: the card of a new question is there by now.
+        if let Some(offer) = offer {
+            self.ports.offered(offer.as_ref());
         }
         for effect in effects {
             self.run(effect, &ctx, pcm.clone(), question.clone(), ticket);
@@ -2752,6 +2856,10 @@ impl Driver {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "choices_tests.rs"]
+mod choices_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3469,7 +3577,7 @@ mod tests {
         let ctx = pc("ru");
         let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
         let to = |s: &State, e: Event| step(s, e, 0, &env);
-        let news = || Event::Announce { id: "t".into(), text: "Мышь у тебя, я жду".into(), key: ReplyKey::plain("voice.reply.task_paused") };
+        let news = || Event::Announce { id: "t".into(), text: "Мышь у тебя, я жду".into(), key: ReplyKey::plain("voice.reply.task_paused"), offer: None };
         let told = |s: &State| (s.phase.clone(), s.reply_key.as_ref().map(|k| k.key));
         let expected = (Phase::Done("Мышь у тебя, я жду".into()), Some("voice.reply.task_paused"));
         let answered = State { phase: Phase::Done("Готово".into()), id: Some("1".into()), source: Some(Source::Pc), ..State::idle() };
@@ -3511,7 +3619,7 @@ mod tests {
         let ctx = pc("ru");
         let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
         let to = |s: &State, e: Event| step(s, e, 0, &env);
-        let news = |n: u32| Event::Announce { id: format!("t{n}"), text: format!("итог {n}"), key: ReplyKey::plain("voice.reply.task_done") };
+        let news = |n: u32| Event::Announce { id: format!("t{n}"), text: format!("итог {n}"), key: ReplyKey::plain("voice.reply.task_done"), offer: None };
         let told = |s: &State| match &s.phase {
             Phase::Done(text) => text.clone(),
             other => format!("{other:?}"),

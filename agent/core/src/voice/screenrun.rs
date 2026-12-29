@@ -282,6 +282,8 @@ pub struct ScreenRun {
     pub(super) consents: std::sync::atomic::AtomicU64,
     /// T73.16: the question of a chat that waits for its answer.
     pub(super) asked: Mutex<Option<(std::time::Instant, super::chats::Talk)>>,
+    /// T76.6: the files a question "which one?" was about, for the name that is chosen.
+    pub(super) picks: Mutex<Option<(std::time::Instant, Vec<std::path::PathBuf>)>>,
     pub(super) stop: Arc<AtomicBool>,
     /// T73.18: goes up with every "stop": also a single action that claims nothing sees it.
     pub(super) stops: Arc<std::sync::atomic::AtomicU64>,
@@ -334,6 +336,7 @@ impl ScreenRun {
             cancels: Arc::default(),
             consents: Default::default(),
             asked: Mutex::new(None),
+            picks: Mutex::new(None),
             stop: Arc::default(),
             stops: Arc::default(),
             show_only: AtomicBool::new(false),

@@ -318,3 +318,23 @@ fn t757_the_saved_messages_are_found_by_any_of_their_names() {
     assert_eq!(pick(&[row("Мама")], "избранное"), Pick::Nobody);
     assert_eq!(pick(&[row("Рабочие чаты")], "рабочий чат"), Pick::Which(vec!["Рабочие чаты".into()]));
 }
+/// T76.6: "to whom?" has a button for each name, with the program; the number goes on with the very chat of that name.
+#[tokio::test]
+async fn t766_to_whom_has_buttons_and_one_goes_on_with_that_chat() {
+    let two = vec!["Асет Второй", "Асет Первый"];
+    let (run, w, _d) = messenger(Messenger { listed: two.clone(), found: two, ..Messenger::default() });
+    let out = say(&run, SEND, &[&read("Асет", "буду в пять")]).await;
+    assert_eq!(key_of(&out).0, "voice.reply.chat_which");
+    let offer = run.offer_of(&out, "c").expect("buttons");
+    let shown: Vec<_> = offer.choices.items.iter().map(|i| (i.text.clone().unwrap(), i.note.clone().unwrap())).collect();
+    assert_eq!(shown, [("Асет Второй".to_string(), "WhatsApp".to_string()), ("Асет Первый".to_string(), "WhatsApp".to_string())]);
+    // By its whole name: "Второй" in it is not "the second of them". The question before "send" is asked as always.
+    let Outcome::Confirm(ask) = say(&run, "Асет Второй", &[]).await else { panic!("not asked") };
+    assert_eq!(ask.place, "Асет Второй · WhatsApp");
+    assert_eq!(sent(&w), 0);
+    // Two chats of one name cannot be told apart on a button.
+    let (run, _w, _d) = messenger(listed(&["Асет", "Асет"]));
+    let out = say(&run, SEND, &[&read("Асет", "буду в пять")]).await;
+    assert_eq!(key_of(&out).0, "voice.reply.chat_which");
+    assert!(run.offer_of(&out, "c").is_none());
+}

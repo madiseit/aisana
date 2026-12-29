@@ -1182,6 +1182,8 @@ export const ja: Dictionary = {
   "sched.say_not_read": "スケジュールがわかりませんでした。たとえば「毎日9時にメールを開いて」と言ってください。",
   "sched.say_no_time": "時刻がわからなかったので、何も追加していません。",
   "sched.say_half": "{hour}時は朝ですか、夜ですか？",
+  "sched.half_morning": "朝",
+  "sched.half_evening": "夜",
   "sched.say_no_reminder": "朝か夜か分からなかったので、リマインダーは設定していません。",
   "voice.reply.not_found_screen": "画面に見つかりません",
   "voice.reply.no_candidates": "ほかの候補はありません",

@@ -253,10 +253,10 @@ pub fn voice_view(payload: Option<&Value>, slow: Option<Progress>, download: Opt
     };
     let mut v = json!({ "active": input == VoiceInput::Active, "phase": phase });
     let o = v.as_object_mut().expect("an object");
-    for (from, to) in [("level", "level"), ("heard", "heard"), ("understood", "understood"), ("executing", "executing"), ("reply", "reply"), ("replyKey", "replyKey"), ("replyArgs", "replyArgs"), ("confirm", "confirm"), ("id", "confirmId"), ("pasteHint", "pasteHint"), ("followMs", "followMs"), ("lang", "lang")] {
+    for (from, to) in [("level", "level"), ("heard", "heard"), ("understood", "understood"), ("executing", "executing"), ("reply", "reply"), ("replyKey", "replyKey"), ("replyArgs", "replyArgs"), ("confirm", "confirm"), ("id", "confirmId"), ("pasteHint", "pasteHint"), ("followMs", "followMs"), ("lang", "lang"), ("choices", "choices")] {
         match p.get(from) {
-            // The id is only a handle of the confirmation: of a question, or of a card on pause.
-            Some(_) if to == "confirmId" && phase != "confirm" && !is_paused_card(p) => {}
+            // The id is only a handle of the confirmation: of a question, with buttons too, or of a card on pause.
+            Some(_) if to == "confirmId" && phase != "confirm" && !is_paused_card(p) && p.get("choices").is_none() => {}
             Some(x) => {
                 o.insert(to.into(), x.clone());
             }
@@ -700,6 +700,14 @@ mod tests {
         add_stop_hint(reading.as_mut(), false);
         assert_eq!(reading.unwrap()["stopHint"], "esc");
         add_stop_hint(None, true);
+    }
+
+    /// T76.6: the buttons go to the island with the handle their "cancel" needs.
+    #[test]
+    fn t766_the_island_gets_the_buttons_of_a_question() {
+        let asked = json!({ "state": "done", "id": "c3", "replyKey": "sched.say_half", "choices": { "ask": "n", "items": [] } });
+        let view = voice_view(Some(&asked), None, None, None, &[]).1.unwrap();
+        assert_eq!((view["confirmId"].as_str(), view["choices"]["ask"].as_str()), (Some("c3"), Some("n")));
     }
 
     fn paused_card(id: &str) -> Value {

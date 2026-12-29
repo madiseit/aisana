@@ -1180,3 +1180,15 @@ fn t7310_a_yes_is_for_the_same_field() {
     assert!(run.confirmed(run.take_slot(ask.slot).unwrap()).is_err());
     assert!(log(&w).is_empty());
 }
+
+/// T76.6: "which one?" of folders: a button opens the very one, once.
+#[tokio::test]
+async fn t766_which_folder_has_buttons_and_one_opens_it() {
+    let (run, w, _d, _h) = folder_window(&["Проект 1", "Проект 2"], &[]);
+    let out = open(&run, "открой папку проект").await;
+    let offer = run.offer_of(&out, "c").expect("buttons");
+    assert_eq!(offer.choices.items.iter().map(|i| i.text.clone().unwrap()).collect::<Vec<_>>(), ["Проект 1", "Проект 2"]);
+    assert_eq!(open(&run, "Проект 2").await, Outcome::Opened { name: "Проект 2".into() });
+    assert_eq!(log(&w), ["path Проект 2"]);
+    assert!(run.picked("Проект 1").is_none(), "the question is answered once");
+}

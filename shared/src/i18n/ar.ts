@@ -1230,6 +1230,8 @@ export const ar: Dictionary = {
   "sched.say_not_read": "لم أفهم الجدول. قل مثلًا: «كل يوم الساعة 9 افتح البريد».",
   "sched.say_no_time": "لم أفهم الوقت، لذلك لم أضف شيئًا.",
   "sched.say_half": "الساعة {hour} صباحًا أم مساءً؟",
+  "sched.half_morning": "صباحًا",
+  "sched.half_evening": "مساءً",
   "sched.say_no_reminder": "لم أفهم إن كان صباحًا أم مساءً، لذلك لم أضبط التذكير.",
   "voice.reply.not_found_screen": "لم أجده على الشاشة",
   "voice.reply.no_candidates": "لا توجد خيارات أخرى",

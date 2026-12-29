@@ -1476,25 +1476,35 @@ impl ScreenRun {
 
     /// T73.7: `None`: the goal is not "open X", or it says more than a name and the model has to read it.
     async fn open_named(&self, data: &mut TaskData, esc: &mut EscTwice, grant: &Grant) -> Option<Outcome> {
-        let wanted = super::openitem::wanted(&data.goal)?;
-        let here = match data.front {
-            Some((handle, true)) => self.screen.shell_view(handle).and_then(|v| v.folders.first().cloned()),
-            _ => None,
-        };
-        let (found, sure) = super::openitem::resolve_sure(&wanted, here.as_deref(), &self.screen.known_folders());
-        let path = match found.as_slice() {
-            [path] => path.clone(),
-            [] => {
-                let name = format!(" {} ", wanted.name.to_lowercase());
-                if [" и ", " and ", " в ", " in "].iter().any(|w| name.contains(w)) {
-                    return None;
-                }
-                if here.is_none() && !wanted.folder {
-                    return Some(Outcome::Failed(OPEN_FOLDER_FIRST.into()));
-                }
-                return Some(Outcome::NotThere { folder: wanted.folder, name: wanted.name });
+        // T76.6: the file of a button: the very one the question was about.
+        let (path, sure) = match self.picked(&data.goal) {
+            Some(path) => (path, true),
+            None => {
+                let wanted = super::openitem::wanted(&data.goal)?;
+                let here = match data.front {
+                    Some((handle, true)) => self.screen.shell_view(handle).and_then(|v| v.folders.first().cloned()),
+                    _ => None,
+                };
+                let (found, sure) = super::openitem::resolve_sure(&wanted, here.as_deref(), &self.screen.known_folders());
+                let path = match found.as_slice() {
+                    [path] => path.clone(),
+                    [] => {
+                        let name = format!(" {} ", wanted.name.to_lowercase());
+                        if [" и ", " and ", " в ", " in "].iter().any(|w| name.contains(w)) {
+                            return None;
+                        }
+                        if here.is_none() && !wanted.folder {
+                            return Some(Outcome::Failed(OPEN_FOLDER_FIRST.into()));
+                        }
+                        return Some(Outcome::NotThere { folder: wanted.folder, name: wanted.name });
+                    }
+                    many => {
+                        *self.picks.lock().unwrap() = Some((Instant::now(), many.iter().take(4).cloned().collect()));
+                        return Some(Outcome::Which { names: many.iter().take(4).map(|p| super::shellguard::file_name(p)).collect() });
+                    }
+                };
+                (path, sure)
             }
-            many => return Some(Outcome::Which { names: many.iter().take(4).map(|p| super::shellguard::file_name(p)).collect() }),
         };
         if self.show_only() {
             return Some(Outcome::Shown(String::new()));

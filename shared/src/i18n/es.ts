@@ -1182,6 +1182,8 @@ export const es: Dictionary = {
   "sched.say_not_read": "No he entendido el horario. Di, por ejemplo: «cada día a las 9 abre el correo».",
   "sched.say_no_time": "No he entendido la hora, así que no he añadido nada.",
   "sched.say_half": "¿A las {hour} de la mañana o de la tarde?",
+  "sched.half_morning": "De la mañana",
+  "sched.half_evening": "De la tarde",
   "sched.say_no_reminder": "No entendí si es de mañana o de tarde, así que no puse el recordatorio.",
   "voice.reply.not_found_screen": "No lo encontré en la pantalla",
   "voice.reply.no_candidates": "No hay más opciones",
