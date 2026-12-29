@@ -2296,6 +2296,7 @@ export const hi: Dictionary = {
   "voice.word.common.cancel": "रद्द करें|रद्द करो|मत भेजो|रहने दो",
   "voice.word.please": "कृपया",
   "island.say_hint": "“{yes}” या “{no}” कहें",
+  "island.say_or_tap": "बोलें या दबाएँ",
   "talk.error_busy": "एक और अनुरोध अभी चल रहा है — उसे रोकें या थोड़ा इंतज़ार करें।",
   "talk.error_invalid": "1 से 500 अक्षर लिखें।",
   "talk.status_now": "अभी",

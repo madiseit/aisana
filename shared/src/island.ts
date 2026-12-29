@@ -42,6 +42,24 @@ export interface IslandContextChip {
   command: string;
 }
 
+/** One option in a button-choice question (PROTOCOL §11, T76.6 / T76.7). */
+export interface VoiceChoiceItem {
+  /** Raw name as-is (<= 120 chars). */
+  text?: string;
+  /** i18n key for Aisana's own words (e.g. Morning / Evening). */
+  key?: string;
+  /** Optional program name (<= 40 chars). */
+  note?: string;
+}
+
+/** Button-choice prompt attached to PC-local views only (island, Talk, tray). */
+export interface VoiceChoices {
+  /** One-shot question id (follows T73.10 confirm rules). */
+  ask: string;
+  /** 2..5 options in the order sent by the PC. */
+  items: VoiceChoiceItem[];
+}
+
 export interface IslandVoiceState {
   active: boolean;
   phase: IslandVoicePhase;
@@ -63,6 +81,8 @@ export interface IslandVoiceState {
   replyArgs?: Record<string, string>;
   /** What the confirmation asks (`phase: "confirm"`): free text or an i18n key (`voice.confirm.*`) with its arguments. */
   confirm?: { text: string; key?: string; args?: Record<string, string>; ask?: string; voice?: boolean };  // voice: a spoken word answers it (T75.7)
+  /** T76.6 / T76.7: 2..5 button choices for PC-local windows only (never sent to phone). */
+  choices?: VoiceChoices;
   /** T28.3: what the phrase was understood as (a command that is being run or was run). */
   understood?: { text: string; key?: string; args?: Record<string, string> };
   /** T28.3: the understood command is being run now. */

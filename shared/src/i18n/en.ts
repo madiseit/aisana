@@ -2307,6 +2307,7 @@ export const en = {
   "voice.word.common.cancel": "cancel|cancel it|don't send|don't|never mind",
   "voice.word.please": "please",
   "island.say_hint": "Say “{yes}” or “{no}”",
+  "island.say_or_tap": "Say it or tap",
   "talk.error_busy": "Another request is still running — stop it or wait a moment.",
   "talk.error_invalid": "Enter 1 to 500 characters.",
   "talk.status_now": "Now",

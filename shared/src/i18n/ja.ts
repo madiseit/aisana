@@ -2296,6 +2296,7 @@ export const ja: Dictionary = {
   "voice.word.common.cancel": "キャンセル|やめて|送らないで|いいえ",
   "voice.word.please": "お願い|お願いします|ください",
   "island.say_hint": "「{yes}」か「{no}」と言ってください",
+  "island.say_or_tap": "話すかタップ",
   "talk.error_busy": "別のリクエストを実行中です — 停止するか少し待ってください。",
   "talk.error_invalid": "1〜500文字で入力してください。",
   "talk.status_now": "今",

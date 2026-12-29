@@ -23,6 +23,8 @@ import {
 import { CONFIRM_ACTIONS, DEFAULT_CONFIRM_ACTION, getLanguage, LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey } from "@aisana/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
+import ChoiceOptions from "./ChoiceOptions";
+import { fitsActionCapsule, isPartialRestKey, validChoices } from "./choiceModel";
 import { compactWidth, currentWraps } from "./compactWidth";
 import RingFace from "../ring/RingFace";
 import { meterScale, type LevelSource } from "./levels";
@@ -71,6 +73,8 @@ export interface IslandProps {
   onStopSlow?: () => void;
   /** The "Yes" / "No" of a question (`voice.phase === "confirm"`). */
   onConfirm?: (confirmId: string, yes: boolean) => void;
+  /** T76.7: 0-based button choice selection (never sends names). */
+  onChoose?: (id: string, ask: string, index: number) => void;
   onTabHover?: () => void;
   /** T29.5 / T29.10b: top-bar height (6..16 px, default 10) and position. */
   barHeight?: number;
@@ -387,6 +391,11 @@ function isShortLine(text: string | undefined, maxChars: number): boolean {
 export function isShortCapsuleEvent(event: IslandEvent, memoryCount = 0): boolean {
   const v = event.voice;
   if (!v || memoryCount > 0) return false;
+  if (validChoices(v.choices)) return false;
+  // T76.7 (DESIGN §14.17 Variant A): "You have the mouse, waiting" and "Opened …. Didn't understand the rest"
+  // render as a single-line capsule when the text fits in 560 px; otherwise they fall back to expanded.
+  if (v.replyKey === "voice.reply.task_paused" && !v.heard && fitsActionCapsule(v.reply, 42)) return true;
+  if (isPartialRestKey(v.replyKey) && !v.heard && fitsActionCapsule(v.reply, 46)) return true;
   if (v.slow || v.download || v.confirm || v.phase === "confirm" || v.executing) return false;
   if (v.replyKey === "voice.reply.task_paused" || isChatQuestionKey(v.replyKey)) return false;
   if (v.chips && v.chips.length > 0) return false;
@@ -407,6 +416,7 @@ export function hasVoiceContent(event: IslandEvent): boolean {
   return Boolean(
     v.heard ||
       v.reply ||
+      validChoices(v.choices) ||
       v.slow ||
       v.download ||
       v.confirm ||
@@ -537,6 +547,7 @@ export default function Island({
   onLyricsMode,
   onStopSlow,
   onConfirm,
+  onChoose,
   onTabHover,
   barHeight = 10,
   barPosition = "center",
@@ -1018,14 +1029,16 @@ export default function Island({
   const isAgainSpinning = Boolean(voiceActive && (voice?.phase === "thinking" || voice?.phase === "recognizing" || voice?.phase === "loading"));
   const menuOpen = langMenuOpen || langMenuOpenPreview;
 
+  const hasChoices = Boolean(validChoices(voice?.choices));
   const isPaused = voice?.replyKey === "voice.reply.task_paused";
+  const isPartialRest = isPartialRestKey(voice?.replyKey);
   const isChatWhich = voice?.replyKey === "voice.reply.chat_which";
   const isChatHint = voice?.replyKey === "voice.reply.chat_who" || voice?.replyKey === "voice.reply.chat_what";
-  const isConfirmMode = Boolean((voice?.phase === "confirm" || voice?.confirm) && !isPaused && !isChatWhich && !isChatHint);
+  const isConfirmMode = Boolean((voice?.phase === "confirm" || voice?.confirm) && !isPaused && !isChatWhich && !isChatHint && !hasChoices);
   const isWorkingMode = Boolean(
-    !isConfirmMode && !isPaused && !isChatWhich && !isChatHint && voice?.phase !== "error" && (voice?.slow || voice?.download || voice?.executing),
+    !isConfirmMode && !isPaused && !isPartialRest && !isChatWhich && !isChatHint && !hasChoices && voice?.phase !== "error" && (voice?.slow || voice?.download || voice?.executing),
   );
-  const isReplyMode = Boolean(!isConfirmMode && !isPaused && !isChatWhich && !isChatHint && !isWorkingMode && voice?.phase !== "error" && voice?.reply);
+  const isReplyMode = Boolean(!isConfirmMode && !isPaused && !isPartialRest && !isChatWhich && !isChatHint && !hasChoices && !isWorkingMode && voice?.phase !== "error" && voice?.reply);
 
   const easeOutCurve = (p: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3);
   const previewT = isPreviewMid ? previewRatio : 0;
@@ -1150,7 +1163,28 @@ export default function Island({
                 </span>
               )}
             </div>
-            {voice?.phase === "error" && (
+            {isPaused ? (
+              <div className="island-capsule-actions">
+                <button
+                  type="button"
+                  className="island-capsule-btn"
+                  onClick={() => onConfirm?.(voice?.confirmId ?? "", true)}
+                >
+                  {t("talk.btn_resume")}
+                </button>
+                <button
+                  type="button"
+                  className="island-capsule-action"
+                  onClick={() => (voice?.confirmId ? onConfirm?.(voice.confirmId, false) : onStopSlow?.())}
+                >
+                  {t("island.stop")}
+                </button>
+              </div>
+            ) : isPartialRest ? (
+              <button type="button" className="island-capsule-action" onClick={() => onRetry?.()}>
+                {t("island.retry")}
+              </button>
+            ) : voice?.phase === "error" && (
               errorButtonKind(voice) === "retry" ? (
                 <button type="button" className="island-capsule-action" onClick={() => onRetry?.()}>
                   {t("island.retry")}
@@ -1190,6 +1224,26 @@ export default function Island({
                   />
                 </div>
               </div>
+            ) : hasChoices ? (
+              <div className="island-choices-block">
+                <div className="island-confirm-title">{chatTitle || pausedTitle}</div>
+                <ChoiceOptions
+                  choices={voice?.choices}
+                  lang={voice?.lang}
+                  onChoose={(ask, index) => onChoose?.(voice?.confirmId ?? "", ask, index)}
+                  onCancel={() => (voice?.confirmId ? onConfirm?.(voice.confirmId, false) : onStopSlow?.())}
+                />
+              </div>
+            ) : isPartialRest ? (
+              <>
+                {voice?.heard && <div className="island-heard">{voice.heard}</div>}
+                <div className="island-confirm-title">{voice?.reply ?? chatTitle}</div>
+                <div className="island-confirm-row">
+                  <button type="button" className="island-capsule-action" onClick={() => onRetry?.()}>
+                    {t("island.retry")}
+                  </button>
+                </div>
+              </>
             ) : isPaused ? (
               <>
                 {voice?.heard && <div className="island-heard">{voice.heard}</div>}
@@ -1319,7 +1373,7 @@ export default function Island({
               </div>
             )}
 
-            {!isWorkingMode && !isChatWhich && !isPaused && !isConfirmMode && !isChatHint && visibleChips(voice?.chips, voice?.reply).length > 0 && (
+            {!isWorkingMode && !isChatWhich && !isPaused && !isPartialRest && !isConfirmMode && !isChatHint && !hasChoices && visibleChips(voice?.chips, voice?.reply).length > 0 && (
               <div className="island-chips">
                 {visibleChips(voice?.chips, voice?.reply).map((chip, idx) => (
                   <button
@@ -1354,7 +1408,7 @@ export default function Island({
               </div>
             )}
 
-            {hasActions && !isWorkingMode && !isConfirmMode && !isPaused && !isChatWhich && !isChatHint && voice?.phase !== "error" && (
+            {hasActions && !isWorkingMode && !isConfirmMode && !isPaused && !isPartialRest && !isChatWhich && !isChatHint && !hasChoices && voice?.phase !== "error" && (
               <div className="island-actions">
                 {hasMemoryButton && (
                   <button type="button" className="island-text-action" onClick={() => onAction?.("memory")}>

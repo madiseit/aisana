@@ -2341,6 +2341,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.word.common.cancel": "отмена|отмени|отменить|не отправляй|не отправлять|не надо|не нужно",
   "voice.word.please": "пожалуйста",
   "island.say_hint": "Скажи «{yes}» или «{no}»",
+  "island.say_or_tap": "Скажи или нажми",
   "talk.error_busy": "Идёт другая просьба — останови её или подожди немного.",
   "talk.error_invalid": "Введи от 1 до 500 символов.",
   "talk.status_now": "Сейчас",

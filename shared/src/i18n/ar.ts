@@ -2360,6 +2360,7 @@ export const ar: Dictionary = {
   "voice.word.common.cancel": "إلغاء|ألغ|لا ترسل",
   "voice.word.please": "من فضلك|رجاء",
   "island.say_hint": "قل «{yes}» أو «{no}»",
+  "island.say_or_tap": "قل أو اضغط",
   "talk.error_busy": "هناك طلب آخر قيد التنفيذ — أوقفه أو انتظر لحظة.",
   "talk.error_invalid": "أدخل من 1 إلى 500 حرف.",
   "talk.status_now": "الآن",

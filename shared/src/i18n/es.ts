@@ -2296,6 +2296,7 @@ export const es: Dictionary = {
   "voice.word.common.cancel": "cancelar|cancela|cancele|no lo envíes",
   "voice.word.please": "por favor",
   "island.say_hint": "Di «{yes}» o «{no}»",
+  "island.say_or_tap": "Dilo o pulsa",
   "talk.error_busy": "Hay otra petición en curso — detenla o espera un momento.",
   "talk.error_invalid": "Escribe entre 1 y 500 caracteres.",
   "talk.status_now": "Ahora",

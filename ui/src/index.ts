@@ -77,6 +77,15 @@ export {
 export { default as ParticlesOrb, particleCountForSize, type ParticlesOrbProps } from "./island/ParticlesOrb";
 export { default as DictationOrb, type DictationOrbProps } from "./island/DictationOrb";
 export { createLevels, type Levels, type LevelSource } from "./island/levels";
+export { default as ChoiceOptions, type ChoiceOptionsProps } from "./island/ChoiceOptions";
+export {
+  validChoices,
+  choiceLabel,
+  isShortChoicePair,
+  isPartialRestKey,
+  fitsActionCapsule,
+  nextChoiceIndex,
+} from "./island/choiceModel";
 export { default as Island, CONFIRM_SPECS, chipIconKind, expandedStatusText, hasVoiceContent, resolveConfirmView, type ConfirmSpec, type ConfirmView, type IslandProps, type IslandRecordingState, type IslandMemoryProcess } from "./island/Island";
 export {
   orbStateFromIsland,

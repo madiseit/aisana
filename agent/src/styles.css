@@ -5602,6 +5602,36 @@ button.commands-row:hover {
 .talk-inline-link:hover {
   color: var(--text);
 }
+.talk-choices-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.talk-choice-question {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.35;
+}
+.talk-choices-wrap .choice-option-btn {
+  color: var(--text);
+}
+.talk-choices-wrap .choice-option-btn.is-pair {
+  background: var(--hover);
+}
+.talk-choices-wrap .choice-option-btn:hover,
+.talk-choices-wrap .choice-option-btn:focus-visible {
+  background: var(--hover);
+}
+.talk-choices-wrap .choice-option-btn.is-pair:hover,
+.talk-choices-wrap .choice-option-btn.is-pair:focus-visible {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.talk-choices-wrap .choice-option-note,
+.talk-choices-wrap .choice-options-hint {
+  color: var(--muted);
+}
 .talk-confirm-block {
   display: flex;
   flex-direction: column;

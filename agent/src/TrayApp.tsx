@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { t, tVoice, type FaceInfo, type IslandEvent, type IslandVoiceState, type LanguageSetting, type TrayState } from "@aisana/shared";
-import { DeckEnvContext, EMPTY_DATA, TrayMiniPanel, useApplyLanguage } from "@aisana/ui";
+import { DeckEnvContext, EMPTY_DATA, TrayMiniPanel, useApplyLanguage, validChoices } from "@aisana/ui";
 import { applyAccent } from "./accent";
 import { call, listen, onFace } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
@@ -34,6 +34,12 @@ export function replyOf(voice: IslandVoiceState | null | undefined) {
   if (!voice.active && phase !== "done" && phase !== "error") return null;
   if (phase === "confirm") {
     return { mode: "confirm" as const, text: tVoice(voice.confirm?.key, voice.confirm?.args, voice.confirm?.text, voice.lang) ?? "", id: voice.confirmId ?? "", ask: voice.confirm?.ask };
+  }
+  const choices = validChoices(voice.choices);
+  if (choices) {
+    const raw = tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang) ?? voice.reply ?? "";
+    const title = raw.split("\n")[0] ?? "";
+    return { mode: "choice" as const, text: title, id: voice.confirmId ?? "", choices, lang: voice.lang };
   }
   const heard = phase === "listening" || phase === "recognizing" || phase === "thinking";
   const text = heard ? voice.heard : (tVoice(voice.replyKey, voice.replyArgs, voice.reply, voice.lang) ?? voice.reply);
@@ -186,6 +192,9 @@ export default function TrayApp() {
         replyMode={voiceEnabled ? reply?.mode : undefined}
         replyText={reply?.text}
         replyPart={reply && "part" in reply ? reply.part : undefined}
+        choices={reply && "choices" in reply ? reply.choices : undefined}
+        choicesLang={reply && "lang" in reply ? reply.lang : undefined}
+        onChoose={(ask, index) => run(call("voice_choose", { id: reply?.id ?? "", ask, index }))}
         // DESIGN §10.7: a click on the ring is the voice, as Ctrl+Alt+Space.
         onVoiceClick={() => run(call("voice_listen"))}
         onEnableVoice={() => run(call("voice_enable"))}
