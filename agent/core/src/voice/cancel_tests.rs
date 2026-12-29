@@ -518,3 +518,81 @@ fn t771_with_nothing_running_stop_and_thanks_end_the_conversation() {
     }
     report(cases, failed);
 }
+fn track(effects: &[Effect]) -> Option<&'static str> {
+    let done = done(effects);
+    if done.iter().any(|e| e.contains("Media(Next)")) {
+        Some("next")
+    } else if done.iter().any(|e| e.contains("Media(Prev)")) {
+        Some("prev")
+    } else {
+        None
+    }
+}
+
+/// T77.2: while a question of a chat or a schedule waits, "next" and "back" said without the name steer what plays, and
+/// the question stays. Every other word answers it as before.
+#[test]
+fn t772_next_and_back_without_the_name_steer_and_leave_the_question() {
+    const TRACKS: [(&str, &str, &str); 9] = [("ru", "дальше", "next"), ("ru", "Далее.", "next"), ("ru", "назад", "prev"), ("ru", "Назад!", "prev"), ("ru", "продолжай", "next"), ("en", "next", "next"), ("en", "back", "prev"), ("en", "previous", "prev"), ("en", "continue", "next")];
+    let (mut cases, mut failed) = (0, Vec::new());
+    for (lang, word, op) in TRACKS {
+        for question in [Question::Whom, Question::WhichOne, Question::What, Question::Half, Question::Schedule] {
+            let (table, ctx) = pc(lang, question);
+            let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+            let had = asked(question, &env).offer.is_some();
+            cases += 1;
+            let (next, effects) = give(question, Way::VoiceNoName, word, &env);
+            let kept = next.offer.is_some();
+            if track(&effects) != Some(op) || done(&effects).len() != 1 || kept != had {
+                failed.push(format!("{lang} {question:?} {word:?}: {:?}, buttons {had} -> {kept}", done(&effects)));
+            }
+        }
+    }
+    report(cases, failed);
+}
+
+#[test]
+fn t772_other_words_and_the_other_ways_are_as_before() {
+    let (mut cases, mut failed) = (0, Vec::new());
+    // Answers stay answers.
+    for (lang, question, word) in [("ru", Question::WhichOne, "второй"), ("ru", Question::Half, "вечером"), ("ru", Question::What, "следующая неделя"), ("ru", Question::Schedule, "второе"), ("en", Question::WhichOne, "second"), ("en", Question::Half, "evening")] {
+        let (table, ctx) = pc(lang, question);
+        let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        cases += 1;
+        let (next, effects) = give(question, Way::VoiceNoName, word, &env);
+        if track(&effects).is_some() || done(&effects).is_empty() || next.offer.is_some() {
+            failed.push(format!("{lang} {question:?} {word:?}: {effects:?}"));
+        }
+    }
+    // With the name, or typed, the words do what they did in 0.98.0: in Russian they are commands of the player, in
+    // English they answer the question.
+    for (lang, word, before) in [("ru", "дальше", Some("next")), ("ru", "назад", Some("prev")), ("en", "next", None), ("en", "back", None)] {
+        for question in [Question::Whom, Question::What, Question::Schedule] {
+            let (table, ctx) = pc(lang, question);
+            let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+            for (way, said) in [(Way::VoiceWithName, format!("Aisana, {word}")), (Way::TypedWhileListening, word.to_string()), (Way::TypedAfter, word.to_string())] {
+                cases += 1;
+                let (_, effects) = give(question, way, &said, &env);
+                if track(&effects) != before {
+                    failed.push(format!("{way:?} {lang} {question:?} {said:?}: {effects:?}"));
+                }
+            }
+        }
+    }
+    report(cases, failed);
+}
+
+/// T77.2: after the song moved, the same buttons are still there and the next word answers them.
+#[test]
+fn t772_the_question_is_answered_after_the_track_moved() {
+    let (table, ctx) = pc("ru", Question::WhichOne);
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let (moved, _) = give(Question::WhichOne, Way::VoiceNoName, "дальше", &env);
+    let ask = moved.offer.as_ref().map(|o| o.choices.ask.clone()).expect("the buttons stay");
+    let over = step(&moved, Event::Executed(Ok("Done".into())), 5, &env).0;
+    let follow = step(&over, Event::FollowUp { id: "9".into(), window_ms: 6000 }, 6, &env).0;
+    assert_eq!(follow.offer.as_ref().map(|o| o.choices.ask.clone()), Some(ask));
+    let s = step(&step(&follow, Event::SpeechStarted, 7, &env).0, Event::AudioEnd, 8, &env).0;
+    let (next, effects) = step(&s, Event::Transcript(Ok("второй".into())), 9, &env);
+    assert!(!done(&effects).is_empty() && next.offer.is_none(), "{effects:?}");
+}

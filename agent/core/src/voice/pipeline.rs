@@ -1725,6 +1725,11 @@ fn give(state: &State, now_ms: u64, env: &Env, mut effects: Vec<Effect>) -> (Sta
     (from, effects)
 }
 
+/// Whether the whole phrase is a word for the next or the previous one.
+fn names_a_track(table: &Table, text: &str) -> bool {
+    matches!(table.guide_control(text), Some("next" | "back"))
+}
+
 /// T76.6: `transition` with the question that has buttons: it lives until it is answered (by voice, by text or by a
 /// button), another request begins, it is given up, a "yes" is asked for, or its time is over.
 fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
@@ -1733,7 +1738,10 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
     let begins = matches!(event, Event::Start { .. } | Event::StartListen { .. } | Event::Typed { .. });
     let heard = matches!(event, Event::Transcript(Ok(_)));
     let given_up = matches!(event, Event::Cancel) || says_goodbye(state, &event, env.table, env.ctx, env.dictate);
+    // T77.2: "next" or "back" said without the name while a chat or a schedule asks: the player moves, the question stays.
+    let beside = state.follow.is_some() && (env.ctx.chat_waits || env.ctx.schedule_waits) && matches!(&event, Event::Transcript(Ok(text)) if names_a_track(env.table, text.trim()));
     let (mut next, effects) = transition(state, event, now_ms, env);
+    let steered = beside && effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Media(_))));
     if begins && next.id != state.id {
         next.after_question |= state.offer.as_ref().is_some_and(|o| std::time::Instant::now() < o.until);
     }
@@ -1743,7 +1751,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
     }
     let over = given_up
         || begins && next.id != state.id
-        || heard && next.phase != Phase::Idle
+        || heard && !steered && next.phase != Phase::Idle
         || matches!(next.phase, Phase::Confirming { .. })
         || std::time::Instant::now() >= old.until;
     next.offer = (!over).then(|| {
@@ -1990,7 +1998,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             }
             // T70.14: without the name, one word in the follow-up window only steers; it never reaches the model.
             // But the one word that answers what was just asked ("вечером", "второй") is heard, unless it is a command.
-            let answers = (env.ctx.schedule_waits || env.ctx.chat_waits) && !matches!(env.table.matches(&text), Match::Hit(_));
+            // T77.2: "next" and "back" are never that word: they steer what plays, as in 0.97.0.
+            let answers = (env.ctx.schedule_waits || env.ctx.chat_waits) && !matches!(env.table.matches(&text), Match::Hit(_)) && !names_a_track(env.table, &text);
             if s.follow.is_some() && !env.dictate && !answers && super::safety::one_word(&text, env.table) {
                 // "Next" and "back" are controls of a guide; with none running they steer what plays.
                 let track = match env.table.guide_control(&text) {
