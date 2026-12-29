@@ -655,6 +655,12 @@ pub fn open_config_dir(app: AppHandle) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(agent.config_dir()).spawn().map(drop).map_err(|e| e.to_string())
 }
 
+/// T77.6: the files that could not be read and were kept as `.broken`; asking forgets them.
+#[tauri::command]
+pub fn take_file_notices(app: AppHandle) -> Result<Vec<String>, String> {
+    Ok(aisana_core::userfile::take_notices(agent(&app)?.config_dir()))
+}
+
 /// T30.8: Home Assistant as the settings window shows it.
 #[tauri::command]
 pub async fn ha_get(app: AppHandle) -> Result<aisana_core::agent::HaStatus, String> {

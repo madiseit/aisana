@@ -648,6 +648,8 @@ pub fn apply(agent: &Agent, path: &Path, digest: &str) -> Result<Applied, String
         guides.put(recipe).map_err(|e| failed("guides", e))?;
     }
     if let Some(voice) = &plan.voice {
+        // What is restored replaces the file: there is nothing of an unread one to join into it.
+        crate::userfile::read_again(&dir.join("voice.json"));
         crate::config::save_json_atomic(&dir.join("voice.json"), voice).map_err(|e| failed("voice.json", e.to_string()))?;
     }
     if let Some(dictation) = &plan.dictation {

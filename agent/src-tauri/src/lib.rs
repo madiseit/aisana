@@ -184,6 +184,7 @@ pub fn run() {
             commands::refresh_weather,
             commands::open_config_dir,
             commands::open_logs_dir,
+            commands::take_file_notices,
             commands::open_sound_settings,
             commands::icon_from_program,
             commands::icon_from_image,

@@ -96,7 +96,7 @@ pub fn asks_to_remember(phrase: &str) -> bool {
 impl Memory {
     pub fn load(dir: &Path) -> Memory {
         let path = dir.join("memory.json");
-        let mut file: File = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut file: File = crate::userfile::load(&path, File::default);
         file.facts.truncate(MAX_FACTS);
         for f in &mut file.facts {
             f.text = f.text.chars().take(MAX_FACT_CHARS).collect();
@@ -104,10 +104,10 @@ impl Memory {
         Memory { path, inner: Mutex::new(file) }
     }
 
-    fn save(&self, f: &File) -> Result<(), String> {
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(f).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+    fn save(&self, f: &mut File) -> Result<(), String> {
+        // T77.6: a file that could not be opened is read and joined before it is written.
+        crate::userfile::rejoin(&self.path, f)?;
+        crate::userfile::write(&self.path, &serde_json::to_vec_pretty(f).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
     pub fn all(&self) -> Vec<Fact> {
@@ -126,7 +126,7 @@ impl Memory {
         }
         let fact = Fact { id: format!("{:016x}", rand::random::<u64>()), text, created_at: now_ms };
         g.facts.push(fact.clone());
-        self.save(&g)?;
+        self.save(&mut g)?;
         Ok(fact)
     }
 
@@ -146,7 +146,7 @@ impl Memory {
         });
         let Some(i) = i else { return Err("I do not remember that".into()) };
         let fact = g.facts.remove(i);
-        self.save(&g)?;
+        self.save(&mut g)?;
         Ok(fact)
     }
 
@@ -160,7 +160,7 @@ impl Memory {
         }
         g.facts[i].text = text;
         let fact = g.facts[i].clone();
-        self.save(&g)?;
+        self.save(&mut g)?;
         Ok(fact)
     }
 
@@ -168,7 +168,7 @@ impl Memory {
     pub fn clear(&self) -> Result<(), String> {
         let mut g = self.inner.lock().unwrap();
         g.facts.clear();
-        self.save(&g)
+        self.save(&mut g)
     }
 
     pub fn remove_id(&self, id: &str) -> bool {
@@ -177,7 +177,7 @@ impl Memory {
         g.facts.retain(|f| f.id != id);
         let removed = g.facts.len() != before;
         if removed {
-            let _ = self.save(&g);
+            let _ = self.save(&mut g);
         }
         removed
     }

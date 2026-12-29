@@ -505,6 +505,7 @@ export interface IpcCommands {
   add_template(args: { templateId: string }): SaveResult;      // M11: adds the template's actions and page, saves both files
   open_config_dir(): void;
   open_logs_dir(): void;                                       // opens <configDir>\logs
+  take_file_notices(): string[];                               // T77.6: files kept as .broken and not spoken of yet; asking forgets them
   open_sound_settings(): void;                                 // M49: opens ms-settings:sound (a quiet microphone)
   list_installed_apps(): InstalledApp[];                       // M12: Start menu shortcuts, DATA_MODEL.md 8
   refresh_program_icons(): { updated: number; failed: number };  // M14: DATA_MODEL.md 8.1; saves the layout when updated > 0

@@ -2832,6 +2832,10 @@ impl Agent {
 
     fn write_config(&self, mut config: ConfigFile) -> SaveResult {
         let rejected = |message: String| SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        // T77.6: a file that could not be opened is read and joined before it is written.
+        if let Err(e) = crate::userfile::rejoin(&self.inner.config_dir.join("config.json"), &mut config) {
+            return rejected(e);
+        }
         // T73.10: DPAPI failed: the old file and the old settings stay.
         if let Err(e) = crate::config::protect_secrets(&mut config) {
             return rejected(e);
@@ -3491,6 +3495,7 @@ impl Agent {
                                 }
                             }
                             *self.inner.actions.lock().unwrap() = actions;
+                            crate::userfile::read_again(&self.inner.config_dir.join(name));
                         }
                     }
                 }
@@ -3503,6 +3508,7 @@ impl Agent {
                         // The file of the user stays as it is; the default icon stands in while a picture is missing.
                         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
                         self.apply_layout(layout);
+                        crate::userfile::read_again(&self.inner.config_dir.join(name));
                     }
                 },
             },
@@ -3525,6 +3531,9 @@ impl Agent {
 
     /// Validates the actions themselves (not button references), writes actions.json, updates memory.
     pub fn save_actions(&self, mut actions: ActionsFile) -> SaveResult {
+        if let Err(message) = crate::userfile::rejoin(&self.inner.config_dir.join("actions.json"), &mut actions) {
+            return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        }
         let issues = crate::validate::refused_actions(&actions, &self.actions());
         if !issues.is_empty() {
             return SaveResult::Rejected(issues);
@@ -3545,6 +3554,9 @@ impl Agent {
 
     /// Validates against the current actions, writes layout.json, updates memory and the layout section.
     pub fn save_layout(&self, mut layout: LayoutFile) -> SaveResult {
+        if let Err(message) = crate::userfile::rejoin(&self.inner.config_dir.join("layout.json"), &mut layout) {
+            return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        }
         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
         let issues = crate::validate::errors(crate::validate::validate_layout(&layout, &self.actions()));
         if !issues.is_empty() {

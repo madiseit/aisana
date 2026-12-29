@@ -393,12 +393,25 @@ pub struct Alarms {
 impl Alarms {
     pub fn load(config_dir: &std::path::Path) -> Alarms {
         let path = config_dir.join(ALARM_FILE);
-        let list = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Vec<Alarm>>(&b).ok()).unwrap_or_default();
+        let list: Vec<Alarm> = crate::userfile::load(&path, Vec::new);
         Alarms { path, list: Mutex::new(list.into_iter().take(MAX_ALARMS).collect()) }
     }
 
-    fn save(&self, list: &[Alarm]) {
-        let written = serde_json::to_vec_pretty(list).map_err(|e| e.to_string()).and_then(|b| std::fs::write(&self.path, b).map_err(|e| e.to_string()));
+    /// T77.6: a file that was busy is read and joined; whether that changed the list.
+    fn rejoin(&self, list: &mut Vec<Alarm>) -> bool {
+        let joined = crate::userfile::rejoin(&self.path, list) == Ok(true);
+        if joined {
+            list.sort_by_key(|a| a.at);
+        }
+        joined
+    }
+
+    fn save(&self, list: &mut Vec<Alarm>) {
+        let written = crate::userfile::rejoin(&self.path, list).and_then(|_| {
+            list.sort_by_key(|a| a.at);
+            let bytes = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
+            crate::userfile::write(&self.path, &bytes).map_err(|e| e.to_string())
+        });
         if let Err(e) = written {
             tracing::warn!("the alarms were not saved: {e}");
         }
@@ -412,7 +425,7 @@ impl Alarms {
         }
         list.push(alarm);
         list.sort_by_key(|a| a.at);
-        self.save(&list);
+        self.save(&mut list);
         true
     }
 
@@ -427,19 +440,22 @@ impl Alarms {
             return None;
         }
         let gone = list.remove(0);
-        self.save(&list);
+        self.save(&mut list);
         Some(gone)
     }
 
     /// Takes out what is due; those that are more than an hour old are dropped without ringing.
     pub fn due(&self, now_ms: u64) -> Vec<Alarm> {
         let mut list = self.list.lock().unwrap();
+        if crate::userfile::is_unread(&self.path) {
+            self.rejoin(&mut list);
+        }
         if list.first().is_none_or(|a| a.at > now_ms) {
             return Vec::new();
         }
         let (due, later): (Vec<Alarm>, Vec<Alarm>) = list.drain(..).partition(|a| a.at <= now_ms);
         *list = later;
-        self.save(&list);
+        self.save(&mut list);
         due.into_iter().filter(|a| now_ms - a.at <= LATE_MS).collect()
     }
 }

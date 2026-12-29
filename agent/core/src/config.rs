@@ -1,8 +1,7 @@
 //! Config directory: load with defaults, atomic save (DATA_MODEL.md sections 1-4).
 
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -113,20 +112,7 @@ pub fn save_json_atomic<T: Serialize>(path: &Path, value: &T) -> std::io::Result
 }
 
 pub fn save_text_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    let result = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
+    crate::userfile::write(path, text.as_bytes())
 }
 
 /// M15 migration (T15.2 step 4): the default `vol-mute` used to carry `toggleVar: "audio.muted"`, and the audio collector now
@@ -152,23 +138,30 @@ fn trouble(path: impl Into<String>, message: impl Into<String>) -> ValidationIss
 /// Generic per-file loading: missing -> create from defaults; what cannot be used -> left out (or the fallback), and
 /// the file is kept as `<name>.broken` before anything writes over it (T77.5). The file itself is not touched here.
 fn load_file<T: Serialize>(dir: &Path, name: &str, default: impl FnOnce() -> T, fallback: impl FnOnce() -> T, read: impl FnOnce(&str) -> Readable<T>, issues: &mut Vec<(String, ValidationIssue)>) -> T {
+    use crate::userfile::Read;
     let path = dir.join(name);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+    let bytes = match crate::userfile::read(&path) {
+        Read::Bytes(bytes) => bytes,
+        Read::Missing => {
             let value = default();
             if let Err(e) = save_json_atomic(&path, &value) {
                 issues.push((name.to_string(), trouble("", format!("cannot create file: {e}"))));
             }
             return value;
         }
-        Err(e) => {
-            crate::userfile::keep_broken_copy(&path);
+        // T77.6: not written over until it has been read and joined with what is held.
+        Read::Unopened(e) => {
+            let value = fallback();
+            crate::userfile::unread(&path, &value);
             issues.push((name.to_string(), trouble("", format!("cannot read file: {e}"))));
-            return fallback();
+            return value;
         }
     };
-    let (value, left_out) = match read(text.strip_prefix('\u{feff}').unwrap_or(&text)) {
+    let found = match std::str::from_utf8(&bytes) {
+        Ok(text) => read(text),
+        Err(_) => Err(vec![trouble("", "invalid JSON: the file is not UTF-8 text")]),
+    };
+    let (value, left_out) = match found {
         Ok((value, left_out)) => (value, left_out),
         Err(found) => (fallback(), found),
     };
