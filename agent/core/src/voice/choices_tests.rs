@@ -198,3 +198,32 @@ fn t781_which_timer_has_buttons_and_the_voice_answers_too() {
     let effects = typed(&env, "отмени таймер пасты").1;
     assert!(cancels(&effects, "b"), "{effects:?}");
 }
+
+/// T78.2: the four "which one?" of the schedules have buttons; a button answers with the name, as the voice does.
+#[test]
+fn t782_the_questions_of_the_schedules_have_buttons() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let asked_with = |key: &str, names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        let tell = Tell::say(key, &[("options", &names.join(" / "))]).with_options(&names);
+        step(&typed(&env, "напомни завтра в 6 позвонить").0, Event::Executed(Ok(tell.encode())), 1, &env).0
+    };
+    for key in ["sched.say_which", "sched.say_which_mail", "sched.say_which_device", "sched.say_which_off"] {
+        let asked = asked_with(key, &["Outlook", "Outlook (classic)"]);
+        let choices = asked.info().choices.expect(key);
+        let shown: Vec<_> = choices.items.iter().map(|i| i.text.clone().unwrap()).collect();
+        assert_eq!(shown, ["Outlook", "Outlook (classic)"], "{key}");
+        // An old number and one out of the list do nothing.
+        for (ask, index) in [("0000000000000000", 0), (choices.ask.as_str(), 2)] {
+            assert_eq!(choose(&asked, ask, index, &env), (asked.clone(), Vec::new()), "{key} {ask} {index}");
+        }
+        let (next, effects) = choose(&asked, &choices.ask, 0, &env);
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Answer(a)))] if a == "Outlook"), "{key}: {effects:?}");
+        assert!(next.offer.is_none(), "{key}");
+        // One name, two alike, or too many to show: the words only.
+        for names in [&["Outlook"][..], &["Outlook", "outlook"], &["1", "2", "3", "4", "5", "6"]] {
+            assert!(asked_with(key, names).offer.is_none(), "{key} {names:?}");
+        }
+    }
+}

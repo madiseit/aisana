@@ -84,7 +84,14 @@ pub enum Tell {
     /// The card with "Turn on" and "Cancel".
     Card { draft: Draft, phrase: String },
     /// A line of the dictionaries (`sched.say_*`) with its arguments; `text` is the English of it.
-    Say { key: String, args: Vec<(String, String)>, text: String },
+    Say {
+        key: String,
+        args: Vec<(String, String)>,
+        text: String,
+        /// T78.2: all the names a "which one?" is asked about: the buttons of the question.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<String>,
+    },
     /// Not about a schedule after all: the phrase goes on as usual.
     NotOne,
 }
@@ -102,7 +109,14 @@ impl Tell {
 
     pub fn say(key: &str, args: &[(&str, &str)]) -> Tell {
         let text = super::words::say("en", key, args).unwrap_or_default();
-        Tell::Say { key: key.to_string(), args: args.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), text }
+        Tell::Say { key: key.to_string(), args: args.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), text, options: Vec::new() }
+    }
+
+    pub fn with_options(mut self, names: &[String]) -> Tell {
+        if let Tell::Say { options, .. } = &mut self {
+            *options = names.to_vec();
+        }
+        self
     }
 }
 

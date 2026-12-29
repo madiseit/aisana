@@ -1864,6 +1864,7 @@ fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_
         Pick::Timer { op, ids, .. } => answer(ToolCall::Timers(op.of(&ids[index]))),
         // The words the question of the reminder reads.
         Pick::Half => answer(ToolCall::Schedules(Talk::Answer(["утром", "вечером"][index].into()))),
+        Pick::Schedule(names) => answer(ToolCall::Schedules(Talk::Answer(names[index].clone()))),
     };
     if state.phase == Phase::Listening {
         effects.insert(0, Effect::StopCapture);
@@ -2349,10 +2350,13 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                     let args = [("phrase".to_string(), phrase.clone())].into();
                     confirming(s, Validated { call, confirm: true, summary: phrase, key: Some("voice.confirm.schedule"), args }, now_ms, env)
                 }
-                Tell::Say { key, args, text } => match said::SAY_KEYS.iter().find(|k| **k == key) {
+                Tell::Say { key, args, text, options } => match said::SAY_KEYS.iter().find(|k| **k == key) {
                     Some(key) => {
                         if *key == "sched.say_half" {
                             s.offer = Some(Offer::half(s.id.as_deref().unwrap_or_default()));
+                        }
+                        if key.starts_with("sched.say_which") {
+                            s.offer = Offer::names(s.id.as_deref().unwrap_or_default(), &options, None, Pick::Schedule(options.clone()));
                         }
                         finish_key(s, Phase::Done(text), ReplyKey { key, args: args.into_iter().collect() })
                     }
