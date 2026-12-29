@@ -3468,14 +3468,19 @@ impl Agent {
             }
             applied.insert(name, text.clone());
         }
+        // T77.5: a hand edit that is not taken is kept beside the file, so that a later save does not lose it.
+        let refused = |message: &str| {
+            crate::userfile::keep_broken_copy(&self.inner.config_dir.join(name));
+            self.invalid_file_notification(name, message);
+        };
         match name {
             "actions.json" => match serde_json::from_str::<ActionsFile>(&text) {
-                Err(e) => self.invalid_file_notification(name, &format!("invalid JSON: {e}")),
+                Err(e) => refused(&format!("invalid JSON: {e}")),
                 Ok(mut actions) => {
                     config::migrate_actions(&mut actions);
-                    match crate::validate::validate_actions(&actions).first() {
-                        Some(issue) => self.invalid_file_notification(name, &issue.message),
-                        // A dangling button reference is allowed: the press answers UNKNOWN_ACTION.
+                    match crate::validate::errors(crate::validate::validate_actions(&actions)).first() {
+                        Some(issue) => refused(&issue.message),
+                        // A dangling reference is allowed: the press answers UNKNOWN_ACTION.
                         None => {
                             // T29.P: a header written by hand in plain text is protected and the file written back.
                             if crate::webhook::protect_headers(&mut actions) {
@@ -3491,9 +3496,9 @@ impl Agent {
                 }
             },
             "layout.json" => match serde_json::from_str::<LayoutFile>(&text) {
-                Err(e) => self.invalid_file_notification(name, &format!("invalid JSON: {e}")),
-                Ok(mut layout) => match crate::validate::validate_layout(&layout, &self.actions()).first() {
-                    Some(issue) => self.invalid_file_notification(name, &issue.message),
+                Err(e) => refused(&format!("invalid JSON: {e}")),
+                Ok(mut layout) => match crate::validate::errors(crate::validate::validate_layout(&layout, &self.actions())).first() {
+                    Some(issue) => refused(&issue.message),
                     None => {
                         // The file of the user stays as it is; the default icon stands in while a picture is missing.
                         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
@@ -3520,7 +3525,7 @@ impl Agent {
 
     /// Validates the actions themselves (not button references), writes actions.json, updates memory.
     pub fn save_actions(&self, mut actions: ActionsFile) -> SaveResult {
-        let issues = crate::validate::validate_actions(&actions);
+        let issues = crate::validate::refused_actions(&actions, &self.actions());
         if !issues.is_empty() {
             return SaveResult::Rejected(issues);
         }
@@ -3541,7 +3546,7 @@ impl Agent {
     /// Validates against the current actions, writes layout.json, updates memory and the layout section.
     pub fn save_layout(&self, mut layout: LayoutFile) -> SaveResult {
         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
-        let issues = crate::validate::validate_layout(&layout, &self.actions());
+        let issues = crate::validate::errors(crate::validate::validate_layout(&layout, &self.actions()));
         if !issues.is_empty() {
             return SaveResult::Rejected(issues);
         }

@@ -91,6 +91,11 @@ function overlaps(a: LayoutItem, b: LayoutItem): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+/** T77.5: a reference to something that was deleted is shown and stops nothing (same codes as validate.rs). */
+export function isWarning(issue: ValidationIssue): boolean {
+  return issue.code !== undefined && ["action_gone", "page_gone", "popup_gone", "gesture_gone", "step_gone"].includes(issue.code);
+}
+
 // Semantic checks from DATA_MODEL.md 3.2 (items 2-5); structural checks live in the JSON Schema.
 export function validateLayout(layout: LayoutFile, actions: ActionsFile): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
@@ -350,7 +355,7 @@ export function validateActions(actions: ActionsFile): ValidationIssue[] {
             delays += step.delayMs;
           }
         } else if (!Object.hasOwn(actions.actions, step.actionId)) {
-          issues.push({ path: at, message: `action "${step.actionId}" does not exist` });
+          issues.push({ path: at, message: `action "${step.actionId}" does not exist`, code: "step_gone", arg: step.actionId });
         } else if (actions.actions[step.actionId]!.type === "sequence") {
           issues.push({ path: at, message: "a sequence cannot contain another sequence" });
         }

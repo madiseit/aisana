@@ -62,6 +62,7 @@ pub mod tray_text;
 pub mod twitch;
 pub mod updates;
 pub mod usb;
+pub mod userfile;
 pub mod validate;
 pub mod voice;
 pub mod watch;

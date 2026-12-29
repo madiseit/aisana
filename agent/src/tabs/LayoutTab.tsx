@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Action, ActionsFile, Answer, ButtonItem, CatalogItem, CatalogSet, InsertOutcome, LayoutFile, LayoutItem, Page, SequenceStep, ValidationIssue } from "@aisana/shared";
-import { SETS, catalogItem, getLanguage, pickText, insertItem, insertSet, previewSet, makeActionId, sizeAllowed, t, tn, validateLayout } from "@aisana/shared";
+import { SETS, catalogItem, getLanguage, pickText, insertItem, insertSet, previewSet, makeActionId, sizeAllowed, t, tn, validateLayout, isWarning } from "@aisana/shared";
 import { call, navigate } from "../ipc";
 import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";
@@ -184,10 +184,12 @@ export default function LayoutTab({ embedded = false }: { embedded?: boolean } =
   }, [savedFlash]);
   const issues = useMemo(() => (layout && actions ? validateLayout(layout, actions) : []), [layout, actions]);
   const shownIssues = [...issues, ...serverIssues.filter((s) => !issues.some((i) => i.path === s.path && i.message === s.message))];
+  // T77.5: a key whose action or page was deleted is shown, and saving goes on.
+  const blocked = shownIssues.some((i) => !isWarning(i));
 
   const dirty = layout !== null && actions !== null && (JSON.stringify(layout) !== saved || JSON.stringify(actions) !== savedActions);
   useEffect(() => {
-    if (!dirty || shownIssues.length > 0) return;
+    if (!dirty || blocked) return;
     const timer = window.setTimeout(() => saveRef.current(), 600);
     return () => window.clearTimeout(timer);
   }, [dirty, layout, actions, tick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -302,7 +304,7 @@ export default function LayoutTab({ embedded = false }: { embedded?: boolean } =
 
   /** Writes what changed: the actions first, then the layout (DESIGN.md 4.6). An error stays at the fields; the history is kept. */
   async function save() {
-    if (savingRef.current || shownIssues.length > 0) return;
+    if (savingRef.current || blocked) return;
     const layoutNow = layout!;
     const actionsNow = actions!;
     savingRef.current = true;
@@ -1033,7 +1035,7 @@ export default function LayoutTab({ embedded = false }: { embedded?: boolean } =
       </div>
 
       {shownIssues.length > 0 && (
-        <Banner kind="error">
+        <Banner kind={blocked ? "error" : "warning"}>
           <ul>
             {shownIssues.map((i, n) => (
               <li key={n}>

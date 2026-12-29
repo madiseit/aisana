@@ -15,8 +15,27 @@ fn gone(path: impl Into<String>, code: &str, what: &str, message: impl Into<Stri
     ValidationIssue { code: Some(code.into()), arg: Some(what.into()), ..issue(path, message) }
 }
 
+/// T77.5: a reference to something that was deleted is said and shown, and stops nothing: the key stays where it is,
+/// with its label, and works again when the thing is back.
+pub fn is_warning(issue: &ValidationIssue) -> bool {
+    matches!(issue.code.as_deref(), Some("action_gone" | "page_gone" | "popup_gone" | "gesture_gone" | "step_gone"))
+}
+
+/// The findings that keep a file from being loaded, saved or restored.
+pub fn errors(found: Vec<ValidationIssue>) -> Vec<ValidationIssue> {
+    found.into_iter().filter(|i| !is_warning(i)).collect()
+}
+
+/// What keeps actions.json from being saved over `old`: its errors, and a sequence step that this very change would
+/// leave without its action (deleting an action a sequence runs is refused, as before). A step that already is
+/// without its action stops nothing.
+pub fn refused_actions(new: &ActionsFile, old: &ActionsFile) -> Vec<ValidationIssue> {
+    let already: HashSet<(String, Option<String>)> = validate_actions(old).into_iter().filter(|i| i.code.as_deref() == Some("step_gone")).map(|i| (i.path, i.arg)).collect();
+    validate_actions(new).into_iter().filter(|i| !is_warning(i) || (i.code.as_deref() == Some("step_gone") && !already.contains(&(i.path.clone(), i.arg.clone())))).collect()
+}
+
 /// Escape a key for use as a JSON pointer segment.
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('~', "~0").replace('/', "~1")
 }
 
@@ -235,7 +254,7 @@ pub fn validate_actions(file: &ActionsFile) -> Vec<ValidationIssue> {
                         SequenceStep::Wait { delay_ms } if !(50..=10000).contains(delay_ms) => out.push(issue(at, "a pause is 50..10000 ms")),
                         SequenceStep::Wait { delay_ms } => pauses += delay_ms,
                         SequenceStep::Run { action_id } => match file.actions.get(action_id) {
-                            None => out.push(issue(at, format!("action \"{action_id}\" does not exist"))),
+                            None => out.push(gone(at, "step_gone", action_id, format!("action \"{action_id}\" does not exist"))),
                             Some(Action::Sequence { .. }) => out.push(issue(at, "a sequence cannot contain another sequence")),
                             Some(_) => {}
                         },

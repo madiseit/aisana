@@ -205,6 +205,8 @@ pub fn build(template_id: &str, layout: &LayoutFile, actions: &ActionsFile) -> R
 
     let mut issues = validate_actions(&new_actions);
     issues.extend(validate_layout(&new_layout, &new_actions));
+    // T77.5: a key of the deck whose action was deleted stops no template.
+    let issues = crate::validate::errors(issues);
     if issues.is_empty() {
         Ok((new_actions, new_layout))
     } else {

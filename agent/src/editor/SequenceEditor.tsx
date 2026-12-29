@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dropIndex, moveStep } from "./seqOps";
-import { SEQUENCE_LIMITS, t, validateActions, type Action, type ActionsFile, type SequenceStep } from "@aisana/shared";
+import { SEQUENCE_LIMITS, isWarning, t, validateActions, type Action, type ActionsFile, type SequenceStep } from "@aisana/shared";
 import Button from "../ui/Button";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";
@@ -69,7 +69,7 @@ export default function SequenceEditor({ actions, onSave, onClose }: SequencePro
       footer={
         <>
           <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button variant="primary" disabled={steps.length === 0 || steps.some((s) => "actionId" in s && s.actionId === "") || issues.length > 0} onClick={() => onSave(draft.name, steps)}>{t("seq.save")}</Button>
+          <Button variant="primary" disabled={steps.length === 0 || steps.some((s) => "actionId" in s && s.actionId === "") || issues.some((i) => !isWarning(i))} onClick={() => onSave(draft.name, steps)}>{t("seq.save")}</Button>
         </>
       }
     >

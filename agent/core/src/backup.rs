@@ -472,7 +472,8 @@ fn collect_runs(v: &Value, out: &mut BTreeSet<String>) {
 }
 
 fn issues(file: &str, found: Vec<ValidationIssue>) -> Result<(), String> {
-    match found.first() {
+    // T77.5: a copy with a key whose action or page was deleted is restored as it was made.
+    match crate::validate::errors(found).first() {
         None => Ok(()),
         Some(first) => Err(format!("{file}{}: {}", first.path, first.message)),
     }

@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use crate::model::*;
-use crate::validate::{validate_actions, validate_config, validate_layout};
+use crate::validate::{errors, esc, validate_actions, validate_config, validate_layout};
 
 const DEFAULT_ACTIONS: &str = include_str!("../../../shared/fixtures/actions.default.json");
 const DEFAULT_LAYOUT: &str = include_str!("../../../shared/fixtures/layout.default.json");
@@ -129,18 +129,6 @@ pub fn save_text_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     result
 }
 
-/// Read one file. `Ok(None)` = missing; `Err` = unreadable or not valid JSON for the type.
-fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-            serde_json::from_str(text).map(Some).map_err(|e| format!("invalid JSON: {e}"))
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot read file: {e}")),
-    }
-}
-
 /// M15 migration (T15.2 step 4): the default `vol-mute` used to carry `toggleVar: "audio.muted"`, and the audio collector now
 /// sets that variable itself. This one case is dropped silently (logged); any other `toggleVar` on a reserved name stays an
 /// error. Returns whether something changed.
@@ -154,39 +142,144 @@ pub fn migrate_actions(actions: &mut ActionsFile) -> bool {
     true
 }
 
-/// Generic per-file loading: missing -> create from defaults; invalid -> fallback, file untouched.
-/// `migrate` may rewrite a value that was read (it is not written back to the file until the next save).
-fn load_file<T: Serialize + DeserializeOwned>(
-    dir: &Path,
-    name: &str,
-    default: impl FnOnce() -> T,
-    fallback: impl FnOnce() -> T,
-    migrate: impl FnOnce(&mut T),
-    validate: impl FnOnce(&T) -> Vec<ValidationIssue>,
-    issues: &mut Vec<(String, ValidationIssue)>,
-) -> T {
+/// What of a file could be used and what was left out of it; `Err`: nothing of it can be used.
+type Readable<T> = Result<(T, Vec<ValidationIssue>), Vec<ValidationIssue>>;
+
+fn trouble(path: impl Into<String>, message: impl Into<String>) -> ValidationIssue {
+    ValidationIssue { code: None, arg: None, path: path.into(), message: message.into() }
+}
+
+/// Generic per-file loading: missing -> create from defaults; what cannot be used -> left out (or the fallback), and
+/// the file is kept as `<name>.broken` before anything writes over it (T77.5). The file itself is not touched here.
+fn load_file<T: Serialize>(dir: &Path, name: &str, default: impl FnOnce() -> T, fallback: impl FnOnce() -> T, read: impl FnOnce(&str) -> Readable<T>, issues: &mut Vec<(String, ValidationIssue)>) -> T {
     let path = dir.join(name);
-    match read_json::<T>(&path) {
-        Ok(None) => {
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let value = default();
             if let Err(e) = save_json_atomic(&path, &value) {
-                issues.push((name.to_string(), ValidationIssue { code: None, arg: None, path: String::new(), message: format!("cannot create file: {e}") }));
+                issues.push((name.to_string(), trouble("", format!("cannot create file: {e}"))));
             }
-            value
+            return value;
         }
-        Ok(Some(mut value)) => {
-            migrate(&mut value);
-            let found = validate(&value);
-            if found.is_empty() {
-                value
-            } else {
-                issues.extend(found.into_iter().map(|i| (name.to_string(), i)));
-                fallback()
+        Err(e) => {
+            crate::userfile::keep_broken_copy(&path);
+            issues.push((name.to_string(), trouble("", format!("cannot read file: {e}"))));
+            return fallback();
+        }
+    };
+    let (value, left_out) = match read(text.strip_prefix('\u{feff}').unwrap_or(&text)) {
+        Ok((value, left_out)) => (value, left_out),
+        Err(found) => (fallback(), found),
+    };
+    if !left_out.is_empty() {
+        crate::userfile::keep_broken_copy(&path);
+        issues.extend(left_out.into_iter().map(|i| (name.to_string(), i)));
+    }
+    value
+}
+
+/// A file that is used as a whole or not at all (config.json, devices.json).
+fn whole<T: DeserializeOwned>(text: &str, migrate: impl FnOnce(&mut T), validate: impl FnOnce(&T) -> Vec<ValidationIssue>) -> Readable<T> {
+    let mut value = serde_json::from_str::<T>(text).map_err(|e| vec![trouble("", format!("invalid JSON: {e}"))])?;
+    migrate(&mut value);
+    let found = validate(&value);
+    if found.is_empty() { Ok((value, found)) } else { Err(found) }
+}
+
+/// actions.json: an action that cannot be used is left out alone.
+fn read_actions(text: &str, migrate: impl FnOnce(&mut ActionsFile)) -> Readable<ActionsFile> {
+    let mut left_out = Vec::new();
+    let mut file = match serde_json::from_str::<ActionsFile>(text) {
+        Ok(file) => file,
+        Err(e) => {
+            let unreadable = || vec![trouble("", format!("invalid JSON: {e}"))];
+            let mut raw: serde_json::Value = serde_json::from_str(text).map_err(|_| unreadable())?;
+            if let Some(all) = raw.get_mut("actions").and_then(serde_json::Value::as_object_mut) {
+                all.retain(|id, action| match serde_json::from_value::<Action>(action.clone()) {
+                    Ok(_) => true,
+                    Err(why) => {
+                        left_out.push(trouble(format!("/actions/{}", esc(id)), format!("action \"{id}\" was not loaded: {why}")));
+                        false
+                    }
+                });
             }
+            serde_json::from_value(raw).map_err(|_| unreadable())?
         }
-        Err(message) => {
-            issues.push((name.to_string(), ValidationIssue { code: None, arg: None, path: String::new(), message }));
-            fallback()
+    };
+    migrate(&mut file);
+    loop {
+        let found = errors(validate_actions(&file));
+        if found.is_empty() {
+            return Ok((file, left_out));
+        }
+        let under = |issue: &ValidationIssue, id: &str| {
+            let own = format!("/actions/{}", esc(id));
+            issue.path == own || issue.path.starts_with(&format!("{own}/"))
+        };
+        let bad: Vec<String> = file.actions.keys().filter(|id| found.iter().any(|i| under(i, id))).cloned().collect();
+        // Something about the file as a whole (its version, too many actions).
+        if found.iter().any(|i| !bad.iter().any(|id| under(i, id))) {
+            return Err(found);
+        }
+        left_out.extend(found);
+        for id in &bad {
+            file.actions.remove(id);
+        }
+    }
+}
+
+/// `/pages/1/items/3...` -> (1, 3).
+fn item_at(path: &str) -> Option<(usize, usize)> {
+    let mut parts = path.strip_prefix("/pages/")?.split('/');
+    let page = parts.next()?.parse().ok()?;
+    (parts.next()? == "items").then_some(())?;
+    Some((page, parts.next()?.parse().ok()?))
+}
+
+/// layout.json: a button (or a widget) that cannot be used is left out alone; the rest of the deck stays.
+fn read_layout(text: &str, actions: &ActionsFile) -> Readable<LayoutFile> {
+    let mut left_out = Vec::new();
+    let mut layout = match serde_json::from_str::<LayoutFile>(text) {
+        Ok(layout) => layout,
+        Err(e) => {
+            let unreadable = || vec![trouble("", format!("invalid JSON: {e}"))];
+            let mut raw: serde_json::Value = serde_json::from_str(text).map_err(|_| unreadable())?;
+            for (pi, page) in raw.get_mut("pages").and_then(serde_json::Value::as_array_mut).into_iter().flatten().enumerate() {
+                let Some(items) = page.get_mut("items").and_then(serde_json::Value::as_array_mut) else { continue };
+                let mut ii = 0;
+                items.retain(|item| {
+                    ii += 1;
+                    match serde_json::from_value::<LayoutItem>(item.clone()) {
+                        Ok(_) => true,
+                        Err(why) => {
+                            left_out.push(trouble(format!("/pages/{pi}/items/{}", ii - 1), format!("this item was not loaded: {why}")));
+                            false
+                        }
+                    }
+                });
+            }
+            serde_json::from_value(raw).map_err(|_| unreadable())?
+        }
+    };
+    loop {
+        let found = errors(validate_layout(&layout, actions));
+        if found.is_empty() {
+            return Ok((layout, left_out));
+        }
+        let Some(places) = found.iter().map(|i| item_at(&i.path)).collect::<Option<Vec<_>>>() else { return Err(found) };
+        // What is wrong by itself goes first; of two that overlap or share an id one goes at a time, so that no third
+        // one is taken with them.
+        let second = |i: &ValidationIssue| i.message.starts_with("item overlaps") || i.message.starts_with("duplicate item id");
+        let mut drop: Vec<(usize, usize)> = found.iter().zip(&places).filter(|(i, _)| !second(i)).map(|(_, at)| *at).collect();
+        if drop.is_empty() {
+            drop.push(places[0]);
+        }
+        left_out.extend(found.iter().zip(&places).filter(|(_, at)| drop.contains(at)).map(|(i, _)| i.clone()));
+        drop.sort_unstable();
+        drop.dedup();
+        for (page, item) in drop.into_iter().rev() {
+            layout.pages[page].items.remove(item);
         }
     }
 }
@@ -303,10 +396,10 @@ pub fn load_or_init(dir: &Path) -> Loaded {
     // Secrets written by hand are encrypted before the file is validated (the validator accepts blobs only), and written back;
     // a config.json that could not be used is never rewritten.
     let protected = std::cell::Cell::new(false);
-    let mut config = load_file(dir, "config.json", default_config, default_config, |c| protected.set(protect_secrets(c).unwrap_or_else(|e| {
+    let mut config = load_file(dir, "config.json", default_config, default_config, |text| whole(text, |c| protected.set(protect_secrets(c).unwrap_or_else(|e| {
         tracing::warn!("{e}; config.json is left as it is");
         false
-    })), validate_config, &mut issues);
+    })), validate_config), &mut issues);
     if !issues.iter().any(|(file, _)| file == "config.json") {
         if protected.get() {
             if let Err(e) = save_json_atomic(&dir.join("config.json"), &config) {
@@ -321,20 +414,16 @@ pub fn load_or_init(dir: &Path) -> Loaded {
         migrate_actions(a);
         protected.set(crate::webhook::protect_headers(a));
     };
-    let actions = load_file(dir, "actions.json", default_actions, empty_actions, migrate, validate_actions, &mut issues);
+    let actions = load_file(dir, "actions.json", default_actions, empty_actions, |text| read_actions(text, migrate), &mut issues);
     if protected.get() && !issues.iter().any(|(file, _)| file == "actions.json") {
         if let Err(e) = save_json_atomic(&dir.join("actions.json"), &actions) {
             tracing::warn!("cannot rewrite actions.json with protected headers: {e}");
         }
     }
-    let mut layout = load_file(dir, "layout.json", default_layout, empty_layout, |_| {}, |l: &LayoutFile| validate_layout(l, &actions), &mut issues);
-    let devices = load_file(dir, "devices.json", default_devices, default_devices, |_| {}, |d: &DevicesFile| {
-        if d.version == 1 {
-            Vec::new()
-        } else {
-            vec![ValidationIssue { code: None, arg: None, path: "/version".to_string(), message: "version must be 1".to_string() }]
-        }
-    }, &mut issues);
+    let mut layout = load_file(dir, "layout.json", default_layout, empty_layout, |text| read_layout(text, &actions), &mut issues);
+    let devices = load_file(dir, "devices.json", default_devices, default_devices, |text| whole(text, |_| {}, |d: &DevicesFile| {
+        if d.version == 1 { Vec::new() } else { vec![trouble("/version", "version must be 1")] }
+    }), &mut issues);
     if !issues.iter().any(|(file, _)| file == "layout.json") {
         move_accent_once(dir, &mut layout);
     }
@@ -352,7 +441,7 @@ mod accent_tests {
         save_json_atomic(&dir.join("layout.json"), &layout).unwrap();
         let loaded = load_or_init(dir);
         assert_eq!(loaded.issues, []);
-        let disk: LayoutFile = read_json(&dir.join("layout.json")).unwrap().unwrap();
+        let disk: LayoutFile = serde_json::from_str(&fs::read_to_string(dir.join("layout.json")).unwrap()).unwrap();
         assert_eq!(disk.display.accent, loaded.layout.display.accent, "memory and file agree");
         loaded.layout.display.accent
     }
