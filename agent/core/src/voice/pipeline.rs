@@ -429,7 +429,7 @@ pub struct State {
     /// T72.7: the request was started by the orb of the field of the Talk screen (`voice_listen`).
     pub listen: Option<ListenMode>,
     /// T75.7: how a task ended, or what it asks, when a request was in progress: it is told when that one is over.
-    pub held: Option<Box<Event>>,
+    pub held: Vec<Event>,
 }
 
 /// T72.7: what the orb of the input field does with the phrase.
@@ -454,7 +454,7 @@ pub struct Follow {
 
 impl State {
     pub fn idle() -> State {
-        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: None }
+        State { ask: String::new(), first_ask: false, phase: Phase::Idle, id: None, source: None, heard: None, say: None, reply_key: None, activity: None, actions: false, understood: None, model_wait: false, paste: None, retried: false, rest: Vec::new(), chain: false, running: None, follow: None, no_follow: false, silent: false, said: None, done: Vec::new(), doing: None, guessing: false, listen: None, held: Vec::new() }
     }
 
     /// Whether sound is being recorded now: the phrase, or the answer to a question.
@@ -1588,11 +1588,15 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
         event => event,
     };
     // T75.7: how a task ended, or what it asks, is never lost while a request is in progress: it waits for its end.
-    if matches!(event, Event::Announce { .. } | Event::Propose { .. }) && !free_for_a_task(state) {
-        return (State { held: Some(Box::new(event)), ..state.clone() }, Vec::new());
+    // T76.5: several wait, and each comes in its turn - a later one does not go in front of those that wait.
+    if matches!(event, Event::Announce { .. } | Event::Propose { .. }) && (!free_for_a_task(state) || !state.held.is_empty()) {
+        let mut held = state.held.clone();
+        held.push(event);
+        held.drain(..held.len().saturating_sub(HELD_MAX));
+        return (State { held, ..state.clone() }, Vec::new());
     }
     // The answer of that request has been on show: what waited comes now, instead of the next listening.
-    if state.held.is_some() && matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) && matches!(event, Event::FollowUp { .. } | Event::Reset) {
+    if !state.held.is_empty() && matches!(state.phase, Phase::Done(_) | Phase::Failed(_)) && matches!(event, Event::FollowUp { .. } | Event::Reset) {
         return give(state, now_ms, env, Vec::new());
     }
     let succeeded = state.phase == Phase::Executing && matches!(event, Event::Executed(Ok(_)));
@@ -1610,7 +1614,7 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
     }
     next.held = state.held.clone();
     // The request ended with nothing to show (silence, "cancel"): what waited comes at once.
-    if next.phase == Phase::Idle && next.held.is_some() {
+    if next.phase == Phase::Idle && !next.held.is_empty() {
         return give(&next, now_ms, env, effects);
     }
     (next, effects)
@@ -1621,13 +1625,25 @@ fn free_for_a_task(state: &State) -> bool {
     matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking)
 }
 
-/// Tells what waited (`State::held`), after `effects` of the step that freed the island.
+/// T76.5: the most results and questions of tasks that wait for their turn; with one more, the oldest goes.
+const HELD_MAX: usize = 5;
+
+/// Tells what waited (`State::held`), the oldest first, after `effects` of the step that freed the island.
 fn give(state: &State, now_ms: u64, env: &Env, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
     let mut from = state.clone();
-    let Some(held) = from.held.take() else { return (from, effects) };
-    let (next, more) = advance(&from, *held, now_ms, env);
-    effects.extend(more);
-    (next, effects)
+    // What leaves nothing on show makes way for the next one at once.
+    while !from.held.is_empty() {
+        let mut rest = std::mem::take(&mut from.held);
+        let first = rest.remove(0);
+        let (mut next, more) = advance(&from, first, now_ms, env);
+        effects.extend(more);
+        next.held = rest;
+        if next.phase != Phase::Idle {
+            return (next, effects);
+        }
+        from = next;
+    }
+    (from, effects)
 }
 
 fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
@@ -3486,6 +3502,41 @@ mod tests {
         assert_eq!(told(&to(&held, Event::Cancel).0), expected);
         let (failed, _) = to(&held, Event::NoSpeech);
         assert_eq!(told(&to(&failed, Event::Reset).0), expected);
+    }
+
+    /// T76.5: several ended tasks are told one after another, in their order; five wait at most.
+    #[test]
+    fn t765_several_results_wait_and_each_comes_in_its_turn() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let to = |s: &State, e: Event| step(s, e, 0, &env);
+        let news = |n: u32| Event::Announce { id: format!("t{n}"), text: format!("итог {n}"), key: ReplyKey::plain("voice.reply.task_done") };
+        let told = |s: &State| match &s.phase {
+            Phase::Done(text) => text.clone(),
+            other => format!("{other:?}"),
+        };
+        for (sent, shown) in [(2, vec![1, 2]), (7, vec![3, 4, 5, 6, 7])] {
+            let (mut state, _) = to(&State::idle(), Event::Start { id: "4".into(), source: Source::Pc });
+            for n in 1..=sent {
+                state = to(&state, news(n)).0;
+            }
+            // Nothing is said in the request: the first comes at once, each next one when the one on show goes.
+            state = to(&state, Event::Cancel).0;
+            for n in shown {
+                assert_eq!(told(&state), format!("итог {n}"));
+                state = to(&state, Event::Reset).0;
+            }
+            assert!(state == State::idle(), "{:?}", state.phase);
+        }
+        // One that arrives while others still wait goes behind them.
+        let (listening, _) = to(&State::idle(), Event::Start { id: "4".into(), source: Source::Pc });
+        let two = to(&to(&listening, news(1)).0, news(2)).0;
+        let first = to(&two, Event::Cancel).0;
+        let more = to(&first, news(3)).0;
+        assert_eq!(told(&more), "итог 1");
+        let second = to(&more, Event::Reset).0;
+        assert_eq!((told(&second), told(&to(&second, Event::Reset).0)), ("итог 2".to_string(), "итог 3".to_string()));
     }
 
     /// T75.7: a card is answered with the word of its own button, said as the whole phrase; "yes", "no" and "cancel" go
