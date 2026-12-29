@@ -1196,6 +1196,14 @@
   outline-offset: 2px;
 }
 
+.island-expanded.is-content:has(.island-choices-block) {
+  max-height: 520px;
+}
+
+.island-expanded.is-content:has(.island-choices-block) .island-content-col {
+  max-height: 480px;
+}
+
 .island-choices-block {
   display: flex;
   flex-direction: column;
@@ -1307,7 +1315,6 @@
   font-weight: 400;
   line-height: 1.35;
   color: var(--island-muted, var(--muted));
-  padding-inline: 2px;
 }
 
 .choice-options.is-compact {
