@@ -2088,8 +2088,11 @@ impl Host {
         if text.is_empty() || text.chars().count() > 500 {
             return Err("invalid_args: the text is 1 to 500 characters".into());
         }
-        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !super::pipeline::takes_typed(&self.inner.driver().state()) {
+        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() {
             return Err("busy".into());
+        }
+        if !super::pipeline::takes_typed(&self.inner.driver().state()) {
+            return self.tell_guide(text).ok_or_else(|| "busy".into());
         }
         // T76.7: "cancel" typed while a question waits gives it up, as Esc does, and makes no card of its own.
         let state = self.inner.driver().state();
@@ -2104,6 +2107,24 @@ impl Host {
         self.inner.tasks.typed(&id, text);
         self.inner.driver().handle_event(Event::Typed { id: id.clone(), text: text.to_string() });
         Ok(id)
+    }
+
+    /// The request that runs a guide takes no other words until the guide ends, so "stop" typed meanwhile (and "next",
+    /// "back", "done") goes to the guide itself. `None`: no guide, or these words are none of its controls.
+    fn tell_guide(&self, text: &str) -> Option<String> {
+        use super::tools::GuideCtl;
+        let screen = self.inner.screen.get().filter(|s| s.is_guiding())?;
+        let kind = match super::pipeline::guide_word(&self.inner.table(&self.inner.speech_language()), text)? {
+            "next" => GuideCtl::Next,
+            "back" => GuideCtl::Back,
+            "done" => GuideCtl::Done,
+            _ => GuideCtl::Stop,
+        };
+        if kind == GuideCtl::Stop {
+            super::speak::stop();
+        }
+        screen.control(kind).ok()?;
+        Some(format!("{:016x}", rand::random::<u64>()))
     }
 
     /// T76.6 (`voice_choose`): a button of a question. A foreign or used `ask` and a number out of its list change nothing.

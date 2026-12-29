@@ -1347,6 +1347,11 @@ pub(crate) fn stops_what_runs(table: &Table, guide: bool, show: bool, text: &str
     guide && (table.is_halt(text) || table.guide_control(text) == Some("done")) || show && table.is_show_cancel(text)
 }
 
+/// T27.5: the control of a guide or of a recording these words are: `next`, `back`, `done`, or `stop` however it is said.
+pub(crate) fn guide_word(table: &Table, text: &str) -> Option<&'static str> {
+    table.guide_control(text).or_else(|| table.is_halt(text).then_some("stop"))
+}
+
 /// T76.9: whether a question of a chat, a folder, a program or a schedule is there now.
 fn asked_now(state: &State, ctx: &Context) -> bool {
     ctx.chat_waits || ctx.pick_waits || ctx.schedule_waits || state.offer.as_ref().is_some_and(|o| std::time::Instant::now() < o.until)
@@ -1984,7 +1989,7 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             }
             // During a guide the words "next", "back", "stop", "done" are its controls, before anything else (T27.5).
             if env.ctx.guide_running {
-                if let Some(kind) = env.table.guide_control(&text).or_else(|| env.table.is_halt(&text).then_some("stop")) {
+                if let Some(kind) = guide_word(env.table, &text) {
                     let raw = RawCall { tool: "guide_control".into(), args: serde_json::json!({ "kind": kind }) };
                     return resolve(s, &raw, now_ms, env, false);
                 }

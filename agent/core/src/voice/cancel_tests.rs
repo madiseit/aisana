@@ -670,3 +670,12 @@ fn t772_the_question_is_answered_after_the_track_moved() {
     let (next, effects) = step(&s, Event::Transcript(Ok("второй".into())), 9, &env);
     assert!(!done(&effects).is_empty() && next.offer.is_none(), "{effects:?}");
 }
+
+/// T77.1: the request that runs a guide takes no words, so what is typed meanwhile goes to the guide by this rule.
+#[test]
+fn t771_the_words_that_reach_a_running_guide() {
+    let (table, _) = pc("ru", Question::Whom);
+    for (said, kind) in [("Айсана, стоп", Some("stop")), ("стой", Some("stop")), ("не надо, стоп", Some("stop")), ("дальше", Some("next")), ("готово", Some("done")), ("не останавливай", None), ("стоп-лист", None), ("открой почту", None)] {
+        assert_eq!(guide_word(&table, said), kind, "{said}");
+    }
+}

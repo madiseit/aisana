@@ -592,6 +592,11 @@ impl ScreenRun {
         }
     }
 
+    /// A guide or a recording of one: it runs inside the request that started it, unlike a task.
+    pub fn is_guiding(&self) -> bool {
+        self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed)
+    }
+
     pub fn task_running(&self) -> bool {
         self.task_running.load(Ordering::SeqCst)
     }
