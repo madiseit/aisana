@@ -569,6 +569,19 @@ fn off(words: &[Word]) -> Option<String> {
     Some(said(&words[end..]))
 }
 
+/// T76.5: "найди счета за каждый месяц" asks for a search, whatever it says about days.
+fn search(words: &[Word]) -> bool {
+    let first = words.iter().map(|w| w.low.as_str()).find(|w| !matches!(*w, "aisana" | "айсана" | "пожалуйста" | "please" | "а" | "мне"));
+    matches!(first, Some("найди" | "найти" | "отыщи" | "поищи" | "find" | "search"))
+}
+
+/// T76.5: the words of a series that are none: "за каждый день" counts what was, and in "песню каждый день" with no
+/// clock they are the name of the song.
+fn no_series(words: &[Word], at: usize, clock: bool) -> bool {
+    let before = at.checked_sub(1).map(|i| words[i].low.as_str());
+    matches!(before, Some("за" | "for")) || !clock && matches!(before, Some("песню" | "трек" | "song" | "track"))
+}
+
 /// What the phrase says about schedules.
 pub fn read(text: &str) -> Read {
     let words = words(text);
@@ -578,12 +591,18 @@ pub fn read(text: &str) -> Read {
     if list(&words) {
         return Read::List;
     }
+    if search(&words) {
+        return Read::No;
+    }
     // A question about a day is not a schedule.
     if words.first().is_some_and(|w| matches!(w.low.as_str(), "что" | "какой" | "какая" | "какие" | "сколько" | "почему" | "what" | "why" | "how")) {
         return Read::No;
     }
     let event = meeting(&words).or_else(|| audio(&words));
     let timed = series(&words);
+    if event.is_none() && timed.as_ref().is_some_and(|(_, daytime, a, _)| no_series(&words, *a, clock(&words, *daytime).is_some())) {
+        return Read::No;
+    }
     let (when, spans) = match (event, &timed) {
         (Some((when, a, b)), _) => (when, vec![(a, b)]),
         (None, Some((days, daytime, a, b))) => {
@@ -595,7 +614,8 @@ pub fn read(text: &str) -> Read {
             (When::Time { at, days: days.clone() }, spans)
         }
         (None, None) => {
-            let lower = text.to_lowercase();
+            // "за каждый месяц" is no mark of a schedule.
+            let lower = ["за кажд", "for every ", "for each "].iter().fold(text.to_lowercase(), |t, counted| t.replace(counted, " "));
             return if MARKS.iter().any(|m| lower.contains(m)) { Read::Unclear } else { Read::No };
         }
     };
@@ -623,6 +643,27 @@ pub fn read(text: &str) -> Read {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T76.5: a search and the name of a song do not go to the schedules.
+    #[test]
+    fn t765_a_search_and_the_name_of_a_song_are_no_schedules() {
+        for text in [
+            "Включи песню каждый день",
+            "включи трек каждый вечер",
+            "play the song every day",
+            "найди счета за каждый месяц",
+            "Aisana, найди отчёты за каждый день",
+            "покажи расходы за каждый день",
+            "поищи фото, где мы каждое лето на даче",
+            "find the invoices for each month",
+            "show me the totals for every day",
+        ] {
+            assert_eq!(read(text), Read::No, "{text}");
+        }
+        for text in ["каждый день в 9 включи песню", "включи песню каждый день в 9", "включай музыку каждый день в 9", "каждый день в 9 открой почту"] {
+            assert!(matches!(read(text), Read::Schedule(_)), "{text}: {:?}", read(text));
+        }
+    }
 
     fn schedule(text: &str) -> Said {
         match read(text) {
