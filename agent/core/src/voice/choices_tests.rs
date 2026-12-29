@@ -65,9 +65,9 @@ fn t766_morning_or_evening_has_buttons_and_the_voice_answers_as_before() {
     let (next, effects) = choose(&waiting, &ask_of(&waiting), 1, &env);
     assert!(effects.first() == Some(&Effect::StopCapture) && answered(&effects, "вечером"), "{effects:?}");
     assert!(next.offer.is_none());
-    // While the answer of the user is being recorded or read, a press does nothing.
+    // A press ends the listening also when a sound was taken for speech; while a phrase is read it does nothing.
     let speaking = step(&waiting, Event::SpeechStarted, 3, &env).0;
-    assert!(choose(&speaking, &ask_of(&waiting), 0, &env).1.is_empty());
+    assert!(!choose(&speaking, &ask_of(&waiting), 0, &env).1.is_empty());
     let hearing = step(&speaking, Event::AudioEnd, 4, &env).0;
     assert!(choose(&hearing, &ask_of(&waiting), 0, &env).1.is_empty());
     // The spoken answer goes as before, and the buttons go with it.
@@ -92,6 +92,36 @@ fn t763_a_one_word_answer_in_the_listening_after_the_question_is_heard() {
     assert!(matches!(heard(&asked, "вечером").as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Answer(a)))] if a == "вечером"));
     let chat = Context { chat_waits: true, ..ctx.clone() };
     assert!(matches!(heard(&chat, "второй").as_slice(), [Effect::Execute(ToolCall::ScreenTask { goal: Some(g), .. })] if g == "второй"));
+}
+
+/// T76.8: typed words end the listening for a continuation: the answer to the question, or a new request.
+#[test]
+fn t768_typed_words_are_taken_while_a_continuation_is_waited_for() {
+    let (table, mut ctx) = pc();
+    (ctx.schedule_waits, ctx.reminder_asks) = (true, true);
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let waiting = step(&half(&env), Event::FollowUp { id: "2".into(), window_ms: 6000 }, 2, &env).0;
+    let speaking = step(&waiting, Event::SpeechStarted, 3, &env).0;
+    let typed = |state: &State, text: &str| step(state, Event::Typed { id: "7".into(), text: text.into() }, 4, &env);
+    for state in [&waiting, &speaking] {
+        assert!(takes_typed(state));
+        let (next, effects) = typed(state, "вечером");
+        assert!(matches!(effects.as_slice(), [Effect::StopCapture, Effect::Execute(ToolCall::Schedules(Talk::Answer(a)))] if a == "вечером"), "{effects:?}");
+        assert_eq!((next.id.as_deref(), next.follow.is_none(), next.offer.is_none()), (Some("7"), true, true));
+    }
+    // Words that are no answer are a request of their own.
+    let env_free = Env { table: &table, ctx: &pc().1, confirm_ms: 8000, dictate: false };
+    let (_, effects) = step(&waiting, Event::Typed { id: "7".into(), text: "открой Telegram".into() }, 4, &env_free);
+    assert!(effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::OpenApp { name, .. }) if name == "Telegram")), "{effects:?}");
+    // Busy stays while a phrase is recorded by the key, recognised, read by the model or done.
+    let by_key = step(&State::idle(), Event::Start { id: "3".into(), source: Source::Pc }, 0, &env).0;
+    let recognising = step(&speaking, Event::AudioEnd, 5, &env).0;
+    let executing = typed(&waiting, "вечером").0;
+    let thinking = State { phase: Phase::Thinking, ..executing.clone() };
+    for state in [&by_key, &recognising, &thinking, &executing] {
+        assert!(!takes_typed(state), "{:?}", state.phase);
+        assert_eq!(typed(state, "вечером"), (state.clone(), Vec::new()), "{:?}", state.phase);
+    }
 }
 
 #[test]

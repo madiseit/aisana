@@ -2093,7 +2093,7 @@ impl Host {
         if text.is_empty() || text.chars().count() > 500 {
             return Err("invalid_args: the text is 1 to 500 characters".into());
         }
-        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !matches!(self.inner.driver().state().phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
+        if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() || !super::pipeline::takes_typed(&self.inner.driver().state()) {
             return Err("busy".into());
         }
         let id = format!("{:016x}", rand::random::<u64>());
@@ -2108,7 +2108,7 @@ impl Host {
             return;
         }
         let state = self.inner.driver().state();
-        let busy = !(matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking));
+        let busy = !super::pipeline::takes_typed(&state);
         let Some(offer) = state.offer.filter(|o| !busy && (o.card == id || o.on == id) && o.takes(ask, index)) else { return };
         let item = &offer.choices.items[index];
         let said = match item.key {

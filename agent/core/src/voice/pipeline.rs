@@ -1645,6 +1645,12 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
     (next, effects)
 }
 
+/// T76.8: whether typed words (or a button of a question) are taken now: between requests, and while the microphone only
+/// waits for a continuation, which they end. While a phrase is recognised, read or done the answer is "busy".
+pub(crate) fn takes_typed(state: &State) -> bool {
+    matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.is_some()
+}
+
 /// T75.7: whether the island can tell how a task ended: nothing is in progress, or a continuation nobody has begun.
 fn free_for_a_task(state: &State) -> bool {
     matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking)
@@ -1702,11 +1708,7 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
 
 /// T76.6: a button does what the spoken answer would do, with the same checks.
 fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
-    let waiting = state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking);
-    let Some(offer) = state.offer.as_ref().filter(|o| o.takes(ask, index)) else { return (state.clone(), Vec::new()) };
-    if !waiting && !matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) {
-        return (state.clone(), Vec::new());
-    }
+    let Some(offer) = state.offer.as_ref().filter(|o| takes_typed(state) && o.takes(ask, index)) else { return (state.clone(), Vec::new()) };
     let from = |heard: Option<String>, said: Option<String>| State { phase: Phase::Transcribing, id: Some(id.clone()), source: Some(Source::Pc), heard, said, ..State::idle() };
     let answer = |call: ToolCall| executing(from(Some(said.clone()), Some(said.clone())), &Validated { call, confirm: false, summary: "Answer".into(), key: None, args: Default::default() });
     let (next, mut effects) = match &offer.pick {
@@ -1722,7 +1724,7 @@ fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_
         // The words the question of the reminder reads.
         Pick::Half => answer(ToolCall::Schedules(Talk::Answer(["утром", "вечером"][index].into()))),
     };
-    if waiting {
+    if state.phase == Phase::Listening {
         effects.insert(0, Effect::StopCapture);
     }
     (next, effects)
@@ -1794,6 +1796,12 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Typed { id, text }) => {
             let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), ..State::idle() };
             advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
+        }
+        // T76.8: typed words end the listening for a continuation and are its answer, or a new request.
+        (Phase::Listening, event @ Event::Typed { .. }) if state.follow.is_some() => {
+            let (next, mut effects) = advance(&State::idle(), event, now_ms, env);
+            effects.insert(0, Effect::StopCapture);
+            (next, effects)
         }
         // T75.7: a continuation nobody has begun gives way to the end of a task and to its question.
         (Phase::Listening, event @ (Event::Announce { .. } | Event::Propose { .. })) if free_for_a_task(state) => {
