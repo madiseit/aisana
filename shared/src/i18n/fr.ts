@@ -1181,6 +1181,8 @@ export const fr: Dictionary = {
   "sched.say_pc_only": "Les horaires se règlent uniquement sur le PC.",
   "sched.say_not_read": "Je n’ai pas compris l’horaire. Dis par exemple : « chaque jour à 9 h ouvre la messagerie ».",
   "sched.say_no_time": "Je n’ai pas compris l’heure, je n’ai donc rien ajouté.",
+  "sched.say_half": "À {hour} heures du matin ou du soir ?",
+  "sched.say_no_reminder": "Je n'ai pas compris si c'est le matin ou le soir : aucun rappel n'a été créé.",
   "voice.reply.not_found_screen": "Je ne l’ai pas trouvé à l’écran",
   "voice.reply.no_candidates": "Pas d’autre possibilité",
   "voice.reply.cannot_read_window": "Impossible de lire cette fenêtre",

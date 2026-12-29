@@ -1181,6 +1181,8 @@ export const hi: Dictionary = {
   "sched.say_pc_only": "शेड्यूल सिर्फ़ पीसी पर सेट होते हैं।",
   "sched.say_not_read": "शेड्यूल समझ नहीं आया। जैसे कहें: “हर दिन 9 बजे मेल खोलो”।",
   "sched.say_no_time": "समय समझ नहीं आया, इसलिए कुछ नहीं जोड़ा गया।",
+  "sched.say_half": "{hour} बजे — सुबह या शाम?",
+  "sched.say_no_reminder": "समझ नहीं आया कि सुबह या शाम, इसलिए रिमाइंडर नहीं लगाया।",
   "voice.reply.not_found_screen": "स्क्रीन पर नहीं मिला",
   "voice.reply.no_candidates": "और कोई विकल्प नहीं",
   "voice.reply.cannot_read_window": "यह विंडो पढ़ी नहीं जा सकी",

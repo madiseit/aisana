@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use super::schedules::PcCatalog;
 use super::*;
+use crate::assistant::{Local, Repeat, When};
 use crate::audio::Output;
 use crate::automations::said::{self, Do, Said, Talk, Tell, When as SaidWhen};
 use crate::automations::{self, phrase, Draft, Step, Trigger, What};
@@ -20,6 +21,8 @@ enum Slot {
     Step(usize),
     /// Which schedule to turn off: the ids in the order of the options.
     Off(Vec<String>),
+    /// T76.3: a reminder that waits for "morning or evening?".
+    Half { text: String, when: When, repeat: Option<Repeat> },
 }
 
 /// The one question that waits for its answer.
@@ -37,6 +40,11 @@ pub(super) type Waiting = Arc<Mutex<Option<Asked>>>;
 
 pub(super) fn waits(waiting: &Waiting) -> bool {
     waiting.lock().unwrap().as_ref().is_some_and(|a| a.at.elapsed() < WAITS)
+}
+
+/// T76.3: the question that waits is about a reminder, which may be answered from the phone too.
+pub(super) fn reminder_waits(waiting: &Waiting) -> bool {
+    waiting.lock().unwrap().as_ref().is_some_and(|a| a.at.elapsed() < WAITS && matches!(a.slot, Slot::Half { .. }))
 }
 
 pub(super) struct Voice {
@@ -66,11 +74,20 @@ impl Voice {
     /// nowhere else, so the model makes no reminder of it.
     fn again(&self, mut asked: Asked) -> Tell {
         if asked.again {
-            return Tell::say(if matches!(asked.slot, Slot::Time) { "sched.say_no_time" } else { "sched.say_not_read" }, &[]);
+            let key = match asked.slot {
+                Slot::Time => "sched.say_no_time",
+                Slot::Half { .. } => "sched.say_no_reminder",
+                _ => "sched.say_not_read",
+            };
+            return Tell::say(key, &[]);
         }
         (asked.again, asked.at) = (true, Instant::now());
         let shown = asked.options.iter().take(OFFERED).cloned().collect::<Vec<_>>().join(" / ");
-        let tell = Tell::say(&asked.key, &[("options", &shown)]);
+        let hour = match &asked.slot {
+            Slot::Half { when, .. } => hour_of(when).to_string(),
+            _ => String::new(),
+        };
+        let tell = Tell::say(&asked.key, &[("options", &shown), ("hour", &hour)]);
         *self.asked.lock().unwrap() = Some(asked);
         tell
     }
@@ -87,7 +104,27 @@ impl Voice {
             Talk::Keep(draft) => self.keep(draft),
             Talk::List => self.list(),
             Talk::Off(name) => self.off(name)?,
+            Talk::Half { text, when, repeat } => self.ask_half(text.clone(), when.clone(), *repeat),
         })
+    }
+
+    fn ask_half(&self, text: String, when: When, repeat: Option<Repeat>) -> Tell {
+        let tell = Tell::say("sched.say_half", &[("hour", &hour_of(&when).to_string())]);
+        let said = Said { when: SaidWhen::Audio { device: String::new() }, steps: Vec::new() };
+        *self.asked.lock().unwrap() = Some(Asked { at: Instant::now(), said, slot: Slot::Half { text, when, repeat }, options: Vec::new(), key: "sched.say_half".into(), again: false });
+        tell
+    }
+
+    /// The reminder that was asked about, at the hour that was answered. An unclear answer sets nothing.
+    fn half(&self, asked: Asked, answer: &str) -> Result<Tell, String> {
+        let Slot::Half { text, when, repeat } = &asked.slot else { return Ok(Tell::NotOne) };
+        let Some((hour, minute)) = half_answer(answer, hour_of(when)) else { return Ok(self.again(asked)) };
+        let now = Local::now();
+        let r = self.agent.assistant().add_reminder_repeat(text, &moved(when, hour, minute), *repeat, &now)?;
+        let line = crate::voice::worded::reminder_set(&r, &now, &self.lang);
+        // A key that no dictionary of schedules has: the text is already in the language of the request.
+        let text = crate::voice::said::said(&self.lang, crate::voice::said::Said::Reminder(&line));
+        Ok(Tell::Say { key: String::new(), args: Vec::new(), text })
     }
 
     fn resolve(&self, said: Said) -> Tell {
@@ -182,6 +219,9 @@ impl Voice {
 
     fn answer(&self, text: &str) -> Result<Tell, String> {
         let Some(mut asked) = self.asked.lock().unwrap().take().filter(|a| a.at.elapsed() < WAITS) else { return Ok(Tell::NotOne) };
+        if matches!(asked.slot, Slot::Half { .. }) {
+            return self.half(asked, text);
+        }
         if matches!(asked.slot, Slot::Time) {
             return Ok(match time_answer(&asked.said, text) {
                 Some(said) => self.resolve(said),
@@ -331,6 +371,41 @@ fn time_answer(asked: &Said, text: &str) -> Option<Said> {
     Some(with)
 }
 
+fn hour_of(when: &When) -> u32 {
+    match when {
+        When::Day { hour, .. } => *hour,
+        When::At(at) => at.hour,
+        When::InMinutes(_) => 0,
+    }
+}
+
+fn moved(when: &When, hour: u32, minute: u32) -> When {
+    match when {
+        When::Day { day, .. } => When::Day { day: *day, hour, minute },
+        When::At(at) => When::At(Local { hour, minute, ..*at }),
+        When::InMinutes(m) => When::InMinutes(*m),
+    }
+}
+
+/// T76.3: what "5 (or 6) in the morning or in the evening?" was answered: "утром", "вечером", "в шесть вечера", "18:00".
+fn half_answer(text: &str, hour: u32) -> Option<(u32, u32)> {
+    let lower = text.to_lowercase().replace('ё', "е").replace("a.m", "am").replace("p.m", "pm");
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let any = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    let morning = any(&["утра", "утром", "утро", "ночи", "ночью", "morning", "am"]);
+    let evening = any(&["вечера", "вечером", "вечер", "дня", "днем", "evening", "afternoon", "night", "tonight", "pm"]);
+    let clock = said::time_of(text).and_then(|t| {
+        let (h, m) = t.split_once(':')?;
+        Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?))
+    });
+    match (morning, evening) {
+        (true, false) => Some(clock.filter(|c| c.0 < 12).unwrap_or((hour, 0))),
+        (false, true) => Some(clock.filter(|c| c.0 >= 12).unwrap_or((hour + 12, 0))),
+        (false, false) => clock.filter(|c| c.0 == hour + 12),
+        (true, true) => None,
+    }
+}
+
 /// The outputs the words mean: a name of the list, any headphones, or the outputs that have a word of it.
 fn pick_device<'a>(said: &str, outputs: &'a [Output]) -> Vec<&'a Output> {
     let lower = said.to_lowercase();
@@ -408,6 +483,40 @@ mod tests {
         assert_eq!(at("каждый день двенадцать часов ночи и пять минут открой калькулятор и скажи погоду"), Some((time("00:05"), 2)));
         assert_eq!(at("каждый день открой калькулятор"), None, "still no time");
         assert_eq!(at("ну как обычно"), None);
+    }
+
+    #[test]
+    fn t763_the_answer_to_morning_or_evening() {
+        for (text, hour) in [("утра", 6), ("Утром.", 6), ("в 6 утра", 6), ("вечером", 18), ("вечера", 18), ("в шесть вечера", 18), ("18:00", 18), ("in the evening", 18), ("6 a.m.", 6)] {
+            assert_eq!(half_answer(text, 6), Some((hour, 0)), "{text}");
+        }
+        assert_eq!(half_answer("в семь вечера", 6), Some((19, 0)), "another time said is taken");
+        for text in ["не знаю", "в 6", "шесть", "ну ладно", "не утром, а вечером"] {
+            assert_eq!(half_answer(text, 6), None, "{text}");
+        }
+    }
+
+    /// T76.3: one question, and only its answer sets the reminder.
+    #[tokio::test]
+    async fn t763_a_reminder_waits_for_morning_or_evening() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = crate::agent::AgentOptions { config_dir: Some(dir.path().to_path_buf()), port_override: Some(0), bind_override: Some("127.0.0.1".into()), client_dist: None, runner: Arc::new(crate::actions::DryRunner), fixed_pair_code: None };
+        let voice = Voice { agent: Agent::start(opts).await.unwrap(), apps: Vec::new(), asked: Waiting::default(), lang: "ru".into() };
+        let ask = Talk::Half { text: "позвонить".into(), when: When::Day { day: crate::assistant::Day::Tomorrow, hour: 6, minute: 0 }, repeat: None };
+        let set = || voice.agent.assistant().upcoming(5);
+
+        assert_eq!(voice.tell(&ask).unwrap(), Tell::say("sched.say_half", &[("hour", "6")]));
+        assert!(reminder_waits(&voice.asked) && set().is_empty(), "nothing is set yet");
+        let Tell::Say { text, .. } = voice.tell(&Talk::Answer("вечером".into())).unwrap() else { panic!("no reply") };
+        assert!(text.contains("позвонить") && text.contains("18:00"), "{text}");
+        assert_eq!(set().iter().map(|r| &r.at[11..]).collect::<Vec<_>>(), ["18:00"]);
+        assert!(!waits(&voice.asked));
+
+        // No answer that can be read: asked once more, then nothing is set.
+        voice.tell(&ask).unwrap();
+        assert_eq!(voice.tell(&Talk::Answer("ну не знаю".into())).unwrap(), Tell::say("sched.say_half", &[("options", ""), ("hour", "6")]));
+        assert_eq!(voice.tell(&Talk::Answer("как обычно".into())).unwrap(), Tell::say("sched.say_no_reminder", &[]));
+        assert_eq!(set().len(), 1);
     }
 
     #[test]

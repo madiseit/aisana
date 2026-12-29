@@ -1855,7 +1855,9 @@ fn advance(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<E
             let about = (!env.dictate && !env.ctx.chat_waits).then(|| about_schedules(&text, env)).flatten().filter(|talk| !(phone && matches!(talk, Talk::Model(_))));
             if let Some(talk) = about {
                 s.heard = Some(text.clone());
-                if s.source == Some(Source::Phone) && talk != Talk::List {
+                // T76.3: the phone sets reminders, so it answers their question too.
+                let answers = env.ctx.reminder_asks && matches!(talk, Talk::Answer(_));
+                if phone && talk != Talk::List && !answers {
                     return finish_key(s, Phase::Done("Schedules are set up on the PC only.".into()), ReplyKey::plain("sched.say_pc_only"));
                 }
                 return executing(s, &Validated { call: ToolCall::Schedules(talk), confirm: false, summary: "Schedule".into(), key: None, args: Default::default() });
@@ -2871,6 +2873,29 @@ mod tests {
         assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Model(_)))]), "{effects:?}");
         let (_, effects) = step(&asked, Event::Executed(Ok(Tell::NotOne.encode())), 1, &env);
         assert!(!effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(_)))) && !effects.is_empty(), "{effects:?}");
+    }
+
+    /// T76.3: a bare 6 on a named day asks first; while the question waits, its answer is taken from the phone too.
+    #[test]
+    fn t763_morning_or_evening_is_asked_and_the_phone_may_answer() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let mut ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let (asked, effects) = step(&State::idle(), Event::Typed { id: "1".into(), text: "напомни завтра в 6 позвонить".into() }, 0, &env);
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Half { .. }))]), "{effects:?}");
+        let (done, _) = step(&asked, Event::Executed(Ok(Tell::say("sched.say_half", &[("hour", "6")]).encode())), 1, &env);
+        assert_eq!(done.info().reply_key, Some("sched.say_half"));
+        let heard = |ctx: &Context| {
+            let env = Env { table: &ru, ctx, confirm_ms: 8000, dictate: false };
+            let from = State { id: Some("2".into()), phase: Phase::Transcribing, source: Some(Source::Phone), ..State::idle() };
+            step(&from, Event::Transcript(Ok("вечером".into())), 2, &env).1
+        };
+        let answered = |effects: &[Effect]| effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(Talk::Answer(_)))));
+        (ctx.schedule_waits, ctx.reminder_asks) = (true, true);
+        assert!(answered(&heard(&ctx)), "{:?}", heard(&ctx));
+        // A question about a schedule stays with the PC.
+        ctx.reminder_asks = false;
+        assert!(!answered(&heard(&ctx)));
     }
 
     /// T75.6: a message to a chat is a message, and a question of the phone is a question - neither is a schedule.

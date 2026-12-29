@@ -50,6 +50,25 @@ pub fn reminders_line(list: &[Reminder], now: &Local, lang: &str) -> String {
     crate::assistant::reminders_in(list, now, &say(lang, "voice.brief.tomorrow", &[]).unwrap_or_else(|| "tomorrow".into()))
 }
 
+/// T76.3: the line of a reminder that was just set. A series is named by how it repeats: "каждый день в 21:00: ...".
+pub fn reminder_set(r: &Reminder, now: &Local, lang: &str) -> String {
+    series_line(r, lang).unwrap_or_else(|| reminders_line(std::slice::from_ref(r), now, lang))
+}
+
+fn series_line(r: &Reminder, lang: &str) -> Option<String> {
+    use crate::assistant::Repeat;
+    let at = Local::parse_iso(&r.at)?;
+    let days: Vec<u8> = match r.repeat? {
+        Repeat::Daily => (1..=7).collect(),
+        Repeat::Weekdays => (1..=5).collect(),
+        Repeat::Weekly => vec![at.weekday() as u8 + 1],
+    };
+    let when = crate::automations::phrase::at_time(lang, &format!("{:02}:{:02}", at.hour, at.minute), &days);
+    let mut letters = when.chars();
+    let first: String = letters.next()?.to_lowercase().collect();
+    Some(format!("{first}{}: {}", letters.as_str(), r.text))
+}
+
 pub fn reminders(list: &[Reminder], now: &Local, lang: &str) -> String {
     let line = reminders_line(list, now, lang);
     if list.is_empty() {
@@ -67,6 +86,24 @@ mod tests {
     use super::*;
     use crate::assistant::Item;
     use crate::voice::status::decode;
+
+    /// T76.3: the reply to a series names the repeat, in every language.
+    #[test]
+    fn t763_a_series_is_named_by_its_repeat() {
+        use crate::assistant::Repeat;
+        // 2026-11-30 is a Monday.
+        let line = |repeat, at: &str, lang: &str| reminder_set(&Reminder { id: "1".into(), text: "пить таблетки".into(), at: at.into(), done: false, repeat }, &Local::new(2026, 11, 24, 12, 0).unwrap(), lang);
+        assert_eq!(line(Some(Repeat::Daily), "2026-11-24T21:00", "ru"), "каждый день в 21:00: пить таблетки");
+        assert_eq!(line(Some(Repeat::Weekly), "2026-11-30T09:00", "ru"), "по понедельникам в 09:00: пить таблетки");
+        for lang in ["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "kk"] {
+            for repeat in [Repeat::Daily, Repeat::Weekdays, Repeat::Weekly] {
+                let said = line(Some(repeat), "2026-11-30T09:00", lang);
+                assert!(said.contains("09:00: пить таблетки") || said.ends_with(": пить таблетки") && said.contains("09:00"), "{lang} {repeat:?}: {said}");
+                assert!(!said.contains('{'), "{lang}: {said}");
+            }
+        }
+        assert!(!line(None, "2026-11-30T09:00", "ru").contains("кажд"), "once is named by its day");
+    }
 
     fn list(items: &[(&str, bool)]) -> ListView {
         ListView { id: "1".into(), name: "shopping".into(), items: items.iter().map(|(t, done)| Item { id: t.to_string(), text: t.to_string(), done: *done }).collect() }

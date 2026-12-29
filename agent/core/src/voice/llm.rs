@@ -730,6 +730,7 @@ mod tests {
         weather_place: None,
         chat_waits: false,
         schedule_waits: false,
+        reminder_asks: false,
         guide_running: false,
         folder_front: false,
         show_recording: false,

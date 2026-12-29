@@ -74,6 +74,8 @@ pub enum Talk {
     Keep(Box<Draft>),
     List,
     Off(String),
+    /// T76.3: a reminder whose bare 5 or 6 could be the morning or the evening: asked about before it is set.
+    Half { text: String, when: crate::assistant::When, repeat: Option<crate::assistant::Repeat> },
 }
 
 /// The answer of the PC, carried through the executor as text.
@@ -105,7 +107,9 @@ impl Tell {
 }
 
 /// The lines the PC answers with: a key that travels as text is one of these.
-pub const SAY_KEYS: [&str; 19] = [
+pub const SAY_KEYS: [&str; 21] = [
+    "sched.say_half",
+    "sched.say_no_reminder",
     "sched.say_added",
     "sched.say_which_mail",
     "sched.say_which",

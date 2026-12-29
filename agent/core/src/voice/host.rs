@@ -1144,6 +1144,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         guide_running: false,
         chat_waits: false,
         schedule_waits: false,
+        reminder_asks: false,
         folder_front: false,
         show_recording: false,
         speech_interrupted: false,
@@ -3314,6 +3315,7 @@ impl Ports for Inner {
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
         ctx.chat_waits = self.screen.get().is_some_and(|s| s.chat_waits());
         ctx.schedule_waits = schedule_talk::waits(&self.schedule_asked);
+        ctx.reminder_asks = schedule_talk::reminder_waits(&self.schedule_asked);
         ctx.folder_front = super::winops::remembered_front().is_some_and(|(_, folder)| folder);
         // T29.P: the page a phone shows; without a phone, the page the voice went to last.
         ctx.current_page = self.agent.voice().shown_page().or_else(|| self.current_page.lock().unwrap().clone());
@@ -4095,7 +4097,9 @@ impl Ports for Inner {
                 ToolCall::Remind { text, when, repeat } => {
                     let now = crate::assistant::Local::now();
                     let r = agent.assistant().add_reminder_repeat(text, when, *repeat, &now)?;
-                    return Ok(said(&reply, Said::Reminder(&super::worded::reminders_line(&[r], &now, &reply))));
+                    // T76.3: the reminder was said again in full: the question about its morning is over.
+                    *schedule_asked.lock().unwrap() = None;
+                    return Ok(said(&reply, Said::Reminder(&super::worded::reminder_set(&r, &now, &reply))));
                 }
                 ToolCall::RemindersShow => {
                     let now = crate::assistant::Local::now();

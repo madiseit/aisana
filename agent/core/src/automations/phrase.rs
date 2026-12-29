@@ -29,20 +29,22 @@ fn days(lang: &str, days: &[u8]) -> String {
     }
 }
 
+/// The days and the clock: "Every day at 9:00", "On Mondays at 09:00". The clock is written as it is given.
+pub(crate) fn at_time(lang: &str, time: &str, on: &[u8]) -> String {
+    let key = match on {
+        [1, 2, 3, 4, 5, 6, 7] => "sched.when_every_day_at",
+        [1, 2, 3, 4, 5] => "sched.when_weekdays_at",
+        [6, 7] => "sched.when_weekends_at",
+        [] => "sched.when_at_only",
+        some => return word(lang, "sched.when_days_at", &[("days", &days(lang, some)), ("time", time)]),
+    };
+    word(lang, key, &[("time", time)])
+}
+
 /// "When": the first half of the phrase.
 pub fn trigger(lang: &str, trigger: &Trigger) -> String {
     match trigger {
-        Trigger::Time { at, days: on } => {
-            let time = at.strip_prefix('0').unwrap_or(at);
-            let key = match on.as_slice() {
-                [1, 2, 3, 4, 5, 6, 7] => "sched.when_every_day_at",
-                [1, 2, 3, 4, 5] => "sched.when_weekdays_at",
-                [6, 7] => "sched.when_weekends_at",
-                [] => "sched.when_at_only",
-                some => return word(lang, "sched.when_days_at", &[("days", &days(lang, some)), ("time", time)]),
-            };
-            word(lang, key, &[("time", time)])
-        }
+        Trigger::Time { at, days: on } => at_time(lang, at.strip_prefix('0').unwrap_or(at), on),
         Trigger::Audio { device_id, device_name } => {
             let device = Some(device_name.trim()).filter(|n| !n.is_empty()).unwrap_or(device_id.trim());
             match device {

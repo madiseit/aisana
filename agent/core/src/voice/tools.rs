@@ -102,6 +102,8 @@ pub struct Context {
     pub chat_waits: bool,
     /// T75.3: the PC has asked which mail, which headphones or what time, and the next phrase may be the answer.
     pub schedule_waits: bool,
+    /// T76.3: that question is "morning or evening?" of a reminder, which the phone may answer too.
+    pub reminder_asks: bool,
     /// A guide or a recording is running: "next", "back", "stop", "done" mean its controls (T27.5).
     pub guide_running: bool,
     /// T73.4: a folder of File Explorer was in front when the phrase began.
@@ -942,7 +944,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
         }
         "remind" => {
             use crate::assistant::{Day, Local, When};
-            only(args, &["text", "inMinutes", "day", "time", "at", "repeat"])?;
+            only(args, &["text", "inMinutes", "day", "time", "at", "repeat", "half"])?;
             let what = text(args, "text", crate::assistant::MAX_TEXT)?.to_string();
             let clock = |s: &str| -> Option<(u32, u32)> {
                 let (h, m) = s.trim().split_once(':')?;
@@ -983,7 +985,13 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 (None, None, None, Some(a)) => When::At(a.as_str().and_then(Local::parse_iso).ok_or_else(|| reject("at must be a local time YYYY-MM-DDTHH:MM"))?),
                 _ => return Err(reject("a reminder needs exactly one of: inMinutes, day with time, at")),
             };
-            ready(ToolCall::Remind { text: what, when, repeat }, false, "Set a reminder")
+            // T76.3: set by the time parser only (the schema of the model has no such value): a bare 5 or 6 waits for
+            // "morning or evening?", and nothing is set without the answer.
+            let call = match args.get("half").and_then(Value::as_bool) {
+                Some(true) => ToolCall::Schedules(crate::automations::said::Talk::Half { text: what, when, repeat }),
+                _ => ToolCall::Remind { text: what, when, repeat },
+            };
+            ready(call, false, "Set a reminder")
         }
         "memory_add" => {
             only(args, &["text"])?;
@@ -1540,6 +1548,7 @@ mod tests {
         weather_place: None,
         chat_waits: false,
         schedule_waits: false,
+        reminder_asks: false,
         guide_running: false,
         folder_front: false,
         show_recording: false,

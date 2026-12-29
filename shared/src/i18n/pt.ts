@@ -1181,6 +1181,8 @@ export const pt: Dictionary = {
   "sched.say_pc_only": "Os agendamentos são configurados apenas no PC.",
   "sched.say_not_read": "Não entendi o agendamento. Diga, por exemplo: “todo dia às 9 abra o e-mail”.",
   "sched.say_no_time": "Não entendi a hora, por isso não adicionei nada.",
+  "sched.say_half": "Às {hour} da manhã ou da noite?",
+  "sched.say_no_reminder": "Não entendi se é de manhã ou à noite, então não criei o lembrete.",
   "voice.reply.not_found_screen": "Não encontrei na tela",
   "voice.reply.no_candidates": "Não há outras opções",
   "voice.reply.cannot_read_window": "Não consigo ler esta janela",
