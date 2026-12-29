@@ -94,7 +94,7 @@ pub fn all() -> Vec<PageTemplate> {
 }
 
 fn issue(path: impl Into<String>, message: impl Into<String>) -> ValidationIssue {
-    ValidationIssue { path: path.into(), message: message.into() }
+    ValidationIssue { code: None, arg: None, path: path.into(), message: message.into() }
 }
 
 /// First page id of the form `<id>`, `<id>-2`, `<id>-3`, ... that is not taken.

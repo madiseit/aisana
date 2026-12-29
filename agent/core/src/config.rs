@@ -170,7 +170,7 @@ fn load_file<T: Serialize + DeserializeOwned>(
         Ok(None) => {
             let value = default();
             if let Err(e) = save_json_atomic(&path, &value) {
-                issues.push((name.to_string(), ValidationIssue { path: String::new(), message: format!("cannot create file: {e}") }));
+                issues.push((name.to_string(), ValidationIssue { code: None, arg: None, path: String::new(), message: format!("cannot create file: {e}") }));
             }
             value
         }
@@ -185,7 +185,7 @@ fn load_file<T: Serialize + DeserializeOwned>(
             }
         }
         Err(message) => {
-            issues.push((name.to_string(), ValidationIssue { path: String::new(), message }));
+            issues.push((name.to_string(), ValidationIssue { code: None, arg: None, path: String::new(), message }));
             fallback()
         }
     }
@@ -297,7 +297,7 @@ fn move_accent_once(dir: &Path, layout: &mut LayoutFile) {
 pub fn load_or_init(dir: &Path) -> Loaded {
     let mut issues = Vec::new();
     if let Err(e) = fs::create_dir_all(dir) {
-        issues.push(("config.json".to_string(), ValidationIssue { path: String::new(), message: format!("cannot create config dir: {e}") }));
+        issues.push(("config.json".to_string(), ValidationIssue { code: None, arg: None, path: String::new(), message: format!("cannot create config dir: {e}") }));
     }
 
     // Secrets written by hand are encrypted before the file is validated (the validator accepts blobs only), and written back;
@@ -332,7 +332,7 @@ pub fn load_or_init(dir: &Path) -> Loaded {
         if d.version == 1 {
             Vec::new()
         } else {
-            vec![ValidationIssue { path: "/version".to_string(), message: "version must be 1".to_string() }]
+            vec![ValidationIssue { code: None, arg: None, path: "/version".to_string(), message: "version must be 1".to_string() }]
         }
     }, &mut issues);
     if !issues.iter().any(|(file, _)| file == "layout.json") {

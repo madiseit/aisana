@@ -50,7 +50,8 @@ export interface UpdateStatus {
   failed: boolean;                                                            // the last check could not reach GitHub
 }
 export interface PairingInfo { code: string; url: string; qrSvg: string; expiresAt: number; }
-export interface ValidationIssue { path: string; message: string; }   // path = JSON pointer
+// path = JSON pointer. `code` and `arg` (T77.4) let the window say it in its own language; `message` is for the log.
+export interface ValidationIssue { path: string; message: string; code?: string; arg?: string; }
 export type SaveResult = { ok: true } | { ok: false; issues: ValidationIssue[] };
 
 /** M16: Claude Code and Codex as the settings window sees them (PROTOCOL.md 9). */

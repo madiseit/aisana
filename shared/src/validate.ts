@@ -95,6 +95,8 @@ function overlaps(a: LayoutItem, b: LayoutItem): boolean {
 export function validateLayout(layout: LayoutFile, actions: ActionsFile): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const add = (path: string, message: string) => issues.push({ path, message });
+  // T77.4: what was deleted is said by a code, so that the window has its own words for it (same codes as validate.rs).
+  const gone = (path: string, code: string, arg: string, message: string) => issues.push({ path, message, code, arg });
 
   const { cols, rows } = layout.grid;
   // The limits depend on the orientation (DATA_MODEL.md 3.2 rule 1): landscape 3..8 x 2..5, portrait 2..5 x 3..8.
@@ -177,12 +179,12 @@ export function validateLayout(layout: LayoutFile, actions: ActionsFile): Valida
 
       if (item.kind === "media") {
         for (const [field, id] of [["prevAction", item.prevAction], ["playAction", item.playAction], ["nextAction", item.nextAction]] as const) {
-          if (id !== undefined && !Object.hasOwn(actions.actions, id)) add(path, `unknown ${field} '${id}'`);
+          if (id !== undefined && !Object.hasOwn(actions.actions, id)) gone(path, "action_gone", id, `unknown ${field} '${id}'`);
         }
       }
       if (item.kind === "volume") {
         for (const [field, id] of [["upAction", item.upAction], ["downAction", item.downAction], ["muteAction", item.muteAction]] as const) {
-          if (id !== undefined && !Object.hasOwn(actions.actions, id)) add(path, `unknown ${field} '${id}'`);
+          if (id !== undefined && !Object.hasOwn(actions.actions, id)) gone(path, "action_gone", id, `unknown ${field} '${id}'`);
         }
       }
       if (item.kind === "list" && item.listId !== undefined && !/^[0-9a-f]{16}$/.test(item.listId)) add(`${path}/listId`, "listId must be 16 hex characters");
@@ -207,15 +209,15 @@ export function validateLayout(layout: LayoutFile, actions: ActionsFile): Valida
           add(path, "a button can open a page or a popup group, not both");
         }
         if (item.actionId !== undefined && !Object.hasOwn(actions.actions, item.actionId)) {
-          add(path, `action "${item.actionId}" no longer exists — choose another`);
+          gone(path, "action_gone", item.actionId, `action "${item.actionId}" no longer exists — choose another`);
         }
         // "$back" (DATA_MODEL.md 3.8) names no page; inside a popup group it is refused below like any `navigate`.
         if (item.navigate !== undefined && item.navigate !== BACK_PAGE) {
-          if (!pageIds.has(item.navigate)) add(path, `page "${item.navigate}" no longer exists — choose another`);
+          if (!pageIds.has(item.navigate)) gone(path, "page_gone", item.navigate, `page "${item.navigate}" no longer exists — choose another`);
           else if (popupIds.has(item.navigate)) add(path, `page "${item.navigate}" is a popup group — choose a normal page`);
         }
         if (item.popup !== undefined) {
-          if (!pageIds.has(item.popup)) add(path, `popup group "${item.popup}" no longer exists — choose another`);
+          if (!pageIds.has(item.popup)) gone(path, "popup_gone", item.popup, `popup group "${item.popup}" no longer exists — choose another`);
           else if (!popupIds.has(item.popup)) add(path, `page "${item.popup}" is not a popup group`);
         }
         if (page.popup === true && (hasNav || hasPopup)) {
@@ -228,7 +230,7 @@ export function validateLayout(layout: LayoutFile, actions: ActionsFile): Valida
         for (const field of ["doubleActionId", "holdActionId"] as const) {
           const gesture = item[field];
           if (gesture !== undefined && !Object.hasOwn(actions.actions, gesture)) {
-            add(`${path}/${field}`, `action "${gesture}" no longer exists — choose another`);
+            gone(`${path}/${field}`, "gesture_gone", gesture, `action "${gesture}" no longer exists — choose another`);
           }
         }
         if (item.confirm === true && item.holdActionId !== undefined) {

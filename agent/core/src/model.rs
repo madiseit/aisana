@@ -1592,4 +1592,9 @@ pub enum VarValue {
 pub struct ValidationIssue {
     pub path: String,
     pub message: String,
+    /// T77.4: what the window says in its own language ("action_gone"), and what it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arg: Option<String>,
 }

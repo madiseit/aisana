@@ -6,7 +6,13 @@ use std::collections::HashSet;
 use crate::model::*;
 
 fn issue(path: impl Into<String>, message: impl Into<String>) -> ValidationIssue {
-    ValidationIssue { path: path.into(), message: message.into() }
+    ValidationIssue { code: None, arg: None, path: path.into(), message: message.into() }
+}
+
+/// T77.4: something that was deleted, said by a code too, so that the window has its own words for it (same codes as
+/// shared/src/validate.ts).
+fn gone(path: impl Into<String>, code: &str, what: &str, message: impl Into<String>) -> ValidationIssue {
+    ValidationIssue { code: Some(code.into()), arg: Some(what.into()), ..issue(path, message) }
 }
 
 /// Escape a key for use as a JSON pointer segment.
@@ -471,20 +477,20 @@ pub fn validate_layout(layout: &LayoutFile, actions: &ActionsFile) -> Vec<Valida
                     }
                     if let Some(a) = &b.action_id {
                         if !actions.actions.contains_key(a) {
-                            out.push(issue(path.clone(), format!("action \"{a}\" no longer exists — choose another")));
+                            out.push(gone(path.clone(), "action_gone", a, format!("action \"{a}\" no longer exists — choose another")));
                         }
                     }
                     // "$back" (DATA_MODEL.md 3.8) names no page; inside a popup group it is refused below like any `navigate`.
                     if let Some(n) = b.navigate.as_ref().filter(|n| n.as_str() != "$back") {
                         if !page_ids.contains(n.as_str()) {
-                            out.push(issue(path.clone(), format!("page \"{n}\" no longer exists — choose another")));
+                            out.push(gone(path.clone(), "page_gone", n, format!("page \"{n}\" no longer exists — choose another")));
                         } else if popup_ids.contains(n.as_str()) {
                             out.push(issue(path.clone(), format!("page \"{n}\" is a popup group — choose a normal page")));
                         }
                     }
                     if let Some(p) = &b.popup {
                         if !page_ids.contains(p.as_str()) {
-                            out.push(issue(path.clone(), format!("popup group \"{p}\" no longer exists — choose another")));
+                            out.push(gone(path.clone(), "popup_gone", p, format!("popup group \"{p}\" no longer exists — choose another")));
                         } else if !popup_ids.contains(p.as_str()) {
                             out.push(issue(path.clone(), format!("page \"{p}\" is not a popup group")));
                         }
@@ -498,7 +504,7 @@ pub fn validate_layout(layout: &LayoutFile, actions: &ActionsFile) -> Vec<Valida
                     // M44: the gestures name actions that exist; a confirmed key is already held.
                     for (field, gesture) in [("doubleActionId", &b.double_action_id), ("holdActionId", &b.hold_action_id)] {
                         if let Some(a) = gesture.as_ref().filter(|a| !actions.actions.contains_key(*a)) {
-                            out.push(issue(format!("{path}/{field}"), format!("action \"{a}\" no longer exists — choose another")));
+                            out.push(gone(format!("{path}/{field}"), "gesture_gone", a, format!("action \"{a}\" no longer exists — choose another")));
                         }
                     }
                     if b.confirm == Some(true) && b.hold_action_id.is_some() {
@@ -537,7 +543,7 @@ pub fn validate_layout(layout: &LayoutFile, actions: &ActionsFile) -> Vec<Valida
                     for (field, id) in [("prevAction", &m.prev_action), ("playAction", &m.play_action), ("nextAction", &m.next_action)] {
                         if let Some(id) = id {
                             if !actions.actions.contains_key(id) {
-                                out.push(issue(path.clone(), format!("unknown {field} '{id}'")));
+                                out.push(gone(path.clone(), "action_gone", id, format!("unknown {field} '{id}'")));
                             }
                         }
                     }
@@ -546,7 +552,7 @@ pub fn validate_layout(layout: &LayoutFile, actions: &ActionsFile) -> Vec<Valida
                     for (field, id) in [("upAction", &v.up_action), ("downAction", &v.down_action), ("muteAction", &v.mute_action)] {
                         if let Some(id) = id {
                             if !actions.actions.contains_key(id) {
-                                out.push(issue(path.clone(), format!("unknown {field} '{id}'")));
+                                out.push(gone(path.clone(), "action_gone", id, format!("unknown {field} '{id}'")));
                             }
                         }
                     }

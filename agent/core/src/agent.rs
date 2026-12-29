@@ -2831,7 +2831,7 @@ impl Agent {
     }
 
     fn write_config(&self, mut config: ConfigFile) -> SaveResult {
-        let rejected = |message: String| SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message }]);
+        let rejected = |message: String| SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
         // T73.10: DPAPI failed: the old file and the old settings stay.
         if let Err(e) = crate::config::protect_secrets(&mut config) {
             return rejected(e);
@@ -3514,7 +3514,7 @@ impl Agent {
                 Some(p) => applied.insert(name, p),
                 None => applied.remove(name),
             };
-            SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message: format!("cannot write {name}: {e}") }])
+            SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message: format!("cannot write {name}: {e}") }])
         })
     }
 
@@ -3528,7 +3528,7 @@ impl Agent {
         crate::webhook::protect_headers(&mut actions);
         let text = match json_text(&actions) {
             Ok(t) => t,
-            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message: e.to_string() }]),
+            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message: e.to_string() }]),
         };
         if let Err(rejected) = self.write_watched("actions.json", &text) {
             return rejected;
@@ -3547,7 +3547,7 @@ impl Agent {
         }
         let text = match json_text(&layout) {
             Ok(t) => t,
-            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message: e.to_string() }]),
+            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message: e.to_string() }]),
         };
         if let Err(rejected) = self.write_watched("layout.json", &text) {
             return rejected;
