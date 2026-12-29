@@ -54,14 +54,20 @@ const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css
 const server = createServer((req, res) => {
   const path = normalize(decodeURIComponent((req.url ?? "/").split("?")[0])).replace(/^[\\/]+/, "") || "index.html";
   let file = join(dist, path);
-  // The settings window loads Phosphor icons from /phosphor (copied by agent/scripts/copy-phosphor.mjs, not in git).
+  // The settings window loads Phosphor icons from /phosphor (copied by agent/scripts/copy-phosphor.mjs, not in git)
+  // and custom app icons (e.g. custom:assistant-cursor) from /icons (agent/public/icons).
   const phosphorDir = join(root, "agent", "public", "phosphor");
+  const iconsDir = join(root, "agent", "public", "icons");
   const nmPhosphorDir = join(root, "node_modules", "@phosphor-icons", "core", "assets");
   if (!existsSync(file) && path.startsWith("phosphor")) {
     const pub = join(root, "agent", "public", path);
     file = existsSync(pub) ? pub : join(nmPhosphorDir, path.replace(/^phosphor[\\/]/, ""));
   }
-  if (!(file.startsWith(dist) || file.startsWith(phosphorDir) || file.startsWith(nmPhosphorDir)) || !existsSync(file)) return res.writeHead(404).end();
+  if (!existsSync(file) && path.startsWith("icons")) {
+    const pub = join(root, "agent", "public", path);
+    if (existsSync(pub)) file = pub;
+  }
+  if (!(file.startsWith(dist) || file.startsWith(phosphorDir) || file.startsWith(iconsDir) || file.startsWith(nmPhosphorDir)) || !existsSync(file)) return res.writeHead(404).end();
   res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -643,13 +649,27 @@ async function shootOnce(name, [size, query, click]) {
     let id = 0;
     const waiting = new Map();
     const pending = new Set();
+    const reqUrls = new Map();
+    const iconErrors = [];
+    const isIconUrl = (u) => typeof u === "string" && /\/(?:icons|phosphor)\/[^?#]+\.svg(?:[?#]|$)/.test(u);
     let heard = Date.now();
     ws.addEventListener("message", (ev) => {
       const m = JSON.parse(String(ev.data));
       if (m.method?.startsWith("Network.")) {
-        if (m.method === "Network.requestWillBeSent") pending.add(m.params.requestId);
-        else if (m.method === "Network.loadingFinished" || m.method === "Network.loadingFailed") pending.delete(m.params.requestId);
-        else return;
+        if (m.method === "Network.requestWillBeSent") {
+          pending.add(m.params.requestId);
+          reqUrls.set(m.params.requestId, m.params.request?.url ?? "");
+        } else if (m.method === "Network.responseReceived") {
+          const url = m.params.response?.url ?? reqUrls.get(m.params.requestId) ?? "";
+          const status = m.params.response?.status ?? 0;
+          if (isIconUrl(url) && status >= 400) iconErrors.push(`${url} (${status})`);
+        } else if (m.method === "Network.loadingFinished") {
+          pending.delete(m.params.requestId);
+        } else if (m.method === "Network.loadingFailed") {
+          const url = reqUrls.get(m.params.requestId) ?? "";
+          if (isIconUrl(url)) iconErrors.push(`${url} (failed: ${m.params.errorText ?? "network"})`);
+          pending.delete(m.params.requestId);
+        } else return;
         heard = Date.now();
       } else if (m.id && waiting.has(m.id)) waiting.get(m.id)(m);
       else if (m.method === "Runtime.consoleAPICalled" && process.env.DEBUG_SHOTS) console.log("console:", m.params.args.map((a) => a.value ?? a.description).join(" "));
@@ -747,6 +767,9 @@ async function shootOnce(name, [size, query, click]) {
       await loaded();
       await send("Runtime.evaluate", { expression: SETTLE });
       await sleep(400);
+    }
+    if (iconErrors.length > 0) {
+      throw new Error(`${name}: icon failed to load: ${[...new Set(iconErrors)].join(", ")}`);
     }
     if (query.includes("scene=phone")) {
       // DESIGN.md 9: the ring (it is drawn inside its canvas) and the texts and buttons never cross.
