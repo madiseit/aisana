@@ -51,6 +51,7 @@
     "esconde las ventanas"
   ],
   "hedges": ["no", "nunca", "cómo", "como", "qué", "que es", "por qué", "dónde", "cuándo", "cuál"],
+  "task_only": ["para", "stop", "alto"],
   "negations": ["no","nunca"],
   "fillers": ["aisana", "oye aisana", "por favor", "puedes", "podrías"],
   "microphone_words": ["micrófono", "microfono", "micro"],
@@ -1446,6 +1447,7 @@
       "anterior"
     ],
     "stop": [
+      "para", "stop", "alto",
       "detener la guía",
       "parar la guía",
       "detén la guía",

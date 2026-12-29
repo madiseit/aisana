@@ -1968,7 +1968,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                 return resolve(s, &RawCall { tool: "type_text".into(), args }, now_ms, env, false);
             }
             // T29.8: "stop" said over a spoken answer: the answer is silent already, nothing else is stopped.
-            if env.ctx.speech_interrupted && !env.ctx.guide_running && env.table.guide_control(&text) == Some("stop") {
+            // T77.7: with nothing running the words added for a task mean what they did.
+            if env.ctx.speech_interrupted && !env.ctx.guide_running && env.table.guide_control(&text) == Some("stop") && !env.table.is_task_only(&text) {
                 return finish_key(s, Phase::Done(msg::DONE.into()), ReplyKey::plain(key::DONE));
             }
             // M63: while "show me once" records, "remember as ..." and "cancel" end it, before anything else.
@@ -2002,7 +2003,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             // But the one word that answers what was just asked ("вечером", "второй") is heard, unless it is a command.
             // T77.2: "next" and "back" are never that word: they steer what plays, as in 0.97.0.
             let answers = (env.ctx.schedule_waits || env.ctx.chat_waits) && !matches!(env.table.matches(&text), Match::Hit(_)) && !names_a_track(env.table, &text);
-            if s.follow.is_some() && !env.dictate && !answers && super::safety::one_word(&text, env.table) {
+            // T77.7: "next step" and the words of ja and zh are not "one word" by their shape; they steer all the same.
+            if s.follow.is_some() && !env.dictate && !answers && (super::safety::one_word(&text, env.table) || names_a_track(env.table, &text)) {
                 // "Next" and "back" are controls of a guide; with none running they steer what plays.
                 let track = match env.table.guide_control(&text) {
                     Some("next") => Some("next"),

@@ -486,6 +486,80 @@ fn t771_more_than_a_stop_is_what_it_was_and_a_recording_is_not_stopped() {
     report(cases, failed);
 }
 
+/// T77.7: the table of the night review. The plain words of stop of every language stop a task however they are said.
+#[test]
+fn t777_the_other_words_of_stop_in_eleven_languages() {
+    let table: [(&str, &[&str]); 11] = [
+        ("ru", &["стой", "остановись", "прекрати", "не надо, стоп", "не, стоп", "не надо стоп"]),
+        ("en", &["stop", "no need, stop", "no need stop"]),
+        ("kk", &["стоп", "тоқта", "тоқтат"]),
+        ("de", &["stopp", "stop", "halt", "hör auf"]),
+        ("es", &["para", "stop", "alto"]),
+        ("pt", &["para", "pare", "stop"]),
+        ("fr", &["stop", "arrête"]),
+        ("hi", &["रुको", "स्टॉप"]),
+        ("ja", &["ストップ", "やめて", "止めて"]),
+        ("zh", &["停", "停下", "停止"]),
+        ("ar", &["قف", "توقف", "ستوب"]),
+    ];
+    let (mut cases, mut failed) = (0, Vec::new());
+    for (lang, words) in table {
+        for when in WHENS {
+            for said in SAIDS {
+                for word in words {
+                    cases += 1;
+                    let (next, effects, _) = say(Task::Guide, when, said, lang, word);
+                    if !halted(&effects) || next.offer.is_some() {
+                        failed.push(format!("{lang} {when:?} {said:?} {word:?}: {:?} {effects:?}", next.phase));
+                    }
+                }
+            }
+        }
+    }
+    // A negation right before the word goes on; with a pause between them it is a stop.
+    for (lang, word) in [("ru", "не стоп"), ("ru", "не останавливай"), ("en", "don't stop"), ("de", "nicht stoppen"), ("zh", "不要停"), ("zh", "别停下"), ("es", "no para"), ("fr", "ne pas stop"), ("ar", "لا تقف")] {
+        for said in SAIDS {
+            cases += 1;
+            let (_, effects, _) = say(Task::Guide, When::FollowsAnAnswer, said, lang, word);
+            if halted(&effects) {
+                failed.push(format!("{lang} {said:?} {word:?}: {effects:?}"));
+            }
+        }
+    }
+    // With the name and nothing running "ストップ" is not "スキップ", and nothing of a task is done.
+    for task in [Task::Nothing, Task::Guide] {
+        for when in WHENS {
+            for said in SAIDS {
+                cases += 1;
+                let (_, effects, _) = say(task, when, said, "ja", "ストップ");
+                if track(&effects).is_some() {
+                    failed.push(format!("ja {task:?} {when:?} {said:?}: {effects:?}"));
+                }
+            }
+        }
+    }
+    report(cases, failed);
+}
+
+/// T77.7 p. 4: words for the next one that are two words, or of ja and zh, steer past a question as "дальше" does.
+#[test]
+fn t777_longer_words_for_next_steer_past_a_question() {
+    let (mut cases, mut failed) = (0, Vec::new());
+    for (lang, word, op) in [("ru", "следующий шаг", "next"), ("en", "next step", "next"), ("en", "go on", "next"), ("de", "nächster schritt", "next"), ("kk", "әрі қарай", "next"), ("ja", "次へ", "next"), ("zh", "下一步", "next"), ("zh", "继续", "next")] {
+        for question in [Question::Whom, Question::WhichOne, Question::What, Question::Half, Question::Schedule] {
+            let (table, ctx) = pc(lang, question);
+            let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+            let had = asked(question, &env).offer.is_some();
+            cases += 1;
+            let (next, effects) = give(question, Way::VoiceNoName, word, &env);
+            if track(&effects) != Some(op) || done(&effects).len() != 1 || next.offer.is_some() != had {
+                failed.push(format!("{lang} {question:?} {word:?}: {:?}", done(&effects)));
+            }
+        }
+    }
+    report(cases, failed);
+}
+
 /// With no task, the words that end a conversation end it as before, and the listening for more stops with no card.
 #[test]
 fn t771_with_nothing_running_stop_and_thanks_end_the_conversation() {

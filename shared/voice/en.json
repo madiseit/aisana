@@ -37,7 +37,7 @@
     "confirm",
     "ok"
   ],
-  "no": [
+  "no": [ "no need",
     "no",
     "nope",
     "cancel",
@@ -80,6 +80,7 @@
     "hide all windows"
   ],
   "hedges": ["monitor", "guide", "dont", "do not", "never", "how", "what", "why", "can i", "should i", "is it", "does", "where", "when", "which", "without"],
+  "task_only": [],
   "negations": ["dont","do not","never","doesnt"],
   "fillers": ["aisana", "isana", "ai sana", "hey aisana", "please", "could you", "can you", "would you"],
   "microphone_words": ["microphone", "mic"],

@@ -52,6 +52,7 @@
     "montre le bureau"
   ],
   "hedges": ["ne", "pas", "jamais", "comment", "pourquoi", "quoi", "qu est", "où", "quand", "quel", "quelle", "est ce que"],
+  "task_only": ["arrête"],
   "negations": ["ne","pas","jamais"],
   "fillers": ["aisana", "hé aisana", "s il te plaît", "sil te plaît", "sil vous plaît", "s il vous plaît", "peux tu", "pourrais tu", "stp"],
   "microphone_words": ["micro", "microphone"],
@@ -1359,6 +1360,7 @@
       "précédent"
     ],
     "stop": [
+      "arrête",
       "arrêter le guide",
       "arrête le guide",
       "ferme le guide",

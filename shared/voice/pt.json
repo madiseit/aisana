@@ -58,6 +58,7 @@
     "mostra a área de trabalho"
   ],
   "hedges": ["não", "nunca", "como", "por que", "porque", "o que", "onde", "quando", "qual"],
+  "task_only": ["para", "pare", "stop"],
   "negations": ["não","nunca"],
   "fillers": ["aisana", "ei aisana", "por favor", "pode", "você pode"],
   "microphone_words": ["microfone", "mic"],
@@ -1384,6 +1385,7 @@
       "anterior"
     ],
     "stop": [
+      "para", "pare", "stop",
       "parar o guia",
       "para o guia",
       "fechar o guia",

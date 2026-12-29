@@ -51,6 +51,7 @@
     "alles minimieren"
   ],
   "hedges": ["nicht", "kein", "keine", "wie", "was", "warum", "wieso", "wo", "wann", "welche"],
+  "task_only": ["stop", "halt", "hör auf"],
   "negations": ["nicht","nichts","kein","keine","keinen","nie"],
   "fillers": ["aisana", "hey aisana", "bitte", "kannst du", "könntest du"],
   "microphone_words": ["mikrofon", "mikro"],
@@ -1372,6 +1373,7 @@
       "vorheriger schritt"
     ],
     "stop": [
+      "stop", "halt", "hör auf",
       "anleitung stoppen",
       "anleitung beenden",
       "anleitung schließen",
