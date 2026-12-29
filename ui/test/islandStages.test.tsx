@@ -247,7 +247,7 @@ describe("the stages of a command (T28.3 / DESIGN §14.17)", () => {
     expect(pausedHtml).toContain("Мышь у тебя, я жду");
     expect(pausedHtml).toContain(">Продолжить<");
     expect(pausedHtml).toContain(">Стоп<");
-    expect(pausedHtml).not.toContain("is-capsule");
+    expect(pausedHtml).toContain("is-capsule");
   });
 
   it("a phrase that is not a command yet is shown as it was heard", () => {

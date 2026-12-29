@@ -2298,6 +2298,7 @@ export const zh: Dictionary = {
   "voice.word.common.cancel": "取消|不要发送|别发|不用了",
   "voice.word.please": "请",
   "island.say_hint": "说“{yes}”或“{no}”",
+  "island.say_or_tap": "说出来或点击",
   "talk.error_busy": "另一个请求仍在执行 — 请先停止或稍等片刻。",
   "talk.error_invalid": "请输入 1 到 500 个字符。",
   "talk.status_now": "现在",

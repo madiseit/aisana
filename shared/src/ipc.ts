@@ -4,7 +4,7 @@ import type { LayoutFile } from "./layout";
 import type { ConfigFile, DeviceInfo } from "./config";
 import type { PageTemplate } from "./templates";
 import type { SavedGuide, VoiceModelTier, WorkMode } from "./m27";
-import type { IslandSettings } from "./island";
+import type { IslandSettings, VoiceChoices } from "./island";
 import type { Automation, AutomationDraft, AutomationOptions } from "./automations";
 
 /** T29.13b: the Screen help package on this PC. */
@@ -152,6 +152,8 @@ export interface TaskCard {
   replyKey?: string;
   replyArgs?: Record<string, string>;
   confirm?: { text?: string; key?: string; args?: Record<string, string>; physicalOnly: boolean; answer?: boolean; ask?: string; voice?: boolean };  // T73.10: ask = the number of this question
+  /** T76.6 / T76.7: 2..5 button choices for PC-local windows only (never sent to phone). */
+  choices?: VoiceChoices;
   steps: { label?: string; key?: string; args?: Record<string, string>; state: "pending" | "running" | "done" | "failed" | "skipped" }[];
   startedAt: number;
   endedAt?: number;
@@ -421,6 +423,7 @@ export interface IpcCommands {
   voice_self_check(): VoiceCheckStep[];                        // T28.3: microphone, recognition, model, dry run; nothing is executed
   task_answer(args: { id: string; text: string; ask?: string }): void;       // T73.6: the answer to ask_user, from the card itself
   voice_confirm(args: { id: string; yes: boolean; ask?: string }): void;     // the Yes/No of the PC pill (the pill window arrives with C2)
+  voice_choose(args: { id: string; ask: string; index: number }): void;      // T76.6 / T76.7: 0-based choice index only, never names
   voice_action(args: { kind: "copy" | "insert" | "speak" | "again" | `lang:${string}` }): void; // T26.3: a button under the shown answer; the PC decides what it does
   voice_context_get(): boolean;                                 // T26.7: hints by the active program when the island opens (off by default)
   voice_context_set(args: { enabled: boolean }): boolean;

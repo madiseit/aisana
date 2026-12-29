@@ -2305,6 +2305,7 @@ export const kk: Dictionary = {
   "voice.word.common.cancel": "бас тарту|болдырма|жіберме|керек емес",
   "voice.word.please": "өтінемін",
   "island.say_hint": "«{yes}» немесе «{no}» деп айт",
+  "island.say_or_tap": "Айт немесе бас",
   "talk.error_busy": "Басқа өтініш орындалуда — оны тоқтатыңыз немесе сәл күтіңіз.",
   "talk.error_invalid": "1-ден 500 таңбаға дейін енгізіңіз.",
   "talk.status_now": "Қазір",

@@ -13,7 +13,7 @@ import {
   type TaskCard,
   type VoiceStatus,
 } from "@aisana/shared";
-import { RingFace, type RingState } from "@aisana/ui";
+import { ChoiceOptions, RingFace, validChoices, type RingState } from "@aisana/ui";
 import { call, onAssistChanged, onFace, onTaskChanged } from "../ipc";
 import { formatDateTime } from "../ui/formatDate";
 import Modal from "../ui/Modal";
@@ -49,12 +49,16 @@ export interface TalkTabProps {
 
 const MAX_FEED_CARDS = 30;
 
-function isActiveCard(card: TaskCard): boolean {
-  return card.state === "working" || card.state === "confirm" || card.state === "paused";
+function hasChoices(card: TaskCard): boolean {
+  return validChoices(card.choices) !== null;
 }
 
-function isWaitingOnUser(state: TalkCardState): boolean {
-  return state === "confirm" || state === "paused";
+function isActiveCard(card: TaskCard): boolean {
+  return card.state === "working" || card.state === "confirm" || card.state === "paused" || hasChoices(card);
+}
+
+function isWaitingOnUser(state: TalkCardState, waitingChoices = false): boolean {
+  return state === "confirm" || state === "paused" || waitingChoices;
 }
 
 function statusWord(state: TalkCardState, lang: string): string {
@@ -391,14 +395,15 @@ export default function TalkTab({
       card.state === "working"
         ? t("talk.status_now")
         : formatDateTime(card.startedAt);
-    const waiting = isWaitingOnUser(card.state);
+    const waiting = isWaitingOnUser(card.state, hasChoices(card));
     const agentLabel = card.source === "agent" ? (card.agent?.trim() || t("smart.agent_default_name")) : null;
+    const status = hasChoices(card) && card.state !== "confirm" ? t("talk.waiting_reply") : statusWord(card.state, activeLang);
     return (
       <div className="talk-card-meta">
         {waiting && <span className="talk-status-dot" aria-hidden="true" />}
         <span>{time}</span>
         <span aria-hidden="true">·</span>
-        <span>{statusWord(card.state, activeLang)}</span>
+        <span>{status}</span>
         {agentLabel && (
           <>
             <span aria-hidden="true">·</span>
@@ -502,9 +507,24 @@ export default function TalkTab({
                     )}
                   </div>
                   <div className="talk-card-req">{formatTaskCardTitle(card)}</div>
-                  {replyText && card.state !== "confirm" && <div className="talk-meta-text">{replyText}</div>}
-                  {card.state === "confirm" && !panelOpenForThis && (
-                    <div onClick={(e) => e.stopPropagation()}>{renderConfirmBlock(card, false)}</div>
+                  {hasChoices(card) ? (
+                    <div className="talk-choices-wrap" onClick={(e) => e.stopPropagation()}>
+                      {replyText && <div className="talk-choice-question">{replyText.split("\n")[0]}</div>}
+                      <ChoiceOptions
+                        choices={card.choices}
+                        onChoose={(ask, index) => {
+                          void call("voice_choose", { id: card.id, ask, index }).catch(() => {});
+                        }}
+                        onCancel={() => confirmTask(card.id, false, card.choices?.ask)}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      {replyText && card.state !== "confirm" && <div className="talk-meta-text">{replyText}</div>}
+                      {card.state === "confirm" && !panelOpenForThis && (
+                        <div onClick={(e) => e.stopPropagation()}>{renderConfirmBlock(card, false)}</div>
+                      )}
+                    </>
                   )}
                 </article>
               );

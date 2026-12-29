@@ -247,6 +247,9 @@ export default function IslandApp() {
         onConfirm={(id, yes) => {
           if (id) void call("voice_confirm", { id, yes, ask: shown.voice?.confirm?.ask }).catch(() => {});
         }}
+        onChoose={(id, ask, index) => {
+          void call("voice_choose", { id, ask, index }).catch(() => {});
+        }}
         recording={event.recording}
         showState={showState}
         onStopRecording={() => void call("notes_stop").catch(() => {})}

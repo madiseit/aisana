@@ -596,3 +596,34 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* T76.7: Calm borderless choice options inside the 320 px tray top box */
+.tray-reply-box.is-choice {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+  height: auto;
+  min-height: 0;
+}
+
+.tray-choice-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tray-reply-box.is-choice .choice-option-btn {
+  color: inherit;
+}
+
+.tray-reply-box.is-choice .choice-option-btn.is-pair,
+.tray-reply-box.is-choice .choice-option-btn:hover,
+.tray-reply-box.is-choice .choice-option-btn:focus-visible {
+  background: var(--tray-hover);
+}
+
+.tray-reply-box.is-choice .choice-option-note {
+  color: var(--tray-muted);
+}

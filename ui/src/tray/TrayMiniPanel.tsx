@@ -1,6 +1,8 @@
-import { t } from "@aisana/shared";
+import { t, type VoiceChoices } from "@aisana/shared";
 import { Ear, EarOff, Mic, MicOff, Music, Pause, Play, Settings, SkipBack, SkipForward, Video, Volume2, VolumeX } from "lucide-react";
 import Icon from "../Icon";
+import ChoiceOptions from "../island/ChoiceOptions";
+import { validChoices } from "../island/choiceModel";
 import RingFace from "../ring/RingFace";
 import { formatWorkCaption, type RingState } from "../ring/ringModel";
 import "./tray.css";
@@ -47,13 +49,19 @@ export interface TrayMiniPanelProps {
   onToggleWake?: () => void;
   /** DESIGN §10.7: Yes/No confirm pills inside the 2-line reply field. */
   onConfirm?: (yes: boolean) => void;
+  /** T76.7: 0-based choice selection inside the tray reply box (never sends names). */
+  onChoose?: (ask: string, index: number) => void;
+  /** T76.7: optional 2..5 choice prompt for PC-local tray panel. */
+  choices?: VoiceChoices | null;
+  /** T76.7: optional language override for `item.key` labels in choices. */
+  choicesLang?: string;
   /** DESIGN §10.7: Turn voice on when voiceEnabled === false. */
   onEnableVoice?: () => void;
   /** DESIGN §10.7: state of voice & wake word. */
   voiceEnabled?: boolean;
   wakeEnabled?: boolean;
-  /** DESIGN §10.7: heard/reply/confirm/error text shown in the 2-line reply box. */
-  replyMode?: "idle" | "listen" | "think" | "reply" | "confirm" | "error" | "off";
+  /** DESIGN §10.7 / T76.7: heard/reply/confirm/choice/error text shown in the top reply box. */
+  replyMode?: "idle" | "listen" | "think" | "reply" | "confirm" | "choice" | "error" | "off";
   replyText?: string | null;
   /** T53.6: the part of the answer that is being read aloud now; the field shows it in place of the beginning. */
   replyPart?: string;
@@ -90,6 +98,9 @@ export default function TrayMiniPanel({
   onOpenIsland,
   onToggleWake,
   onConfirm,
+  onChoose,
+  choices,
+  choicesLang,
   onEnableVoice,
   voiceEnabled = true,
   wakeEnabled = true,
@@ -146,6 +157,31 @@ export default function TrayMiniPanel({
                 {t("tray.voice_enable")}
               </button>
             </div>
+          </div>
+        ) : effectiveReplyMode === "choice" && validChoices(choices) ? (
+          <div className="tray-reply-box is-choice is-interactive">
+            <div className="tray-choice-head">
+              <button
+                type="button"
+                className="tray-ring-btn"
+                aria-label={t("home.cta.talk")}
+                title={t("home.cta.talk")}
+                onClick={onVoiceClick}
+              >
+                <RingFace state={effectiveFaceState} variant="widget" theme={theme} size={72} ringDiameterPx={31} progress={faceProgress} level={faceLevel} />
+              </button>
+              <span className="tray-reply-line1" title={shownReply}>
+                {shownReply}
+              </span>
+            </div>
+            <ChoiceOptions
+              choices={choices}
+              lang={choicesLang}
+              compact
+              showHint={false}
+              onChoose={(ask, index) => onChoose?.(ask, index)}
+              onCancel={() => onConfirm?.(false)}
+            />
           </div>
         ) : effectiveReplyMode === "confirm" ? (
           <div className="tray-reply-box is-interactive">
