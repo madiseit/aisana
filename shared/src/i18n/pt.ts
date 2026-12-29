@@ -1311,6 +1311,7 @@ export const pt: Dictionary = {
   "voice.reply.chat_none": "Conversa “{name}” não encontrada",
   "voice.reply.chat_sent": "Enviado",
   "voice.reply.chat_maybe_sent": "Apertei «Enviar», mas não tenho certeza de que foi. Confira o chat",
+  "voice.reply.press_unsure": "Não tenho certeza de que o botão foi apertado. Confira a janela",
   "voice.reply.pressed": "Apertado",
   "voice.reply.scrolled": "Rolado",
   "voice.reply.tab_closed": "Aba fechada",

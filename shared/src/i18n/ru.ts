@@ -1348,6 +1348,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.chat_none": "Не нашла чат «{name}»",
   "voice.reply.chat_sent": "Отправила",
   "voice.reply.chat_maybe_sent": "Нажала «Отправить», но не уверена, что ушло. Проверь в чате",
+  "voice.reply.press_unsure": "Не уверена, что нажалось. Проверь в окне",
   "voice.reply.pressed": "Нажала",
   "voice.reply.scrolled": "Прокрутила",
   "voice.reply.tab_closed": "Закрыла вкладку",

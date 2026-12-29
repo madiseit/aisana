@@ -951,6 +951,27 @@ fn normalized(v: i32, from: i32, len: i32) -> i32 {
 #[cfg(windows)]
 use super::inputwatch::OWN;
 
+/// T76.4: what is said when a press that must not be made twice may or may not have been made.
+pub(crate) const UNSURE_PRESS: &str = "I am not sure the button was pressed. Check the window";
+
+/// T76.4: what finishes a click. `invoked`: `None` - the element cannot be invoked; `Some(false)` - the window answered
+/// the `Invoke` with an error, which does not say that nothing was pressed. For a send, a payment or a delete the mouse
+/// does not press then: it could be the second time.
+#[cfg(windows)]
+fn finish_click(invoked: Option<bool>, name: &str, mouse: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    match invoked {
+        Some(true) => Ok(()),
+        Some(false) if never_twice(name) => Err(UNSURE_PRESS.into()),
+        _ => mouse(),
+    }
+}
+
+#[cfg(windows)]
+fn never_twice(name: &str) -> bool {
+    let danger: Vec<&str> = super::screenhelp::all_danger_words().iter().map(String::as_str).collect();
+    super::screenhelp::is_send(name) || super::screentask::pays(name) || super::screenhelp::is_dangerous(name, &danger)
+}
+
 /// Acts on the element at `rect` (T27.4): a click is the `Invoke` of the element when it has one, else a mouse click in the centre
 /// of the rectangle; a scroll is the mouse wheel over it; closing a tab is Ctrl+W of the active program. Blocking, short.
 /// T73.18: `gate` is asked right before the input, after everything that takes time.
@@ -971,7 +992,7 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
     use super::screenhelp::UiAction;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, UIA_InvokePatternId};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, UIA_InvokePatternId};
     use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_CONTROL};
 
     let (cx, cy) = (rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -999,15 +1020,16 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
                 let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
                 // The element is found first: that takes time, and the gate comes after it.
                 let done = (|| {
-                    let pattern = (|| -> Option<IUIAutomationInvokePattern> {
+                    let pattern = (|| -> Option<(IUIAutomationInvokePattern, IUIAutomationElement)> {
                         let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
                         let element = automation.ElementFromPoint(POINT { x: cx, y: cy }).ok()?;
-                        element.GetCurrentPatternAs(UIA_InvokePatternId).ok()
+                        Some((element.GetCurrentPatternAs(UIA_InvokePatternId).ok()?, element))
                     })();
+                    // The name is read before the press: a window that is closed by it has none to give afterwards.
+                    let name = pattern.as_ref().and_then(|(_, element)| element.CurrentName().ok()).map(|n| n.to_string()).unwrap_or_default();
                     gate()?;
-                    if pattern.and_then(|p| p.Invoke().ok()).is_none() {
-                        press(Press::Left, (cx, cy), gate)?;
-                    }
+                    let invoked = pattern.map(|(p, _)| p.Invoke().is_ok());
+                    finish_click(invoked, &name, || press(Press::Left, (cx, cy), gate))?;
                     Ok::<_, String>("Pressed".to_string())
                 })();
                 if initialised {
@@ -1022,6 +1044,30 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T76.4: an error from a press is no proof that nothing was pressed.
+    #[cfg(windows)]
+    #[test]
+    fn t764_a_press_that_may_have_been_made_is_not_made_again_for_send_pay_and_delete() {
+        let click = |invoked: Option<bool>, name: &str| {
+            let mouse = std::cell::Cell::new(0);
+            let out = finish_click(invoked, name, || {
+                mouse.set(mouse.get() + 1);
+                Ok(())
+            });
+            (out.err(), mouse.get())
+        };
+        for name in ["Send", "Отправить", "Отправить сообщение", "Pay now", "Оплатить", "Купить", "Delete", "Удалить чат"] {
+            assert_eq!(click(Some(false), name), (Some(UNSURE_PRESS.to_string()), 0), "{name}");
+            assert_eq!(click(Some(true), name), (None, 0), "{name}");
+            // Nothing was invoked: the mouse press is the first one.
+            assert_eq!(click(None, name), (None, 1), "{name}");
+        }
+        for name in ["Attach", "Далее", ""] {
+            assert_eq!(click(Some(false), name), (None, 1), "{name}");
+        }
+        assert_eq!(crate::voice::pipeline::executor_key(UNSURE_PRESS), Some("voice.reply.press_unsure"));
+    }
 
     /// T73.24: the Send button of a window that answered too late is asked for once more, with more time.
     #[test]

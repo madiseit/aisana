@@ -1320,6 +1320,7 @@ export const en = {
   "voice.reply.chat_none": "No chat “{name}” found",
   "voice.reply.chat_sent": "Sent",
   "voice.reply.chat_maybe_sent": "Pressed Send, but I am not sure it went. Check the chat",
+  "voice.reply.press_unsure": "I am not sure the button was pressed. Check the window",
   "voice.reply.pressed": "Pressed",
   "voice.reply.scrolled": "Scrolled",
   "voice.reply.tab_closed": "Tab closed",

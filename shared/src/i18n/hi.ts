@@ -1311,6 +1311,7 @@ export const hi: Dictionary = {
   "voice.reply.chat_none": "“{name}” चैट नहीं मिली",
   "voice.reply.chat_sent": "भेज दिया",
   "voice.reply.chat_maybe_sent": "“भेजें” दबाया, पर पक्का नहीं कि संदेश गया। चैट में देख लें",
+  "voice.reply.press_unsure": "पक्का नहीं कि बटन दबा। विंडो में देख लें",
   "voice.reply.pressed": "दबा दिया",
   "voice.reply.scrolled": "स्क्रॉल कर दिया",
   "voice.reply.tab_closed": "टैब बंद कर दिया",

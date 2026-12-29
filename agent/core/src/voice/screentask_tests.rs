@@ -836,6 +836,20 @@ async fn t7320_the_question_before_enter_in_a_chat_shows_the_whole_text() {
     assert_eq!((ask.kind, ask.what.as_str()), ("enter", medium));
 }
 
+/// T76.4: a field that showed no text before the press looks "emptied" at once, so that proves nothing.
+#[test]
+fn t764_a_send_of_a_text_that_was_never_seen_is_not_said_to_have_gone() {
+    let (run, w, _d) = up(&["Attach"], "chrome.exe");
+    *w.title.lock().unwrap() = "(2) WhatsApp - Google Chrome".into();
+    w.deep.lock().unwrap().push("Send");
+    *w.chat.lock().unwrap() = Some(("Aset", ""));
+    let ask = Ask::decode(&run.act(Some("the send button"), UiAction::Click).unwrap()).unwrap();
+    assert_eq!(ask.place, "Aset · Chrome");
+    let said = run.confirmed(run.take_pending().unwrap()).unwrap();
+    assert_eq!(crate::voice::status::decode(&said).map(|a| a.0), Some("voice.reply.chat_maybe_sent"), "{said}");
+    assert_eq!(log(&w), ["click Send"], "pressed once");
+}
+
 #[test]
 fn t735_the_chat_changed_after_the_question_nothing_is_pressed() {
     for changed in [Some(("Dana", "hello")), Some(("Aset", "hello!")), None] {

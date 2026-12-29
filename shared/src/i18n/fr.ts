@@ -1311,6 +1311,7 @@ export const fr: Dictionary = {
   "voice.reply.chat_none": "Discussion « {name} » introuvable",
   "voice.reply.chat_sent": "Envoyé",
   "voice.reply.chat_maybe_sent": "J'ai appuyé sur « Envoyer », mais je ne suis pas sûre que ce soit parti. Vérifie la discussion",
+  "voice.reply.press_unsure": "Je ne suis pas sûre que le bouton ait été actionné. Vérifie la fenêtre",
   "voice.reply.pressed": "Appuyé",
   "voice.reply.scrolled": "Défilement fait",
   "voice.reply.tab_closed": "Onglet fermé",

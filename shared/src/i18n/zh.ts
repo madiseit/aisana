@@ -1311,6 +1311,7 @@ export const zh: Dictionary = {
   "voice.reply.chat_none": "没有找到聊天“{name}”",
   "voice.reply.chat_sent": "已发送",
   "voice.reply.chat_maybe_sent": "已按下“发送”，但不确定是否发出。请查看聊天",
+  "voice.reply.press_unsure": "不确定按钮是否按下了。请查看窗口",
   "voice.reply.pressed": "已按下",
   "voice.reply.scrolled": "已滚动",
   "voice.reply.tab_closed": "已关闭标签页",

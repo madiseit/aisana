@@ -1318,6 +1318,7 @@ export const kk: Dictionary = {
   "voice.reply.chat_none": "„{name}“ чаты табылмады",
   "voice.reply.chat_sent": "Жібердім",
   "voice.reply.chat_maybe_sent": "«Жіберу» түймесін бастым, бірақ кеткеніне сенімді емеспін. Чаттан тексер",
+  "voice.reply.press_unsure": "Түйменің басылғанына сенімді емеспін. Терезеден тексер",
   "voice.reply.pressed": "Бастым",
   "voice.reply.scrolled": "Айналдырдым",
   "voice.reply.tab_closed": "Қойындыны жаптым",

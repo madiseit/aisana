@@ -500,6 +500,7 @@ pub fn reply_of(outcome: Outcome) -> TaskReply {
                 "I did not understand what to do next" => "voice.reply.task_unclear",
                 "Cannot read this window" => "voice.reply.task_unreadable",
                 UNSENT => "voice.reply.chat_unread_not_sent",
+                super::ui_snapshot::UNSURE_PRESS => "voice.reply.press_unsure",
                 "It is not on the screen any more" => "voice.reply.task_gone",
                 "Nothing to scroll" => "voice.reply.task_no_scroll",
                 super::shellguard::NO_COMMAND_LINE => "voice.reply.task_no_command",
@@ -1050,7 +1051,8 @@ impl ScreenRun {
                     let aim = self.aim_at(&scene, e.rect)?;
                     self.screen.perform(&self.permit(&grant, &scene).on(aim), e.rect, action)?;
                     // T75.8: what a press that sends did is told by the field, not by the press.
-                    let (key, text) = if self.left_the_field(window, &chat.to) {
+                    // T76.4: a field that showed no text before the press is "empty" at once and tells nothing.
+                    let (key, text) = if !chat.draft.trim().is_empty() && self.left_the_field(window, &chat.to) {
                         ("voice.reply.chat_sent", "Sent")
                     } else {
                         ("voice.reply.chat_maybe_sent", "Pressed Send, but I am not sure it went. Check the chat")
@@ -1240,7 +1242,8 @@ impl ScreenRun {
             if data.chat.is_some() {
                 // T75.8: pressed once; a field that did not empty in time says nothing about the message.
                 let mut sent = false;
-                if let Some(c) = &chat {
+                // T76.4: only a text that was seen in the field can be seen to have left it.
+                if let Some(c) = chat.as_ref().filter(|c| !c.draft.trim().is_empty()) {
                     let mut until = None;
                     sent = loop {
                         tokio::time::sleep(self.settle * 2).await;

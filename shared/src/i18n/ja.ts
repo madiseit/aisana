@@ -1311,6 +1311,7 @@ export const ja: Dictionary = {
   "voice.reply.chat_none": "チャット「{name}」が見つかりません",
   "voice.reply.chat_sent": "送信しました",
   "voice.reply.chat_maybe_sent": "「送信」を押しましたが、送れたか分かりません。チャットを確認してください",
+  "voice.reply.press_unsure": "ボタンを押せたか分かりません。ウィンドウを確認してください",
   "voice.reply.pressed": "押しました",
   "voice.reply.scrolled": "スクロールしました",
   "voice.reply.tab_closed": "タブを閉じました",

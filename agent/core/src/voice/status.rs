@@ -605,6 +605,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.chat_unread_not_sent",
     "voice.reply.chat_sent",
     "voice.reply.chat_maybe_sent",
+    "voice.reply.press_unsure",
     "voice.reply.pressed",
     "voice.reply.scrolled",
     "voice.reply.tab_closed",

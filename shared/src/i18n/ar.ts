@@ -1363,6 +1363,7 @@ export const ar: Dictionary = {
   "voice.reply.chat_none": "لم أجد دردشة «{name}»",
   "voice.reply.chat_sent": "أُرسلت",
   "voice.reply.chat_maybe_sent": "ضغطت «إرسال»، لكنني غير متأكدة من أنها أُرسلت. تحقّق من المحادثة",
+  "voice.reply.press_unsure": "لست متأكدة من أن الزر ضُغط. تحقّق من النافذة",
   "voice.reply.pressed": "تم الضغط",
   "voice.reply.scrolled": "تم التمرير",
   "voice.reply.tab_closed": "أُغلقت علامة التبويب",
