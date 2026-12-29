@@ -391,9 +391,16 @@ fn moved(when: &When, hour: u32, minute: u32) -> When {
 fn half_answer(text: &str, hour: u32) -> Option<(u32, u32)> {
     let lower = text.to_lowercase().replace('ё', "е").replace("a.m", "am").replace("p.m", "pm");
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    const MORNING: &[&str] = &["утра", "утром", "утро", "ночи", "ночью", "morning", "am"];
+    const EVENING: &[&str] = &["вечера", "вечером", "вечер", "дня", "днем", "evening", "afternoon", "night", "tonight", "pm"];
+    const AROUND: &[&str] = &["в", "во", "на", "к", "часов", "часа", "час", "ровно", "да", "давай", "тогда", "конечно", "лучше", "пожалуйста", "at", "in", "the", "please"];
+    // An answer is a part of the day or a time and little else: "кто вечером звонил" is a question of its own.
+    let number = |w: &str| matches!(crate::voice::matcher::number_words(vec![w.to_string()]).as_slice(), [n] if n.chars().all(|c| c.is_ascii_digit()));
+    if !words.iter().all(|w| MORNING.contains(w) || EVENING.contains(w) || AROUND.contains(w) || number(w)) {
+        return None;
+    }
     let any = |list: &[&str]| words.iter().any(|w| list.contains(w));
-    let morning = any(&["утра", "утром", "утро", "ночи", "ночью", "morning", "am"]);
-    let evening = any(&["вечера", "вечером", "вечер", "дня", "днем", "evening", "afternoon", "night", "tonight", "pm"]);
+    let (morning, evening) = (any(MORNING), any(EVENING));
     let clock = said::time_of(text).and_then(|t| {
         let (h, m) = t.split_once(':')?;
         Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?))
@@ -491,7 +498,7 @@ mod tests {
             assert_eq!(half_answer(text, 6), Some((hour, 0)), "{text}");
         }
         assert_eq!(half_answer("в семь вечера", 6), Some((19, 0)), "another time said is taken");
-        for text in ["не знаю", "в 6", "шесть", "ну ладно", "не утром, а вечером"] {
+        for text in ["не знаю", "в 6", "шесть", "ну ладно", "не утром, а вечером", "кто вечером звонил", "что мне вечером приготовить", "вечеромнапомни каждый день в 9 вечера пить таблетки"] {
             assert_eq!(half_answer(text, 6), None, "{text}");
         }
     }
