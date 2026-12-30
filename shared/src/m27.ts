@@ -27,6 +27,8 @@ export interface GuideStepEvent {
   active: boolean;
   /** The model is thinking about this step: the estimate in seconds (shown as `~N s`). */
   etaSec?: number;
+  /** T78.10: the clicks of the person are being remembered: no step number and no "Back". */
+  recording?: true;
 }
 
 export interface SavedGuideStep {

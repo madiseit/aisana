@@ -1332,6 +1332,7 @@ type Automation = {
   id: string; name: string /* ≤ 80 */; on: boolean; createdAt: string;
   trigger: Trigger; steps: Step[] /* 1–5, по порядку */;
   last?: { key: string; at: string; result: "done" | "missed" | "failed"; step?: number /* 1–5, только при "failed": на каком шаге */ };
+  check?: true;                 // T78.9: восстановлено из копии другого ПК, выключено; снимается сохранением или включением
 };
 type Trigger =
   | { type: "time"; at: string /* "HH:mm", часы ПК */; days: number[] /* 1 = пн … 7 = вс */ }

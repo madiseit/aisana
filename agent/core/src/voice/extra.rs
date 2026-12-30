@@ -433,6 +433,14 @@ impl Alarms {
         self.list.lock().unwrap().clone()
     }
 
+    /// T78.9: a restored backup takes the place of every alarm.
+    pub fn replace(&self, alarms: Vec<Alarm>) {
+        let mut list = self.list.lock().unwrap();
+        crate::userfile::read_again(&self.path);
+        *list = alarms;
+        self.save(&mut list);
+    }
+
     /// Removes the nearest one.
     pub fn cancel_next(&self) -> Option<Alarm> {
         let mut list = self.list.lock().unwrap();

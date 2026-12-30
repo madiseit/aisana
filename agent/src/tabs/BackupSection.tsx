@@ -1,4 +1,4 @@
-// T31.4: save everything but the secrets into one `.decka` file, and restore it after showing what would change.
+// T31.4: save everything but the secrets into one `.aisana` file, and restore it after showing what would change.
 import { useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { t, type BackupChanges, type BackupPreview, type BackupRestored, type BackupSecret, type TranslationKey } from "@aisana/shared";
@@ -68,7 +68,7 @@ function Secrets({ secrets }: { secrets: BackupSecret[] }) {
 }
 
 export function BackupChangesList({ preview }: { preview: BackupPreview }) {
-  const nothing = preview.settings.length === 0 && GROUPS.every((g) => !hasChanges(preview[g.id]));
+  const nothing = preview.settings.length === 0 && preview.data.length === 0 && GROUPS.every((g) => !hasChanges(preview[g.id]));
   return (
     <div className="backup-preview">
       <p>{t("backup.preview", { made: preview.made, version: preview.deckaVersion })}</p>
@@ -93,6 +93,19 @@ export function BackupChangesList({ preview }: { preview: BackupPreview }) {
           </li>
         )}
       </ul>
+      {preview.data.length > 0 && (
+        <div>
+          <strong className="block">{t("backup.data")}</strong>
+          <ul>
+            {preview.data.map((d) => (
+              <li key={d.kind}>
+                {t(`backup.data_${d.kind}`, { count: d.count, now: d.now })}
+                {d.off && d.count > 0 && <span className="block muted">{t("backup.data_off")}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {preview.runs.length > 0 && (
         <Banner kind="warning">
           <strong className="block">{t("backup.runs")}</strong>

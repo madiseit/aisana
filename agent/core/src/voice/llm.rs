@@ -743,6 +743,7 @@ mod tests {
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,
+        guide_recording: false,
         folder_front: false,
         show_recording: false,
         lyrics_open: false,

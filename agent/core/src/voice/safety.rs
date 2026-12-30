@@ -163,6 +163,10 @@ fn has_question_word(phrase: &str, table: &Table) -> bool {
 
 /// What a question may end in: the tools that tell something.
 pub fn answers(call: &ToolCall) -> bool {
+    // T78.1: "how long is left" only tells; the other calls of the timers share the name of the tool and change something.
+    if matches!(call, ToolCall::Timers(super::timers::TimerOp::List { .. })) {
+        return true;
+    }
     let tool = super::intent_eval::raw_of(call).0;
     data().answer_tools.iter().any(|t| t == tool)
 }

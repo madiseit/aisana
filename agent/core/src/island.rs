@@ -356,6 +356,93 @@ impl Reopen {
     }
 }
 
+/// T78.6a: a timer that was set or changed is on show this long.
+pub const TIMER_SET_MS: u64 = 4_000;
+/// The last seconds of a timer are on show.
+pub const TIMER_LAST_MS: u64 = 10_000;
+/// The book notices an end within a second or two: until then the island does not close between "last" and "done".
+const TIMER_END_LAG_MS: u64 = 3_000;
+/// A finished timer that left the list sooner than this was dismissed, not timed out (the list keeps it for 60 s).
+const TIMER_DISMISSED_MS: u64 = 59_000;
+
+/// Why the island is open for a timer (`island_state.timer`, PROTOCOL 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimerShow {
+    Set,
+    Last,
+    Done,
+}
+
+#[derive(Debug, Clone)]
+struct SeenTimer {
+    ends_at: u64,
+    /// When it was first seen finished (the clock of the loop).
+    done_at: Option<u64>,
+    /// It was finished before this run of Aisana: its message is enough.
+    old: bool,
+}
+
+/// T78.6a: when the island opens for a timer. It looks at the list of the timers at every step of the loop and needs no
+/// events: what was set or changed is what differs from the last look.
+#[derive(Debug, Default)]
+pub struct TimerWatch {
+    /// `None` until the first look: the timers of the last run are not new ones.
+    seen: Option<std::collections::HashMap<String, SeenTimer>>,
+    show: Option<TimerShow>,
+    set_until: u64,
+}
+
+impl TimerWatch {
+    /// Whether the panel on the screen is there for a timer.
+    pub fn open(&self) -> bool {
+        self.show.is_some()
+    }
+
+    /// `unix_ms` is the clock of the timers, `now_ms` the one of the loop. `busy`: a question, work, an answer, a
+    /// dictation or a guide is on show; `set` and `last` are skipped then, `done` waits for its end. `hovered`: the
+    /// pointer is on the panel of the timer.
+    pub fn step(&mut self, list: &[crate::voice::timers::View], unix_ms: u64, now_ms: u64, busy: bool, hovered: bool) -> Option<TimerShow> {
+        let first = self.seen.is_none();
+        let before = self.seen.take().unwrap_or_default();
+        let (mut changed, mut seen) = (false, std::collections::HashMap::new());
+        for t in list {
+            let was = before.get(&t.id);
+            let done = t.done == Some(true);
+            changed |= !first && !done && was.is_none_or(|w| w.ends_at != t.ends_at);
+            let done_at = done.then(|| was.and_then(|w| w.done_at).unwrap_or(now_ms));
+            seen.insert(t.id.clone(), SeenTimer { ends_at: t.ends_at, done_at, old: done && (first || was.is_some_and(|w| w.old)) });
+        }
+        let dismissed = before.iter().any(|(id, w)| !w.old && w.done_at.is_some_and(|at| now_ms.saturating_sub(at) < TIMER_DISMISSED_MS) && !seen.contains_key(id));
+        if dismissed || busy {
+            self.set_until = 0;
+        }
+        if changed && !busy {
+            self.set_until = now_ms + TIMER_SET_MS;
+        }
+        let was = self.show.take().filter(|_| !dismissed);
+        let running = || seen.values().filter(|t| t.done_at.is_none());
+        let last = |t: &SeenTimer| match t.ends_at.checked_sub(unix_ms) {
+            Some(left) if left > 0 => left <= TIMER_LAST_MS,
+            _ => was == Some(TimerShow::Last) && unix_ms - t.ends_at < TIMER_END_LAG_MS,
+        };
+        if !busy {
+            if seen.values().any(|t| t.done_at.is_some() && !t.old) {
+                self.show = Some(TimerShow::Done);
+            } else if running().any(last) {
+                self.show = Some(TimerShow::Last);
+            } else if running().next().is_some() {
+                if hovered && was.is_some() {
+                    self.set_until = self.set_until.max(now_ms + HOVER_GRACE_MS);
+                }
+                self.show = (now_ms < self.set_until).then_some(TimerShow::Set);
+            }
+        }
+        self.seen = Some(seen);
+        self.show
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Machine {
     /// The bar was opened into the words by the cursor.
@@ -708,6 +795,124 @@ mod tests {
         let asked = json!({ "state": "done", "id": "c3", "replyKey": "sched.say_half", "choices": { "ask": "n", "items": [] } });
         let view = voice_view(Some(&asked), None, None, None, &[]).1.unwrap();
         assert_eq!((view["confirmId"].as_str(), view["choices"]["ask"].as_str()), (Some("c3"), Some("n")));
+    }
+
+    use crate::voice::timers::{Timers, View};
+
+    fn timer(id: &str, ends_at: u64) -> View {
+        View { id: id.into(), label: None, ends_at, total_sec: 60, done: None }
+    }
+
+    fn over(id: &str, ends_at: u64) -> View {
+        View { done: Some(true), ..timer(id, ends_at) }
+    }
+
+    /// A watch that has looked at `list` once, at the moment 0.
+    fn watching(list: &[View]) -> TimerWatch {
+        let mut w = TimerWatch::default();
+        assert_ne!(w.step(list, 0, 0, false, false), Some(TimerShow::Set), "the timers of the last run are not new");
+        w
+    }
+
+    #[test]
+    fn t786a_a_timer_that_is_set_or_changed_is_on_show_for_four_seconds() {
+        let mut w = watching(&[]);
+        let set = [timer("a", 300_000)];
+        assert_eq!(w.step(&set, 1_000, 1_000, false, false), Some(TimerShow::Set));
+        assert!(w.open());
+        assert_eq!(w.step(&set, 4_999, 4_999, false, false), Some(TimerShow::Set));
+        assert_eq!(w.step(&set, 5_000, 5_000, false, false), None);
+        assert!(!w.open());
+        let longer = [timer("a", 360_000)];
+        assert_eq!(w.step(&longer, 9_000, 9_000, false, false), Some(TimerShow::Set), "more time");
+        assert_eq!(w.step(&[], 9_100, 9_100, false, false), None, "cancelled: nothing to show");
+        let mut w = watching(&[timer("a", 300_000), timer("b", 400_000)]);
+        assert_eq!(w.step(&[timer("b", 400_000)], 100, 100, false, false), None, "a cancel opens nothing");
+    }
+
+    #[test]
+    fn t786a_the_last_ten_seconds_lead_to_the_end_without_a_gap() {
+        let mut w = watching(&[timer("a", 60_000)]);
+        let at = |w: &mut TimerWatch, now: u64| w.step(&[timer("a", 60_000)], now, now, false, false);
+        assert_eq!(at(&mut w, 49_999), None);
+        assert_eq!(at(&mut w, 50_000), Some(TimerShow::Last));
+        assert_eq!(at(&mut w, 60_900), Some(TimerShow::Last), "the book has not noticed the end yet");
+        assert_eq!(w.step(&[over("a", 60_000)], 61_000, 61_000, false, false), Some(TimerShow::Done));
+    }
+
+    #[test]
+    fn t786a_a_finished_timer_stays_until_it_is_dismissed_or_leaves_the_list() {
+        let others = timer("b", 900_000);
+        let mut w = watching(&[timer("a", 1_000), others.clone()]);
+        let done = [over("a", 1_000), others.clone()];
+        assert_eq!(w.step(&done, 1_500, 1_500, false, false), Some(TimerShow::Done));
+        assert_eq!(w.step(&done, 60_000, 60_000, false, false), Some(TimerShow::Done));
+        assert_eq!(w.step(std::slice::from_ref(&others), 61_500, 61_500, false, false), None, "60 s are over");
+        // "Close" under the pointer closes it although another timer runs.
+        let mut w = watching(&[timer("a", 1_000), others.clone()]);
+        w.step(&done, 1_500, 1_500, false, true);
+        assert_eq!(w.step(std::slice::from_ref(&others), 5_000, 5_000, false, true), None);
+        // "+1 min" of a finished one is a new countdown.
+        let mut w = watching(&[timer("a", 1_000)]);
+        w.step(&done, 1_500, 1_500, false, true);
+        assert_eq!(w.step(&[timer("a", 65_000), others], 5_000, 5_000, false, false), Some(TimerShow::Set));
+    }
+
+    #[test]
+    fn t786a_what_is_going_on_comes_first_and_only_the_end_waits_for_it() {
+        let mut w = watching(&[]);
+        let set = [timer("a", 60_000)];
+        assert_eq!(w.step(&set, 1_000, 1_000, true, false), None);
+        assert_eq!(w.step(&set, 1_100, 1_100, false, false), None, "set during an answer: skipped, not shown late");
+        assert_eq!(w.step(&set, 52_000, 52_000, true, false), None, "the last seconds are skipped");
+        let done = [over("a", 60_000)];
+        assert_eq!(w.step(&done, 60_500, 60_500, true, false), None);
+        assert_eq!(w.step(&done, 80_000, 80_000, false, false), Some(TimerShow::Done), "the end waited");
+        assert_eq!(w.step(&done, 81_000, 81_000, true, false), None, "a new request takes the place");
+        assert_eq!(w.step(&done, 90_000, 90_000, false, false), Some(TimerShow::Done), "and gives it back");
+    }
+
+    #[test]
+    fn t786a_the_pointer_keeps_it_open_and_never_opens_it() {
+        let set = [timer("a", 300_000)];
+        let mut w = watching(&[]);
+        w.step(&set, 1_000, 1_000, false, false);
+        for now in [4_900, 9_000, 30_000] {
+            assert_eq!(w.step(&set, now, now, false, true), Some(TimerShow::Set), "{now}");
+        }
+        assert_eq!(w.step(&set, 31_900, 31_900, false, false), Some(TimerShow::Set));
+        assert_eq!(w.step(&set, 32_000, 32_000, false, false), None);
+        assert_eq!(w.step(&set, 33_000, 33_000, false, true), None);
+        // The finished one timed out under the pointer: the others stay on show.
+        let both = |done: bool| if done { vec![over("a", 1_000), timer("b", 900_000)] } else { vec![timer("b", 900_000)] };
+        let mut w = watching(&[timer("a", 1_000), timer("b", 900_000)]);
+        w.step(&both(true), 1_500, 1_500, false, true);
+        assert_eq!(w.step(&both(false), 61_500, 61_500, false, true), Some(TimerShow::Set));
+    }
+
+    /// With the real book: what ended while Aisana was closed leaves a message only.
+    #[test]
+    fn t786a_a_timer_that_ended_while_aisana_was_closed_opens_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = Timers::load(dir.path());
+        book.add(Some("tea".into()), 20, 0).unwrap();
+        book.add(None, 30, 0).unwrap();
+        book.tick(20_000);
+        drop(book);
+        let book = Timers::load(dir.path());
+        let mut w = TimerWatch::default();
+        assert_eq!(book.views().len(), 2);
+        assert_eq!(w.step(&book.views(), 40_000, 0, false, false), None, "one finished before, one ended meanwhile");
+        assert_eq!(book.take_missed(40_000).len(), 1);
+        assert_eq!(w.step(&book.views(), 41_000, 1_000, false, false), None);
+        // The same book goes on as usual.
+        let id = book.add(None, 5, 41_000).unwrap().id;
+        assert_eq!(w.step(&book.views(), 41_100, 1_100, false, false), Some(TimerShow::Last), "5 s: its last seconds at once");
+        book.tick(46_000);
+        assert_eq!(w.step(&book.views(), 46_000, 6_000, false, false), Some(TimerShow::Done));
+        book.dismiss(&id);
+        assert_eq!(w.step(&book.views(), 47_000, 7_000, false, true), None);
+        assert_eq!(serde_json::to_value(TimerShow::Last).unwrap(), "last");
     }
 
     fn paused_card(id: &str) -> Value {

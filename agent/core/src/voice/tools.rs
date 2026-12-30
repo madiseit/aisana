@@ -109,6 +109,8 @@ pub struct Context {
     pub reminder_asks: bool,
     /// A guide or a recording is running: "next", "back", "stop", "done" mean its controls (T27.5).
     pub guide_running: bool,
+    /// T78.10: the clicks of the person are being remembered ("remember how to ...").
+    pub guide_recording: bool,
     /// T73.4: a folder of File Explorer was in front when the phrase began.
     pub folder_front: bool,
     /// M63: "show me once" records now.
@@ -1562,6 +1564,7 @@ mod tests {
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,
+        guide_recording: false,
         folder_front: false,
         show_recording: false,
         lyrics_open: false,

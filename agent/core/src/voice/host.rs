@@ -322,6 +322,13 @@ pub fn esc_event(state: &State) -> Option<Event> {
     }
 }
 
+/// T78.10: whether Esc is for the guide (or the recording) too: nothing else is on show, or the request that begins it is
+/// just being done. Over an answer, a question or a listening Esc ends that one first; a task has its own Esc (twice).
+pub fn esc_stops_guide(state: &State, guiding: bool, task: bool) -> bool {
+    let begins = state.phase == Phase::Executing && matches!(state.doing, Some(ToolCall::Guide { .. } | ToolCall::GuideRecord { .. }));
+    guiding && !task && (state.phase == Phase::Idle || begins)
+}
+
 /// Enter: `Yes` while a confirmation is open.
 pub fn enter_event(state: &State) -> Option<Event> {
     match (&state.phase, &state.id) {
@@ -1183,6 +1190,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         memory: Vec::new(),
         weather_place: None,
         guide_running: false,
+        guide_recording: false,
         chat_waits: false, pick_waits: false, timers: Vec::new(),
         schedule_waits: false,
         reminder_asks: false,
@@ -1360,6 +1368,8 @@ struct Inner {
     changes: Arc<AtomicU64>,
     /// T73.25: how many conversations the user has ended; the island forgets its answer when this moves.
     dismissals: AtomicU64,
+    /// T78.10: the request that did its work without an answer: it is done as it goes, not given up.
+    quiet_done: Arc<Mutex<Option<String>>>,
     /// M27: the screen help (find, press, guide), once the application has given it a window to highlight in.
     screen: OnceLock<Arc<super::screenrun::ScreenRun>>,
     /// T73.13: the card whose "continue" was pressed, until its task is taken.
@@ -1489,6 +1499,7 @@ impl Host {
             follow_turns: Default::default(),
             changes: Arc::new(AtomicU64::new(0)),
             dismissals: AtomicU64::new(0),
+            quiet_done: Arc::default(),
             screen: OnceLock::new(),
             checking: AtomicBool::new(false),
             training: Arc::default(),
@@ -1600,6 +1611,11 @@ impl Host {
                 }
             }
         });
+        // T78.10: a typed request and a guide need Esc also while voice control is off and no chord of its own is registered.
+        #[cfg(all(windows, not(test)))]
+        if let Err(e) = host.hotkeys() {
+            tracing::warn!("the thread of the hotkeys: {e}");
+        }
         host
     }
 
@@ -2165,6 +2181,16 @@ impl Host {
     }
 
     /// T78.1 (`voice_timers_get`): the timers, the one that ends first at the top.
+    /// T78.9: the alarms and timers of a restored backup (`None`: they stay as they are).
+    pub fn restore_clocks(&self, alarms: Option<Vec<super::extra::Alarm>>, timers: Option<Vec<super::timers::Timer>>) {
+        if let Some(alarms) = alarms {
+            self.inner.alarms.replace(alarms);
+        }
+        if let Some(timers) = timers {
+            self.inner.timers.replace(timers);
+        }
+    }
+
     pub fn timers(&self) -> Vec<super::timers::View> {
         self.inner.timers.views()
     }
@@ -2240,6 +2266,11 @@ impl Host {
     pub fn task_stop(&self, id: &str) -> Result<(), String> {
         // T73.1: the card of an agent of the user.
         if self.inner.agent.mcp().stop(id) {
+            return Ok(());
+        }
+        // T78.10: the card of the guide or of the recording that runs.
+        if self.inner.tasks.guide_id().as_deref() == Some(id) {
+            self.inner.stop_guide();
             return Ok(());
         }
         if let Some(screen) = self.inner.screen.get() {
@@ -2641,7 +2672,12 @@ struct TaskSteps {
 
 impl super::screenrun::GuideSink for TaskSteps {
     fn event(&self, e: super::screenrun::GuideEvent) {
-        if let Some(id) = self.tasks.held_id() {
+        // T78.10: the steps of a guide go to its own card and are not read aloud; a recording has none.
+        if e.guide {
+            if let Some(id) = self.tasks.guide_id().filter(|_| !e.recording) {
+                self.tasks.screen_step(&id, e.step, &e.text, e.active);
+            }
+        } else if let Some(id) = self.tasks.held_id() {
             self.tasks.screen_step(&id, e.step, &e.text, e.active);
             if e.active && !e.text.is_empty() && !cfg!(test) && self.service.settings().speak {
                 let (text, hint, style) = (e.text.clone(), (self.language)(), self.service.speech_style());
@@ -2727,6 +2763,50 @@ fn start_claimed(screen: Arc<super::screenrun::ScreenRun>, data: super::screenta
     });
 }
 
+/// T78.10: what runs beside the requests until the person ends it.
+enum GuideWork {
+    Guide { goal: String, lang_name: &'static str, asker: LlamaAsker },
+    /// `note`: what its card says.
+    Record { goal: String, note: String },
+}
+
+/// T78.10: a guide or a recording waits for the person for minutes, so it does not hold the request that began it: the
+/// name, the voice key and typed words are taken meanwhile. How it ends comes back as the end of that request.
+fn start_guide(screen: Arc<super::screenrun::ScreenRun>, claim: super::screenrun::GuideClaim, work: GuideWork, driver: Driver, tasks: super::tasks::Tasks, handle: &tokio::runtime::Handle) {
+    let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
+    tasks.hold_guide(&card);
+    handle.spawn(async move {
+        let began = Instant::now();
+        let (call, end) = match work {
+            GuideWork::Guide { goal, lang_name, asker } => {
+                let end = screen.run_guide(claim, &goal, lang_name, &asker).await;
+                (ToolCall::Guide { goal }, end)
+            }
+            GuideWork::Record { goal, note } => {
+                let end = screen.run_record(claim, &goal, &note).await;
+                (ToolCall::GuideRecord { goal }, end)
+            }
+        };
+        // One that ends at once would come before the end of its own request.
+        tokio::time::sleep(Duration::from_millis(300).saturating_sub(began.elapsed())).await;
+        tasks.hold(&card, false);
+        if end.quiet {
+            tasks.cancel(&card);
+        } else {
+            driver.handle_event(Event::Finished { id: card, call, result: end.result });
+        }
+    });
+}
+
+/// The time of a slow call is over also when the call is cut off.
+struct SlowOver(Arc<Mutex<Option<Instant>>>);
+
+impl Drop for SlowOver {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() = None;
+    }
+}
+
 /// The model of the guide: the chat body goes to the local server, the text of the answer comes back. While it thinks the island
 /// shows the estimate (the slow path).
 struct LlamaAsker {
@@ -2745,6 +2825,7 @@ impl super::screenrun::StepAsker for LlamaAsker {
         let (sup, since, slow, dir) = (self.sup.clone(), self.slow_since.clone(), self.slow.clone(), self.dir.clone());
         Box::pin(async move {
             *since.lock().unwrap() = Some(Instant::now());
+            let over = SlowOver(since);
             let started = Instant::now();
             let content = async {
                 let (port, key) = sup.ensure_llm().await.ok()?;
@@ -2765,7 +2846,7 @@ impl super::screenrun::StepAsker for LlamaAsker {
                 v.pointer("/choices/0/message/content")?.as_str().map(str::to_string)
             }
             .await;
-            *since.lock().unwrap() = None;
+            drop(over);
             if content.is_some() {
                 let mut t = slow.lock().unwrap();
                 t.record(started.elapsed().as_millis() as u64);
@@ -3031,6 +3112,18 @@ impl Inner {
             }
             self.driver().handle_event(e);
         }
+        // T78.10: Esc ends the guide, not only its card.
+        if p == Pressed::Esc && self.screen.get().is_some_and(|s| esc_stops_guide(&state, s.is_guiding(), s.task_running())) {
+            self.stop_guide();
+        }
+    }
+
+    /// T78.10: ends the guide or the recording without a word; a new request is taken at once.
+    fn stop_guide(&self) {
+        if self.screen.get().is_some_and(|s| s.stop_guide()) {
+            super::speak::stop();
+            self.set_aux(&self.driver().state());
+        }
     }
 
     /// T78.1: what the windows of this PC show and change.
@@ -3083,6 +3176,7 @@ impl Inner {
         #[cfg(windows)]
         if let Some(h) = self.hotkeys.lock().unwrap().as_ref() {
             let (esc, enter) = aux_for(state);
+            let esc = esc || self.screen.get().is_some_and(|s| s.is_guiding() && !s.task_running());
             h.set_aux(esc, enter);
         }
         #[cfg(not(windows))]
@@ -3512,6 +3606,7 @@ impl Ports for Inner {
         ctx.no_reply = self.answers.lock().unwrap().fresh(Instant::now()).is_none();
         ctx.weather_place = self.agent.store().get("weather").get("place").and_then(|p| p.as_str()).map(str::to_string);
         ctx.guide_running = self.screen.get().is_some_and(|s| s.is_running());
+        ctx.guide_recording = self.screen.get().is_some_and(|s| s.is_recording());
         ctx.chat_waits = self.screen.get().is_some_and(|s| s.chat_waits());
         ctx.pick_waits = self.screen.get().is_some_and(|s| s.pick_waits());
         ctx.timers = self.timers.running();
@@ -3893,6 +3988,7 @@ impl Ports for Inner {
         let (current_page, settings) = (self.current_page.clone(), self.settings.get().cloned());
         let heavy = self.heavy.clone();
         let schedule_asked = self.schedule_asked.clone();
+        let quiet_done = self.quiet_done.clone();
         if matches!(call, ToolCall::Schedules(crate::automations::said::Talk::Model(_))) {
             self.phrases.asked_model();
         }
@@ -4125,9 +4221,22 @@ impl Ports for Inner {
                         ToolCall::Guide { goal } => {
                             // The model reads the window and answers: the island shows "~N s" for as long as it thinks (slow path).
                             let asker = LlamaAsker { sup: sup.clone(), slow_since: slow_since.clone(), slow: slow.clone(), dir: slow_dir.clone() };
-                            screen.guide(&goal, super::llm::language_name(lang), &asker).await
+                            screen.replace_guide().await;
+                            let claim = screen.claim_guide()?;
+                            // Taken back (Esc) while the one before was ending.
+                            gate.go().inspect_err(|_| screen.free_guide())?;
+                            start_guide(screen, claim, GuideWork::Guide { goal, lang_name: super::llm::language_name(lang), asker }, driver.clone(), tasks.clone(), &handle);
+                            *quiet_done.lock().unwrap() = driver.state().id;
+                            Ok(super::pipeline::QUIET.into())
                         }
-                        ToolCall::GuideRecord { goal } => screen.record(&goal).await,
+                        ToolCall::GuideRecord { goal } => {
+                            let claim = screen.claim_record()?;
+                            gate.go().inspect_err(|_| screen.free_guide())?;
+                            let note = crate::automations::words::say(lang, "voice.reply.recording_note", &[]).unwrap_or_default();
+                            start_guide(screen, claim, GuideWork::Record { goal, note }, driver.clone(), tasks.clone(), &handle);
+                            *quiet_done.lock().unwrap() = driver.state().id;
+                            Ok(super::pipeline::QUIET.into())
+                        }
                         ToolCall::GuideControl { kind } => {
                             use super::tools::GuideCtl;
                             if kind == GuideCtl::Stop {
@@ -4150,7 +4259,10 @@ impl Ports for Inner {
                                     return Ok(String::new());
                                 }
                             }
-                            screen.control(kind)
+                            screen.control(kind)?;
+                            // The guide answers itself: its card moves, or its end is told.
+                            *quiet_done.lock().unwrap() = driver.state().id;
+                            Ok(super::pipeline::QUIET.into())
                         }
                         // T27.10 (modes) is run by the application: it knows the windows.
                         ToolCall::ModeRun { name } => {
@@ -4701,6 +4813,10 @@ impl Ports for Inner {
         }
         let was_listening = self.last.lock().unwrap().as_ref().is_some_and(|i| i.state == "listening");
         *self.last.lock().unwrap() = Some(info.clone());
+        let quiet = if state.phase == Phase::Idle { self.quiet_done.lock().unwrap().take() } else { None };
+        if let Some(id) = &quiet {
+            self.tasks.close(id);
+        }
         // T72.7: a `draft` is no request: it has no card.
         if state.listen != Some(super::pipeline::ListenMode::Draft) {
             self.tasks.update(&info, &state);
@@ -4717,7 +4833,8 @@ impl Ports for Inner {
         // A request that was given up goes straight back to idle.
         if state.phase == Phase::Idle {
             let journal = self.service.settings().keep_phrases.then(|| super::phrases::dir(self.agent.config_dir()));
-            self.phrases.finish(super::phrases::Outcome::Cancelled, None, journal.as_deref());
+            let outcome = if quiet.is_some() { super::phrases::Outcome::Done } else { super::phrases::Outcome::Cancelled };
+            self.phrases.finish(outcome, None, journal.as_deref());
         }
         // T29.1: where the user is as the request begins: text is read from and typed into this place.
         if info.state == "listening" && !was_listening {
@@ -4783,6 +4900,14 @@ impl Ports for Inner {
         let shown = Instant::now();
         self.show(&info, 0.0);
         self.set_aux(&state);
+        // T78.10: a guide that waits for the person makes room for this request, and comes back when it is over.
+        if let Some(screen) = self.screen.get() {
+            screen.set_aside(state.phase != Phase::Idle);
+            if state.phase != Phase::Idle && screen.is_guiding() {
+                let screen = screen.clone();
+                self.handle.spawn_blocking(move || screen.take_card_away());
+            }
+        }
         // The watchdog: a request waits in one stage for as long as `watchdog_ms` says, then it is cancelled.
         let seen = self.changes.fetch_add(1, Ordering::SeqCst) + 1;
         if matches!(info.state, "listening" | "loading" | "recognizing" | "thinking") {
@@ -5284,6 +5409,22 @@ mod tests {
         assert_eq!(press_event(&state(Phase::Listening, Source::Phone), id()), None, "a phone recording is not ended from the PC");
         assert_eq!(press_event(&state(Phase::Thinking, Source::Pc), id()), Some(Event::Cancel));
         assert_eq!(press_event(&state(Phase::Executing, Source::Pc), id()), None);
+    }
+
+    /// T78.10 p. 3: Esc ends the guide when nothing else is on show; what covers it is ended first.
+    #[test]
+    fn t7810_esc_is_for_the_guide_when_nothing_covers_it() {
+        let idle = State::idle();
+        assert!(esc_stops_guide(&idle, true, false));
+        assert!(!esc_stops_guide(&idle, false, false), "no guide");
+        assert!(!esc_stops_guide(&idle, true, true), "a task over the guide has its own Esc");
+        for phase in [Phase::Listening, Phase::Thinking, Phase::Done("x".into()), Phase::Executing] {
+            assert!(!esc_stops_guide(&state(phase.clone(), Source::Pc), true, false), "{phase:?}");
+        }
+        let begins = State { doing: Some(ToolCall::Guide { goal: "x".into() }), ..state(Phase::Executing, Source::Pc) };
+        assert!(esc_stops_guide(&begins, true, false), "the guide that begins right now");
+        // The key and the name start a request as always: a waiting guide holds nothing.
+        assert!(matches!(press_event(&idle, "n".into()), Some(Event::Start { .. })));
     }
 
     #[test]

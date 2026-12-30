@@ -363,6 +363,12 @@ pub enum Ear {
     Busy,
 }
 
+/// T78.10: the result of a command that shows itself on the island in its own way (a guide that begins, "next" to one):
+/// the request ends without an answer.
+pub(crate) const QUIET: &str = "\u{1}quiet";
+/// T78.10: while the clicks of a recipe are remembered only "done" and "stop" are taken.
+const RECORDING_FIRST: &str = "Finish the recording first";
+
 /// T72.7: the longest text of a `draft` (the field of the Talk screen takes 500 characters).
 const DRAFT_MAX: usize = 500;
 /// T72.7: the partial words of a listening of the orb are asked for this often, from the sound recorded so far.
@@ -609,6 +615,7 @@ fn event_name(e: &Event) -> &'static str {
         Event::GiveUp => "GiveUp",
         Event::Typed { .. } => "Typed",
         Event::Announce { .. } => "Announce",
+        Event::Finished { .. } => "Finished",
         Event::Choose { .. } => "Choose",
         Event::OfferOver { .. } => "OfferOver",
         Event::Propose { .. } => "Propose",
@@ -704,6 +711,8 @@ pub enum Event {
     Typed { id: String, text: String },
     /// M72: the end of a task that ran by itself, or why it waits.
     Announce { id: String, text: String, key: ReplyKey, offer: Option<Offer> },
+    /// T78.10: the end of a guide or of a recording that ran beside the requests: `call` is what began it.
+    Finished { id: String, call: ToolCall, result: Result<String, String> },
     /// T76.6 (`voice_choose`): a button of the question `ask` was pressed; `said` is what its card says was answered.
     Choose { id: String, ask: String, index: usize, said: String },
     /// The time of the buttons is over, or their question was given up.
@@ -1279,7 +1288,8 @@ fn hearing(mut s: State, ear: Ear) -> State {
 /// T73.4: whether a phrase said over an open folder may be a search there: what no fast command reads, and what the tables take
 /// for a search. Everything the tables know is done at once as before.
 fn may_search_folder(text: &str, env: &Env) -> bool {
-    if !env.ctx.folder_front || env.dictate || orders_to_type(text) {
+    // T78.1: "how long is left" is no command of the tables, yet it is about a running timer, not about a file.
+    if !env.ctx.folder_front || env.dictate || orders_to_type(text) || env.table.timer(text, &env.ctx.timers).is_some() {
         return false;
     }
     let search = |raw: &RawCall| raw.tool == "find_on_screen" || raw.tool == "web_search" && raw.args.get("site").and_then(|v| v.as_str()).is_none_or(|site| site == "web");
@@ -1743,7 +1753,7 @@ pub fn step(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Vec<
     };
     // T75.7: how a task ended, or what it asks, is never lost while a request is in progress: it waits for its end.
     // T76.5: several wait, and each comes in its turn - a later one does not go in front of those that wait.
-    if matches!(event, Event::Announce { .. } | Event::Propose { .. }) && (!free_for_a_task(state) || !state.held.is_empty()) {
+    if matches!(event, Event::Announce { .. } | Event::Propose { .. } | Event::Finished { .. }) && (!free_for_a_task(state) || !state.held.is_empty()) {
         let mut held = state.held.clone();
         held.push(event);
         held.drain(..held.len().saturating_sub(HELD_MAX));
@@ -1956,10 +1966,15 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             (next, effects)
         }
         // T75.7: a continuation nobody has begun gives way to the end of a task and to its question.
-        (Phase::Listening, event @ (Event::Announce { .. } | Event::Propose { .. })) if free_for_a_task(state) => {
+        (Phase::Listening, event @ (Event::Announce { .. } | Event::Propose { .. } | Event::Finished { .. })) if free_for_a_task(state) => {
             let (next, mut effects) = advance(&State::idle(), event, now_ms, env);
             effects.insert(0, Effect::StopCapture);
             (next, effects)
+        }
+        // T78.10: it ends as a request that ran to this moment would.
+        (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Finished { id, call, result }) => {
+            let from = State { phase: Phase::Executing, id: Some(id), source: Some(Source::Pc), doing: Some(call), offer: s.offer.clone(), ..State::idle() };
+            transition(&from, Event::Executed(result), now_ms, env)
         }
         // M72: a task in the background says how it ended.
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Announce { id, text, key, offer }) => {
@@ -2048,7 +2063,12 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             let mut s = s;
             s.heard = Some(text.clone());
             s.said = Some(text.clone());
-            if env.dictate {
+            // T78.10: while a recipe is remembered nothing else is done, typed or asked.
+            if env.ctx.guide_recording && !matches!(guide_word(env.table, &text), Some("done" | "stop")) {
+                s.no_follow = true;
+                return finish_key(s, Phase::Done(RECORDING_FIRST.into()), ReplyKey::plain("voice.reply.recording_first"));
+            }
+            if env.dictate && !env.ctx.guide_recording {
                 // Long text goes through the clipboard (a call of the model could never name this: it is not in the white list).
                 if let super::dictation::Insert::Paste(text) = super::dictation::insert_plan(&text) {
                     s.phase = Phase::Executing;
@@ -2377,6 +2397,10 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             }
         }
         (Phase::Executing, Event::Executed(Ok(_))) if s.silent => (State::idle(), Vec::new()),
+        (Phase::Executing, Event::Executed(Ok(reply))) if reply == QUIET => match s.source {
+            Some(Source::Phone) => finish_key(s, Phase::Done(msg::DONE.to_string()), ReplyKey::plain(key::DONE)),
+            _ => (State::idle(), Vec::new()),
+        },
         // T75.7: the program was opened and the rest of the phrase was not understood.
         (Phase::Executing, Event::Executed(Ok(_))) if !s.chain && matches!(s.doing, Some(ToolCall::OpenApp { .. } | ToolCall::SwitchApp { .. } | ToolCall::RunAction { .. })) && s.heard.as_deref().is_some_and(|heard| holds_more(heard, env.table)) => {
             let reply = match &s.doing {
@@ -3289,6 +3313,15 @@ mod tests {
         let typed = |say: &str, env: &Env| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, env);
         for say in ["сделай громче", "который час", "открой Telegram", "следующий трек", "поставь таймер на 5 минут"] {
             assert!(!typed(say, &env).1.iter().any(|e| matches!(e, Effect::AskWish(_))), "{say}");
+        }
+        // T78.1: over the same folder the words about a running timer are about the timer.
+        let tea = crate::voice::timers::Running { id: "t".into(), label: Some("чай".into()), total_sec: 20, ends_at: 20_000 };
+        for folder_front in [true, false] {
+            let timed = Context { folder_front, timers: vec![tea.clone()], ..pc("ru") };
+            let with_timer = Env { ctx: &timed, ..env };
+            for say in ["сколько осталось", "сколько осталось?", "сколько осталось до чая", "добавь минуту"] {
+                assert!(matches!(typed(say, &with_timer).1.iter().find(|e| matches!(e, Effect::Execute(_) | Effect::AskWish(_))), Some(Effect::Execute(ToolCall::Timers(_)))), "{say}, {folder_front}");
+            }
         }
         let (asked, effects) = typed("найди ключи", &env);
         assert_eq!(effects, [Effect::AskWish("найди ключи".into())]);
@@ -4225,6 +4258,72 @@ mod tests {
         assert!(!opens("open the chat with Aset"));
         assert!(!opens("open the chat"), "a program that the words do not name");
         assert!(opens("could you get me chat GPT"));
+    }
+
+    /// What becomes of `words` said to the PC in this context.
+    fn heard_in(c: &Context, words: &str, dictate: bool) -> (State, Vec<Effect>) {
+        let t = table();
+        let env = Env { table: &t, ctx: c, confirm_ms: CONFIRM_TIMEOUT_MS, dictate };
+        let (mut state, mut last) = (State::idle(), Vec::new());
+        for (i, e) in [start(Source::Pc), Event::AudioEnd, said(words)].into_iter().enumerate() {
+            (state, last) = step(&state, e, 1_000 + i as u64, &env);
+        }
+        (state, last)
+    }
+
+    /// T78.10 p. 4: while a recipe is remembered only "done" and "stop" are taken; nothing else is done, typed or asked.
+    #[test]
+    fn t7810_a_recording_takes_done_and_stop_only() {
+        use crate::voice::tools::GuideCtl;
+        let c = Context { guide_running: true, guide_recording: true, ..ctx() };
+        for (word, kind) in [("done", GuideCtl::Done), ("stop", GuideCtl::Stop)] {
+            for dictate in [false, true] {
+                assert_eq!(heard_in(&c, word, dictate).1, [Effect::Execute(ToolCall::GuideControl { kind })], "{word} {dictate}");
+            }
+        }
+        for (words, dictate) in [("next", false), ("back", false), ("volume up", false), ("what is a neutron star", false), ("dear colleagues", true)] {
+            let (s, fx) = heard_in(&c, words, dictate);
+            assert_eq!((s.reply_key.map(|k| k.key), fx.len()), (Some("voice.reply.recording_first"), 0), "{words}");
+            assert!(s.no_follow, "it does not listen on by itself");
+        }
+        let after = Context { guide_running: false, guide_recording: false, ..ctx() };
+        assert!(!heard_in(&after, "volume up", false).1.is_empty());
+    }
+
+    /// T78.10 p. 2: a guide that waits changes nothing for the other requests.
+    #[test]
+    fn t7810_other_requests_are_done_while_a_guide_waits() {
+        let waits = Context { guide_running: true, ..ctx() };
+        for words in ["volume up", "what is a neutron star"] {
+            let (with, without) = (heard_in(&waits, words, false), heard_in(&ctx(), words, false));
+            assert_eq!((with.0.phase, with.1), (without.0.phase, without.1), "{words}");
+        }
+    }
+
+    /// T78.10: the request that begins a guide ends without an answer; the end of the guide is told as before, and waits
+    /// for a request that is in progress.
+    #[test]
+    fn t7810_a_guide_does_not_hold_the_request_that_began_it() {
+        let (t, c) = (table(), ctx());
+        let env = Env { table: &t, ctx: &c, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
+        let call = ToolCall::Guide { goal: "save as pdf".into() };
+        let begun = |source| State { phase: Phase::Executing, id: Some("g".into()), source: Some(source), doing: Some(call.clone()), ..State::idle() };
+        let (s, _) = step(&begun(Source::Pc), Event::Executed(Ok(QUIET.into())), 1, &env);
+        assert_eq!(s.phase, Phase::Idle);
+        let (s, _) = step(&begun(Source::Phone), Event::Executed(Ok(QUIET.into())), 1, &env);
+        assert_eq!(s.reply_key.map(|k| k.key), Some(key::DONE), "a phone has no island to look at");
+        let over = |result: Result<&str, &str>| Event::Finished { id: "g".into(), call: call.clone(), result: result.map(str::to_string).map_err(str::to_string) };
+        for (result, key, failed) in [(Ok("Stopped"), "voice.reply.task_stopped", false), (Ok("That is as far as I can guide"), "voice.reply.guide_end", false), (Err("The assistant did not answer"), "", true)] {
+            let (s, fx) = step(&State::idle(), over(result), 5, &env);
+            assert_eq!((s.id.as_deref(), matches!(s.phase, Phase::Failed(_)), fx.len()), (Some("g"), failed, 0), "{result:?}");
+            assert!(key.is_empty() || s.reply_key.is_some_and(|k| k.key == key), "{result:?}");
+        }
+        // A request is being recorded: it goes on, and the end of the guide comes after it.
+        let (listening, _) = step(&State::idle(), start(Source::Pc), 10, &env);
+        let (s, _) = step(&listening, over(Ok("Done")), 11, &env);
+        assert_eq!((s.phase.clone(), s.held.len()), (Phase::Listening, 1));
+        let (s, _) = step(&s, Event::Cancel, 12, &env);
+        assert_eq!((s.id.as_deref(), s.held.len()), (Some("g"), 0));
     }
 
     /// T27.5: while a guide runs, "stop" and "next" are its controls (without the model); otherwise they are ordinary words.

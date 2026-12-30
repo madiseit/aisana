@@ -47,6 +47,8 @@ export interface Automation {
   last?: AutomationLast;
   /** Set when reading an older/newer file containing an unknown trigger or step type. */
   unsupported?: boolean;
+  /** T78.9: restored from a backup of another PC and not looked at yet: off until it is saved or switched on. */
+  check?: boolean;
 }
 
 export interface AutomationDraft {

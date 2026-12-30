@@ -597,6 +597,22 @@ impl Assistant {
         removed
     }
 
+    /// T78.9: a restored backup takes the place of every reminder. Nothing is joined with a file that was not read yet.
+    pub fn replace_reminders(&self, reminders: Vec<Reminder>) -> Result<(), String> {
+        let mut g = self.inner.lock().unwrap();
+        crate::userfile::read_again(&self.dir.join("reminders.json"));
+        let before = std::mem::replace(&mut g.0.reminders, reminders);
+        self.save_reminders(&mut g.0).inspect_err(|_| g.0.reminders = before)
+    }
+
+    /// `replace_reminders` for the lists.
+    pub fn replace_lists(&self, lists: Vec<List>) -> Result<(), String> {
+        let mut g = self.inner.lock().unwrap();
+        crate::userfile::read_again(&self.dir.join("lists.json"));
+        let before = std::mem::replace(&mut g.1.lists, lists);
+        self.save_lists(&mut g.1).inspect_err(|_| g.1.lists = before)
+    }
+
     /// Every list with all its items, as the IPC command `lists_get` returns them.
     pub fn lists_json(&self) -> serde_json::Value {
         serde_json::json!(self.lists().iter().map(|l| serde_json::json!({

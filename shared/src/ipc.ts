@@ -85,11 +85,13 @@ export interface MailAccountStatus { accountId: Id; reason?: MailReason; step?: 
 /** T31.4: a secret of the backup that this PC does not have; `name` is the mailbox, the address or the button. */
 export interface BackupSecret { kind: "obs" | "mail" | "ha" | "twitch" | "youtube" | "webhook"; name?: string; }
 export interface BackupChanges { added: string[]; removed: string[]; changed: string[]; }
+/** T78.9: what `backup_apply` replaces as a whole: how many are in the backup and how many there are now. `off`: schedules of another PC, restored switched off. */
+export interface BackupData { kind: "reminders" | "lists" | "schedules" | "alarms" | "timers" | "memory"; count: number; now: number; off?: true; }
 /** `digest` names the checked file; `runs` are the programs and addresses new in the backup. */
 export interface BackupPreview {
   digest: string; made: string; deckaVersion: string;
   actions: BackupChanges; pages: BackupChanges; modes: BackupChanges; guides: BackupChanges;
-  settings: string[]; runs: string[]; secrets: BackupSecret[];
+  settings: string[]; runs: string[]; secrets: BackupSecret[]; data: BackupData[];
 }
 export interface BackupRestored { safetyCopy: string; secrets: BackupSecret[]; voiceError?: string; }
 
@@ -149,6 +151,10 @@ export interface VoiceTimer {
   totalSec: number;
   done?: true;
 }
+
+/** T78.6a (`island_state.timer`): why the island is open for a timer now - one was set or changed (4 s), one ends within
+ *  10 s, one has ended (until `dismiss` or 60 s). The timers themselves come from `voice_timers_get` / `aisana://voice_timers`. */
+export type IslandTimer = "set" | "last" | "done";
 
 /** T71.3s: one card of the Talk screen (PROTOCOL.md 9). */
 export interface TaskCard {

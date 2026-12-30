@@ -173,3 +173,79 @@ async fn a_broken_or_foreign_file_changes_nothing() {
     assert!(!dir.path().join("backups").exists());
     agent.shutdown().await;
 }
+
+/// T78.9: what the person told Aisana comes back, is replaced only by `apply`, and an older copy does not touch it.
+#[tokio::test(flavor = "multi_thread")]
+async fn t789_reminders_lists_schedules_clocks_and_memory_make_the_round_trip() {
+    use aisana_core::assistant::Local;
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let schedules = json!({ "version": 1, "items": [{ "id": "s1", "name": "Morning", "on": true, "createdAt": "2026-12-01T08:00", "trigger": { "type": "time", "at": "09:00", "days": [1] }, "steps": [{ "do": "music_play" }] }] });
+    std::fs::write(dir.path().join("automations.json"), schedules.to_string()).unwrap();
+    std::fs::write(dir.path().join("alarms.json"), json!([{ "at": ms + 7_200_000, "hour": 7, "minute": 5 }]).to_string()).unwrap();
+    std::fs::write(dir.path().join("timers.json"), json!([{ "id": "t1", "label": "tea", "totalSec": 7200, "endsAt": ms + 3_600_000 }]).to_string()).unwrap();
+    let agent = start(dir.path(), &quiet()).await;
+    let now = Local::now();
+    let tomorrow = Local::from_minutes(now.minutes() + 1440).iso();
+    agent.assistant().reminder_upsert(None, "call home", &tomorrow, None, &now).unwrap();
+    agent.assistant().list_upsert(None, "shop", &[(None, "milk".into(), false), (None, "bread".into(), true)]).unwrap();
+    agent.memory().add("the dog is Rex", 5).unwrap();
+    let state = |agent: &Agent| (agent.assistant().reminders_all(), agent.assistant().lists_json(), agent.memory().all(), agent.automations().list());
+    let before = state(&agent);
+    let file = backup::export_to(&agent, &out.path().join("full")).unwrap();
+    assert!(backup::preview(&agent, &file).unwrap().data.is_empty(), "the copy is what is here");
+
+    // Changed since: other reminders and lists, the schedule and the fact are gone, the timer too.
+    agent.assistant().reminder_delete(&before.0[0].id);
+    agent.assistant().reminder_upsert(None, "one", &tomorrow, None, &now).unwrap();
+    agent.assistant().reminder_upsert(None, "two", &tomorrow, None, &now).unwrap();
+    agent.assistant().list_upsert(None, "later", &[]).unwrap();
+    agent.automations().delete("s1").unwrap();
+    agent.memory().clear().unwrap();
+    std::fs::write(dir.path().join("timers.json"), "[]").unwrap();
+    let changed = state(&agent);
+    let preview = backup::preview(&agent, &file).unwrap();
+    let told = |p: &backup::Preview| p.data.iter().map(|d| (d.kind, d.count, d.now)).collect::<Vec<_>>();
+    assert_eq!(told(&preview), [("reminders", 1, 2), ("lists", 1, 2), ("schedules", 1, 0), ("timers", 1, 0), ("memory", 1, 0)]);
+    assert_eq!(state(&agent), changed, "the question changes nothing");
+    let applied = backup::apply(&agent, &file, &preview.digest).unwrap();
+    assert_eq!(state(&agent), before, "on the same PC a schedule stays on");
+    assert_eq!((applied.alarms.is_none(), applied.timers.unwrap()[0].id.as_str()), (true, "t1"));
+    assert!(std::fs::read_to_string(dir.path().join("timers.json")).unwrap().contains("tea"));
+    // What was replaced is in the safety copy.
+    assert_eq!(told(&backup::preview(&agent, &applied.safety_copy).unwrap()), [("reminders", 2, 1), ("lists", 2, 1), ("schedules", 0, 1), ("memory", 0, 1)]);
+
+    let entries = aisana_core::zipfile::read(&std::fs::read(&file).unwrap(), backup::MAX_BYTES).unwrap();
+    let write = |name: &str, entries: &[(String, Vec<u8>)]| {
+        let path = out.path().join(name);
+        std::fs::write(&path, aisana_core::zipfile::write(entries, &now).unwrap()).unwrap();
+        path
+    };
+    // A copy of 0.98: none of these files, no mark of the PC.
+    let mut manifest: Value = serde_json::from_slice(&entries.iter().find(|(n, _)| n == "manifest.json").unwrap().1).unwrap();
+    manifest.as_object_mut().unwrap().remove("pc");
+    let foreign: Vec<(String, Vec<u8>)> = entries.iter().map(|(n, d)| (n.clone(), if n == "manifest.json" { manifest.to_string().into_bytes() } else { d.clone() })).collect();
+    let data = ["reminders.json", "lists.json", "automations.json", "alarms.json", "timers.json", "memory.json"];
+    let old = write("old.decka", &foreign.iter().filter(|(n, _)| !data.contains(&n.as_str())).cloned().collect::<Vec<_>>());
+    let preview = backup::preview(&agent, &old).unwrap();
+    assert!(preview.data.is_empty());
+    backup::apply(&agent, &old, &preview.digest).unwrap();
+    assert_eq!(state(&agent), before);
+
+    // The same data from another PC: the schedule is off until it is switched on here.
+    let other = write("other.aisana", &foreign);
+    let preview = backup::preview(&agent, &other).unwrap();
+    assert_eq!(serde_json::to_value(&preview.data).unwrap(), json!([{ "kind": "schedules", "count": 1, "now": 1, "off": true }]));
+    backup::apply(&agent, &other, &preview.digest).unwrap();
+    let shown = agent.automations().view("s1").unwrap();
+    assert_eq!((shown["on"].clone(), shown["check"].clone()), (json!(false), json!(true)));
+    assert!(backup::preview(&agent, &other).unwrap().data.is_empty(), "twice is once");
+    agent.automations().set_on("s1", true, 1).unwrap();
+    let shown = agent.automations().view("s1").unwrap();
+    assert_eq!((shown["on"].clone(), shown.get("check")), (json!(true), None));
+
+    // A file that cannot be read is refused as a whole.
+    let broken = write("bad.aisana", &entries.iter().map(|(n, d)| (n.clone(), if n == "lists.json" { b"{".to_vec() } else { d.clone() })).collect::<Vec<_>>());
+    assert!(backup::preview(&agent, &broken).unwrap_err().contains("lists.json"));
+    agent.shutdown().await;
+}

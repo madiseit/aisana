@@ -636,6 +636,8 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.brief_none",
     "voice.reply.guide_end",
     "voice.reply.recipe_saved",
+    "voice.reply.recording_first",
+    "voice.reply.recording_note",
     "voice.reply.calendar_off",
     "voice.reply.calendar_today",
     "voice.reply.calendar_tomorrow",

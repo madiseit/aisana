@@ -1,4 +1,5 @@
-//! The backup file (T31.4): buttons, layout, work modes, guides and settings in one `.decka` (a ZIP), without secrets.
+//! The backup file (T31.4): buttons, layout, work modes, guides, settings and (T78.9, `data`) reminders, lists, schedules,
+//! alarms, timers and memory in one `.aisana` (a ZIP), without secrets.
 //!
 //! Restoring is two steps. `preview` reads the file, validates everything and says what would change; `apply` does the same
 //! again, refuses a file that is not the previewed one, writes a safety copy of the present state and only then replaces it.
@@ -22,6 +23,10 @@ use crate::voice::dictation::{self, DictationSettings};
 use crate::voice::guides::{Guides, Recipe};
 use crate::voice::modes::{self, Mode};
 
+mod data;
+
+pub use data::DataChange;
+
 const FORMAT: &str = "decka-backup";
 const VERSION: u32 = 1;
 /// A backup is a few hundred kilobytes; icons are what makes it grow.
@@ -34,6 +39,9 @@ struct Manifest {
     version: u32,
     decka: String,
     made: String,
+    /// T78.9: says whether a copy was made on this PC (`data::pc`); absent in older copies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pc: Option<String>,
 }
 
 /// A secret that was in the settings of the backup and that this PC does not have.
@@ -71,6 +79,8 @@ pub struct Preview {
     /// Programs and addresses that new or changed buttons, modes and checks start or call.
     pub runs: Vec<String>,
     pub secrets: Vec<MissingSecret>,
+    /// T78.9: the reminders, lists... that would be replaced, with their numbers.
+    pub data: Vec<DataChange>,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +91,8 @@ pub struct Applied {
     /// Written to their files already; the running voice control takes them over too.
     pub voice: Option<VoiceSettings>,
     pub dictation: Option<DictationSettings>,
+    pub alarms: Option<Vec<crate::voice::extra::Alarm>>,
+    pub timers: Option<Vec<crate::voice::timers::Timer>>,
 }
 
 /// The content of a file, each part parsed.
@@ -93,6 +105,7 @@ struct Backup {
     guides: Vec<Recipe>,
     voice: Option<VoiceSettings>,
     dictation: Option<DictationSettings>,
+    data: data::Data,
     icons: Vec<(String, Vec<u8>)>,
 }
 
@@ -105,6 +118,7 @@ struct Plan {
     guides: Vec<Recipe>,
     voice: Option<VoiceSettings>,
     dictation: Option<DictationSettings>,
+    data: data::Data,
     icons: Vec<(String, Vec<u8>)>,
     preview: Preview,
 }
@@ -163,8 +177,17 @@ fn export_actions(actions: &ActionsFile) -> ActionsFile {
     a
 }
 
-fn read_settings<T: serde::de::DeserializeOwned>(dir: &Path, name: &str) -> Option<T> {
-    serde_json::from_str(&std::fs::read_to_string(dir.join(name)).ok()?).ok()
+/// A file of the config folder, `None` when there is none. One that is busy is an error: a copy without it would look whole.
+fn present(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+    match crate::userfile::read(&dir.join(name)) {
+        crate::userfile::Read::Bytes(bytes) => Ok(Some(bytes)),
+        crate::userfile::Read::Missing => Ok(None),
+        crate::userfile::Read::Unopened(e) => Err(format!("{name} cannot be read now: {e}")),
+    }
+}
+
+fn read_settings<T: serde::de::DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>, String> {
+    Ok(present(dir, name)?.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
 }
 
 fn icon_files(dir: &Path, layout: &LayoutFile) -> Vec<(String, Vec<u8>)> {
@@ -190,7 +213,10 @@ pub fn export(agent: &Agent) -> Result<Vec<u8>, String> {
         version: VERSION,
         decka: agent.status().version,
         made: format!("{:04}-{:02}-{:02} {:02}:{:02}", at.year, at.month, at.day, at.hour, at.minute),
+        pc: data::pc(),
     };
+    // A busy file of the modes would read as "no modes".
+    present(dir, "modes.json")?;
     fn json<T: Serialize>(name: &str, value: &T) -> Result<(String, Vec<u8>), String> {
         serde_json::to_vec_pretty(value).map(|v| (name.to_string(), v)).map_err(|e| e.to_string())
     }
@@ -201,12 +227,13 @@ pub fn export(agent: &Agent) -> Result<Vec<u8>, String> {
         json("config.json", &export_config(&agent.config()))?,
         json("modes.json", &modes::load(dir))?,
     ];
-    if let Some(voice) = read_settings::<VoiceSettings>(dir, "voice.json") {
+    if let Some(voice) = read_settings::<VoiceSettings>(dir, "voice.json")? {
         files.push(json("voice.json", &voice)?);
     }
-    if let Some(dictation) = read_settings::<DictationSettings>(dir, "dictation.json") {
+    if let Some(dictation) = read_settings::<DictationSettings>(dir, "dictation.json")? {
         files.push(json("dictation.json", &dictation)?);
     }
+    files.extend(data::files(dir)?);
     for recipe in Guides::new(dir).list() {
         // A guide whose id is not a safe file name was made by hand and stays here.
         if safe_id(&recipe.id) {
@@ -225,7 +252,7 @@ pub fn export_to(agent: &Agent, path: &Path) -> Result<PathBuf, String> {
         name.push(".aisana");
         path = PathBuf::from(name);
     }
-    std::fs::write(&path, export(agent)?).map_err(|e| format!("cannot write the backup: {e}"))?;
+    crate::userfile::write(&path, &export(agent)?).map_err(|e| format!("cannot write the backup: {e}"))?;
     Ok(path)
 }
 
@@ -284,6 +311,7 @@ fn read(bytes: &[u8]) -> Result<Backup, String> {
         modes: find("modes.json").map(|d| parse("modes.json", d)).transpose()?.unwrap_or_default(),
         voice: find("voice.json").map(|d| parse("voice.json", d)).transpose()?,
         dictation: find("dictation.json").map(|d| parse("dictation.json", d)).transpose()?,
+        data: data::Data::parse(find)?,
         guides,
         icons,
         manifest,
@@ -522,7 +550,7 @@ fn plan(agent: &Agent, bytes: &[u8]) -> Result<Plan, String> {
     after_guides.extend(keyed_guides(&backup.guides));
     let guide_changes = changes(&keyed_guides(&current_guides), &after_guides);
 
-    let current_voice: VoiceSettings = read_settings(dir, "voice.json").unwrap_or_default();
+    let current_voice: VoiceSettings = read_settings(dir, "voice.json")?.unwrap_or_default();
     let voice = match backup.voice {
         Some(v) => {
             if v.unload_after_min > MAX_UNLOAD_MIN {
@@ -572,6 +600,9 @@ fn plan(agent: &Agent, bytes: &[u8]) -> Result<Plan, String> {
     collect_runs(&value(&merged_modes), &mut has);
     collect_runs(&value(&config.collectors.checks), &mut has);
 
+    let same_pc = backup.manifest.pc.is_some() && backup.manifest.pc == data::pc();
+    let (data, data_changes) = backup.data.to_restore(dir, same_pc)?;
+
     let preview = Preview {
         digest: Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect(),
         made: backup.manifest.made.clone(),
@@ -583,6 +614,7 @@ fn plan(agent: &Agent, bytes: &[u8]) -> Result<Plan, String> {
         secrets,
         modes: mode_changes,
         guides: guide_changes,
+        data: data_changes,
     };
     Ok(Plan {
         actions,
@@ -592,6 +624,7 @@ fn plan(agent: &Agent, bytes: &[u8]) -> Result<Plan, String> {
         guides: backup.guides,
         voice,
         dictation,
+        data,
         icons: backup.icons,
         preview,
     })
@@ -602,7 +635,11 @@ fn load_file(path: &Path) -> Result<Vec<u8>, String> {
     if size > MAX_BYTES as u64 {
         return Err("the archive is too large".into());
     }
-    std::fs::read(path).map_err(|e| format!("cannot open the backup: {e}"))
+    match crate::userfile::read(path) {
+        crate::userfile::Read::Bytes(bytes) => Ok(bytes),
+        crate::userfile::Read::Missing => Err("cannot open the backup: it is not there any more".into()),
+        crate::userfile::Read::Unopened(e) => Err(format!("cannot open the backup: {e}")),
+    }
 }
 
 /// What restoring `path` would change. Nothing is written.
@@ -634,7 +671,7 @@ pub fn apply(agent: &Agent, path: &Path, digest: &str) -> Result<Applied, String
     for (name, data) in &plan.icons {
         let file = icons.join(name);
         if !file.exists() {
-            std::fs::write(file, data).map_err(|e| failed("icons", e.to_string()))?;
+            crate::userfile::write(&file, data).map_err(|e| failed("icons", e.to_string()))?;
         }
     }
     saved("actions.json", agent.save_actions(plan.actions))?;
@@ -655,5 +692,6 @@ pub fn apply(agent: &Agent, path: &Path, digest: &str) -> Result<Applied, String
     if let Some(dictation) = &plan.dictation {
         dictation.save(dir).map_err(|e| failed("dictation.json", e))?;
     }
-    Ok(Applied { safety_copy, secrets: plan.preview.secrets, voice: plan.voice, dictation: plan.dictation })
+    let (alarms, timers) = plan.data.write(agent).map_err(|(what, why)| failed(what, why))?;
+    Ok(Applied { safety_copy, secrets: plan.preview.secrets, voice: plan.voice, dictation: plan.dictation, alarms, timers })
 }

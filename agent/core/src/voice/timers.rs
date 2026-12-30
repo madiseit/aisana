@@ -429,6 +429,15 @@ impl Timers {
         })
     }
 
+    /// T78.9: a restored backup takes the place of every timer.
+    pub fn replace(&self, timers: Vec<Timer>) {
+        crate::userfile::read_again(&self.path);
+        self.edit(|list| {
+            *list = timers;
+            ((), true)
+        })
+    }
+
     /// A finished one is taken off the list by its window.
     pub fn dismiss(&self, id: &str) {
         self.edit(|list| {

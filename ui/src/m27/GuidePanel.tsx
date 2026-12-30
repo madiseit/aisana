@@ -24,14 +24,16 @@ export default function GuidePanel({ guide, theme = "dark", accent = "var(--acce
     <div className="m27-guide-card" data-m27-theme={theme} style={{ "--m27-accent": accent } as React.CSSProperties}>
       <div className="m27-guide-head">
         <span className="m27-guide-goal">{guide.goal}</span>
-        <span className="m27-step-badge">{stepLabel}</span>
+        {!guide.recording && <span className="m27-step-badge">{stepLabel}</span>}
       </div>
       <div className="m27-guide-text">{guide.text}</div>
       {guide.etaSec ? <div className="m27-guide-eta">{t("island.slow_eta", { s: guide.etaSec })}</div> : null}
       <div className="m27-guide-actions">
-        <button type="button" className="m27-guide-btn" disabled={guide.step <= 1} onClick={onBack}>
-          {t("m27.back")}
-        </button>
+        {!guide.recording && (
+          <button type="button" className="m27-guide-btn" disabled={guide.step <= 1} onClick={onBack}>
+            {t("m27.back")}
+          </button>
+        )}
         <button type="button" className="m27-guide-btn is-stop" onClick={onStop}>
           {t("m27.stop")}
         </button>

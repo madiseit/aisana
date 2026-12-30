@@ -2,6 +2,8 @@
 // The agent decides the mode (a pure state machine in aisana-core) and sends `island_state`; the page only draws it and reports the
 // rectangle of its visible panel (`island_rect`) so that the rest of the window lets clicks through.
 
+import type { IslandTimer } from "./ipc";
+
 export type IslandMode = "hidden" | "tab" | "compact" | "expanded" | "orb";
 
 /** T29.5: how the island rests while a song plays (`config.island`). */
@@ -153,6 +155,8 @@ export interface IslandEvent {
   recording?: { active: boolean; elapsedSec: number } | null;
   /** T30.2: the programs that use the most memory, with a "Close" button each. */
   memory?: { pid: number; name: string; mb: number }[] | null;
+  /** T78.6a: the island is open for a timer (`mode: "expanded"` without `voice`); absent: it is open for something else. */
+  timer?: IslandTimer;
 }
 
 /** The IPC `island_rect` (window -> agent): the visible panel, in CSS pixels from the top-left corner of the window. */
