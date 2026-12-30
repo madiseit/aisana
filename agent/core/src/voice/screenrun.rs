@@ -76,6 +76,14 @@ pub trait Screen: Send + Sync {
     fn now_ms(&self) -> u64;
     /// A new left click since the last call, where it was.
     fn click(&self) -> Option<(i32, i32)>;
+    /// T78.10: whether this window is one of Aisana's own.
+    fn own_window(&self, _window: u64) -> bool {
+        false
+    }
+    /// T78.10: whether what is at this point of the screen belongs to Aisana (the island, a window of hers).
+    fn own_at(&self, _at: (i32, i32)) -> bool {
+        false
+    }
     /// Title of the active window.
     fn title(&self) -> String {
         String::new()
@@ -239,7 +247,7 @@ pub trait StepAsker: Send + Sync {
 }
 
 /// What the island shows of a guide (`GuideStepEvent`): the goal, the number of the step, the text, whether it goes on.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct GuideEvent {
     pub goal: String,
     pub step: u32,
@@ -248,6 +256,12 @@ pub struct GuideEvent {
     /// The model is thinking about this step: the estimate in seconds (`~N s` in the island).
     #[serde(rename = "etaSec", skip_serializing_if = "Option::is_none")]
     pub eta_sec: Option<u32>,
+    /// T78.10: the clicks of the person are being remembered ("remember how to ..."): there is no step to go back to.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recording: bool,
+    /// Of a guide or of a recording, not of a task that presses by itself. Not for the page.
+    #[serde(skip)]
+    pub guide: bool,
 }
 
 pub trait GuideSink: Send + Sync {
@@ -269,9 +283,15 @@ pub struct ScreenRun {
     finder: Mutex<Option<Finder>>,
     snapshot: Mutex<Snapshot>,
     last: Mutex<Option<Element>>,
-    ctl: Mutex<Option<mpsc::UnboundedSender<GuideCtl>>>,
+    ctl: Mutex<Option<GuideLine>>,
     pub(super) running: AtomicBool,
     pub(super) recording: AtomicBool,
+    /// T78.10: another request is on show: the guide waits on its step, with its card and highlight taken away. `turns`
+    /// counts these times, so that one that began and ended between two looks is seen.
+    aside: AtomicBool,
+    turns: std::sync::atomic::AtomicU64,
+    /// The card of the guide or of the recording is on the island.
+    card_on: AtomicBool,
     /// M72: a task runs, "stop" was said, "only show", what waits for the person, the numbers on the screen.
     pub(super) task_running: Arc<AtomicBool>,
     /// T78.4: the card of the task that runs.
@@ -308,9 +328,51 @@ pub struct ScreenRun {
     safety_look: Duration,
 }
 
+/// T78.10: how a running guide or recording is spoken to.
+struct GuideLine {
+    tx: mpsc::UnboundedSender<GuideCtl>,
+    /// Ends a guide at once, whatever it waits for (the model may think for a minute): with these words. Gone: it is
+    /// ending already.
+    halt: Option<tokio::sync::oneshot::Sender<&'static str>>,
+    /// Ended by Esc or by a new guide: nothing is said about it.
+    quiet: bool,
+}
+
+/// The right to run a guide or a recording (`ScreenRun::claim_guide`, `claim_record`).
+pub struct GuideClaim {
+    rx: mpsc::UnboundedReceiver<GuideCtl>,
+    halt: tokio::sync::oneshot::Receiver<&'static str>,
+}
+
+/// How a guide or a recording ended; `quiet`: nobody is told.
+pub struct GuideEnd {
+    pub result: Result<String, String>,
+    pub quiet: bool,
+}
+
+/// Frees the screen when a guide or a recording is over, also when it is cut off or panics.
+struct GuideOver<'a>(&'a ScreenRun);
+
+impl Drop for GuideOver<'_> {
+    fn drop(&mut self) {
+        self.0.take_card_away();
+        self.0.free_guide();
+    }
+}
+
+/// The step of a guide after another request was over.
+struct Resumed {
+    snap: Snapshot,
+    /// Its element was found again and is highlighted.
+    lit: bool,
+    turn: u64,
+}
+
 /// T30.5: the guide wakes this often while it waits for the person (cheap: the highlight and the news of UI Automation);
 /// it is also the least time between two readings of the window.
 const POLL: Duration = Duration::from_millis(400);
+/// T78.10: how soon a guide notices that the request it made room for is over.
+const ASIDE_POLL: Duration = Duration::from_millis(100);
 /// How long a click is let settle.
 const SETTLE: Duration = Duration::from_millis(250);
 /// Without news from UI Automation the window is read this often.
@@ -332,6 +394,9 @@ impl ScreenRun {
             ctl: Mutex::new(None),
             running: AtomicBool::new(false),
             recording: AtomicBool::new(false),
+            aside: AtomicBool::new(false),
+            turns: Default::default(),
+            card_on: AtomicBool::new(false),
             task_running: Arc::default(),
             running_card: Mutex::new(None),
             input_watch: Mutex::new(None),
@@ -589,15 +654,36 @@ impl ScreenRun {
 
     /// "Next", "back", "stop", "done" for the guide or the recording that is running.
     pub fn control(&self, kind: GuideCtl) -> Result<String, String> {
-        match self.ctl.lock().unwrap().as_ref() {
-            Some(tx) if tx.send(kind).is_ok() => Ok("OK".into()),
-            _ => Err("No guide is running".into()),
-        }
+        self.steer(kind, false)
     }
 
-    /// A guide or a recording of one: it runs inside the request that started it, unlike a task.
+    /// T78.10: ends the guide or the recording at once and without a word (Esc, a new guide); `false`: there is none.
+    pub fn stop_guide(&self) -> bool {
+        self.steer(GuideCtl::Stop, true).is_ok()
+    }
+
+    fn steer(&self, kind: GuideCtl, quiet: bool) -> Result<String, String> {
+        let none = || "No guide is running".to_string();
+        let mut line = self.ctl.lock().unwrap();
+        let line = line.as_mut().filter(|l| l.halt.is_some()).ok_or_else(none)?;
+        if matches!(kind, GuideCtl::Stop | GuideCtl::Done) {
+            line.quiet = quiet;
+            let halt = line.halt.take().ok_or_else(none)?;
+            if self.running.load(Ordering::SeqCst) {
+                return halt.send(if kind == GuideCtl::Done { "Done" } else { "Stopped" }).map(|_| "OK".into()).map_err(|_| none());
+            }
+        }
+        line.tx.send(kind).map(|_| "OK".into()).map_err(|_| none())
+    }
+
+    /// A guide or a recording of one that is not ending.
     pub fn is_guiding(&self) -> bool {
-        self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed)
+        self.ctl.lock().unwrap().as_ref().is_some_and(|l| l.halt.is_some())
+    }
+
+    /// T78.10: the clicks of the person are being remembered.
+    pub fn is_recording(&self) -> bool {
+        self.recording.load(Ordering::SeqCst) && self.is_guiding()
     }
 
     pub fn task_running(&self) -> bool {
@@ -605,33 +691,202 @@ impl ScreenRun {
     }
 
     pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed) || self.task_running.load(Ordering::Relaxed) || self.has_paused_task()
+        self.is_guiding() || self.task_running.load(Ordering::Relaxed) || self.has_paused_task()
+    }
+
+    // ---- T78.10: a guide beside the other requests ----------------------------------------------------------------
+
+    /// Told with every change of the voice requests: `true` while one is on show.
+    pub fn set_aside(&self, on: bool) {
+        if !self.aside.swap(on, Ordering::SeqCst) && on {
+            self.turns.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether something else has the island now: a request, a task that presses by itself or one on pause.
+    fn is_aside(&self) -> bool {
+        self.aside.load(Ordering::SeqCst) || self.task_running() || self.has_paused_task()
+    }
+
+    fn turn(&self) -> u64 {
+        self.turns.load(Ordering::SeqCst)
+    }
+
+    /// The card and the highlight of the guide make room for what is asked now; the guide itself waits. May be called at
+    /// any time and by anyone who takes the island.
+    pub fn take_card_away(&self) {
+        if self.card_on.swap(false, Ordering::SeqCst) {
+            self.highlighter.clear();
+            self.events.event(GuideEvent { guide: true, ..Default::default() });
+        }
+    }
+
+    fn put_card(&self, e: GuideEvent) {
+        self.card_on.store(true, Ordering::SeqCst);
+        self.events.event(GuideEvent { active: true, guide: true, ..e });
+        // Something took the island in this very moment.
+        if self.is_aside() {
+            self.take_card_away();
+        }
+    }
+
+    /// The current step on the island, and highlighted when `at` says where it is; whether it is highlighted.
+    fn put_step(&self, guide: &Guide, at: Option<&Element>) -> bool {
+        let Some((_, say)) = guide.current() else { return false };
+        let step = guide.step_number() as u32;
+        self.put_card(GuideEvent { goal: guide.goal.clone(), step, text: say.clone(), ..Default::default() });
+        let Some(e) = at.filter(|_| !self.is_aside()) else { return false };
+        self.show(e, say, Some(step));
+        if self.is_aside() {
+            self.highlighter.clear();
+            return false;
+        }
+        true
+    }
+
+    /// The person is in a window of Aisana (writes to her, presses a button), not in the one the guide is about.
+    fn own_in_front(&self, home: u64) -> bool {
+        let front = self.screen.foreground();
+        front != home && self.screen.own_window(front)
+    }
+
+    /// Between two steps: the window is read only when nothing else is going on. `home` is 0 before the first step.
+    async fn wait_for_turn(&self, home: u64) {
+        while self.is_aside() || home != 0 && self.own_in_front(home) {
+            tokio::time::sleep(self.poll.min(ASIDE_POLL)).await;
+        }
+    }
+
+    /// Another request came between: the guide stays on this step until that one is over and the window of the step is in
+    /// front again, whatever was opened meanwhile. `None`: "next" was said.
+    async fn hold_step(&self, guide: &mut Guide, home: u64, rx: &mut mpsc::UnboundedReceiver<GuideCtl>) -> Option<Resumed> {
+        self.take_card_away();
+        loop {
+            tokio::select! {
+                c = rx.recv() => match c {
+                    Some(GuideCtl::Back) => {
+                        guide.back();
+                        self.take_card_away();
+                    }
+                    _ => return None,
+                },
+                _ = tokio::time::sleep(self.poll.min(ASIDE_POLL)) => {}
+            }
+            if self.is_aside() {
+                continue;
+            }
+            let turn = self.turn();
+            if self.screen.foreground() == home {
+                if let Some(snap) = self.guarded_read(|| self.screen.snapshot()).ok().flatten() {
+                    let at = guide.current().and_then(|(e, _)| RecipeStep::of(e).find(&snap)).cloned();
+                    let lit = self.put_step(guide, at.as_ref());
+                    return Some(Resumed { snap, lit, turn });
+                }
+                tokio::time::sleep(self.poll).await;
+            }
+            // The card is there also while the person is elsewhere: "next", "back" and "stop" are at hand.
+            if !self.card_on.load(Ordering::SeqCst) {
+                self.put_step(guide, None);
+            }
+        }
+    }
+
+    /// The right to guide; an error while a guide, a recording or a task runs.
+    pub fn claim_guide(&self) -> Result<GuideClaim, String> {
+        self.claim_line(&self.running)
+    }
+
+    pub fn claim_record(&self) -> Result<GuideClaim, String> {
+        self.claim_line(&self.recording)
+    }
+
+    fn claim_line(&self, what: &AtomicBool) -> Result<GuideClaim, String> {
+        let mut line = self.ctl.lock().unwrap();
+        if self.running.load(Ordering::SeqCst) || self.recording.load(Ordering::SeqCst) || self.task_running() {
+            return Err("A guide is already running".into());
+        }
+        what.store(true, Ordering::SeqCst);
+        let ((tx, rx), (halt, halted)) = (mpsc::unbounded_channel(), tokio::sync::oneshot::channel());
+        *line = Some(GuideLine { tx, halt: Some(halt), quiet: false });
+        Ok(GuideClaim { rx, halt: halted })
+    }
+
+    /// Gives a claim back.
+    pub fn free_guide(&self) {
+        let mut line = self.ctl.lock().unwrap();
+        *line = None;
+        self.running.store(false, Ordering::SeqCst);
+        self.recording.store(false, Ordering::SeqCst);
+    }
+
+    /// A new guide takes the place of the one that runs: that one ends without a word. It is waited for: reading a big
+    /// window cannot be cut off.
+    pub async fn replace_guide(&self) {
+        if self.recording.load(Ordering::SeqCst) {
+            return;
+        }
+        self.stop_guide();
+        for _ in 0..500 {
+            if !self.running.load(Ordering::SeqCst) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    fn ended(&self, result: Result<String, String>) -> GuideEnd {
+        GuideEnd { result, quiet: self.ctl.lock().unwrap().as_ref().is_some_and(|l| l.quiet) }
     }
 
     /// The guide: at most 15 steps. A saved recipe of this goal in this program goes first and without the model; a step that is not in
     /// the window hands over to the model. Returns the closing words.
     pub async fn guide(&self, goal: &str, lang_name: &str, asker: &dyn StepAsker) -> Result<String, String> {
-        if self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed) || self.task_running.load(Ordering::Relaxed) {
-            return Err("A guide is already running".into());
+        let claim = self.claim_guide()?;
+        self.run_guide(claim, goal, lang_name, asker).await.result
+    }
+
+    /// The same for a claim that is held already.
+    pub async fn run_guide(&self, claim: GuideClaim, goal: &str, lang_name: &str, asker: &dyn StepAsker) -> GuideEnd {
+        let over = GuideOver(self);
+        let GuideClaim { mut rx, halt } = claim;
+        let result = tokio::select! {
+            biased;
+            Ok(how) = halt => Ok(how.to_string()),
+            out = self.guide_loop(goal, lang_name, asker, &mut rx) => out,
+        };
+        let end = self.ended(result);
+        drop(over);
+        end
+    }
+
+    /// The answer of the model for the next step; its card says that it thinks, and comes back when it had to make room.
+    async fn ask_step(&self, asker: &dyn StepAsker, body: Value, goal: &str, step: u32) -> Option<String> {
+        let mut answer = asker.ask(body);
+        loop {
+            if !self.is_aside() && !self.card_on.load(Ordering::SeqCst) {
+                self.put_card(GuideEvent { goal: goal.into(), step, eta_sec: asker.eta_sec(), ..Default::default() });
+            }
+            tokio::select! {
+                biased;
+                content = &mut answer => return content,
+                _ = tokio::time::sleep(ASIDE_POLL) => {}
+            }
         }
-        self.running.store(true, Ordering::Relaxed);
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        *self.ctl.lock().unwrap() = Some(tx);
-        let out = self.guide_loop(goal, lang_name, asker, &mut rx).await;
-        *self.ctl.lock().unwrap() = None;
-        self.running.store(false, Ordering::Relaxed);
-        self.highlighter.clear();
-        self.events.event(GuideEvent { goal: goal.into(), step: 0, text: String::new(), active: false, eta_sec: None });
-        out
     }
 
     async fn guide_loop(&self, goal: &str, lang_name: &str, asker: &dyn StepAsker, rx: &mut mpsc::UnboundedReceiver<GuideCtl>) -> Result<String, String> {
         let mut guide = Guide::new(goal);
+        // T78.10: the window of the step.
+        let mut home = 0;
+        self.wait_for_turn(home).await;
         let process = self.screen.process();
         let recipe: Option<Recipe> = self.guides.find(goal, &process);
         let mut from_recipe = recipe.as_ref().map(|r| (r.id.clone(), r.steps.clone(), 0usize));
         while !guide.finished() {
-            let snap = self.guarded_read(|| self.screen.snapshot())?.ok_or("Cannot read this window")?;
+            self.wait_for_turn(home).await;
+            let mut turn = self.turn();
+            home = self.screen.foreground();
+            let mut snap = self.guarded_read(|| self.screen.snapshot())?.ok_or("Cannot read this window")?;
             if snap.elements.is_empty() {
                 return Err("Cannot see any buttons in this window".into());
             }
@@ -654,10 +909,10 @@ impl ScreenRun {
             if next.is_none() {
                 let body = screenhelp::step_request_body(goal, &snap, lang_name, &guide.done_names());
                 // The model takes seconds: the card shows "~N s" for as long as it thinks.
-                self.events.event(GuideEvent { goal: goal.into(), step: guide.step_number() as u32 + 1, text: String::new(), active: true, eta_sec: asker.eta_sec() });
+                self.card_on.store(false, Ordering::SeqCst);
                 let mut tries = 0;
                 loop {
-                    let Some(content) = asker.ask(body.clone()).await else { return Err("The assistant did not answer".into()) };
+                    let Some(content) = self.ask_step(asker, body.clone(), goal, guide.step_number() as u32 + 1).await else { return Err("The assistant did not answer".into()) };
                     match screenhelp::parse_step(&content, &snap) {
                         Ok(Step::Element { id, say }) => {
                             let e = snap.get(id).cloned().ok_or("Bad step")?;
@@ -676,11 +931,12 @@ impl ScreenRun {
                 }
             }
             let (e, say) = next.ok_or("No step")?;
-            if !guide.push(e.clone(), say.clone()) {
+            if !guide.push(e.clone(), say) {
                 break;
             }
-            self.events.event(GuideEvent { goal: goal.into(), step: guide.step_number() as u32, text: say.clone(), active: true, eta_sec: None });
-            self.show(&e, &say, Some(guide.step_number() as u32));
+            // T78.10: another request, or a window of Aisana: the step waits for its own window.
+            let mut away = self.is_aside() || self.turn() != turn || self.own_in_front(home);
+            let mut lit = !away && self.put_step(&guide, Some(&e));
             // 3. Wait for the person: the highlight ends (a click on it, another window), the window changes, "next", "back", "stop".
             let mut last_action = self.screen.now_ms();
             let (news, mut changes) = mpsc::unbounded_channel();
@@ -691,17 +947,22 @@ impl ScreenRun {
             let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + self.poll, self.poll);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
+                if away || self.is_aside() || self.turn() != turn {
+                    let Some(back) = self.hold_step(&mut guide, home, rx).await else { break };
+                    // What changed meanwhile is not a step the person did.
+                    (snap, lit, turn, away) = (back.snap, back.lit, back.turn, false);
+                    (pending, looked, last_action) = (false, tokio::time::Instant::now(), self.screen.now_ms());
+                    continue;
+                }
                 tokio::select! {
                     c = rx.recv() => match c {
                         Some(GuideCtl::Stop) | None => { guide.stop(); break; }
                         Some(GuideCtl::Done) => return Ok("Done".into()),
                         Some(GuideCtl::Next) => break,
                         Some(GuideCtl::Back) => {
-                            if let Some((pe, ptext)) = guide.back().cloned() {
-                                self.events.event(GuideEvent { goal: goal.into(), step: guide.step_number() as u32, text: ptext.clone(), active: true, eta_sec: None });
-                                self.show(&pe, &ptext, Some(guide.step_number() as u32));
-                                last_action = self.screen.now_ms();
-                            }
+                            let previous = guide.back().map(|(e, _)| e.clone());
+                            lit = self.put_step(&guide, previous.as_ref());
+                            last_action = self.screen.now_ms();
                         }
                     },
                     Some(()) = changes.recv() => {
@@ -711,7 +972,12 @@ impl ScreenRun {
                     }
                     _ = tick.tick() => {
                         let now = self.screen.now_ms();
-                        if self.highlighter.current().is_none() {
+                        let gone = lit && self.highlighter.current().is_none();
+                        away = self.is_aside() || self.turn() != turn || self.own_in_front(home);
+                        if away {
+                            continue;
+                        }
+                        if gone {
                             break;
                         }
                         let every = if heard { self.safety_look } else { self.quiet_look };
@@ -719,12 +985,15 @@ impl ScreenRun {
                         // a video differs every time. The click on the highlight or "next" ends the step.
                         if !snap.text && (pending || looked.elapsed() >= every) {
                             (pending, looked) = (false, tokio::time::Instant::now());
-                            if self.guarded_read(|| self.screen.snapshot()).ok().flatten().is_some_and(|s| changed(&snap, &s)) {
+                            let differs = self.guarded_read(|| self.screen.snapshot()).ok().flatten().is_some_and(|s| changed(&snap, &s));
+                            // A request that began while the window was read may be what changed it.
+                            if differs && !self.is_aside() && self.turn() == turn {
                                 break;
                             }
                         }
-                        if screenhelp::needs_repeat(last_action, now) {
-                            self.show(&e, &say, Some(guide.step_number() as u32));
+                        if lit && screenhelp::needs_repeat(last_action, now) {
+                            let at = guide.current().map(|(e, _)| e.clone());
+                            lit = self.put_step(&guide, at.as_ref());
                             last_action = now;
                         }
                     }
@@ -743,13 +1012,17 @@ impl ScreenRun {
 
     /// "Remember how to <goal>": the clicks of the person become the steps until "done"; then the recipe is saved.
     pub async fn record(&self, goal: &str) -> Result<String, String> {
-        if self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed) || self.task_running.load(Ordering::Relaxed) {
-            return Err("A guide is already running".into());
-        }
-        self.recording.store(true, Ordering::Relaxed);
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        *self.ctl.lock().unwrap() = Some(tx);
-        let process = self.screen.process();
+        let claim = self.claim_record()?;
+        self.run_record(claim, goal, "").await.result
+    }
+
+    /// The same for a claim that is held already. `note` is what the card says while it records.
+    pub async fn run_record(&self, claim: GuideClaim, goal: &str, note: &str) -> GuideEnd {
+        let over = GuideOver(self);
+        let mut rx = claim.rx;
+        let mut process = self.screen.process();
+        // T78.10: asked for in a window of Aisana: the recipe is about the program of the first click.
+        let mut asked_here = self.screen.own_window(self.screen.foreground());
         let mut steps: Vec<RecipeStep> = Vec::new();
         let result = loop {
             tokio::select! {
@@ -759,12 +1032,19 @@ impl ScreenRun {
                     _ => {}
                 },
                 _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                    if let Some((x, y)) = self.screen.click() {
+                    if !self.is_aside() && !self.card_on.load(Ordering::SeqCst) {
+                        self.put_card(GuideEvent { goal: goal.into(), step: 1, text: note.into(), recording: true, ..Default::default() });
+                    }
+                    // T78.10: a click on Aisana (the island is over the program, the window in front stays) is no step.
+                    if let Some((x, y)) = self.screen.click().filter(|at| !self.screen.own_at(*at)) {
                         // The names of a protected window never get into a recipe.
                         if let Ok(Some(snap)) = self.guarded_read(|| self.screen.snapshot()) {
                             // The smallest element under the click.
                             let hit = snap.elements.iter().filter(|e| x >= e.rect.x && x < e.rect.x + e.rect.width && y >= e.rect.y && y < e.rect.y + e.rect.height).min_by_key(|e| e.rect.width * e.rect.height);
                             if let Some(e) = hit {
+                                if std::mem::take(&mut asked_here) {
+                                    process = self.screen.process();
+                                }
                                 if steps.len() < super::guides::MAX_RECIPE_STEPS {
                                     steps.push(RecipeStep::of(e));
                                 }
@@ -774,9 +1054,9 @@ impl ScreenRun {
                 }
             }
         };
-        *self.ctl.lock().unwrap() = None;
-        self.recording.store(false, Ordering::Relaxed);
-        result
+        let end = self.ended(result);
+        drop(over);
+        end
     }
 }
 
@@ -865,6 +1145,12 @@ impl Screen for WinScreen {
         let (down, at) = super::winops::left_button_and_cursor();
         let was = self.was_down.swap(down, Ordering::Relaxed);
         (down && !was).then_some(at)
+    }
+    fn own_window(&self, window: u64) -> bool {
+        window != 0 && super::winops::window_identity(window).pid == std::process::id()
+    }
+    fn own_at(&self, (x, y): (i32, i32)) -> bool {
+        self.own_window(super::winops::window_at(x, y))
     }
     fn watch(&self, events: mpsc::UnboundedSender<()>) -> Option<Box<dyn Send>> {
         super::uia_events::watch(None, events).map(|w| Box::new(w) as Box<dyn Send>)
@@ -1025,6 +1311,9 @@ mod tests {
         news: Mutex<Option<mpsc::UnboundedSender<()>>>,
         looks: AtomicUsize,
         scroll_looks: AtomicUsize,
+        /// T78.10: the window of Aisana, and a point where the island is.
+        own: AtomicUsize,
+        island: Mutex<Option<(i32, i32)>>,
     }
 
     impl Fake {
@@ -1037,7 +1326,7 @@ mod tests {
         }
 
         fn new(shots: Vec<Snapshot>) -> Arc<Fake> {
-            Arc::new(Fake { shots, at: AtomicUsize::new(0), performed: Mutex::new(vec![]), clicks: Mutex::new(vec![]), clock: AtomicUsize::new(0), fore: AtomicUsize::new(1), announces: AtomicBool::new(false), news: Mutex::new(None), looks: AtomicUsize::new(0), scroll_looks: AtomicUsize::new(0) })
+            Arc::new(Fake { shots, at: AtomicUsize::new(0), performed: Mutex::new(vec![]), clicks: Mutex::new(vec![]), clock: AtomicUsize::new(0), fore: AtomicUsize::new(1), announces: AtomicBool::new(false), news: Mutex::new(None), looks: AtomicUsize::new(0), scroll_looks: AtomicUsize::new(0), own: AtomicUsize::new(0), island: Mutex::new(None) })
         }
     }
 
@@ -1060,7 +1349,14 @@ mod tests {
             self.shots.get(i).cloned()
         }
         fn process(&self) -> String {
-            "winword.exe".into()
+            if self.own_window(self.foreground()) { "aisana.exe".into() } else { "winword.exe".into() }
+        }
+        fn own_window(&self, window: u64) -> bool {
+            let own = self.own.load(Ordering::Relaxed) as u64;
+            own != 0 && own == window
+        }
+        fn own_at(&self, at: (i32, i32)) -> bool {
+            *self.island.lock().unwrap() == Some(at)
         }
         fn foreground(&self) -> u64 {
             self.fore.load(Ordering::Relaxed) as u64
@@ -1317,6 +1613,217 @@ mod tests {
         let seen = events.0.lock().unwrap();
         assert_eq!(seen[0].eta_sec, Some(7), "the first event is the wait for the model");
         assert!(seen[0].active && seen.last().is_some_and(|e| !e.active), "and the card is closed at the end");
+    }
+
+    /// A guide of the steps `says` over `shots`, running; what the model is asked is counted.
+    struct Going {
+        sr: Arc<ScreenRun>,
+        fake: Arc<Fake>,
+        rec: Arc<Recorder>,
+        events: Arc<Events>,
+        asked: Arc<Script>,
+        handle: tokio::task::JoinHandle<GuideEnd>,
+        _dir: tempfile::TempDir,
+    }
+
+    async fn going(shots: Vec<Snapshot>, says: Vec<&'static str>) -> Going {
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, rec, events) = (Fake::new(shots), Arc::new(Recorder::default()), Arc::new(Events::default()));
+        let sr = Arc::new(ScreenRun::new(fake.clone(), Highlighter::new(rec.clone()), Guides::new(dir.path()), events.clone(), vec![]).with_timing(Duration::from_millis(5), Duration::from_millis(5)));
+        let asked = Arc::new(Script(Mutex::new(says), AtomicUsize::new(0)));
+        let handle = start(&sr, &asked);
+        beat().await;
+        Going { sr, fake, rec, events, asked, handle, _dir: dir }
+    }
+
+    fn start(sr: &Arc<ScreenRun>, asked: &Arc<Script>) -> tokio::task::JoinHandle<GuideEnd> {
+        let (runner, asker, claim) = (sr.clone(), asked.clone(), sr.claim_guide().unwrap());
+        tokio::spawn(async move { runner.run_guide(claim, "save as pdf", "English", &*asker).await })
+    }
+
+    async fn beat() {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+
+    impl Going {
+        fn shown(&self) -> Vec<String> {
+            self.rec.shown.lock().unwrap().iter().map(|h| h.text.clone()).collect()
+        }
+        /// Whether the card is on the island, and its words.
+        fn card(&self) -> (bool, String) {
+            self.events.0.lock().unwrap().last().map(|e| (e.active, e.text.clone())).unwrap_or_default()
+        }
+        async fn end(self) -> (Result<String, String>, bool) {
+            let end = tokio::time::timeout(Duration::from_secs(3), self.handle).await.expect("it ends at once").unwrap();
+            (end.result, end.quiet)
+        }
+    }
+
+    const FILE: &str = r#"{"next":1,"say":"Open File"}"#;
+    const SAVE_AS: &str = r#"{"next":1,"say":"Choose Save As"}"#;
+
+    /// T78.10 p. 2: whatever another request opens or changes, the guide waits on the same step and its card comes back.
+    #[tokio::test]
+    async fn t7810_another_request_leaves_the_guide_on_its_step() {
+        let g = going(vec![snap(&["File"]), snap(&["Calculator"]), snap(&["File", "News"]), snap(&["Save As"])], vec![FILE, SAVE_AS]).await;
+        assert_eq!((g.card(), g.shown()), ((true, "Open File".into()), vec!["Open File".to_string()]));
+        g.sr.set_aside(true);
+        g.sr.take_card_away();
+        assert_eq!(g.card(), (false, String::new()), "the island is for the request");
+        assert!(g.sr.highlighter.current().is_none());
+        // The request opens a program: its window is in front, also after the request is over.
+        g.fake.advance();
+        g.fake.fore.store(2, Ordering::Relaxed);
+        beat().await;
+        assert!(!g.card().0);
+        g.sr.set_aside(false);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!((g.card(), g.shown().len()), ((true, "Open File".into()), 1), "the card is back, nothing of the other window is highlighted");
+        assert_eq!(g.asked.1.load(Ordering::Relaxed), 1, "and the model was not asked for a next step");
+        // Back in its window, which has changed meanwhile: the same step.
+        g.fake.advance();
+        g.fake.fore.store(1, Ordering::Relaxed);
+        beat().await;
+        assert_eq!(g.shown(), ["Open File", "Open File"]);
+        assert_eq!(g.asked.1.load(Ordering::Relaxed), 1);
+        // The person does the step: the guide goes on.
+        g.fake.advance();
+        beat().await;
+        assert_eq!(g.shown().last().unwrap(), "Choose Save As");
+        g.sr.control(GuideCtl::Stop).unwrap();
+        assert_eq!(g.end().await, (Ok("Stopped".into()), false));
+    }
+
+    /// T78.10 p. 1: the words of the guide come with a request of their own, which is on show for a moment.
+    #[tokio::test]
+    async fn t7810_next_back_and_done_said_in_a_request_reach_the_guide() {
+        let g = going(vec![snap(&["File"]), snap(&["Save As", "File"])], vec![FILE, SAVE_AS]).await;
+        let say = |kind: GuideCtl| {
+            g.sr.set_aside(true);
+            g.sr.take_card_away();
+            g.sr.control(kind).unwrap();
+            g.sr.set_aside(false);
+        };
+        g.fake.at.store(1, Ordering::Relaxed);
+        say(GuideCtl::Next);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(g.card(), (true, "Choose Save As".into()));
+        say(GuideCtl::Back);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!((g.card(), g.shown().last().cloned()), ((true, "Open File".into()), Some("Open File".into())));
+        say(GuideCtl::Done);
+        assert!(!g.sr.is_guiding(), "at once");
+        assert_eq!(g.end().await, (Ok("Done".into()), false));
+    }
+
+    /// The model that never answers.
+    struct Mute;
+
+    impl StepAsker for Mute {
+        fn ask(&self, _body: Value) -> BoxFut<Option<String>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    /// T78.10 p. 3: Esc ends the guide also while the model thinks; nothing is left behind and a new one starts at once.
+    #[tokio::test]
+    async fn t7810_esc_ends_the_guide_and_nothing_hangs() {
+        let g = going(vec![snap(&["File"])], vec![FILE]).await;
+        assert!(g.sr.stop_guide());
+        assert!(!g.sr.is_guiding() && !g.sr.is_running(), "a new request is taken at once");
+        assert!(!g.sr.stop_guide() && g.sr.control(GuideCtl::Next).is_err());
+        let (sr, events, rec) = (g.sr.clone(), g.events.clone(), g.rec.clone());
+        assert_eq!(g.end().await, (Ok("Stopped".into()), true), "nobody is told");
+        assert!(!events.0.lock().unwrap().last().unwrap().active && *rec.cleared.lock().unwrap() == 1, "the card and the highlight are gone");
+        // While the model thinks.
+        let (runner, claim) = (sr.clone(), sr.claim_guide().unwrap());
+        let handle = tokio::spawn(async move { runner.run_guide(claim, "x", "English", &Mute).await });
+        beat().await;
+        assert!(sr.is_guiding() && events.0.lock().unwrap().last().unwrap().active);
+        assert!(sr.stop_guide());
+        assert!(tokio::time::timeout(Duration::from_secs(1), handle).await.expect("the model is not waited for").unwrap().quiet);
+        assert!(sr.claim_task(), "the screen is free");
+        sr.release_task();
+        assert!(sr.claim_guide().is_ok());
+        assert!(sr.claim_guide().is_err() && sr.claim_record().is_err(), "one at a time");
+        sr.free_guide();
+        assert!(!sr.is_running());
+    }
+
+    /// T78.10 p. 2: "show me how ..." while a guide runs takes its place.
+    #[tokio::test]
+    async fn t7810_a_new_guide_takes_the_place_of_the_old_one() {
+        let g = going(vec![snap(&["File"])], vec![FILE, SAVE_AS]).await;
+        g.sr.replace_guide().await;
+        let second = start(&g.sr, &g.asked);
+        beat().await;
+        assert_eq!(g.card(), (true, "Choose Save As".into()));
+        g.sr.control(GuideCtl::Stop).unwrap();
+        assert!(!second.await.unwrap().quiet);
+        assert!(g.end().await.1, "the first one ended without a word");
+    }
+
+    /// T78.10 p. 2: a task that presses by itself is an ordinary request to a guide that waits; a recording refuses it.
+    #[tokio::test]
+    async fn t7810_a_task_runs_beside_a_waiting_guide() {
+        let g = going(vec![snap(&["File"])], vec![FILE]).await;
+        assert!(g.sr.claim_task());
+        g.sr.take_card_away();
+        g.fake.advance();
+        beat().await;
+        assert!(!g.card().0, "the island is the task's");
+        g.sr.release_task();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(g.card(), (true, "Open File".into()));
+        g.sr.stop_guide();
+        g.sr.replace_guide().await;
+        let _claim = g.sr.claim_record().unwrap();
+        assert!(g.sr.is_recording() && !g.sr.claim_task());
+    }
+
+    /// T78.10: writing to Aisana in her window is no step of the guide.
+    #[tokio::test]
+    async fn t7810_a_window_of_aisana_in_front_is_no_step() {
+        let g = going(vec![snap(&["File"]), snap(&["Talk"]), snap(&["File"])], vec![FILE, SAVE_AS]).await;
+        g.fake.own.store(9, Ordering::Relaxed);
+        g.fake.fore.store(9, Ordering::Relaxed);
+        g.fake.advance();
+        // The watcher of the application ends the highlight when another window is in front.
+        g.sr.highlighter.clear();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!((g.asked.1.load(Ordering::Relaxed), g.card()), (1, (true, "Open File".into())));
+        g.fake.advance();
+        g.fake.fore.store(1, Ordering::Relaxed);
+        beat().await;
+        beat().await;
+        assert_eq!((g.asked.1.load(Ordering::Relaxed), g.shown()), (1, vec!["Open File".to_string(), "Open File".into()]));
+        g.sr.stop_guide();
+    }
+
+    /// T78.10 p. 4: a click on the island or in a window of Aisana is no step of the recipe.
+    #[tokio::test]
+    async fn t7810_clicks_on_aisana_are_not_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, events) = (Fake::new(vec![snap(&["File", "Save As"])]), Arc::new(Events::default()));
+        let sr = Arc::new(ScreenRun::new(fake.clone(), Highlighter::new(Arc::new(Recorder::default())), Guides::new(dir.path()), events.clone(), vec![]));
+        // Asked for in the window of Aisana, then the person goes to the program.
+        fake.own.store(9, Ordering::Relaxed);
+        fake.fore.store(9, Ordering::Relaxed);
+        *fake.island.lock().unwrap() = Some((5, 5));
+        let (runner, claim) = (sr.clone(), sr.claim_record().unwrap());
+        let handle = tokio::spawn(async move { runner.run_record(claim, "save as pdf", "Say done").await });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        fake.fore.store(1, Ordering::Relaxed);
+        fake.clicks.lock().unwrap().extend([(5, 5), (25, 5)]);
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        let card = events.0.lock().unwrap().first().cloned().unwrap();
+        assert!(card.active && card.recording && card.text == "Say done", "{card:?}");
+        sr.control(GuideCtl::Done).unwrap();
+        assert!(!sr.is_recording(), "what is said now is an ordinary request");
+        assert!(handle.await.unwrap().result.is_ok());
+        let r = sr.guides().find("save as pdf", "winword.exe").expect("the recipe is about the program, not about Aisana");
+        assert_eq!(r.steps.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Save As"]);
+        assert!(!events.0.lock().unwrap().last().unwrap().active);
     }
 
     #[tokio::test]

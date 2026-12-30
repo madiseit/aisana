@@ -1370,6 +1370,8 @@ export const kk: Dictionary = {
   "voice.reply.brief_none": "Айтатын ештеңе жоқ",
   "voice.reply.guide_end": "Бұдан әрі бағыттай алмаймын",
   "voice.reply.recipe_saved": "Есте сақтадым: {goal}",
+  "voice.reply.recording_first": "Алдымен жазуды аяқта",
+  "voice.reply.recording_note": "Басқандарыңды жазып жатырмын. «Дайын» немесе «стоп» де",
   "voice.brief.weather": "{place}: {now}, {temp}°{unit}, бүгін {min}-тан {max}-қа дейін.",
   "voice.brief.expected": "Шамамен {time} кезінде {kind} күтіледі.",
   "voice.brief.mail": "{mailbox}: оқылмағаны {count}.",

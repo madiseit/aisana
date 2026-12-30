@@ -92,6 +92,8 @@ struct Inner {
     task: Vec<Step>,
     /// A task of the screen helper runs for this card: the request itself is over, the card is not.
     held: bool,
+    /// T78.10: what runs for it is a guide or a recording, which waits while other requests come and go.
+    guide: bool,
     typed: bool,
 }
 
@@ -182,6 +184,35 @@ impl Tasks {
                     c.ended_at = None;
                 }
             }
+            i.card.clone()
+        };
+        self.tell(changed);
+    }
+
+    /// T78.10: a guide or a recording begins for the card of this id; `hold(id, false)` ends it.
+    pub fn hold_guide(&self, id: &str) {
+        if let Some(i) = self.cards.lock().unwrap().list.iter_mut().find(|i| i.card.as_ref().is_some_and(|c| c.id == id)) {
+            i.guide = true;
+        }
+        self.hold(id, true);
+    }
+
+    /// The card whose guide or recording runs.
+    pub fn guide_id(&self) -> Option<String> {
+        self.cards.lock().unwrap().list.iter().rev().find(|i| i.held && i.guide).and_then(|i| i.card.as_ref().map(|c| c.id.clone()))
+    }
+
+    /// T78.10: a request that did its work without an answer ("next" to a guide) is done, not given up.
+    pub fn close(&self, id: &str) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(i) = cards.list.iter_mut().find(|i| !i.held && i.card.as_ref().is_some_and(|c| c.id == id)) else { return };
+            if let Some(c) = i.card.as_mut() {
+                c.state = "done";
+                c.ended_at = Some(now_ms());
+            }
+            i.finish_steps(true);
+            i.refresh();
             i.card.clone()
         };
         self.tell(changed);
@@ -282,7 +313,7 @@ impl Tasks {
 
     /// The id of the card that waits for a task of the screen helper, or the one in progress.
     pub fn held_id(&self) -> Option<String> {
-        self.cards.lock().unwrap().list.iter().rev().find(|i| i.held).and_then(|i| i.card.as_ref().map(|c| c.id.clone()))
+        self.cards.lock().unwrap().list.iter().rev().find(|i| i.held && !i.guide).and_then(|i| i.card.as_ref().map(|c| c.id.clone()))
     }
 
     pub fn is_held(&self, id: &str) -> bool {

@@ -1363,6 +1363,8 @@ export const ja: Dictionary = {
   "voice.reply.brief_none": "お知らせすることはありません",
   "voice.reply.guide_end": "案内できるのはここまでです",
   "voice.reply.recipe_saved": "覚えました：{goal}",
+  "voice.reply.recording_first": "先に記録を終えてください",
+  "voice.reply.recording_note": "クリックを記録しています。「完了」か「止めて」と言ってください",
   "voice.brief.weather": "{place}：{now}、{temp}°{unit}、今日は{min}から{max}。",
   "voice.brief.expected": "{time}ごろ{kind}の予報です。",
   "voice.brief.mail": "{mailbox}：未読{count}件。",

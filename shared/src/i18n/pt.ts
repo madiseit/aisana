@@ -1363,6 +1363,8 @@ export const pt: Dictionary = {
   "voice.reply.brief_none": "Nada para contar",
   "voice.reply.guide_end": "Só consigo orientar até aqui",
   "voice.reply.recipe_saved": "Memorizado: {goal}",
+  "voice.reply.recording_first": "Primeiro termine a gravação",
+  "voice.reply.recording_note": "Gravando seus cliques. Diga “pronto” ou “pare”",
   "voice.brief.weather": "{place}: {now}, {temp}°{unit}, hoje de {min} a {max}.",
   "voice.brief.expected": "{kind} por volta das {time}.",
   "voice.brief.mail": "{mailbox}: {count} não lidas.",

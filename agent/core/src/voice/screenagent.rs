@@ -521,7 +521,7 @@ impl ScreenRun {
 
     /// Claims the screen for one call of an agent; `None` while a task or a guide of Aisana runs.
     pub fn claim_for_agent(self: &std::sync::Arc<Self>) -> Option<Claim> {
-        self.claim_task().then(|| Claim(self.clone()))
+        (!self.is_guiding() && self.claim_task()).then(|| Claim(self.clone()))
     }
 
     /// "Stop" was said while the call ran.

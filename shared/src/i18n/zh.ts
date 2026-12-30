@@ -1363,6 +1363,8 @@ export const zh: Dictionary = {
   "voice.reply.brief_none": "没有可汇报的内容",
   "voice.reply.guide_end": "我只能引导到这里",
   "voice.reply.recipe_saved": "已记住：{goal}",
+  "voice.reply.recording_first": "请先结束录制",
+  "voice.reply.recording_note": "正在记录你的点击。请说“完成”或“停下”",
   "voice.brief.weather": "{place}：{now}，{temp}°{unit}，今天 {min} 到 {max}。",
   "voice.brief.expected": "预计 {time} 左右有{kind}。",
   "voice.brief.mail": "{mailbox}：{count} 封未读。",

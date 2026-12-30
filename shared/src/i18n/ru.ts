@@ -1400,6 +1400,8 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.brief_none": "Рассказывать нечего",
   "voice.reply.guide_end": "Дальше подсказать не могу",
   "voice.reply.recipe_saved": "Запомнила: {goal}",
+  "voice.reply.recording_first": "Сначала закончи запись",
+  "voice.reply.recording_note": "Запоминаю щелчки. Скажи «готово» или «стоп»",
   "voice.brief.weather": "{place}: {now}, {temp}°{unit}, сегодня от {min} до {max}.",
   "voice.brief.expected": "{kind}: ожидается около {time}.",
   "voice.brief.mail": "{mailbox}: непрочитанных {count}.",

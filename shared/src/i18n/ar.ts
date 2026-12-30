@@ -1415,6 +1415,8 @@ export const ar: Dictionary = {
   "voice.reply.brief_none": "لا يوجد ما أخبرك به",
   "voice.reply.guide_end": "لا أستطيع الإرشاد أكثر من هذا",
   "voice.reply.recipe_saved": "حفظت: {goal}",
+  "voice.reply.recording_first": "أنهِ التسجيل أولًا",
+  "voice.reply.recording_note": "يتم تسجيل نقراتك. قل «تم» أو «قف»",
   "voice.brief.weather": "{place}: {now}، {temp}°{unit}، اليوم من {min} إلى {max}.",
   "voice.brief.expected": "متوقَّع {kind} حوالي {time}.",
   "voice.brief.mail": "{mailbox}: {count} غير مقروءة.",

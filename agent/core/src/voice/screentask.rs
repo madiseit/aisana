@@ -1112,8 +1112,9 @@ impl ScreenRun {
     // ---- T72.5 ---------------------------------------------------------------------------------------------------
 
     /// Claims the right to run a task; `false`: something is running already.
+    /// T78.10: a guide only waits for the person: it makes room for the task and comes back after it.
     pub fn claim_task(&self) -> bool {
-        if self.running.load(Ordering::SeqCst) || self.recording.load(Ordering::SeqCst) {
+        if self.recording.load(Ordering::SeqCst) {
             return false;
         }
         let free = self.task_running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok();
@@ -1151,6 +1152,7 @@ impl ScreenRun {
     pub async fn run_task(&self, data: TaskData, installed: &[String], asker: &dyn StepAsker) -> Outcome {
         let goal = data.goal.clone();
         *self.running_card.lock().unwrap() = Some(data.card.clone());
+        self.take_card_away();
         // T73.15: also when the task panics or is cut off: the watch of the input goes and the screen is free.
         let running = Running(self);
         let out = self.task_loop(data, installed, asker).await;
@@ -1158,7 +1160,7 @@ impl ScreenRun {
         if !matches!(out, Outcome::Shown(_)) {
             self.highlighter.clear();
         }
-        self.events.event(GuideEvent { goal, step: 0, text: String::new(), active: false, eta_sec: None });
+        self.events.event(GuideEvent { goal, step: 0, text: String::new(), active: false, ..Default::default() });
         out
     }
 
@@ -1383,7 +1385,7 @@ impl ScreenRun {
                 None => request(&data, &snap, if refused.is_some() { "" } else { &title }, &process, &apps),
             };
             let step = data.done.len() as u32 + 1;
-            self.events.event(GuideEvent { goal: data.goal.clone(), step, text: String::new(), active: true, eta_sec: asker.eta_sec() });
+            self.events.event(GuideEvent { goal: data.goal.clone(), step, text: String::new(), active: true, eta_sec: asker.eta_sec(), ..Default::default() });
             let answer = {
                 let mut thinking = asker.ask(body);
                 loop {
@@ -1445,7 +1447,7 @@ impl ScreenRun {
             if refused.is_some() && !matches!(planned, Planned::OpenApp { .. } | Planned::OpenFolder { .. }) {
                 return Outcome::Blocked(refused.unwrap_or_default());
             }
-            self.events.event(GuideEvent { goal: data.goal.clone(), step, text: say.clone(), active: true, eta_sec: None });
+            self.events.event(GuideEvent { goal: data.goal.clone(), step, text: say.clone(), active: true, ..Default::default() });
             if self.show_only() {
                 if let Planned::Click { id, .. } = &planned {
                     if let Some(e) = snap.get(*id) {

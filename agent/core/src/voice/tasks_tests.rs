@@ -152,6 +152,25 @@ fn a_paused_task_and_a_stop_of_a_waiting_card() {
 }
 
 #[test]
+fn t7810_the_card_of_a_guide_is_not_the_one_of_a_screen_task_and_next_closes_its_own() {
+    let (tasks, _) = watched();
+    let idle = State::idle();
+    tasks.update(&info("thinking", "g", Some("show me how to print")), &idle);
+    tasks.hold_guide("g");
+    assert_eq!(tasks.guide_id().as_deref(), Some("g"));
+    assert!(tasks.held_id().is_none(), "a guide is not a screen task");
+    // "Next" said while the guide waits: its own card is done, the one of the guide goes on.
+    tasks.update(&info("thinking", "n", Some("next")), &idle);
+    tasks.close("n");
+    tasks.close("g");
+    let state = |id: &str| tasks.recent().iter().find(|c| c.id == id).map(|c| c.state);
+    assert_eq!((state("n"), state("g")), (Some("done"), Some("working")));
+    tasks.cancel("g");
+    assert!(tasks.guide_id().is_none());
+    assert_eq!(tasks.recent().iter().find(|c| c.id == "g").map(|c| c.state), Some("cancelled"));
+}
+
+#[test]
 fn what_was_not_understood_is_told_from_what_failed() {
     let (tasks, _) = watched();
     let idle = State::idle();

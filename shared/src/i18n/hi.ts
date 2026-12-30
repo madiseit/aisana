@@ -1363,6 +1363,8 @@ export const hi: Dictionary = {
   "voice.reply.brief_none": "बताने को कुछ नहीं",
   "voice.reply.guide_end": "मैं यहीं तक बता सकती हूँ",
   "voice.reply.recipe_saved": "याद कर लिया: {goal}",
+  "voice.reply.recording_first": "पहले रिकॉर्डिंग पूरी करें",
+  "voice.reply.recording_note": "आपके क्लिक याद रखे जा रहे हैं। “हो गया” या “रुको” कहें",
   "voice.brief.weather": "{place}: {now}, {temp}°{unit}, आज {min} से {max}।",
   "voice.brief.expected": "लगभग {time} बजे {kind} की संभावना।",
   "voice.brief.mail": "{mailbox}: {count} अपठित।",

@@ -1372,6 +1372,8 @@ export const en = {
   "voice.reply.brief_none": "Nothing to report",
   "voice.reply.guide_end": "That is as far as I can guide",
   "voice.reply.recipe_saved": "Remembered: {goal}",
+  "voice.reply.recording_first": "Finish the recording first",
+  "voice.reply.recording_note": "Recording your clicks. Say “done” or “stop”",
   "voice.brief.weather": "{place}: {now}, {temp}°{unit}, today {min} to {max}.",
   "voice.brief.expected": "{kind} expected around {time}.",
   "voice.brief.mail": "{mailbox}: {count} unread.",
