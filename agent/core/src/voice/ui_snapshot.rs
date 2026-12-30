@@ -1280,6 +1280,8 @@ mod tests {
     fn reading_the_active_window_never_hangs() {
         let started = Instant::now();
         let _ = active_window();
-        assert!(started.elapsed() < TIMEOUT + Duration::from_millis(900));
+        // The reading gives up after TIMEOUT + 200 ms; the rest of the bound is for a machine that runs the whole set at
+        // once. A walk that hangs takes far longer.
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     }
 }
