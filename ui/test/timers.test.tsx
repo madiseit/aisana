@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setLanguage, type IslandVoiceState, type VoiceTimer } from "@aisana/shared";
 import IslandTimers from "../src/island/IslandTimers";
+import Island from "../src/island/Island";
 import {
   canShowInlineTimer,
   formatTimerLeft,
@@ -100,12 +101,30 @@ describe("T78.6b IslandTimers markup", () => {
     expect(html).not.toContain("Стирка");
   });
 
-  it("renders finished timer with Dismiss and +1 min", () => {
+  it("renders finished timer with quiet Dismiss and +1 min", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(<IslandTimers mode="done" timers={[tDone]} nowMs={NOW} />);
     expect(html).toContain("Таймер «Чай» закончился");
     expect(html).toContain("Закрыть");
     expect(html).toContain("+1 мин");
+    expect(html).not.toContain("is-primary");
+  });
+
+  it("renders Island capsule and done states from real event.timer field", () => {
+    setLanguage("ru");
+    const capHtml = renderToStaticMarkup(
+      <Island event={{ mode: "expanded", timer: "set" }} timers={[tTea]} timerNowMs={NOW} />,
+    );
+    expect(capHtml).toContain("is-timer-capsule");
+    expect(capHtml).toContain("island-timer-capsule");
+    expect(capHtml).toContain("04:12");
+
+    const doneHtml = renderToStaticMarkup(
+      <Island event={{ mode: "expanded", timer: "done" }} timers={[tDone]} timerNowMs={NOW} />,
+    );
+    expect(doneHtml).toContain("is-content");
+    expect(doneHtml).toContain("island-timer-done");
+    expect(doneHtml).not.toContain("is-primary");
   });
 
   it("highlights under-10-second timer digits with is-soon class", () => {

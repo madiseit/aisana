@@ -734,6 +734,16 @@
   gap: 12px;
 }
 
+.island-expanded.is-capsule.is-timer-capsule {
+  min-width: 0;
+  width: fit-content;
+  padding-inline: 12px 18px;
+}
+
+.island-expanded.is-capsule.is-timer-capsule .island-capsule-copy {
+  flex: 0 1 auto;
+}
+
 .island-orb-slot.is-capsule {
   width: 40px;
   height: 40px;

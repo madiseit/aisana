@@ -590,12 +590,24 @@ export default function Island({
   const copyTimerRef = useRef<number | null>(null);
   const langRef = useRef<HTMLDivElement>(null);
 
+  const [timerExpanded, setTimerExpanded] = useState(false);
   const confirmId = voice?.phase === "confirm" ? voice.confirmId : undefined;
   // T29.6: the button that is about to be made: its icon, caption and page.
   const draft = voice?.confirm?.args;
   const memCount = memoryProcesses?.length ?? 0;
-  const isCapsule = mode === "expanded" && isShortCapsuleEvent(event, memCount);
-  const rawHasContent = mode === "expanded" && !isCapsule && (hasVoiceContent(event) || memCount > 0);
+  const hasActiveVoice = Boolean(voice?.active || (voice && hasVoiceContent(event)));
+  const isTimerMode = Boolean(
+    mode === "expanded" && memCount === 0 && event.timer && timers && timers.length > 0 && !hasActiveVoice,
+  );
+  const hasDoneTimer = Boolean(timers?.some((x) => x.done));
+  const isTimerDone = isTimerMode && event.timer === "done" && hasDoneTimer;
+  const showTimerExpanded = isTimerMode && !isTimerDone && timerExpanded;
+  const isTimerCapsule = isTimerMode && !isTimerDone && !timerExpanded;
+  useEffect(() => {
+    if (!isTimerMode || isTimerDone) setTimerExpanded(false);
+  }, [isTimerMode, isTimerDone]);
+  const isCapsule = mode === "expanded" && (isTimerCapsule || isShortCapsuleEvent(event, memCount));
+  const rawHasContent = mode === "expanded" && !isCapsule && (hasVoiceContent(event) || memCount > 0 || isTimerDone || showTimerExpanded);
   const [stickyContent, setStickyContent] = useState(rawHasContent);
   const prevModeRef = useRef(mode);
   const prevPhaseRef = useRef<IslandVoicePhase | undefined>(voice?.phase);
@@ -1127,10 +1139,19 @@ export default function Island({
     >
       <div
         ref={panelRef}
-        className={`island-panel island-expanded ${isContent ? "is-content is-w-560" : "is-capsule"}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
+        className={`island-panel island-expanded ${isContent ? "is-content is-w-560" : "is-capsule"}${isTimerCapsule ? " is-timer-capsule" : ""}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
         style={previewPanelStyle}
         role="dialog"
         aria-label={t("orb.aria")}
+        onMouseEnter={isTimerMode && !isTimerDone ? () => setTimerExpanded(true) : undefined}
+        onMouseLeave={isTimerMode && !isTimerDone ? () => setTimerExpanded(false) : undefined}
+        onBlurCapture={
+          isTimerMode && !isTimerDone
+            ? (e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTimerExpanded(false);
+              }
+            : undefined
+        }
       >
         <div className={`island-orb-slot ${isContent ? "is-content" : "is-capsule"}`}>
           <div className={`island-orb-wrap expanded${isError ? " is-error" : ""}`}>
@@ -1149,6 +1170,16 @@ export default function Island({
         </div>
 
         {!isContent ? (
+          isTimerCapsule ? (
+            <div className="island-capsule-copy">
+              <IslandTimers
+                mode="capsule"
+                timers={timers!}
+                onTimerChange={onTimerChange}
+                nowMs={timerNowMs}
+              />
+            </div>
+          ) : (
           <>
             <div className="island-capsule-copy">
               {showState?.recording ? (
@@ -1207,12 +1238,17 @@ export default function Island({
               )
             )}
           </>
+          )
         ) : (
           <div
             className={`island-content-col${animateContent ? " is-entering" : ""}`}
             style={previewContentStyle}
           >
-            {isWorkingMode ? (
+            {isTimerDone ? (
+              <IslandTimers mode="done" timers={timers!} onTimerChange={onTimerChange} nowMs={timerNowMs} />
+            ) : showTimerExpanded ? (
+              <IslandTimers mode="expanded" timers={timers!} onTimerChange={onTimerChange} nowMs={timerNowMs} />
+            ) : isWorkingMode ? (
               <div className="island-work">
                 <div className="island-work-row">
                   <div className="island-work-title">{workingTitle}</div>

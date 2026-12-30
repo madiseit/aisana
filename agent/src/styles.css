@@ -1779,7 +1779,7 @@ select.settings-select option,
 .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
 .swatch.selected { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg) inset; }
 .wizard { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg-window) 88%, transparent); backdrop-filter: blur(12px); }
-.wizard-card { display: flex; flex-direction: column; gap: 16px; width: min(880px, 94vw); max-height: 92vh; overflow: auto; padding: 28px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28); }
+.wizard-card { display: flex; flex-direction: column; gap: 16px; width: min(880px, 94vw); max-width: 100%; max-height: 92vh; overflow-x: hidden; overflow-y: auto; padding: 28px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28); box-sizing: border-box; }
 .wizard-topbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .wizard-steps-bar { display: flex; align-items: center; gap: 6px; }
 .wizard-step-pill { width: 22px; height: 6px; border-radius: 999px; background: var(--border-strong); transition: width 150ms ease, background-color 150ms ease; }
@@ -1788,14 +1788,15 @@ select.settings-select option,
 .wizard-step-label { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .wizard-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
 .wizard-hero .settings-page-header { margin-bottom: 0; justify-content: center; }
-.wizard-body { display: flex; flex-direction: column; gap: 12px; }
+.wizard-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wizard-card .pair-apk { flex-wrap: wrap; }
 .wizard-body .card { border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--surface-shadow); padding: 16px 20px; }
 .wizard-search { margin-bottom: 4px; }
 .wizard-apps-group { padding: 8px 16px; margin-bottom: 0; }
 .wizard-step { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
 /* T37.1: the buttons stay in sight when a step is taller than the window. */
-.wizard-actions { position: sticky; bottom: -28px; z-index: 2; margin: 8px 0 -28px; padding: 14px 0 28px; border-top: 1px solid var(--border); background: var(--bg); }
-.wizard-card > * { flex-shrink: 0; }
+.wizard-actions { position: sticky; bottom: -28px; z-index: 2; margin: 8px 0 -28px; padding: 14px 0 28px; border-top: 1px solid var(--border); background: var(--bg); flex-wrap: wrap; }
+.wizard-card > * { flex-shrink: 0; min-width: 0; max-width: 100%; }
 /* The tips of the editor wait until the first-run guide is gone: they covered its buttons. */
 body:has(.wizard) .editor-tip { display: none; }
 .pair-get-app { margin: 0; }

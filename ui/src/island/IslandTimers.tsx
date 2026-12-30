@@ -92,7 +92,7 @@ export default function IslandTimers({
         <div className="island-timer-actions">
           <button
             type="button"
-            className="island-timer-btn is-primary"
+            className="island-timer-btn"
             onClick={() => onTimerChange?.(doneTimer.id, "dismiss")}
           >
             {t("timer.dismiss")}

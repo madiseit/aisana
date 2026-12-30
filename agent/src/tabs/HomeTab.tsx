@@ -206,8 +206,14 @@ export default function HomeTab({
   const { sayRows, totalCommands } = useMemo(() => {
     const groups = VOICE_COMMAND_GROUPS.filter((g) => g.examples.length > 0);
     const total = groups.reduce((sum, g) => sum + g.examples.length, 0);
-    const pool = groups.map((g) => {
-      const ex = g.examples[Math.floor(Math.random() * g.examples.length)]!;
+    const useKeyed = activeLang !== "ru" && activeLang !== "en";
+    const candidates = useKeyed
+      ? groups.filter((g) => g.examples.some((e) => e.key))
+      : groups;
+    const pool = (candidates.length >= 4 ? candidates : groups).map((g) => {
+      const list = useKeyed ? g.examples.filter((e) => e.key) : g.examples;
+      const pickFrom = list.length > 0 ? list : g.examples;
+      const ex = pickFrom[Math.floor(Math.random() * pickFrom.length)]!;
       const phrase = ex.key ? t(ex.key) : (activeLang === "ru" ? ex.ru : ex.en);
       return { phrase, category: t(`home.cat.${g.id}` as Parameters<typeof t>[0]) };
     });
