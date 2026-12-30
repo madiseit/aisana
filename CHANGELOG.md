@@ -4,15 +4,29 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
-## 0.98.1 — 2026-12-30
+## 0.99.0 — 2026-12-30
+
+### Added
+- Timers by voice, from 5 seconds to 24 hours, with names: “set a tea timer for 5 minutes”, “how long is left?”, “add 5 minutes”, “cancel the tea timer”. A timer is kept through a restart and sleep, and shows on the island and on “Home”.
+- A step-by-step guide can be led by voice: “next”, “back”, “stop”. Another request is done beside it, and the guide comes back. Esc ends it.
+- A reminder with a day and no hour (“remind me on Friday to call”) asks “At what time?”: press 9:00, 13:00 or 19:00, or say it (“seven in the evening”, “half past eight”).
+- “Which one?” of the schedules has buttons.
+- A backup now keeps all your data: reminders, lists, schedules, alarms, timers and memory with the buttons and settings. Before it replaces them it asks and shows the numbers.
+
+### Changed
+- The voice settings are simple: the main things on top, the rest folded; the search opens what it finds.
+- The smart answers are downloaded by a button, with “Pause” and “Continue”; the commands work meanwhile. Choosing the smart mode no longer starts a download of gigabytes by itself.
 
 ### Fixed
-- “Stop” always stops what runs: also while Aisana waits for your next words, and with other words beside it (“no, stop”). The other plain words of stop work in all 11 languages (“стой”, “остановись”, “хватит” and so on). “I will not stop” does not stop anything.
-- “Stop” (and “next”, “back”, “done”) typed while a step-by-step guide runs now reaches the guide; before, the window only answered that it was busy.
+- A repeating reminder is told by where its words stand. “On Fridays at 6” in front of the text or right next to the hour repeats, also when the text itself mentions “today” or “tomorrow”. A day of its own in front of the text (“tomorrow at 9 ask about parking on Sundays”), or next to the hour with the repeat away from it, makes it once.
+- “In a month at 9” or “in a year at 9” is that date, never today. “In a week and a half” is ten days, and a delay with a half never ends early.
+- A window that failed comes back by itself.
+- “Stop” always stops what runs: also while Aisana waits for your next words, and with other words beside it (“no, stop”). The other plain words of stop work in all 11 languages (“стой”, “остановись”, “хватит” and so on). “I will not stop” and “don't stop” do not stop anything, and with no task running the words of stop pause the music as before.
+- “Stop”, “next”, “back” and “done” typed while a guide runs reach the guide.
 - “Next” and “back” said without her name while a question waits move the player, and the question stays.
-- A repeating reminder said in the plural (“on Fridays at 6”) is a series. A day of its own wins: “tomorrow at 9 ask about parking on Sundays” is once, tomorrow. “In a month at 9” or “in a year at 9” is that date, never today (an hour is needed).
-- “Don't stop” said the other way round (“stopp nicht”, “arrête pas”) no longer stops, and with no task running the words of stop pause the music as before.
-- If the file of your buttons, actions or settings is held by another program when Aisana starts, nothing is written over it: the window says so and shows them as soon as the file is free. A reminder or a list item added meanwhile is either saved or refused.
+- “Cancel” on the card of a question closes that question only. “Play in …” taken back starts no music later.
+- The wallpaper chosen for the Glass theme is kept.
+- If the file of your buttons, actions or settings is held by another program when Aisana starts, nothing is written over it: the window says so and shows them as soon as the file is free.
 - A button whose action was deleted no longer empties the deck: only what is broken is left out, and a copy of the file is kept next to it as “.broken”.
 - If a file with your data cannot be read (busy or damaged), it is not overwritten with an empty one: Aisana tries again, keeps a copy, and tells you once in the window with an “Open folder” button.
 - The deck's warnings about something deleted are shown in the language of the window.
