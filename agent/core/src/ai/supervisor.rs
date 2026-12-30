@@ -276,7 +276,9 @@ impl SupervisorConfig {
 
     /// Whether a phrase of this language goes to sherpa-onnx.
     fn sherpa_for(&self, language: &str) -> bool {
-        self.sherpa.is_some() && (SHERPA_LANGS.contains(&language) || !self.whisper_present())
+        // T80.0: GigaAM v4 of the smart mode hears English too.
+        let smart_english = language == "en" && crate::voice::stt_engine::gigaam_dir().is_some();
+        self.sherpa.is_some() && (SHERPA_LANGS.contains(&language) || smart_english || !self.whisper_present())
     }
 }
 
@@ -324,8 +326,11 @@ fn second_hearing(body: &str, whisper: &[&str], kazakh: bool, command: &dyn Fn(&
 
 /// Which of the sherpa languages of speech a recognised text is: Kazakh by the letters only it has.
 fn sherpa_language<'a>(text: &str, among: &[&'a str]) -> Option<&'a str> {
-    let kazakh = text.to_lowercase().chars().any(|c| "әіңғүұқөһ".contains(c));
-    let wanted = if kazakh { "kk" } else { "ru" };
+    let latin = text.chars().any(|c| c.is_ascii_alphabetic()) && !text.chars().any(|c| ('а'..='я').contains(&c) || ('А'..='Я').contains(&c));
+    if latin && among.contains(&"en") && crate::voice::stt_engine::gigaam_dir().is_some() {
+        return among.iter().find(|l| **l == "en").copied();
+    }
+    let wanted = if crate::voice::stt_engine::kazakh(text) { "kk" } else { "ru" };
     among.iter().find(|l| **l == wanted).or_else(|| among.iter().find(|l| SHERPA_LANGS.contains(l))).copied()
 }
 

@@ -44,6 +44,12 @@ These projects informed the M72 design. No source code or assets were copied.
 | [Opensky](https://github.com/saadkamal/opensky) | [MIT](https://github.com/saadkamal/opensky/blob/main/LICENSE) | Refer to numbered controls by voice, show the proposed action and ask for approval before sensitive steps. |
 | [DeskDive](https://github.com/lymvista/DeskDive) | [MIT](https://github.com/lymvista/DeskDive/blob/main/LICENSE-MIT) OR [Apache-2.0](https://github.com/lymvista/DeskDive/blob/main/LICENSE-APACHE) | Pause automation when the user takes control of the mouse or keyboard. Reject synthetic input at the local confirmation prompt. |
 
+## Smart mode (sample, T80.0)
+
+Ideas only, no code copied: [BUA Dive](https://github.com/AliSharjeell/BUADive) (MIT) - a big model of the user's own plan writes a short plan from the elements of the window, and only the changes are sent after it.
+
+Recognition of Russian and English in the sample: GigaAM v4 (MIT, (c) 2026 Giga), the int8 export of the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) release `asr-models`, `sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2`, SHA-256 `e4221f872c942dd8b552df3c855eb7a7a01ab11893a0aceae7578bef2b5b2b23`. It is not downloaded by the program yet.
+
 ## Speech recognition of Russian and Kazakh (downloaded when ru or kk is a language of speech)
 
 | Part | Name | License | SHA-256 |

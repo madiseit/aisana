@@ -49,6 +49,18 @@ pub fn complete_model(path: &Path, published: u64) -> std::io::Result<()> {
     std::io::Write::write_all(&mut file, &suffix)
 }
 
+/// T80.0, only with `AISANA_SMART=1`: the folder of GigaAM v4 (MIT, `AISANA_GIGAAM`), which hears Russian and English. Kazakh
+/// stays on `stt-kkru`: that one hears first, and only what has no Kazakh letter is heard again.
+pub fn gigaam_dir() -> Option<PathBuf> {
+    let dir = crate::smart::on().then(|| std::env::var_os("AISANA_GIGAAM").map(PathBuf::from)).flatten()?;
+    dir.join("encoder.int8.onnx").is_file().then_some(dir)
+}
+
+/// By the letters only Kazakh has.
+pub fn kazakh(text: &str) -> bool {
+    text.to_lowercase().chars().any(|c| "әіңғүұқөһ".contains(c))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkerArgs {
     pub library: PathBuf,
@@ -367,7 +379,7 @@ mod engine {
     }
 
     /// One request of the agent: `GET /`, or `POST /inference` with a WAV as the body.
-    fn serve(stream: std::net::TcpStream, recognizer: &Recognizer) -> std::io::Result<()> {
+    fn serve(stream: std::net::TcpStream, hear: &dyn Fn(&[f32], i32) -> String) -> std::io::Result<()> {
         let limit = Some(std::time::Duration::from_secs(10));
         stream.set_read_timeout(limit)?;
         stream.set_write_timeout(limit)?;
@@ -392,7 +404,7 @@ mod engine {
             reader.read_exact(&mut body)?;
             match wav_samples(&body) {
                 Some((samples, rate)) => {
-                    let text = pieces(&samples, rate.max(1) as usize).into_iter().map(|p| recognizer.hear(p, rate)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+                    let text = pieces(&samples, rate.max(1) as usize).into_iter().map(|p| hear(p, rate)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
                     ("200 OK", serde_json::json!({ "text": text }).to_string())
                 }
                 None => ("400 Bad Request", "{}".to_string()),
@@ -422,9 +434,19 @@ mod engine {
                 return 2;
             }
         };
+        // T80.0: the smart mode's recognition of Russian and English, beside the model in use now.
+        let gigaam = super::gigaam_dir().and_then(|dir| {
+            let (encoder, decoder, joiner) = (dir.join("encoder.int8.onnx"), dir.join("decoder.onnx"), dir.join("joiner.onnx"));
+            let kind = Kind::Parakeet { encoder: &encoder, decoder: &decoder, joiner: &joiner, hotwords: None };
+            Recognizer::open(&args.library, &kind, &dir.join("tokens.txt"), args.threads).map_err(|e| eprintln!("error: GigaAM: {e}")).ok()
+        });
+        let hear = |samples: &[f32], rate: i32| match &gigaam {
+            Some(gigaam) => Some(recognizer.hear(samples, rate)).filter(|t| super::kazakh(t)).unwrap_or_else(|| gigaam.hear(samples, rate)),
+            None => recognizer.hear(samples, rate),
+        };
         println!("recognition model loaded");
         for stream in listener.incoming().flatten() {
-            if let Err(e) = serve(stream, &recognizer) {
+            if let Err(e) = serve(stream, &hear) {
                 eprintln!("request: {e}");
             }
         }

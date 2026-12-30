@@ -28,7 +28,9 @@ fn main() {
     let mut out = std::io::BufWriter::new(std::fs::File::create(get("--out").expect("--out <heard.jsonl>")).expect("out"));
 
     let tokens = dir.join("tokens.txt");
-    let (model, encoder, decoder, joiner) = (dir.join("model.int8.onnx"), dir.join("encoder.int8.onnx"), dir.join("decoder.int8.onnx"), dir.join("joiner.int8.onnx"));
+    // GigaAM v4 publishes its decoder and joiner unquantised.
+    let either = |name: &str| Some(dir.join(format!("{name}.int8.onnx"))).filter(|p| p.is_file()).unwrap_or_else(|| dir.join(format!("{name}.onnx")));
+    let (model, encoder, decoder, joiner) = (dir.join("model.int8.onnx"), dir.join("encoder.int8.onnx"), either("decoder"), either("joiner"));
     let words = get("--hotwords").map(PathBuf::from);
     let vocab = dir.join("bpe.vocab");
     let score = get("--score").and_then(|t| t.parse().ok()).unwrap_or(1.5);
