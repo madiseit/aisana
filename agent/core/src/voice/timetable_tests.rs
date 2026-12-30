@@ -653,3 +653,52 @@ fn t773_two_days_are_two_weekly_reminders_named_in_one_answer() {
     assert!(line.contains("понедельник") && line.contains("сред") && line.ends_with("позвонить"), "{line}");
     assert!(Day::parse("mon,mon").is_none() && Day::parse("mon,").is_none());
 }
+
+/// T77.9: a day or a distance of its own wins over "по субботам" after the text; those words stay in the text.
+/// 2026-11-24 is a Tuesday, 12:00.
+const ONE_OFF_DAY: &[(&str, &str, &str)] = &[
+    ("ru", "напомни завтра в 9 спросить про скидки по выходным", "remind tomorrow 09:00 «спросить про скидки по выходным»"),
+    ("ru", "напомни завтра в 10 узнать расписание по субботам", "remind tomorrow 10:00 «узнать расписание по субботам»"),
+    ("ru", "напомни завтра в 9 узнать про занятия по средам", "remind tomorrow 09:00 «узнать про занятия по средам»"),
+    ("ru", "напомни сегодня в 18 написать про встречу по понедельникам", "remind today 18:00 «написать про встречу по понедельникам»"),
+    ("ru", "напомни через час спросить про уроки по субботам", "remind +60 «спросить про уроки по субботам»"),
+    ("en", "remind me tomorrow at 9 to ask about parking on Sundays", "remind tomorrow 09:00 «ask about parking on Sundays»"),
+    ("en", "remind me tomorrow at 9 to check the shop hours on weekends", "remind tomorrow 09:00 «check the shop hours on weekends»"),
+    // An hour without a day, the series after the text: as in 0.98.0.
+    ("en", "remind me at 9 pm to book the class on Mondays", "remind today 21:00 «book the class on Mondays»"),
+    // Before the text, or next to the hour, it is a series as T77.3 made it.
+    ("ru", "напомни по пятницам в 18 про отчёт", "remind weekly fri 18:00 «про отчёт»"),
+    ("ru", "напомни по субботам в 9 узнать что завтра", "model"),
+    ("ru", "напомни позвонить по пятницам в 18", "remind weekly fri 18:00 «позвонить»"),
+    ("en", "every Friday remind me at 18:00 to report", "remind weekly fri 18:00 «report»"),
+];
+
+#[test]
+fn t779_a_day_of_its_own_wins_over_a_series_after_the_text() {
+    let mut wrong = Vec::new();
+    for (lang, phrase, expected) in ONE_OFF_DAY {
+        let table = Table::parse(super::host::table_text(lang)).unwrap();
+        let got = answer_at(&table, phrase, 12);
+        if got != *expected {
+            wrong.push(format!("{phrase} => {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same for the answer of the model: no repeat is forced on it when the phrase names a day of its own.
+#[test]
+fn t779_the_model_is_not_given_a_series_for_a_one_off_day() {
+    let table = Table::parse(super::host::table_text("ru")).unwrap();
+    let ctx = super::tools::Context::default();
+    let forced = |phrase: &str| {
+        let call = super::tools::RawCall { tool: "remind".into(), args: serde_json::json!({ "text": "x", "day": "tomorrow", "time": "09:00" }) };
+        super::llm::adjust(call, phrase, &table, &ctx, "ru").args.get("repeat").is_some()
+    };
+    let mut wrong: Vec<&str> = ONE_OFF_DAY.iter().take(8).map(|(_, p, _)| *p).filter(|p| forced(p)).collect();
+    wrong.extend(["напомни в пятницу в 9 отчёт по субботам", "напомни 5 декабря в 9 про отчёт по субботам"].into_iter().filter(|p| forced(p)));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    for series in ["напомни по пятницам отчёт сдавать к обеду", "напомни мне по субботам поливать цветы в девять утра на даче", "remind me every Monday to plan the week"] {
+        assert!(forced(series), "{series}");
+    }
+}
