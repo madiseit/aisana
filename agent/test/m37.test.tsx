@@ -45,7 +45,7 @@ describe("T37.1 the first ten minutes of a newcomer", () => {
     setLanguage("ru");
     const step = wizard(2, downloading);
     expect(step).toContain("скачивание идёт в фоне");
-    expect(step).toContain("Приостановить");
+    expect(step).toContain("Пауза");
     expect(step).toContain("Скачанное сохраняется");
   });
 

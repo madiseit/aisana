@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { setLanguage, TABLES, type VoiceStatus } from "@aisana/shared";
 import VoiceSection from "../src/tabs/VoiceSection";
+import SpeechLanguages from "../src/tabs/SpeechLanguages";
 import VoiceHelp from "../src/tabs/VoiceHelp";
 import UnheardBlock from "../src/tabs/UnheardBlock";
 
@@ -24,7 +25,9 @@ const READY: VoiceStatus = {
 describe("T51.2 Voice speech languages & UnheardBlock", () => {
   it("renders the languages of speech with grades and sizes, up to three", () => {
     setLanguage("ru");
-    const html = renderToStaticMarkup(<VoiceSection initialStatus={READY} initialUnheardPhrases={[]} initialPhrasesInfo={{ on: false, files: 0, bytes: 0 }} />);
+    const voiceHtml = renderToStaticMarkup(<VoiceSection initialStatus={READY} initialUnheardPhrases={[]} initialPhrasesInfo={{ on: false, files: 0, bytes: 0 }} />);
+    expect(voiceHtml).toContain("Я говорю на");
+    const html = renderToStaticMarkup(<SpeechLanguages status={READY} commands={false} onChange={() => {}} />);
     expect(html).toContain("На каких языках ты говоришь?");
     expect(html).toContain("Оценка <span>A</span> · 0,14 ГБ");
     expect(html).toContain("распознаёт слабо");

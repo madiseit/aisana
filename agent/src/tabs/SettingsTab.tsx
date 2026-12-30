@@ -93,8 +93,22 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
     <div className="page-container">
       {!embedded && <PageHeader icon="gear-six" title={t("more.settings")} />}
 
-      <SectionHeader title={t("look.window_title")} />
       <Group>
+        <Row id="section-settings-language" title={t("settings.language")}>
+          <Select
+            aria-label={t("settings.language")}
+            value={language}
+            options={languageSelectOptions()}
+            onChange={(val) => {
+              const next = val as LanguageSetting;
+              setLanguage(next);
+              void saveLanguage(next);
+            }}
+          />
+        </Row>
+        <Row id="section-settings-autostart" title={t("settings.autostart")}>
+          <Switch checked={config.autostart} onChange={(checked) => edit({ autostart: checked })} />
+        </Row>
         <Row id="look-window-theme" title={t("look.window_theme")}>
           <Segmented
             aria-label={t("look.window_theme")}
@@ -111,6 +125,10 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
             }}
           />
         </Row>
+      </Group>
+
+      <SectionHeader title={t("settings.look_title")} />
+      <Group>
         <Row id="look-window-style" title={t("look.window_style")} className="row-window-style">
           <div className="window-style-grid" role="radiogroup" aria-label={t("look.window_style")}>
             {(["moon", "graphite", "classic"] as const).map((styleId) => {
@@ -156,7 +174,6 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div className="row" style={{ gap: 6, alignItems: "center", justifyContent: "center" }}>
                     <span className="window-style-label">{t(`style.${styleId}`)}</span>
-                    <span className="theme-device-tag">{t("theme.device_pc")}</span>
                   </div>
                 </button>
               );
@@ -174,39 +191,20 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
         </Row>
       </Group>
 
-      <Group>
-        <Row id="section-settings-language" title={t("settings.language")}>
-          <Select
-            aria-label={t("settings.language")}
-            value={language}
-            options={languageSelectOptions()}
-            onChange={(val) => {
-              const next = val as LanguageSetting;
-              setLanguage(next);
-              void saveLanguage(next);
-            }}
-          />
-        </Row>
-        <Row id="settings-pc-name" title={t("settings.pc_name")} description={t("settings.pc_name_hint")}>
-          <input value={config.agentName} maxLength={40} onChange={(e) => edit({ agentName: e.target.value })} />
-        </Row>
-        <Row id="section-settings-autostart" title={t("settings.autostart")}>
-          <Switch checked={config.autostart} onChange={(checked) => edit({ autostart: checked })} />
-        </Row>
-        <Row id="section-settings-usb" title={t("settings.usb")} description={t("settings.usb_hint")}>
-          <Switch checked={config.usb.enabled} onChange={(checked) => edit({ usb: { ...config.usb, enabled: checked } })} />
-        </Row>
-        {config.usb.enabled && adbMissing && (
-          <Row title={t("settings.adb")} description={t("settings.adb_missing_hint")}>
-            <input value={config.usb.adbPath} onChange={(e) => edit({ usb: { ...config.usb, adbPath: e.target.value } })} />
-          </Row>
-        )}
-      </Group>
-
-      <Disclosure title={t("common.more_options")} style={{ marginTop: 24 }}>
+      <Disclosure title={t("settings.advanced")} style={{ marginTop: 20 }}>
         <div id="settings-network">
-          <SectionHeader title={t("settings.port")} />
           <Group>
+            <Row id="settings-pc-name" title={t("settings.pc_name")} description={t("settings.pc_name_hint")}>
+              <input value={config.agentName} maxLength={40} onChange={(e) => edit({ agentName: e.target.value })} />
+            </Row>
+            <Row id="section-settings-usb" title={t("settings.usb")} description={t("settings.usb_hint")}>
+              <Switch checked={config.usb.enabled} onChange={(checked) => edit({ usb: { ...config.usb, enabled: checked } })} />
+            </Row>
+            {config.usb.enabled && adbMissing && (
+              <Row title={t("settings.adb")} description={t("settings.adb_missing_hint")}>
+                <input value={config.usb.adbPath} onChange={(e) => edit({ usb: { ...config.usb, adbPath: e.target.value } })} />
+              </Row>
+            )}
             <Row id="section-settings-port" title={t("settings.port")} description={t("settings.port_hint")}>
               <input type="number" value={config.port} onChange={(e) => edit({ port: Number(e.target.value) })} />
             </Row>

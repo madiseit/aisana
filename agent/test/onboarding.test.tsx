@@ -31,11 +31,25 @@ describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Phone -> Voice 
     const voiceStep = renderToString(
       createElement(FirstRun, { onClose: () => {}, startStep: 2, initialVoiceStatus: { ...mockVoice, suggestLight: true } }),
     );
-    expect(voiceStep).toContain("settings-page-header");
     expect(voiceStep).toContain("settings-group-card");
-    expect(voiceStep).toContain("Голос");
+    expect(voiceStep).toContain("Включи голос");
+    expect(voiceStep).toContain("После скачивания скажи: «Aisana, который час»");
+    expect(voiceStep).toContain("Скачать · 3,2 ГБ");
+    expect(voiceStep).toContain("Другие варианты");
     expect(voiceStep).toContain("Рекомендуется");
-    expect(voiceStep).toContain("Пропустить");
+    expect(voiceStep).toContain("Позже");
+    expect(voiceStep).not.toContain("Пропустить");
+    expect(voiceStep).not.toContain("Дальше");
+
+    const voiceDl = renderToString(
+      createElement(FirstRun, {
+        onClose: () => {},
+        startStep: 2,
+        initialVoiceStatus: { ...mockVoice, state: "downloading", progress: { done: 1_200_000_000, total: 3_200_000_000 } },
+      }),
+    );
+    expect(voiceDl).toContain("Дальше");
+    expect(voiceDl).not.toContain("Пропустить");
 
     const phoneStep = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 1, initialVoiceStatus: mockVoice }));
     expect(phoneStep).toContain("Подключить первый телефон");

@@ -13,6 +13,8 @@ export interface WakeWordBlockProps {
   /** `heard` when "Say Aisana" was pressed (tests). */
   initialTestFrom?: number;
   hideHeader?: boolean;
+  /** T78.14b: omit the main toggle row when rendered inside the collapsed "Wake" section. */
+  hideToggle?: boolean;
 }
 
 /** What the line under the switch says besides the privacy notice; null when there is nothing to add. */
@@ -40,7 +42,7 @@ export function wakeStateText(status: WakeStatus): string | null {
 }
 
 /** Settings → Voice: the wake word "Aisana" - the switch, the sensitivity and "Say Aisana" (T32.1). */
-export default function WakeWordBlock({ initialStatus, initialTestFrom, hideHeader = false }: WakeWordBlockProps = {}) {
+export default function WakeWordBlock({ initialStatus, initialTestFrom, hideHeader = false, hideToggle = false }: WakeWordBlockProps = {}) {
   const [status, setStatus] = useState<WakeStatus | null>(initialStatus ?? null);
   /** The count of detections when the test began; null = no test was made. */
   const [testFrom, setTestFrom] = useState<number | null>(initialTestFrom ?? null);
@@ -90,25 +92,26 @@ export default function WakeWordBlock({ initialStatus, initialTestFrom, hideHead
       {!hideHeader && <SectionHeader title={t("m32.wake_title")} />}
       {error && <Banner kind="error">{error}</Banner>}
       <Group>
-        <Row
-          id="section-voice-wake-toggle"
-          title={t("m32.wake_title")}
-          description={
-            <>
-              {t("m32.wake_desc")}
-              {extra && (
-                <span style={{ display: "block", marginTop: 4, color: status?.micSilent ? "var(--warn)" : undefined }}>
-                  {extra}
-                </span>
-              )}
-            </>
-          }
-          icon="waveform"
-        >
-          <Switch checked={enabled} disabled={status === null} onChange={(on) => apply(on, sensitivity)} />
-        </Row>
+        {!hideToggle && (
+          <Row
+            id="section-voice-wake-toggle"
+            title={t("m32.wake_title")}
+            description={
+              <>
+                {t("m32.wake_desc")}
+                {extra && (
+                  <span style={{ display: "block", marginTop: 4, color: status?.micSilent ? "var(--warn)" : undefined }}>
+                    {extra}
+                  </span>
+                )}
+              </>
+            }
+          >
+            <Switch checked={enabled} disabled={status === null} onChange={(on) => apply(on, sensitivity)} />
+          </Row>
+        )}
 
-        <Row id="section-voice-wake-sens" title={t("m32.wake_sensitivity")} icon="sliders-horizontal">
+        <Row id="section-voice-wake-sens" title={t("m32.wake_sensitivity")}>
           <Segmented
             options={[
               { value: "low", label: t("m32.wake_low") },
@@ -128,7 +131,6 @@ export default function WakeWordBlock({ initialStatus, initialTestFrom, hideHead
               {badgeText}
             </span>
           }
-          icon="microphone"
         >
           <Button disabled={status?.state !== "listening"} onClick={runTest}>
             {t("m32.wake_test_btn")}

@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
-import { sizeNumber, t, type LanguageSetting, type LayoutFile, type VoiceStatus } from "@aisana/shared";
+import { LANGUAGE_NAMES, sizeNumber, t, type Language, type LanguageSetting, type LayoutFile, type VoiceStatus } from "@aisana/shared";
 import { RingFace } from "@aisana/ui";
 import { call, onVoiceStatus } from "../ipc";
 import { saveLanguage } from "../language";
 import { languageSelectOptions } from "./LanguageOptions";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import Disclosure from "../ui/Disclosure";
+import Modal from "../ui/Modal";
 import Select from "../ui/Select";
-import PhIcon from "../ui/PhIcon";
 import { Group, PageHeader, Row } from "../ui/SettingsGroup";
 import PairingTab from "./PairingTab";
 import { formatHardware, voiceMode } from "./VoiceSection";
-import SpeechLanguages from "./SpeechLanguages";
+import SpeechLanguages, { speechLangsOf } from "./SpeechLanguages";
 import { voiceErrorCopy } from "./voiceM28Types";
 import { downloadingText, enableLabel, useDownloadEta } from "./downloadEta";
 import { formatChord } from "../editor/addButton";
@@ -64,6 +65,7 @@ export default function FirstRun({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trainOpen, setTrainOpen] = useState(false);
+  const [langsOpen, setLangsOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -211,108 +213,119 @@ export default function FirstRun({
 
         {step === 2 && (
           <div className="wizard-body">
-            <PageHeader icon="microphone" title={t("m31.wizard_voice_title")} subtitle={t("m31.wizard_voice_hint")} />
             {!voice && !error && <p className="muted">{t("common.loading")}</p>}
-            {voice && (
-            <>
-            <Group>
-              <SpeechLanguages status={voice} commands={voiceMode(voice) === "commands"} disabled={busy || voice.state === "downloading"} onChange={(langs) => void selectSpeech(langs)} />
-            </Group>
-            <Group>
-              <Row title={t("voice.title")} description={formatHardware(voice.hardware, voice.model)} icon="cpu" />
-              {(["standard", "light"] as const).map((tier) => {
-                const selected = voice.model === tier;
-                // The size is the PC's own count for the chosen model; it depends on the video card too.
-                const description = [
-                  tier === recommendedModel(voice.hardware) ? t("m31.wizard_voice_recommended") : "",
-                  selected ? `~${t("size.gb", { n: downloadSize })}` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
-                return (
-                  <Row
-                    key={tier}
-                    title={t(tier === "light" ? "voice.model_light" : "voice.model_standard")}
-                    description={description || undefined}
-                    icon="waveform"
-                  >
-                    <Button
-                      variant={selected ? "primary" : undefined}
-                      disabled={busy || voice.state === "downloading"}
-                      onClick={() => void selectModel(tier)}
-                    >
-                      {tier === "light" ? t("voice.model_light_short") : t("voice.model_standard_short")}
-                    </Button>
-                  </Row>
-                );
-              })}
-            </Group>
-
-            <Group>
-              {voice.state === "downloading" ? (
-                <div style={{ padding: "14px 0" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
-                    <RingFace state="work" variant="mini" size={40} progress={voiceRatio} />
-                    <p style={{ margin: 0 }}>
-                      {downloadingText(voice.progress, downloadSize)}
-                      {eta && ` · ${eta}`}
-                    </p>
-                  </div>
-                  <div className="progress-bar">
-                    <div
-                      className="progress-fill"
-                      style={{
-                        width: `${
-                          voice.progress && voice.progress.total > 0
-                            ? Math.min(100, Math.round((voice.progress.done / voice.progress.total) * 100))
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                  <p style={{ marginTop: 10, marginBottom: 0 }}>{t("m37.download_background")}</p>
-                  <div style={{ marginTop: 12 }}>
-                    <Button disabled={busy} onClick={() => void runVoice("voice_cancel")}>
-                      {t("m37.pause_download")}
-                    </Button>
-                    <p className="muted" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
-                      {t("m37.download_kept")}
-                    </p>
-                  </div>
-                </div>
-              ) : voice.state === "loading" ? (
-                <div style={{ padding: "14px 0" }}>
-                  <p className="muted">{t("voice.loading")}</p>
-                </div>
-              ) : voice.state === "ready" ? (
-                <div style={{ padding: "14px 0" }}>
-                  <Banner kind="success">{t("m31.wizard_voice_ready")}</Banner>
-                  <div className="row" style={{ marginTop: 12, justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                    <div>
-                      <div style={{ fontWeight: 500 }}>{t("train.title")}</div>
-                      <div className="muted" style={{ fontSize: 12 }}>{t("train.wizard_step_hint")}</div>
-                    </div>
-                    <Button disabled={busy} onClick={() => setTrainOpen(true)}>
-                      {t("train.start_btn")}
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div style={{ padding: "14px 0" }}>
-                  {voice.state === "error" && voice.error && (
-                    <Banner kind="error">{voice.reason ? voiceErrorCopy(voice.reason, voice.exitCode).reason : voice.error}</Banner>
-                  )}
-                  <Button variant="primary" disabled={busy} onClick={() => void runVoice("voice_enable")}>
-                    {enableLabel(voice, downloadSize)}
-                  </Button>
-                  <p className="muted" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
-                    {t("voice.privacy")}
-                  </p>
-                </div>
-              )}
-            </Group>
-            </>
-            )}
+            {voice && (() => {
+              const chosenLangs = speechLangsOf(voice)
+                .map((c) => LANGUAGE_NAMES[c as Language] ?? c)
+                .join(", ");
+              return (
+                <>
+                  <Group>
+                    {voice.state === "downloading" ? (
+                      <div style={{ padding: "18px 4px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+                          <RingFace state="work" variant="mini" size={40} progress={voiceRatio} />
+                          <p style={{ margin: 0 }}>
+                            {downloadingText(voice.progress, downloadSize)}
+                            {eta && ` · ${eta}`}
+                          </p>
+                        </div>
+                        <div className="progress-bar">
+                          <div
+                            className="progress-fill"
+                            style={{
+                              width: `${
+                                voice.progress && voice.progress.total > 0
+                                  ? Math.min(100, Math.round((voice.progress.done / voice.progress.total) * 100))
+                                  : 0
+                              }%`,
+                            }}
+                          />
+                        </div>
+                        <p style={{ marginTop: 10, marginBottom: 0 }}>{t("m37.download_background")}</p>
+                        <div style={{ marginTop: 12 }}>
+                          <Button disabled={busy} onClick={() => void runVoice("voice_cancel")}>
+                            {t("m37.pause_download")}
+                          </Button>
+                          <p className="muted" style={{ fontSize: 13, marginTop: 8, marginBottom: 0 }}>
+                            {t("m37.download_kept")}
+                          </p>
+                        </div>
+                      </div>
+                    ) : voice.state === "loading" ? (
+                      <div style={{ padding: "18px 4px" }}>
+                        <p className="muted">{t("voice.loading")}</p>
+                      </div>
+                    ) : voice.state === "ready" ? (
+                      <div style={{ padding: "18px 4px" }}>
+                        <Banner kind="success">{t("m31.wizard_voice_ready")}</Banner>
+                        <div className="row" style={{ marginTop: 12, justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                          <div>
+                            <div style={{ fontWeight: 500 }}>{t("train.title")}</div>
+                            <div className="muted" style={{ fontSize: 13 }}>{t("train.wizard_step_hint")}</div>
+                          </div>
+                          <Button disabled={busy} onClick={() => setTrainOpen(true)}>
+                            {t("train.start_btn")}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="voice-off-card">
+                        <h2 className="voice-off-title">{t("voice.enable_heading")}</h2>
+                        <p style={{ margin: "2px 0 8px" }}>{t("voice.try_after_download")}</p>
+                        {voice.state === "error" && voice.error && (
+                          <Banner kind="error">{voice.reason ? voiceErrorCopy(voice.reason, voice.exitCode).reason : voice.error}</Banner>
+                        )}
+                        <div>
+                          <Button variant="primary" disabled={busy} onClick={() => void runVoice("voice_enable")}>
+                            {voice.remainingBytes ? enableLabel(voice, downloadSize) : t("voice.smart_download_btn", { size: t("size.gb", { n: downloadSize }) })}
+                          </Button>
+                        </div>
+                        <p className="muted" style={{ fontSize: 13, margin: "4px 0 0" }}>
+                          {t("voice.local_offline")}
+                        </p>
+                        <div className="voice-off-langs">
+                          <span>{t("voice.langs_inline", { langs: chosenLangs })}</span>
+                          <button type="button" className="voice-text-btn" disabled={busy} onClick={() => setLangsOpen(true)}>
+                            {t("common.change")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </Group>
+                  <Disclosure title={t("voice.other_options")} style={{ marginTop: 8 }}>
+                    <Group>
+                      <Row title={t("voice.title")} description={formatHardware(voice.hardware, voice.model)} icon="cpu" />
+                      {(["standard", "light"] as const).map((tier) => {
+                        const selected = voice.model === tier;
+                        const description = [
+                          tier === recommendedModel(voice.hardware) ? t("m31.wizard_voice_recommended") : "",
+                          selected ? `~${t("size.gb", { n: downloadSize })}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
+                        return (
+                          <Row
+                            key={tier}
+                            title={t(tier === "light" ? "voice.model_light" : "voice.model_standard")}
+                            description={description || undefined}
+                            icon="waveform"
+                          >
+                            <Button
+                              variant={selected ? "primary" : undefined}
+                              disabled={busy || voice.state === "downloading"}
+                              onClick={() => void selectModel(tier)}
+                            >
+                              {tier === "light" ? t("voice.model_light_short") : t("voice.model_standard_short")}
+                            </Button>
+                          </Row>
+                        );
+                      })}
+                    </Group>
+                  </Disclosure>
+                </>
+              );
+            })()}
           </div>
         )}
 
@@ -335,20 +348,52 @@ export default function FirstRun({
             {t("picker.back")}
           </Button>
           <span style={{ flex: 1 }} />
-          <Button onClick={() => (step < 3 ? setStep(step + 1) : finish())} disabled={busy}>
-            {t("wizard.skip")}
-          </Button>
-          {step < 3 ? (
-            <Button variant="primary" disabled={busy} onClick={() => setStep(step + 1)}>
-              {step === 0 ? t("wizard.welcome.cta") : t("tips.next")}
-            </Button>
+          {step === 2 ? (
+            voice?.state === "downloading" || voice?.state === "ready" ? (
+              <Button variant="primary" disabled={busy} onClick={() => setStep(3)}>
+                {t("tips.next")}
+              </Button>
+            ) : (
+              <button type="button" className="voice-text-btn" disabled={busy} onClick={() => setStep(3)}>
+                {t("common.later")}
+              </button>
+            )
           ) : (
-            <Button variant="primary" disabled={busy} onClick={finish}>
-              {t("wizard.done.cta")}
-            </Button>
+            <>
+              <Button onClick={() => (step < 3 ? setStep(step + 1) : finish())} disabled={busy}>
+                {t("wizard.skip")}
+              </Button>
+              {step < 3 ? (
+                <Button variant="primary" disabled={busy} onClick={() => setStep(step + 1)}>
+                  {step === 0 ? t("wizard.welcome.cta") : t("tips.next")}
+                </Button>
+              ) : (
+                <Button variant="primary" disabled={busy} onClick={finish}>
+                  {t("wizard.done.cta")}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>
+      {langsOpen && voice && (
+        <Modal
+          title={t("voice.speech_langs_title")}
+          onClose={() => setLangsOpen(false)}
+          footer={
+            <Button variant="primary" onClick={() => setLangsOpen(false)}>
+              {t("common.done")}
+            </Button>
+          }
+        >
+          <SpeechLanguages
+            status={voice}
+            commands={voiceMode(voice) === "commands"}
+            disabled={busy || voice.state === "downloading"}
+            onChange={(langs) => void selectSpeech(langs)}
+          />
+        </Modal>
+      )}
       {trainOpen && <VoiceTrainModal onClose={() => setTrainOpen(false)} />}
     </div>
   );

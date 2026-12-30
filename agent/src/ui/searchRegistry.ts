@@ -75,7 +75,9 @@ export const SEARCH_REGISTRY: SearchEntry[] = [
   { id: "phone-pair", page: "phone", anchor: "phone-pairing", titleKey: "pair.title" },
   { id: "phone-saver", page: "look", anchor: "look-screen-saving", titleKey: "look.screen_saving" },
   { id: "voice-mic", page: "voice", anchor: "voice-mic", titleKey: "voice.mic" },
-  { id: "voice-hotkey", page: "voice", anchor: "voice-hotkey", titleKey: "voice.hotkey" },
+  { id: "voice-smart", page: "voice", anchor: "voice-smart", titleKey: "voice.smart_title", keywords: ["режим", "умные ответы", "mode", "smart", "ai", "ии"] },
+  { id: "voice-langs", page: "voice", anchor: "voice-langs-main", titleKey: "voice.speak_langs_row", keywords: ["языки", "язык речи", "speech languages", "languages"] },
+  { id: "voice-hotkey", page: "voice", anchor: "voice-hotkey", titleKey: "voice.hotkey_short", keywords: ["hotkey", "shortcut", "горячая клавиша", "сочетание клавиш"] },
   { id: "voice-dictation", page: "voice", anchor: "voice-dictation", titleKey: "dict.title" },
   { id: "voice-memory", page: "voice", anchor: "voice-memory", titleKey: "mem.title" },
   { id: "integrations-mail", page: "integrations", anchor: "integrations-mail", titleKey: "integ.item_mail_name" },
@@ -171,13 +173,29 @@ export function anchorId(entry: SearchEntry): string | null {
   return entry.anchor ? `section-${entry.anchor}` : null;
 }
 
-/** Scrolls the element of the entry into view and highlights it for 1.2 s (accent 10 %, DESIGN.md 4.14); false when the page has no such element. */
+/** Scrolls the element of the entry into view and highlights it for 1.2 s (accent 10 %, DESIGN.md 4.14); false when the page has no such element.
+ *  Automatically expands any collapsed `.disclosure` ancestors (DESIGN.md §14.19). */
 export function revealAnchor(entry: SearchEntry, root: Document = document, hold = 1200): boolean {
   const id = anchorId(entry);
   const el = id ? root.getElementById(id) : null;
   if (!el) return false;
+  let openedAny = false;
+  let node: HTMLElement | null = el.parentElement;
+  while (node) {
+    if (node.classList.contains("disclosure")) {
+      const trigger = node.querySelector<HTMLButtonElement>(":scope > .disclosure-trigger[aria-expanded='false']");
+      if (trigger) {
+        trigger.click();
+        openedAny = true;
+      }
+    }
+    node = node.parentElement;
+  }
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   el.classList.add("search-highlight");
+  if (openedAny && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "center" }));
+  }
   setTimeout(() => el.classList.remove("search-highlight"), hold);
   return true;
 }

@@ -52,9 +52,8 @@ describe("M49 T49.3 UI: commands only, smart answers, quiet & silent mic", () =>
     setLanguage("ru");
     const active = (html: string) => html.match(/<div id="section-voice-mode"[\s\S]*?aria-checked="true" class="segmented-item active">([^<]+)</)?.[1];
     const weakHtml = renderToStaticMarkup(<VoiceSection initialStatus={WEAK_READY} openAdvanced />);
-    expect(weakHtml).toContain("— только команды (быстрее)");
-    expect(active(weakHtml)).toBe("Только команды");
-    expect(weakHtml).not.toContain("Умные ответы");
+    expect(weakHtml).toContain("Умные ответы");
+    expect(weakHtml).toContain("На этом ПК будет медленно");
 
     const weakOffHtml = renderToStaticMarkup(
       <VoiceSection initialStatus={{ ...WEAK_READY, state: "off" }} openAdvanced />,
@@ -62,10 +61,10 @@ describe("M49 T49.3 UI: commands only, smart answers, quiet & silent mic", () =>
     expect(weakOffHtml).toContain("— только команды (быстрее)");
     expect(active(weakOffHtml)).toBe("Только команды");
 
-    const strongHtml = renderToStaticMarkup(
-      <VoiceSection initialStatus={{ ...WEAK_READY, hardware: { ramGb: 32 }, model: "standard", weakPc: false, commandsOnly: false, smartAnswers: true, mode: "ai" }} openAdvanced />,
+    const strongOffHtml = renderToStaticMarkup(
+      <VoiceSection initialStatus={{ ...WEAK_READY, state: "off", hardware: { ramGb: 32 }, model: "standard", weakPc: false, commandsOnly: false, smartAnswers: true, mode: "ai" }} openAdvanced />,
     );
-    expect(active(strongHtml)).toBe("Умный (ИИ)");
+    expect(active(strongOffHtml)).toBe("Умный (ИИ)");
   });
 
   it("shows quiet microphone hint and 'Open sound settings' button, and translates ok commands-only model step", () => {
