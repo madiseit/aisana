@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aisana_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Keep, Machine, Mode, Reopen, Settings, VoiceInput};
+use aisana_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Keep, Machine, Mode, Reopen, Settings, TimerWatch, VoiceInput};
 use aisana_core::lyrics_overlay::{foreground_is_fullscreen, island_lyrics, ms_until_first_line, previous_line, song_stays, synced_lines, two_lines, visible, Inputs as LyricsInputs, Words};
 use aisana_core::model::MediaInfo;
 use aisana_core::overlay;
@@ -536,6 +536,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
         let mut machine = Machine::default();
         let mut reopen = Reopen::default();
         let mut keep = Keep::default();
+        let mut timers = TimerWatch::default();
         // T73.25: conversations ended by the user so far.
         let mut dismissals = 0;
         let meter = aisana_core::audio::PeakMeter::start();
@@ -616,7 +617,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 keep.forget();
             }
             // T73.17: a task on pause and an answer under the pointer stay on show after the host has taken them away.
-            let (voice, kept_json) = keep.step(voice, voice_json, request.as_deref(), on_panel, live_mode == Mode::Expanded, |card| host.as_ref().is_some_and(|h| h.card_waits(card)));
+            let (voice, kept_json) = keep.step(voice, voice_json, request.as_deref(), on_panel, live_mode == Mode::Expanded && !timers.open(), |card| host.as_ref().is_some_and(|h| h.card_waits(card)));
             // T53.7: the answer opened from the panel by the clock is shown whole, also while it is read aloud.
             let asked = loop_shared.answer_asked.swap(false, std::sync::atomic::Ordering::Relaxed);
             let (voice, shown_voice, opened) = reopen.step(voice, kept_json, asked);
@@ -642,7 +643,8 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 recording: note.active,
                 now_ms: started.elapsed().as_millis() as u64,
                 voice,
-                hovered: on_panel,
+                // The pointer on the panel of a timer holds that panel, not an answer or the words of a song.
+                hovered: on_panel && !timers.open(),
                 lyrics_visible: sampled.visible,
                 lyrics_mode: sampled.mode,
                 music: sampled.music,
@@ -652,6 +654,12 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             if island != Mode::Expanded {
                 reopen.close();
             }
+            // T78.6a: a timer opens the island only while nothing else has it: a request, a dictation or the card of a guide.
+            let timer = host.as_ref().and_then(|h| {
+                let busy = island == Mode::Expanded || orb.is_some() || loop_shared.guide_on();
+                timers.step(&h.timers(), now_ms(), started.elapsed().as_millis() as u64, busy, on_panel && timers.open())
+            });
+            let island = if timer.is_some() { Mode::Expanded } else { island };
             // T43.4: voice is told whether the words are on screen; the end of a song ends what voice did to them.
             if voice == VoiceInput::Idle {
                 agent.set_lyrics_open(machine.words_open());
@@ -760,10 +768,10 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 }
                 v
             });
-            let event = json!({
+            let mut event = json!({
                 "mode": mode,
                 "lyrics": if voice == VoiceInput::Idle || sampled.visible { sampled.lyrics.clone() } else { None },
-                "voice": voice_json,
+                "voice": voice_json.filter(|_| timer.is_none()),
                 "playing": sampled.playing,
                 "lyricsMode": sampled.mode.as_str(),
                 "muted": sampled.muted,
@@ -774,6 +782,9 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
                 "barPosition": sampled.settings.bar_position,
                 "orb": orb.as_ref().map(|o| json!({ "phase": o.phase.name(), "level": level, "text": o.bubble.as_ref().map(|b| &b.text), "key": o.bubble.as_ref().and_then(|b| b.key), "label": o.label })),
             });
+            if let Some(timer) = timer {
+                event["timer"] = json!(timer);
+            }
             // A new page may not listen yet: the state is repeated for a while.
             let repeat = fresh_until.is_some_and(|t| Instant::now() < t) && tick % 5 == 0;
             if repeat {
@@ -824,6 +835,7 @@ mod tests {
         for (name, src) in [("island.rs", include_str!("island.rs")), ("mini.rs", include_str!("mini.rs"))] {
             let src = src.split("#[cfg(test)]").next().unwrap_or_default();
             assert!(src.contains(".decorations(false)"), "{name}: built without decorations");
+            assert!(src.contains(".focusable(false)") || name != "island.rs", "{name}: opening it (for a timer too) never takes the focus");
             assert!(src.contains(".shadow(false)"), "{name}: no frame shadow");
             assert!(src.contains("keep_frameless(&window)"), "{name}: the frame is checked when shown");
             for banned in [concat!("set_", "effects("), concat!(".effects", "("), concat!("set_decorations(", "true"), concat!("DwmExtendFrame", "IntoClientArea"), concat!("set_", "shadow(true")] {
