@@ -15,10 +15,14 @@ export type SmartUiState =
 /** Default fallback size when the PC hasn't reported `smart.leftBytes` yet (matches DESIGN §14.19). */
 export const DEFAULT_SMART_BYTES = 2_600_000_000;
 
-/** Never expose the raw backend token `not_downloaded` to users. */
+/**
+ * Never expose the raw backend token `not_downloaded` to users. `VoiceStatus.error` also carries the trouble with the
+ * hotkey (taken by another program): that is not about the download, so the row does not report it as a failed one.
+ */
 export function smartErrorFrom(err: string | null | undefined): string | null {
   if (!err) return null;
   if (err.trim() === "not_downloaded" || err.includes("not_downloaded")) return null;
+  if (/\bhotkey\b/i.test(err)) return null;
   return err;
 }
 

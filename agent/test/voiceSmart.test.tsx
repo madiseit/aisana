@@ -49,6 +49,15 @@ describe("T78.14b simple voice settings (§14.19) with real VoiceStatus.smart", 
     expect(resolveSmartState({ ...BASE, error: "network" }, "commands")).toBe("error");
   });
 
+  it("does not take a taken hotkey for a failed download", () => {
+    const error = "The hotkey Ctrl+Alt+Space is used by another program";
+    const half = { done: 1_200_000_000, total: 2_600_000_000 };
+    expect(resolveSmartState({ ...BASE, error }, "commands")).toBe("none");
+    expect(resolveSmartState({ ...BASE, error, smart: { ready: false, leftBytes: 1_400_000_000, progress: half } }, "commands")).toBe("downloading");
+    expect(resolveSmartState({ ...BASE, error, smart: { ready: false, leftBytes: 1_400_000_000 } }, "commands")).toBe("paused");
+    expect(resolveSmartState({ ...BASE, error: "network timeout" }, "commands")).toBe("error");
+  });
+
   it("renders Essentials card with 6 rows, collapsed shortcut editor, and no duplicates in sections", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(
