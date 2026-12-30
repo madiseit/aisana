@@ -789,3 +789,37 @@ fn t7712_every_place_of_the_day_the_series_and_the_hour() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+/// The check of 0.99.0, p. 1: a time said in a way the rules do not read is the model's, as in 0.98.0, and is not asked
+/// about while it sits in the text.
+#[test]
+fn t7812_a_time_said_otherwise_is_not_asked_about() {
+    let said = [
+        ("ru", "напомни завтра в полдевятого позвонить"), ("ru", "напомни завтра в половине девятого позвонить"), ("ru", "напомни завтра без пятнадцати девять позвонить"),
+        ("ru", "напомни завтра 9.30 созвон"), ("ru", "напомни завтра 9 30 созвон"), ("ru", "напомни завтра девять тридцать созвон"), ("ru", "напомни завтра в 18-30 созвон"),
+        ("ru", "напомни завтра на 9 записаться к врачу"), ("ru", "напомни завтра около 9 позвонить"), ("ru", "напомни завтра до 9 позвонить"), ("ru", "напомни завтра с 9 до 10 позвонить"),
+        ("ru", "напомни завтра час дня позвонить"), ("ru", "напомни завтра в обед позвонить"), ("ru", "напомни завтра после обеда позвонить"),
+        ("en", "remind me tomorrow at half past eight to call"), ("en", "remind me tomorrow at quarter to nine to call"), ("en", "remind me tomorrow around 9 to call"),
+        ("en", "remind me tomorrow by 9 to call"), ("en", "remind me tomorrow at lunch to call"),
+    ];
+    let mut wrong = Vec::new();
+    for (lang, phrase) in said {
+        let table = Table::parse(super::host::table_text(lang)).unwrap();
+        let got = answer_at(&table, phrase, 12);
+        if got.starts_with("when?") {
+            wrong.push(format!("{phrase} => {got}"));
+        }
+    }
+    // A day and nothing about the hour is still asked about.
+    let asked = [
+        ("ru", "напомни завтра купить хлеб"), ("ru", "напомни через месяц оплатить"), ("ru", "напомни через 2 дня оплатить"), ("ru", "напомни через полторы недели позвонить"),
+        ("ru", "напомни завтра купить 2 литра молока"), ("en", "remind me on Friday to call"),
+    ];
+    for (lang, phrase) in asked {
+        let table = Table::parse(super::host::table_text(lang)).unwrap();
+        let got = answer_at(&table, phrase, 12);
+        if !got.starts_with("when?") {
+            wrong.push(format!("{phrase} => {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

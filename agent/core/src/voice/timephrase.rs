@@ -336,8 +336,11 @@ fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local
     let soon = words.iter().enumerate().any(|(i, w)| matches!(w.as_str(), "через" | "in") && words[i + 1..].iter().take(3).any(|w| minutes_unit(w).is_some()));
     // A date of the calendar is not read here: the day of the week beside it would be another day.
     let dated = words.iter().any(|w| MONTHS.contains(&w.as_str()) || w == "числа");
+    // The words of the distance and of the day beside it say no hour ("через 2 дня").
+    let day_words: Vec<usize> = far.map_or_else(Vec::new, |(_, from, to)| (from..to).chain(day_beside(words, from, to).map_or(0..0, |(_, at)| at)).collect());
+    let others: Vec<String> = words.iter().enumerate().filter(|(i, _)| !day_words.contains(i)).map(|(_, w)| w.clone()).collect();
     // "в пятницу в 9 отчёт": the number may be the hour or a count; the model reads it.
-    if question || soon || dated || says_hour(words) {
+    if question || soon || dated || says_hour(words) || says_time_otherwise(&others) {
         return None;
     }
     let mut args = Map::new();
@@ -379,6 +382,60 @@ fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local
     }
     args.insert("askTime".into(), json!(true));
     Some((args, used))
+}
+
+/// The hour a genitive ordinal names ("девятого" of "полдевятого", "четверть девятого").
+pub(crate) fn hour_of_ordinal(word: &str) -> Option<u32> {
+    const ORDINALS: [&str; 12] = ["первого", "второго", "третьего", "четвертого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого", "одиннадцатого", "двенадцатого"];
+    let word = word.replace('ё', "е");
+    ORDINALS.iter().position(|o| *o == word).map(|i| i as u32 + 1)
+}
+
+/// A number in the genitive or dative: "без пятнадцати девять", "к девяти".
+pub(crate) fn number_of_genitive(word: &str) -> Option<u32> {
+    Some(match word {
+        "часу" => 1,
+        "двух" => 2,
+        "трех" | "трёх" | "трем" | "трём" => 3,
+        "четырех" | "четырёх" | "четырем" | "четырём" => 4,
+        "пяти" => 5,
+        "шести" => 6,
+        "семи" => 7,
+        "восьми" => 8,
+        "девяти" => 9,
+        "десяти" => 10,
+        "одиннадцати" => 11,
+        "двенадцати" => 12,
+        "пятнадцати" => 15,
+        "двадцати" => 20,
+        _ => return None,
+    })
+}
+
+/// The check of 0.99.0, p. 1: a time said in a way the rules do not read ("в полдевятого", "9.30", "без пятнадцати
+/// девять", "на 9", "в обед", "half past eight"). Such a phrase is the model's, as in 0.98.0: asking "at what time?"
+/// would leave the said time in the text.
+fn says_time_otherwise(words: &[String]) -> bool {
+    let word = |k: usize| words.get(k).map(String::as_str).unwrap_or_default();
+    let amount = |w: &str| number(w).or_else(|| number_of_genitive(w));
+    let clock_like = |w: &str| {
+        let w = w.strip_suffix("am").or_else(|| w.strip_suffix("pm")).filter(|h| !h.is_empty() && h.starts_with(|c: char| c.is_ascii_digit())).map_or((w, false), |h| (h, true));
+        w.1 || w.0.split_once(['.', ':', '-']).is_some_and(|(h, m)| digits(h) && h.len() <= 2 && digits(m) && m.len() == 2)
+    };
+    (0..words.len()).any(|i| {
+        let (w, next) = (word(i), word(i + 1));
+        clock_like(w)
+            || matches!(w, "обед" | "обеда" | "обеде" | "lunch" | "lunchtime" | "noon" | "midnight" | "полдень" | "полудню" | "полночь" | "полуночи" | "четверть" | "четверти" | "oclock")
+            || w.starts_with("половин")
+            || w.strip_prefix("пол").and_then(hour_of_ordinal).is_some()
+            || w == "пол" && hour_of_ordinal(next).is_some()
+            || w == "без" && amount(next).is_some()
+            || matches!(w, "half" | "quarter") && (matches!(next, "past" | "to") || amount(next).is_some())
+            || w == "час" && matches!(next, "дня" | "ночи")
+            || matches!(w, "на" | "около" | "до" | "с" | "к" | "примерно" | "by" | "around" | "about" | "before" | "after") && amount(next).is_some()
+            || amount(w).is_some() && matches!(next, "час" | "часа" | "часов" | "дня" | "ночи" | "утра" | "вечера" | "am" | "pm")
+            || number(w).is_some_and(|n| n < 24) && number(next).is_some_and(|m| m < 60)
+    })
 }
 
 /// Whether a number stands where an hour is said: after "в", "во", "к" or "at".

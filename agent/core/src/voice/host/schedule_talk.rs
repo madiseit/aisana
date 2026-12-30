@@ -445,24 +445,102 @@ fn half_answer(text: &str, hour: u32) -> Option<(u32, u32)> {
 /// T78.12: the buttons of "at what time?".
 const HOURS: [&str; 3] = ["9:00", "13:00", "19:00"];
 
-/// The reminder's day at the time the answer gives: "9:00", "в семь вечера", "at 8", "утром", "в обед". `part` is the
-/// part of the day said with the request. `None`: the answer is no time, or the time has passed.
+/// A number of an answer, in digits or words.
+fn said_number(word: &str) -> Option<u32> {
+    match crate::voice::matcher::number_words(vec![word.to_string()]).as_slice() {
+        [n] if n.chars().all(|c| c.is_ascii_digit()) => n.parse().ok(),
+        _ => None,
+    }
+}
+
+/// The words of an answer with the spoken forms of a time written as two numbers: "полдевятого", "в половине девятого"
+/// and "half past eight" are "8 30", "без пятнадцати девять" and "quarter to nine" are "8 45", "к девяти" is "к 9".
+fn plain_clock(words: &[String]) -> Vec<String> {
+    use crate::voice::timephrase::{hour_of_ordinal, number_of_genitive};
+    let word = |k: usize| words.get(k).map(String::as_str).unwrap_or_default();
+    let hour = |w: &str| said_number(w).filter(|h| (1..=23).contains(h));
+    // The hour before the one a clock form names: "half of the ninth" is 8, "of the first" is 12.
+    let before = |h: u32| if h == 1 { 12 } else { h - 1 };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let (w, next) = (word(i), word(i + 1));
+        let read: Option<(u32, u32, usize)> = if let Some(h) = w.strip_prefix("пол").and_then(hour_of_ordinal) {
+            Some((before(h), 30, 1))
+        } else if matches!(w, "пол" | "половина" | "половине" | "половину") {
+            hour_of_ordinal(next).map(|h| (before(h), 30, 2))
+        } else if matches!(w, "четверть" | "четверти") {
+            hour_of_ordinal(next).map(|h| (before(h), 15, 2))
+        } else if w == "без" {
+            let (minutes, len) = match (next, number_of_genitive(word(i + 2))) {
+                ("четверти", _) => (Some(15), 1),
+                ("двадцати", Some(5)) => (Some(25), 2),
+                _ => (number_of_genitive(next).or_else(|| said_number(next)), 1),
+            };
+            let at = i + 1 + len;
+            let h = if word(at) == "час" { Some(1) } else { hour(word(at)) };
+            minutes.filter(|m| (1..60).contains(m)).zip(h).map(|(m, h)| (before(h), 60 - m, at + 1 - i))
+        } else if matches!(w, "half" | "quarter") && matches!(next, "past" | "to") {
+            let minutes = if w == "half" { 30 } else { 15 };
+            hour(word(i + 2)).map(|h| if next == "past" { (h, minutes, 3) } else { (before(h), 60 - minutes, 3) })
+        } else {
+            None
+        };
+        match read {
+            Some((h, m, len)) => {
+                out.extend([h.to_string(), format!("{m:02}")]);
+                i += len;
+            }
+            None => {
+                let of_hour = matches!(out.last().map(String::as_str), Some("к" | "около" | "примерно"));
+                out.push(number_of_genitive(w).filter(|_| of_hour).map_or_else(|| w.to_string(), |n| n.to_string()));
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The reminder's day at the time the answer gives: "9:00", "в семь вечера", "at 8", "утром", "в обед", "девять
+/// тридцать", "в полдевятого". `part` is the part of the day said with the request. `None`: the answer is no time, has a
+/// number that is not read, or the time has passed.
 fn at_the_hour(day: &When, answer: &str, part: Option<&str>, now: &Local) -> Option<When> {
-    const AROUND: &[&str] = &["в", "во", "на", "к", "часов", "часа", "час", "ровно", "да", "давай", "тогда", "конечно", "лучше", "пожалуйста", "и", "минут", "минуты", "минуту", "at", "in", "the", "please", "oclock", "and", "minutes"];
+    const AROUND: &[&str] = &["в", "во", "на", "к", "с", "часов", "часа", "час", "ровно", "да", "давай", "тогда", "конечно", "лучше", "пожалуйста", "и", "минут", "минуты", "минуту", "около", "примерно", "где", "то", "можно", "рано", "после", "at", "in", "the", "please", "oclock", "and", "minutes", "around", "about", "by", "early"];
     const PARTS: &[&str] = &["утра", "утром", "ночи", "ночью", "дня", "днем", "вечера", "вечером", "обед", "обеда", "полдень", "полночь", "morning", "afternoon", "evening", "night", "tonight", "noon", "midnight", "am", "pm"];
-    let lower = answer.to_lowercase().replace('ё', "е").replace("a.m", "am").replace("p.m", "pm");
+    let lower = answer.to_lowercase().replace('ё', "е").replace("a.m", "am").replace("p.m", "pm").replace(['\'', '\u{2019}'], "");
     let words: Vec<String> = lower.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string()).filter(|w| !w.is_empty()).collect();
+    let mut words = plain_clock(&words);
     // An answer is a time and little else: "купи в 5 магазине" is none.
-    let number = |w: &str| w.chars().all(|c| c.is_ascii_digit() || matches!(c, ':' | '.')) || matches!(crate::voice::matcher::number_words(vec![w.to_string()]).as_slice(), [n] if n.chars().all(|c| c.is_ascii_digit()));
+    let number = |w: &str| {
+        let w = w.strip_suffix("am").or_else(|| w.strip_suffix("pm")).filter(|h| !h.is_empty()).unwrap_or(w);
+        w.chars().all(|c| c.is_ascii_digit() || matches!(c, ':' | '.' | '-')) || said_number(w).is_some()
+    };
     if !words.iter().all(|w| AROUND.contains(&w.as_str()) || PARTS.contains(&w.as_str()) || number(w)) {
         return None;
     }
+    // "18-30" is a clock. The answer is read as if "в" stood in front of the hour: then "девять тридцать" has its minutes.
+    for w in &mut words {
+        if w.starts_with(|c: char| c.is_ascii_digit()) {
+            *w = w.replace('-', ":");
+        }
+    }
+    let first = (0..words.len()).find(|i| number(&words[*i]) || words[*i] == "час" && words.get(i + 1).is_some_and(|w| w == "дня" || w == "ночи"));
+    if let Some(at) = first {
+        if at == 0 || !matches!(words[at - 1].as_str(), "в" | "во" | "к" | "на" | "at") {
+            words.insert(at, "в".into());
+        }
+    }
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
-    let (mut hour, minute, told) = match (0..words.len()).find_map(|at| crate::voice::timephrase::clock_at(&words, at)) {
+    let found = (0..words.len()).find_map(|at| crate::voice::timephrase::clock_at(&words, at));
+    // A number left over is a part of the time that was not read: ask again rather than set another time.
+    if found.is_some_and(|clock| words[clock.to..].iter().any(|w| number(w))) {
+        return None;
+    }
+    let (mut hour, minute, told) = match found {
         Some(clock) => (clock.hour, clock.minute, clock.part || clock.digital),
         // A part of the day alone: the hour of its button.
         None if has(&["утром", "утра", "morning"]) => (9, 0, true),
-        None if has(&["обед", "днем", "afternoon"]) => (13, 0, true),
+        None if has(&["обед", "обеда", "днем", "afternoon"]) => (13, 0, true),
         None if has(&["вечером", "вечера", "evening", "tonight"]) => (19, 0, true),
         None => return None,
     };
@@ -552,6 +630,34 @@ mod tests {
         assert!(says_headphones("мои наушники") && !says_headphones("телевизор"));
     }
 
+    /// The check of 0.99.0, p. 2: what is said to "at what time?" sets that time, with its minutes, or is asked again.
+    #[test]
+    fn t7812_the_answer_to_at_what_time_keeps_its_minutes() {
+        let now = Local::new(2026, 11, 24, 8, 0).unwrap();
+        let day = When::Day { day: Day::Tomorrow, hour: 0, minute: 0 };
+        let read = |answer: &str| at_the_hour(&day, answer, None, &now).map(|w| match w {
+            When::Day { hour, minute, .. } => format!("{hour:02}:{minute:02}"),
+            other => format!("{other:?}"),
+        });
+        let mut wrong = Vec::new();
+        for (answer, time) in [
+            ("девять тридцать", "09:30"), ("девять сорок пять", "09:45"), ("9 30", "09:30"), ("19 30", "19:30"), ("nine thirty", "09:30"), ("seven fifteen", "07:15"), ("в девять тридцать", "09:30"),
+            ("полдевятого", "08:30"), ("в полдевятого", "08:30"), ("в половине девятого", "08:30"), ("в половине девятого вечера", "20:30"), ("без пятнадцати девять", "08:45"), ("без четверти девять", "08:45"),
+            ("9.30", "09:30"), ("9am", "09:00"), ("8pm", "20:00"), ("nine o'clock", "09:00"), ("half past eight", "08:30"), ("quarter to nine", "08:45"), ("around 9", "09:00"),
+            ("после обеда", "13:00"), ("с утра", "09:00"), ("рано утром", "09:00"), ("к девяти", "09:00"), ("около девяти", "09:00"), ("примерно в 9", "09:00"), ("можно в 9", "09:00"),
+            ("в 8", "08:00"), ("в обед", "13:00"), ("9:00", "09:00"), ("в семь вечера", "19:00"), ("в 3 часа", "15:00"), ("18-30", "18:30"),
+        ] {
+            if read(answer).as_deref() != Some(time) {
+                wrong.push(format!("{answer} => {:?}", read(answer)));
+            }
+        }
+        for answer in ["купи в 5 магазине", "девять ноль пять", "не знаю", "в 9 10 11"] {
+            if read(answer).is_some() {
+                wrong.push(format!("{answer} => {:?}", read(answer)));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
     /// T75.6: the owner said the whole phrase again instead of the time: it is read as that schedule.
     #[test]
     fn t756_the_answer_to_at_what_time_is_a_time_or_the_whole_phrase_again() {
