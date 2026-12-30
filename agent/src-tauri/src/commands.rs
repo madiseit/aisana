@@ -760,8 +760,12 @@ pub async fn tray_mute(mic: bool) -> Result<(), String> {
 }
 
 /// "Open settings" of the panel.
+///
+/// `async` is required: a sync command runs inside the calling page's WebView2 message handler, and a window built there
+/// never finishes loading on Windows (it stays blank and the main thread hangs). From an async command the closure is
+/// queued to the event loop instead of running inline.
 #[tauri::command]
-pub fn tray_open_settings(app: AppHandle) {
+pub async fn tray_open_settings(app: AppHandle) {
     crate::mini::close(&app);
     let handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || crate::tray::show_settings(&handle)) {
