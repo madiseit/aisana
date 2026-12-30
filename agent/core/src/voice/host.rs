@@ -1254,6 +1254,8 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         chat_waits: false, pick_waits: false, timers: Vec::new(),
         smart_coming: false,
         smart_left: 0,
+        smart: false,
+        smart_task: None,
         schedule_waits: false,
         reminder_asks: false,
         folder_front: false,
@@ -2829,19 +2831,34 @@ fn start_claimed(screen: Arc<super::screenrun::ScreenRun>, data: super::screenta
 }
 
 /// T80.0: a task of the smart mode beside the requests: the card of the request waits for how it ends.
-fn start_smart(smart: Arc<crate::smart::Smart>, request: String, hub: Arc<crate::mcp::Hub>, driver: Driver, tasks: super::tasks::Tasks, handle: &tokio::runtime::Handle) {
+/// The answer of the request itself: a task already running takes the words as a change of it, and a question waits.
+fn start_smart(smart: Arc<crate::smart::Smart>, request: String, question: bool, hub: Arc<crate::mcp::Hub>, driver: Driver, tasks: super::tasks::Tasks, handle: &tokio::runtime::Handle) -> Result<String, String> {
+    let Some(ticket) = smart.begin() else {
+        if question {
+            return Err("A task is already running".into());
+        }
+        smart.steer(crate::smart::Word::Change, &request);
+        return Ok(super::status::encode(&answer("voice.reply.smart_noted", None, "Noted")));
+    };
     let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
     let front = super::winops::remembered_front().map(|f| f.0);
     tasks.hold(&card, true);
+    let teller = driver.clone();
+    // Words for the island while the task goes on: that it waits for the person.
+    let tell = Box::new(move |said: crate::smart::Said| {
+        let key = ReplyKey { key: said.key, args: said.args.into_iter().collect() };
+        teller.handle_event(Event::Announce { id: format!("{:016x}", rand::random::<u64>()), text: said.text, key, offer: None });
+    });
     handle.spawn(async move {
         let began = Instant::now();
-        let said = smart.task(&request, hub, front).await;
+        let said = smart.task(ticket, &request, hub, front, tell).await;
         // One that ends at once would come before the end of its own request.
         tokio::time::sleep(Duration::from_millis(300).saturating_sub(began.elapsed())).await;
         tasks.hold(&card, false);
         let key = ReplyKey { key: said.key, args: said.args.into_iter().collect() };
         driver.handle_event(Event::Announce { id: card, text: said.text, key, offer: None });
     });
+    Ok(super::status::encode(&answer("voice.reply.task_started", None, "Working on it")))
 }
 
 /// T78.10: what runs beside the requests until the person ends it.
@@ -3690,6 +3707,12 @@ impl Ports for Inner {
         self.service.smart_download();
     }
 
+    fn steer(&self, word: crate::smart::Word, said: &str) {
+        if let Some(smart) = &self.smart {
+            smart.steer(word, said);
+        }
+    }
+
     fn offered(&self, offer: Option<&super::choices::Offer>) {
         self.tasks.choices(offer.map(|o| (o.card.as_str(), &o.choices)));
         let Some(offer) = offer else { return };
@@ -3728,6 +3751,8 @@ impl Ports for Inner {
         ctx.show_recording = self.agent.show_recording();
         ctx.smart_coming = self.service.smart_coming();
         ctx.smart_left = self.service.smart_left_bytes();
+        ctx.smart = self.smart.as_ref().is_some_and(|s| s.ready());
+        ctx.smart_task = self.smart.as_ref().and_then(|s| s.running());
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();
         (self.table(lang), ctx)
@@ -4048,6 +4073,10 @@ impl Ports for Inner {
     }
 
     fn ask_wish(&self, text: String) -> BoxFut<Option<super::screensearch::Wish>> {
+        // T80.3: the big model reads the phrase whole; no search is guessed by the model of this PC.
+        if self.smart.as_ref().is_some_and(|s| s.ready()) {
+            return Box::pin(async { Some(super::screensearch::Wish::Other) });
+        }
         let sup = self.service.supervisor().clone();
         self.phrases.asked_model();
         let driver = self.driver().clone();
@@ -4155,16 +4184,18 @@ impl Ports for Inner {
                 let heard = driver.state().heard.clone().unwrap_or_default();
                 let whole = !consent.is_some_and(|c| c.in_phrase()) && crate::smart::screen_task(&heard);
                 let request = match &call {
-                    ToolCall::Ask { question } => Some(question.clone()),
-                    ToolCall::ScreenTask { goal: Some(goal), .. } => Some(goal.clone()),
+                    ToolCall::Ask { question } | ToolCall::ScreenAsk { question } => Some(question.clone()),
+                    // The goal is cut at 300 characters: a longer phrase goes as it was said.
+                    ToolCall::ScreenTask { goal: Some(goal), .. } => Some(if heard.starts_with(goal.as_str()) { heard.clone() } else { goal.clone() }),
+                    ToolCall::FindOnScreen { query: Some(query) } => Some(if heard.is_empty() { query.clone() } else { heard.clone() }),
                     // Dictated words are not an order: their text is the phrase itself.
-                    ToolCall::TypeText { text } if whole && *text != heard => Some(heard),
-                    ToolCall::ListAdd { .. } if whole => Some(heard),
+                    ToolCall::TypeText { text } if whole && *text != heard => Some(heard.clone()),
+                    ToolCall::ListAdd { .. } if whole => Some(heard.clone()),
                     _ => None,
                 };
                 if let Some(request) = request {
-                    start_smart(smart, request, agent.mcp().clone(), driver.clone(), tasks.clone(), &handle);
-                    return Ok(super::status::encode(&answer("voice.reply.task_started", None, "Working on it")));
+                    let question = matches!(call, ToolCall::Ask { .. });
+                    return start_smart(smart, request, question, agent.mcp().clone(), driver.clone(), tasks.clone(), &handle);
                 }
             }
             let command = screen.clone().zip(consent);
@@ -4979,6 +5010,10 @@ impl Ports for Inner {
         }
         // T29.1: where the user is as the request begins: text is read from and typed into this place.
         if info.state == "listening" && !was_listening {
+            // T80.2: the connection to the big model is made while the phrase is still being said.
+            if let Some(smart) = &self.smart {
+                smart.warm_ahead(&self.handle);
+            }
             self.focus.remember();
             // T29.8: a new request ends the answer that is being read.
             self.interrupted.store(super::speak::is_speaking(), Ordering::SeqCst);

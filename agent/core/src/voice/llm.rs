@@ -742,6 +742,8 @@ mod tests {
         chat_waits: false, pick_waits: false, timers: vec![],
         smart_coming: false,
         smart_left: 0,
+        smart: false,
+        smart_task: None,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

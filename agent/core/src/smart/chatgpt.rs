@@ -97,12 +97,43 @@ struct Tokens {
     scope: Option<String>,
 }
 
+/// T80.2: a request that did not reach the server.
+fn not_sent(e: reqwest::Error) -> ModelError {
+    if e.is_connect() || e.is_timeout() {
+        ModelError::Offline
+    } else {
+        ModelError::Failed(e.to_string())
+    }
+}
+
+/// T80.2: an answer of failure as one of the reasons the person is told. `retry_after`: seconds, from the header.
+fn refusal(status: u16, retry_after: Option<u64>, words: String) -> ModelError {
+    match status {
+        401 => ModelError::SignIn,
+        400 if words.contains("invalid_grant") => ModelError::SignIn,
+        429 => {
+            // The body after "429 Too Many Requests: ".
+            let body: Value = words.split_once(": ").and_then(|(_, b)| serde_json::from_str(b).ok()).unwrap_or_default();
+            let field = |name: &str| body.pointer(&format!("/error/{name}")).or_else(|| body.get(name)).and_then(Value::as_u64);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let seconds = field("resets_in_seconds").or_else(|| field("resets_at").map(|at| at.saturating_sub(now))).or(retry_after);
+            ModelError::Limit(seconds.filter(|s| *s > 0).map(super::clock_in))
+        }
+        400..=499 => ModelError::Refused(words),
+        _ => ModelError::Failed(words),
+    }
+}
+
+async fn failure(response: reqwest::Response) -> ModelError {
+    let status = response.status().as_u16();
+    let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    refusal(status, retry_after, exact(response).await)
+}
+
 async fn token(http: &reqwest::Client, fields: &[(&str, &str)]) -> Result<Tokens, ModelError> {
-    let response = http.post(TOKEN).header("Content-Type", "application/x-www-form-urlencoded").body(form(fields)).send().await.map_err(|e| ModelError::Failed(e.to_string()))?;
+    let response = http.post(TOKEN).header("Content-Type", "application/x-www-form-urlencoded").body(form(fields)).send().await.map_err(not_sent)?;
     if !response.status().is_success() {
-        let refused = response.status().is_client_error();
-        let words = exact(response).await;
-        return Err(if refused { ModelError::Refused(words) } else { ModelError::Failed(words) });
+        return Err(failure(response).await);
     }
     let body = response.bytes().await.map_err(|e| ModelError::Failed(e.to_string()))?;
     serde_json::from_slice(&body).map_err(|e| ModelError::Failed(format!("the answer of the sign-in cannot be read: {e}")))
@@ -206,7 +237,7 @@ impl ChatGpt {
                 return Ok(token.clone());
             }
         }
-        let record = stored().ok_or_else(|| ModelError::Failed("not signed in with ChatGPT".into()))?;
+        let record = stored().ok_or(ModelError::SignIn)?;
         let tokens = token(&self.http, &[("grant_type", "refresh_token"), ("client_id", &record.client_id), ("refresh_token", &record.refresh_token), ("resource", API)]).await?;
         if let Some(refresh_token) = tokens.refresh_token {
             keep(&Record { refresh_token, ..record }).map_err(ModelError::Failed)?;
@@ -259,6 +290,7 @@ impl ChatGpt {
     }
 
     async fn stream(&self, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Result<(), ModelError> {
+        let mut renewed = false;
         let mut response = loop {
             let token = self.access().await?;
             let (no_effort, no_format) = *self.plain.lock().unwrap();
@@ -271,11 +303,18 @@ impl ChatGpt {
                 .body(self.body(&turns, !no_effort, !no_format).to_string())
                 .send()
                 .await
-                .map_err(|e| ModelError::Failed(e.to_string()))?;
+                .map_err(not_sent)?;
             let status = response.status();
             if status.is_success() {
                 break response;
             }
+            // The access token ran out earlier than it said: one new one, then the person signs in again.
+            if status.as_u16() == 401 && !renewed {
+                renewed = true;
+                *self.access.lock().await = None;
+                continue;
+            }
+            let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
             let words = exact(response).await;
             // A field the plan's endpoint does not take is left out, once.
             if status.as_u16() == 400 && !no_effort && words.contains("reasoning") {
@@ -288,7 +327,7 @@ impl ChatGpt {
                 self.plain.lock().unwrap().1 = true;
                 continue;
             }
-            return Err(if status.is_client_error() { ModelError::Refused(words) } else { ModelError::Failed(words) });
+            return Err(refusal(status.as_u16(), retry_after, words));
         };
         let mut buffer = Vec::new();
         loop {
@@ -364,6 +403,19 @@ mod tests {
         assert!(matches!(event(r#"data: {"type":"response.completed"}"#), Ok(Some(Event::Completed))));
         assert!(matches!(event("event: response.created"), Ok(None)));
         assert!(event(r#"data: {"type":"response.failed"}"#).is_err());
+    }
+
+    #[test]
+    fn the_reasons_the_person_is_told() {
+        let words = |status: u16, body: &str| format!("{status} X: {body}");
+        assert_eq!(refusal(401, None, words(401, "{}")), ModelError::SignIn);
+        assert_eq!(refusal(400, None, words(400, r#"{"error":"invalid_grant"}"#)), ModelError::SignIn);
+        assert_eq!(refusal(429, None, words(429, "{}")), ModelError::Limit(None));
+        for (retry, body) in [(Some(600), "{}"), (None, r#"{"error":{"resets_in_seconds":600}}"#)] {
+            assert!(matches!(refusal(429, retry, words(429, body)), ModelError::Limit(Some(t)) if t.contains(':')), "{body}");
+        }
+        assert!(matches!(refusal(403, None, words(403, "no")), ModelError::Refused(_)));
+        assert!(matches!(refusal(500, None, words(500, "no")), ModelError::Failed(_)));
     }
 
     #[test]

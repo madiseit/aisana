@@ -1,16 +1,17 @@
-//! T80.0: the loop of one request. The model writes a plan, its steps are done one by one as they arrive, then the window
-//! is read again and only the changes are told. Every step goes through the tools of `mcp`, so the gates of the screen
-//! helper hold here too.
+//! T80.0, T80.1, T80.4: the loop of one request. The model writes a plan, its steps are done one by one as they arrive,
+//! then the window is read again and only the changes are told. Every step goes through the tools of `mcp`, so the gates of
+//! the screen helper hold here too. The person may say "wait", "go on" or change the task while it runs, and a hand on the
+//! mouse makes it wait.
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::plan::{Listing, PlanStream, Step};
+use super::plan::{Listing, PlanStream, Step, Verdict};
 use crate::voice::screenagent::{Call, Fail};
 
 pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -23,11 +24,18 @@ pub struct Turn {
     pub picture: Option<Arc<str>>,
 }
 
+/// T80.2: why the big model gave no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelError {
     /// The server does not give this answer to this user: its exact words.
     Refused(String),
     Failed(String),
+    /// Nothing reaches the server.
+    Offline,
+    /// The plan of the user is used up, until the time when it is known.
+    Limit(Option<String>),
+    /// The sign-in is over.
+    SignIn,
 }
 
 /// The big model of one task. `turns` is the whole conversation; the answer goes to `out` as it comes.
@@ -45,30 +53,80 @@ pub trait Hands: Send + Sync {
     fn picture(&mut self) -> Option<Arc<str>> {
         None
     }
+    /// The person took the mouse: the task waits for "go on", and they are told so.
+    fn waits_for_the_mouse(&mut self) {}
+}
+
+/// T80.4: what the person says while the task runs.
+#[derive(Default)]
+pub struct Control {
+    said: Mutex<Said>,
+}
+
+#[derive(Default)]
+struct Said {
+    paused: bool,
+    changes: Vec<String>,
+}
+
+impl Control {
+    pub fn pause(&self) {
+        self.said.lock().unwrap().paused = true;
+    }
+
+    pub fn resume(&self) {
+        self.said.lock().unwrap().paused = false;
+    }
+
+    /// New words about the task. They also end a pause: the person went on.
+    pub fn change(&self, words: &str) {
+        let mut said = self.said.lock().unwrap();
+        said.changes.push(words.chars().take(300).collect());
+        said.paused = false;
+    }
+
+    pub fn paused(&self) -> bool {
+        self.said.lock().unwrap().paused
+    }
+
+    /// Whether the plan on its way is out of date.
+    fn news(&self) -> bool {
+        let said = self.said.lock().unwrap();
+        said.paused || !said.changes.is_empty()
+    }
+
+    pub(super) fn take(&self) -> Vec<String> {
+        std::mem::take(&mut self.said.lock().unwrap().changes)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub steps: usize,
+    /// Time of work: a pause does not count.
     pub time: Duration,
     /// Plans in a row after which the window looks the same.
     pub idle: usize,
+    /// How long one pause may last.
+    pub pause: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { steps: 20, time: Duration::from_secs(180), idle: 3 }
+        Limits { steps: 20, time: Duration::from_secs(180), idle: 3, pause: Duration::from_secs(600) }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
-    /// The model says it is done, or answers a question.
+    /// The window shows the request fulfilled, or a question is answered.
     Done(String),
-    /// The limits of T80.1.
-    GaveUp,
+    /// The model says it cannot be done, and why.
+    Failed(String),
+    /// The limits of T80.1; the words say what was done and what was not.
+    GaveUp(String),
     Cancelled,
-    /// The person said no, took the mouse, or the program is protected.
+    /// The person said no or waited too long, or the program is protected.
     Blocked(&'static str),
     Model(ModelError),
 }
@@ -84,24 +142,65 @@ pub struct Report {
 
 /// Most pictures of the window one task takes.
 const MAX_PICTURES: usize = 3;
+/// How long the words about a task that did not finish may take.
+const SUMMARY: Duration = Duration::from_secs(30);
+const STOP_NOW: &str = "Stop now: the limit of this task is reached, do no more steps. Answer {\"steps\":[],\"done\":true,\"failed\":true,\"say\":\"...\"} where say tells the user honestly, in their language, what is done and what is not.";
+const EMPTY_PLAN: &str = "{\"steps\":[]}";
 
 /// A failure the loop does not try to get around.
 fn final_word(word: &str) -> bool {
-    matches!(word, "stopped" | "denied" | "show_only" | "locked" | "paused")
+    matches!(word, "stopped" | "denied" | "show_only" | "locked")
+}
+
+fn end_of(word: &'static str) -> End {
+    if word == "stopped" {
+        End::Cancelled
+    } else {
+        End::Blocked(word)
+    }
+}
+
+/// Waits while the person has the task on pause.
+async fn wait_pause(hands: &dyn Hands, control: &Control, most: Duration) -> Result<(), End> {
+    let began = Instant::now();
+    while control.paused() {
+        if hands.stopped() {
+            return Err(End::Cancelled);
+        }
+        if began.elapsed() >= most {
+            return Err(End::Blocked("paused"));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
+/// The window in words, and whether it differs from the reading before. `Err`: the task ends here.
+async fn look_at(hands: &mut dyn Hands, listing: &mut Listing, control: &Control) -> Result<(String, bool), End> {
+    match hands.act(Call::ReadWindow).await {
+        Ok(read) => Ok(listing.take(&read)),
+        Err(Fail("paused", _)) => {
+            control.pause();
+            hands.waits_for_the_mouse();
+            Ok(("The window was not read: the user took the mouse.".into(), false))
+        }
+        Err(Fail(word, _)) if final_word(word) => Err(end_of(word)),
+        Err(Fail(word, why)) => Ok((format!("The window cannot be read ({word}: {why})."), false)),
+    }
 }
 
 /// `before`: the last phrases and the result of the task before.
-pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, before: &str, limits: Limits) -> Report {
+pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Control>, request: &str, before: &str, limits: Limits) -> Report {
     let began = Instant::now();
-    let mut report = Report { end: End::GaveUp, steps: 0, plans: 0, first_action: None };
+    let mut waited = Duration::ZERO;
+    let mut report = Report { end: End::GaveUp(String::new()), steps: 0, plans: 0, first_action: None };
     let mut listing = Listing::default();
-    let window = match hands.act(Call::ReadWindow).await {
-        Ok(read) => listing.take(&read).0,
-        Err(Fail(word, _)) if final_word(word) => {
-            report.end = if word == "stopped" { End::Cancelled } else { End::Blocked(word) };
+    let window = match look_at(hands, &mut listing, &control).await {
+        Ok((words, _)) => words,
+        Err(end) => {
+            report.end = end;
             return report;
         }
-        Err(Fail(word, why)) => format!("The window cannot be read ({word}: {why})."),
     };
     let mut first = String::new();
     if !before.is_empty() {
@@ -109,6 +208,7 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
         first.push('\n');
     }
     first.push_str(&format!("Request: {request}\n{window}"));
+    // The last turn is always one of the user that the model has not heard yet.
     let mut turns = vec![Turn { user: true, text: first, picture: None }];
     let mut idle = 0;
     // The snapshot id of the last picture: points are on it.
@@ -116,12 +216,41 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
     loop {
         if hands.stopped() {
             report.end = End::Cancelled;
-            break;
+            return report;
         }
-        if report.steps >= limits.steps || began.elapsed() >= limits.time || idle >= limits.idle {
+        if control.news() {
+            let paused_at = Instant::now();
+            if let Err(end) = wait_pause(hands, &control, limits.pause).await {
+                report.end = end;
+                return report;
+            }
+            waited += paused_at.elapsed();
+            let changes = control.take();
+            let words = if changes.is_empty() {
+                "The user made you wait and now says to go on.".to_string()
+            } else {
+                format!("The user changes the task now, follow this: {}", changes.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", then "))
+            };
+            // The window may be another one by now.
+            let window = match look_at(hands, &mut listing, &control).await {
+                Ok((window, _)) => window,
+                Err(end) => {
+                    report.end = end;
+                    return report;
+                }
+            };
+            if let Some(last) = turns.last_mut() {
+                last.text = format!("{}\n{words}\n{window}", last.text);
+                last.picture = None;
+            }
+            idle = 0;
+            continue;
+        }
+        if report.steps >= limits.steps || began.elapsed().saturating_sub(waited) >= limits.time || idle >= limits.idle {
             break;
         }
         report.plans += 1;
+        let saw_picture = turns.last().is_some_and(|t| t.picture.is_some());
         let (out, mut coming) = mpsc::unbounded_channel();
         let answer = tokio::spawn(model.clone().ask(turns.clone(), out));
         let mut plan = PlanStream::default();
@@ -137,6 +266,10 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
                     answer.abort();
                     return report;
                 }
+                () = news_of(&control) => {
+                    broken = true;
+                    break;
+                }
             };
             let Some(more) = more else { break };
             let steps = match plan.push(&more) {
@@ -148,7 +281,7 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
                 }
             };
             for step in steps {
-                if report.steps >= limits.steps {
+                if control.news() || report.steps >= limits.steps {
                     broken = true;
                     break 'stream;
                 }
@@ -195,9 +328,16 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
                             break 'stream;
                         }
                     }
+                    Err(Fail("paused", _)) => {
+                        control.pause();
+                        hands.waits_for_the_mouse();
+                        notes.push(format!("Step {} of this plan was not done: the user took the mouse.", done_now + 1));
+                        broken = true;
+                        break 'stream;
+                    }
                     Err(Fail(word, why)) => {
                         if final_word(word) {
-                            report.end = if word == "stopped" { End::Cancelled } else { End::Blocked(word) };
+                            report.end = end_of(word);
                             answer.abort();
                             return report;
                         }
@@ -224,12 +364,33 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
                 }
             }
         };
-        turns.push(Turn { user: false, text: plan.text().to_string(), picture: None });
+        let text = if plan.text().is_empty() { EMPTY_PLAN } else { plan.text() };
+        turns.push(Turn { user: false, text: text.to_string(), picture: None });
+        // What was said meanwhile comes first: the top of the loop takes it, waits and reads the window anew.
+        if control.news() {
+            turns.push(Turn { user: true, text: notes.join("\n"), picture: None });
+            continue;
+        }
         // Done: nothing was left to check.
-        if let Some((true, say)) = &said {
+        if let Some(Verdict { done: true, say, seen, work, failed }) = &said {
             if done_now == 0 {
-                report.end = End::Done(say.clone());
-                break;
+                if *failed {
+                    report.end = End::Failed(say.clone());
+                    return report;
+                }
+                // T80.1: "done" counts only when the window shows it. A question needs no work; a picture cannot be
+                // checked by words.
+                let answered = !*work && report.steps == 0;
+                let proven = !seen.is_empty() && seen.iter().all(|quote| listing.shows(quote));
+                if answered || saw_picture || proven {
+                    report.end = End::Done(say.clone());
+                    return report;
+                }
+                notes.push(match seen.iter().find(|quote| !listing.shows(quote)) {
+                    Some(quote) => format!("Not accepted: \"{quote}\" is not in the window now."),
+                    None => "Not accepted: done=true needs \"seen\", texts of the window that prove it.".into(),
+                });
+                notes.push("Look again: do what is missing, or set failed and say what is not done.".into());
             }
         }
         // Reading the window would end the picture, and no point of it could be pressed: the picture goes alone.
@@ -238,24 +399,51 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
             turns.push(Turn { user: true, text: notes.join("\n"), picture });
             continue;
         }
-        let (window, changed) = match hands.act(Call::ReadWindow).await {
-            Ok(read) => listing.take(&read),
-            Err(Fail(word, _)) if final_word(word) => {
-                report.end = if word == "stopped" { End::Cancelled } else { End::Blocked(word) };
+        let (window, changed) = match look_at(hands, &mut listing, &control).await {
+            Ok(read) => read,
+            Err(end) => {
+                report.end = end;
                 return report;
             }
-            Err(Fail(word, why)) => (format!("The window cannot be read ({word}: {why})."), false),
         };
         idle = if changed { 0 } else { idle + 1 };
         notes.push(window);
         turns.push(Turn { user: true, text: notes.join("\n"), picture: None });
     }
+    report.end = End::GaveUp(summary(model, turns).await);
     report
+}
+
+/// T80.1: what a task that reached a limit has done and what it has not, in the words of the model; empty when it gives
+/// none.
+async fn summary(model: Arc<dyn Model>, mut turns: Vec<Turn>) -> String {
+    if let Some(last) = turns.last_mut() {
+        last.text = format!("{}\n{STOP_NOW}", last.text);
+    }
+    let (out, mut coming) = mpsc::unbounded_channel();
+    let answer = tokio::spawn(model.ask(turns, out));
+    let mut plan = PlanStream::default();
+    let read = tokio::time::timeout(SUMMARY, async {
+        while let Some(more) = coming.recv().await {
+            // Steps it still gives are not done.
+            let _ = plan.push(&more);
+        }
+    })
+    .await;
+    answer.abort();
+    read.ok().and_then(|()| plan.finish().ok()).map(|v| v.say).unwrap_or_default()
 }
 
 /// Ends when the person stops the task, also while the model is still thinking.
 async fn stop_of(hands: &dyn Hands) {
     while !hands.stopped() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Ends when the person has said something about the task.
+async fn news_of(control: &Control) {
+    while !control.news() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

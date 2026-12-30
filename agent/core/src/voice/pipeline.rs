@@ -13,6 +13,7 @@ use serde::Serialize;
 use super::choices::{Choices, Offer, Pick};
 use super::matcher::{Intent, Match, Table};
 use crate::automations::said::{self, Talk, Tell};
+use crate::smart::Word;
 use super::permit::Ticket;
 use super::timers::TimerOp;
 use super::tools::{validate, Context, RawCall, Resolved, ToolCall, Validated};
@@ -757,6 +758,8 @@ pub enum Effect {
     OpenSettings(&'static str),
     /// T79.1: the download of the smart answers begins.
     DownloadSmart,
+    /// T80.4: a word about the smart task that runs, and the words themselves.
+    Steer(Word, String),
 }
 
 pub struct Env<'a> {
@@ -1361,9 +1364,41 @@ fn about_schedules(text: &str, env: &Env) -> Option<Talk> {
     }
 }
 
+/// T80.4: what these words say to the smart task that runs, and the words without the name.
+fn about_the_task(text: &str, env: &Env) -> Option<(Word, String)> {
+    let paused = env.ctx.smart_task.filter(|_| !env.dictate && !env.ctx.guide_recording)?;
+    let rest = super::namecheck::strip(text, env.table.wake_forms());
+    let said = rest.as_deref().unwrap_or(text);
+    let word = crate::smart::control(said, paused)?;
+    let taken = match word {
+        // "Now louder" is a command of its own.
+        Word::Change => !matches!(env.table.matches(said), Match::Hit(_)),
+        // The stop of the screen helper takes its own words as before.
+        Word::Stop => !(env.ctx.guide_running && guide_word(env.table, said).is_some()),
+        Word::Pause | Word::Resume => true,
+    };
+    taken.then(|| (word, said.to_string()))
+}
+
+/// T80.3: a phrase of several commands of which one is not a plain command of the PC is one task for the big model.
+fn for_the_big_model(text: &str, steps: &[String], env: &Env) -> bool {
+    env.ctx.smart && (crate::smart::screen_task(text) || steps.is_empty() || steps.iter().any(|step| !matches!(env.table.matches(step), Match::Hit(i) if i.tool != "type_text")))
+}
+
 /// T43.1: several commands in one phrase are done one after another.
 fn split_and_understand(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Effect>) {
-    match super::chain::split(&text, env.table, env.ctx) {
+    let split = super::chain::split(&text, env.table, env.ctx);
+    let whole = match &split {
+        super::chain::Split::Steps(steps) => for_the_big_model(&text, steps, env),
+        super::chain::Split::TooMany => for_the_big_model(&text, &[], env),
+        _ => false,
+    };
+    if whole {
+        s.heard = Some(text.clone());
+        s.phase = Phase::Thinking;
+        return (s, vec![Effect::AskLlm(text)]);
+    }
+    match split {
         super::chain::Split::One => understand(s, text, now_ms, env),
         super::chain::Split::Steps(mut steps) => {
             let first = steps.remove(0);
@@ -2075,6 +2110,20 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             if !env.dictate && question_waits(&s, env.ctx) && gives_up(env.table, &env.ctx.ui_lang, &text) && !stops_what_runs(env.table, env.ctx.guide_running, env.ctx.show_recording, &text) {
                 return (State::idle(), Vec::new());
             }
+            // T80.4: a word about the smart task that runs changes it, without beginning anew.
+            if let Some((word, said)) = about_the_task(&text, env) {
+                let (reply, reply_key) = match word {
+                    Word::Pause => ("I will wait. Say “continue”.", "voice.reply.smart_wait"),
+                    Word::Resume => ("Going on", "voice.reply.smart_go"),
+                    Word::Change => ("Noted", "voice.reply.smart_noted"),
+                    Word::Stop => ("Stopped", "voice.reply.task_stopped"),
+                };
+                let mut s = s;
+                s.heard = Some(text.clone());
+                let (next, mut effects) = finish_key(s, Phase::Done(reply.into()), ReplyKey::plain(reply_key));
+                effects.push(Effect::Steer(word, said));
+                return (next, effects);
+            }
             // T43.2: nothing but noise, or "thanks", "that is all", "stop" ends the conversation.
             // T77.1: but while something runs, "stop" stops it first.
             let stops = stops_what_runs(env.table, env.ctx.guide_running, env.ctx.show_recording, &text);
@@ -2620,6 +2669,8 @@ pub trait Ports: Send + Sync + 'static {
     fn open_settings(&self, _target: &'static str) {}
     /// T79.1: the download of the smart answers begins (default: there are none to fetch).
     fn download_smart(&self) {}
+    /// T80.4: a word about the smart task (default: there is none).
+    fn steer(&self, _word: Word, _said: &str) {}
 }
 
 struct Shared {
@@ -3085,6 +3136,7 @@ impl Driver {
             Effect::StopCapture => self.ports.capture(false),
             Effect::OpenSettings(target) => self.ports.open_settings(target),
             Effect::DownloadSmart => self.ports.download_smart(),
+            Effect::Steer(word, said) => self.ports.steer(word, &said),
             Effect::SpeechHeard => self.ports.speech_heard(),
             Effect::Remember(saved) => self.ports.remember(saved),
             Effect::Draft { id, text } => self.ports.draft(id, text),
@@ -3350,6 +3402,38 @@ mod tests {
         }
         let (refused, _) = phone("каждое утро в 9 открой Telegram");
         assert_eq!(refused.info().reply_key, Some("sched.say_pc_only"));
+    }
+
+    /// T80.3, T80.4: in the smart mode a phrase that is more than plain commands goes whole to the big model, and words
+    /// about the task that runs reach it.
+    #[test]
+    fn t803_the_big_model_takes_the_whole_phrase_and_words_about_its_task() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let typed = |say: &str, smart: bool, task: Option<bool>, guide: bool| {
+            let ctx = Context { smart, smart_task: task, guide_running: guide, ..pc("ru") };
+            let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+            step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env).1
+        };
+        let whole = "открой telegram и напиши привет";
+        assert_eq!(typed(whole, true, None, false), [Effect::AskLlm(whole.into())]);
+        assert!(!typed(whole, false, None, false).contains(&Effect::AskLlm(whole.into())));
+        // Plain commands are done on the PC as before.
+        let plain = typed("открой telegram и открой steam", true, None, false);
+        assert!(plain.iter().any(|e| matches!(e, Effect::Execute(ToolCall::OpenApp { .. }))), "{plain:?}");
+        let steer = |say: &str, task: Option<bool>, guide: bool| {
+            typed(say, true, task, guide).into_iter().find_map(|e| match e {
+                Effect::Steer(word, _) => Some(word),
+                _ => None,
+            })
+        };
+        for (say, paused, word) in [("Подожди.", false, Word::Pause), ("Нет, другое", false, Word::Change), ("теперь по цене", false, Word::Change), ("продолжай", true, Word::Resume), ("хватит", false, Word::Stop)] {
+            assert_eq!(steer(say, Some(paused), false), Some(word), "{say}");
+            assert_eq!(steer(say, None, false), None, "{say}");
+        }
+        assert_eq!(steer("продолжай", Some(false), false), None);
+        assert_eq!(steer("сделай тише", Some(false), false), None);
+        // The stop of the screen helper stays its own.
+        assert_eq!(steer("стоп", Some(false), true), None);
     }
 
     /// T73.14: "do it for me: open X" is "open X" with no model, over any window; "type in this window" types.

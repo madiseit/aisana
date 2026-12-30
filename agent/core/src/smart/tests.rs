@@ -50,6 +50,10 @@ struct Played {
     at: usize,
     fail: Option<(usize, &'static str)>,
     stop_after: Option<usize>,
+    stop: Arc<AtomicBool>,
+    /// New words about the task, said right after the step of that number.
+    change: Option<(usize, Arc<Control>, &'static str)>,
+    mouse: usize,
 }
 
 impl Hands for Played {
@@ -66,6 +70,9 @@ impl Hands for Played {
             }
             let looks = call == Call::Screenshot;
             self.done.push(call);
+            if let Some((_, control, words)) = self.change.as_ref().filter(|c| c.0 == self.done.len()) {
+                control.change(words);
+            }
             if looks {
                 return Ok(json!({ "snapshot": "p1", "width": 800, "height": 600 }));
             }
@@ -75,12 +82,33 @@ impl Hands for Played {
     }
 
     fn stopped(&self) -> bool {
-        self.stop_after.is_some_and(|n| self.done.len() >= n)
+        self.stop.load(Ordering::SeqCst) || self.stop_after.is_some_and(|n| self.done.len() >= n)
     }
 
     fn picture(&mut self) -> Option<Arc<str>> {
         (self.done.last() == Some(&Call::Screenshot)).then(|| "png".into())
     }
+
+    fn waits_for_the_mouse(&mut self) {
+        self.mouse += 1;
+    }
+}
+
+/// A run that nobody interrupts.
+async fn run_of(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, before: &str) -> run::Report {
+    run::run(model, hands, Default::default(), request, before, Limits::default()).await
+}
+
+/// Calls `then` once the task is on pause.
+fn when_paused(control: &Arc<Control>, then: impl FnOnce(&Control) + Send + 'static) {
+    let control = control.clone();
+    tokio::spawn(async move {
+        while !control.paused() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        then(&control);
+    });
 }
 
 #[test]
@@ -98,10 +126,10 @@ async fn a_picture_goes_with_the_next_turn_and_its_points_are_pressed() {
     let model = Scripted::new(&[
         r#"{"steps":[{"do":"look"},{"do":"click","id":1}],"done":false,"say":""}"#,
         r#"{"steps":[{"do":"point","x":10,"y":20}],"done":false,"say":""}"#,
-        r#"{"steps":[],"done":true,"say":"Готово."}"#,
+        r#"{"steps":[],"done":true,"say":"Готово.","seen":["Saved"]}"#,
     ]);
     let mut screen = Played { screens: vec![vec!["Open"], vec!["Open", "Saved"]], ..Default::default() };
-    let report = run::run(model.clone(), &mut screen, "нажми на картинку", "", Limits::default()).await;
+    let report = run_of(model.clone(), &mut screen, "нажми на картинку", "").await;
     assert_eq!(report.end, End::Done("Готово.".into()));
     // The click after the look is dropped: the model had not seen the picture.
     assert_eq!(screen.done, vec![Call::Screenshot, Call::ClickXy { snapshot: "p1".into(), x: 10, y: 20 }]);
@@ -114,9 +142,9 @@ async fn a_picture_goes_with_the_next_turn_and_its_points_are_pressed() {
 
 #[tokio::test]
 async fn steps_are_done_and_the_result_is_checked_by_the_changes() {
-    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false,"say":""}"#, r#"{"steps":[],"done":true,"say":"Открыто."}"#]);
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false,"say":""}"#, r#"{"steps":[],"done":true,"say":"Открыто.","seen":["Saved"]}"#]);
     let mut screen = Played { screens: vec![vec!["Open", "Close"], vec!["Open", "Close", "Saved"]], ..Default::default() };
-    let report = run::run(model.clone(), &mut screen, "открой", "", Limits::default()).await;
+    let report = run_of(model.clone(), &mut screen, "открой", "").await;
     assert_eq!(report.end, End::Done("Открыто.".into()));
     assert_eq!((report.steps, report.plans), (1, 2));
     assert!(report.first_action.is_some());
@@ -126,62 +154,129 @@ async fn steps_are_done_and_the_result_is_checked_by_the_changes() {
 
 #[tokio::test]
 async fn done_said_with_steps_is_checked_first() {
-    let model = Scripted::new(&[r#"{"steps":[{"do":"key","text":"Enter"}],"done":true,"say":"sent"}"#, r#"{"steps":[],"done":true,"say":"sent indeed"}"#]);
+    let model = Scripted::new(&[r#"{"steps":[{"do":"key","text":"Enter"}],"done":true,"say":"sent","seen":["Sent"]}"#, r#"{"steps":[],"done":true,"say":"sent indeed","seen":["Sent"]}"#]);
     let mut screen = Played { screens: vec![vec!["Send"], vec!["Sent"]], ..Default::default() };
-    let report = run::run(model, &mut screen, "send", "", Limits::default()).await;
+    let report = run_of(model, &mut screen, "send", "").await;
     assert_eq!((report.end, report.plans), (End::Done("sent indeed".into()), 2));
 }
 
 #[tokio::test]
+async fn done_counts_only_when_the_window_shows_it() {
+    let model = Scripted::new(&[
+        r#"{"steps":[],"done":true,"say":"ok"}"#,
+        r#"{"steps":[],"done":true,"say":"ok","seen":["Sent"]}"#,
+        r#"{"steps":[],"done":true,"say":"ok","seen":["open"]}"#,
+    ]);
+    let mut screen = Played { screens: vec![vec!["Open"]], ..Default::default() };
+    let report = run_of(model.clone(), &mut screen, "send", "").await;
+    assert_eq!((report.end, report.plans), (End::Done("ok".into()), 3));
+    let told = model.told.lock().unwrap();
+    assert!(told[1].last().unwrap().text.starts_with("Not accepted: done=true needs \"seen\""));
+    assert!(told[2].last().unwrap().text.starts_with("Not accepted: \"Sent\" is not in the window now."));
+}
+
+#[tokio::test]
 async fn a_question_needs_no_step() {
-    let model = Scripted::new(&[r#"{"steps":[],"done":true,"say":"Астана."}"#]);
+    let model = Scripted::new(&[r#"{"steps":[],"done":true,"work":false,"say":"Астана."}"#]);
     let mut screen = Played::default();
-    let report = run::run(model.clone(), &mut screen, "столица Казахстана?", "Said before: \"привет\"", Limits::default()).await;
+    let report = run_of(model.clone(), &mut screen, "столица Казахстана?", "Said before: \"привет\"").await;
     assert_eq!((report.end, report.steps, report.first_action), (End::Done("Астана.".into()), 0, None));
     assert!(model.last_told().starts_with("Said before: \"привет\"\nRequest: столица Казахстана?\n"));
 }
 
 #[tokio::test]
 async fn a_step_that_fails_drops_the_rest_and_is_told() {
-    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1},{"do":"type","text":"x"},{"do":"key","text":"Enter"}],"done":false}"#, r#"{"steps":[],"done":true,"say":"no"}"#]);
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1},{"do":"type","text":"x"},{"do":"key","text":"Enter"}],"done":false}"#, r#"{"steps":[],"done":true,"failed":true,"say":"no"}"#]);
     let mut screen = Played { screens: vec![vec!["Field"]], fail: Some((1, "not_found")), ..Default::default() };
-    let report = run::run(model.clone(), &mut screen, "x", "", Limits::default()).await;
+    let report = run_of(model.clone(), &mut screen, "x", "").await;
     assert_eq!(screen.done.len(), 1);
     assert!(model.last_told().starts_with("Step 2 of this plan was not done (not_found: no)"), "{}", model.last_told());
-    assert_eq!(report.end, End::Done("no".into()));
+    assert_eq!(report.end, End::Failed("no".into()));
 }
 
 #[tokio::test]
 async fn a_no_of_the_person_and_stop_end_it() {
-    for (word, end) in [("denied", End::Blocked("denied")), ("paused", End::Blocked("paused")), ("stopped", End::Cancelled)] {
+    for (word, end) in [("denied", End::Blocked("denied")), ("stopped", End::Cancelled)] {
         let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1},{"do":"click","id":1}],"done":false}"#]);
         let mut screen = Played { screens: vec![vec!["Pay"]], fail: Some((0, word)), ..Default::default() };
-        let report = run::run(model, &mut screen, "pay", "", Limits::default()).await;
+        let report = run_of(model, &mut screen, "pay", "").await;
         assert_eq!((report.end, screen.done.len()), (end, 0), "{word}");
     }
     let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1},{"do":"click","id":1}],"done":false}"#]);
     let mut screen = Played { screens: vec![vec!["Next"]], stop_after: Some(1), ..Default::default() };
-    let report = run::run(model, &mut screen, "next", "", Limits::default()).await;
+    let report = run_of(model, &mut screen, "next", "").await;
     assert_eq!(report.end, End::Cancelled);
+}
+
+#[tokio::test]
+async fn a_hand_on_the_mouse_makes_it_wait_and_go_on_reads_again() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1},{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"ok","seen":["Next"]}"#]);
+    let mut screen = Played { screens: vec![vec!["Next"]], fail: Some((0, "paused")), ..Default::default() };
+    let control = Arc::new(Control::default());
+    when_paused(&control, Control::resume);
+    let report = run::run(model.clone(), &mut screen, control, "next", "", Limits::default()).await;
+    assert_eq!((report.end, screen.mouse, screen.done.len()), (End::Done("ok".into()), 1, 0));
+    let told = model.last_told();
+    assert!(told.starts_with("Step 1 of this plan was not done: the user took the mouse.\n") && told.contains("now says to go on."), "{told}");
+}
+
+#[tokio::test]
+async fn new_words_drop_the_plan_and_are_followed() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1},{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"ok","seen":["Next"]}"#]);
+    let control = Arc::new(Control::default());
+    let mut screen = Played { screens: vec![vec!["Next"]], change: Some((1, control.clone(), "нет, другое")), ..Default::default() };
+    let report = run::run(model.clone(), &mut screen, control, "next", "", Limits::default()).await;
+    assert_eq!((report.end, screen.done.len()), (End::Done("ok".into()), 1));
+    assert!(model.last_told().contains("The user changes the task now, follow this: \"нет, другое\""), "{}", model.last_told());
+}
+
+#[tokio::test]
+async fn a_pause_ends_with_stop_or_after_too_long() {
+    let plan = r#"{"steps":[{"do":"click","id":1}],"done":false}"#;
+    let control = Arc::new(Control::default());
+    control.pause();
+    let mut screen = Played { screens: vec![vec!["Next"]], ..Default::default() };
+    let stop = screen.stop.clone();
+    when_paused(&control, move |_| stop.store(true, Ordering::SeqCst));
+    let report = run::run(Scripted::new(&[plan]), &mut screen, control, "next", "", Limits::default()).await;
+    assert_eq!((report.end, screen.done.len()), (End::Cancelled, 0));
+    let control = Arc::new(Control::default());
+    control.pause();
+    let mut screen = Played { screens: vec![vec!["Next"]], ..Default::default() };
+    let limits = Limits { pause: Duration::from_millis(100), ..Default::default() };
+    let report = run::run(Scripted::new(&[plan]), &mut screen, control, "next", "", limits).await;
+    assert_eq!((report.end, screen.done.len()), (End::Blocked("paused"), 0));
 }
 
 #[tokio::test]
 async fn it_gives_up_when_nothing_changes_and_at_the_most_steps() {
     let same = r#"{"steps":[{"do":"scroll","text":"down"}],"done":false}"#;
     let mut screen = Played { screens: vec![vec!["End"]], ..Default::default() };
-    let report = run::run(Scripted::new(&[same; 10]), &mut screen, "find", "", Limits::default()).await;
-    assert_eq!((report.end, report.plans), (End::GaveUp, 3));
+    let report = run_of(Scripted::new(&[same; 10]), &mut screen, "find", "").await;
+    assert_eq!((report.end, report.plans), (End::GaveUp(String::new()), 3));
     let many = format!(r#"{{"steps":[{}],"done":false}}"#, vec![r#"{"do":"wait","id":1}"#; 8].join(","));
     let mut screen = Played { screens: (0..40).map(|i| if i % 2 == 0 { vec!["a"] } else { vec!["b"] }).collect(), ..Default::default() };
-    let report = run::run(Scripted::new(&[many.as_str(); 5]), &mut screen, "wait", "", Limits::default()).await;
-    assert_eq!((report.end, report.steps, screen.done.len()), (End::GaveUp, 20, 20));
+    let report = run_of(Scripted::new(&[many.as_str(); 5]), &mut screen, "wait", "").await;
+    assert_eq!((report.end, report.steps, screen.done.len()), (End::GaveUp(String::new()), 20, 20));
+}
+
+#[tokio::test]
+async fn at_a_limit_the_person_hears_what_is_done_and_what_is_not() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false}"#, r#"{"steps":[{"do":"click","id":1}],"done":true,"failed":true,"say":"Нажал, а отправить не успел."}"#]);
+    let mut screen = Played { screens: vec![vec!["Next"], vec!["Send"]], ..Default::default() };
+    let limits = Limits { steps: 1, ..Default::default() };
+    let report = run::run(model.clone(), &mut screen, Default::default(), "send", "", limits).await;
+    assert_eq!(report.end, End::GaveUp("Нажал, а отправить не успел.".into()));
+    // The steps of the summary are not done.
+    assert_eq!(screen.done.len(), 1);
+    assert!(model.last_told().contains("Stop now"), "{}", model.last_told());
 }
 
 #[tokio::test]
 async fn what_the_model_cannot_answer_ends_it() {
     let model = Arc::new(Scripted { answers: Mutex::new([Err(ModelError::Refused("403: subscription_sharing_user_not_eligible".into()))].into()), told: Default::default() });
     let mut screen = Played::default();
-    let report = run::run(model, &mut screen, "x", "", Limits::default()).await;
+    let report = run_of(model, &mut screen, "x", "").await;
     assert_eq!((report.end, report.steps), (End::Model(ModelError::Refused("403: subscription_sharing_user_not_eligible".into())), 0));
 }
 
@@ -218,7 +313,7 @@ async fn live_claude_writes_in_a_played_notepad() {
     let model = claude::ClaudeCode::new(claude::find().expect("Claude Code"));
     let mut screen = Desktop { done: Vec::new() };
     let began = std::time::Instant::now();
-    let report = run::run(model, &mut screen, "открой блокнот и напиши там: привет, мир", "", Limits::default()).await;
+    let report = run_of(model, &mut screen, "открой блокнот и напиши там: привет, мир", "").await;
     println!("end {:?}, {} steps, {} plans, first action {:?}, all {:?}\n{:?}", report.end, report.steps, report.plans, report.first_action, began.elapsed(), screen.done);
     assert!(matches!(report.end, End::Done(_)));
     assert!(screen.done.iter().any(|c| matches!(c, Call::TypeText(t) if t.contains("привет, мир"))));
@@ -236,8 +331,109 @@ fn the_memory_keeps_the_last_phrases_and_how_the_task_ended() {
 
 #[test]
 fn every_end_has_its_words() {
-    assert_eq!(ending(&End::Done("Hi".into())).0, Said { key: "voice.reply.smart_say", args: [("text".to_string(), "Hi".to_string())].into(), text: "Hi".into() });
-    assert_eq!(ending(&End::Done(String::new())).0.key, "voice.reply.smart_done");
-    assert_eq!(ending(&End::Cancelled).1, "cancelled");
-    assert_eq!(ending(&End::GaveUp).1, "error");
+    let of = |end: End| ending(&end, "Claude");
+    assert_eq!(of(End::Done("Hi".into())).0, Said { key: "voice.reply.smart_say", args: [("text".to_string(), "Hi".to_string())].into(), text: "Hi".into() });
+    assert_eq!(of(End::Done(String::new())).0.key, "voice.reply.smart_done");
+    assert_eq!(of(End::Cancelled).1, "cancelled");
+    assert_eq!(of(End::GaveUp(String::new())).0.key, "voice.reply.smart_gave_up");
+    for end in [End::GaveUp("half".into()), End::Failed("half".into())] {
+        let (said, state) = of(end);
+        assert_eq!((said.key, said.args["text"].as_str(), state), ("voice.reply.smart_partial", "half", "error"));
+    }
+    for (why, key) in [
+        (ModelError::Offline, "voice.reply.smart_offline"),
+        (ModelError::Limit(None), "voice.reply.smart_limit"),
+        (ModelError::Limit(Some("14:05".into())), "voice.reply.smart_limit_until"),
+        (ModelError::SignIn, "voice.reply.smart_sign_again"),
+        (ModelError::Failed("x".into()), "voice.reply.smart_failed"),
+    ] {
+        assert_eq!(of(End::Model(why)).0.key, key);
+    }
+    assert_eq!(of(End::Model(ModelError::SignIn)).0.args["name"], "Claude Code");
+}
+
+#[test]
+fn words_about_the_task_that_runs() {
+    for (said, word) in [
+        ("Стоп.", Word::Stop),
+        ("Подожди!", Word::Pause),
+        ("hold on", Word::Pause),
+        ("Нет, другое.", Word::Change),
+        ("другой", Word::Change),
+        ("теперь по цене", Word::Change),
+        ("not that one, the second", Word::Change),
+    ] {
+        assert_eq!(control(said, false), Some(word), "{said}");
+    }
+    assert_eq!(control("продолжай", true), Some(Word::Resume));
+    assert_eq!(control("go on", true), Some(Word::Resume));
+    // Without a pause "go on" says nothing, and a bare "no" answers a question that was asked.
+    for (said, paused) in [("продолжай", false), ("нет", false), ("открой блокнот", false), ("да", true)] {
+        assert_eq!(control(said, paused), None, "{said}");
+    }
+}
+
+#[test]
+fn one_task_at_a_time_and_words_reach_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let smart = Smart::with(None, dir.path());
+    assert_eq!(smart.running(), None);
+    smart.steer(Word::Stop, "");
+    let ticket = smart.begin().unwrap();
+    assert!(smart.begin().is_none());
+    assert_eq!(smart.running(), Some(false));
+    smart.steer(Word::Pause, "подожди");
+    assert_eq!(smart.running(), Some(true));
+    smart.steer(Word::Resume, "продолжай");
+    assert_eq!(smart.running(), Some(false));
+    smart.steer(Word::Change, "теперь по цене");
+    assert_eq!(ticket.running.control.take(), ["теперь по цене"]);
+    smart.steer(Word::Stop, "стоп");
+    assert!(ticket.running.stop.load(Ordering::SeqCst));
+    drop(ticket);
+    assert_eq!(smart.running(), None);
+    assert!(smart.begin().is_some());
+}
+
+/// Shaped like a token, and not one.
+const TOKEN: &str = "rt_4f9Kq2LmZ8xWc7Vb1Nh6Ty3Rj5Gd0Sa.not-a-real-token";
+
+#[test]
+fn what_is_logged_holds_no_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let smart = Smart::with(None, dir.path());
+    smart.note(&format!("ChatGPT failed: 401 {{\"token\":\"{TOKEN}\"}} subscription_sharing_user_not_eligible"));
+    let log = std::fs::read_to_string(dir.path().join("logs").join("smart.log")).unwrap();
+    assert!(!log.contains("4f9Kq2"), "{log}");
+    assert!(log.contains("subscription_sharing_user_not_eligible"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_backup_holds_neither_the_token_nor_the_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::config::default_config();
+    config.collectors.focus = Some(crate::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(crate::model::SwitchConfig { enabled: false });
+    crate::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    // The sign-in itself is in the Credential Manager, outside the folder a backup reads. A log that held the token all
+    // the same must not get into it either.
+    std::fs::create_dir_all(dir.path().join("logs")).unwrap();
+    std::fs::write(dir.path().join("logs").join("smart.log"), TOKEN).unwrap();
+    let agent = crate::agent::Agent::start(crate::agent::AgentOptions {
+        bind_override: Some("127.0.0.1".to_string()),
+        config_dir: Some(dir.path().to_path_buf()),
+        client_dist: None,
+        port_override: Some(0),
+        runner: Arc::new(crate::actions::DryRunner),
+        fixed_pair_code: None,
+    })
+    .await
+    .unwrap();
+    let file = crate::backup::export(&agent).unwrap();
+    let entries = crate::zipfile::read(&file, crate::backup::MAX_BYTES).unwrap();
+    assert!(!entries.is_empty());
+    for (name, data) in entries {
+        assert!(!name.starts_with("logs/") && !name.ends_with(".log"), "{name}");
+        assert!(!String::from_utf8_lossy(&data).contains("4f9Kq2"), "{name}");
+    }
 }

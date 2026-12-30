@@ -136,6 +136,10 @@ pub struct Context {
     pub smart_coming: bool,
     /// T79.1: the bytes of the smart answers still to be downloaded: the button that fetches them says so.
     pub smart_left: u64,
+    /// T80.3: the smart mode is on and has a model to ask.
+    pub smart: bool,
+    /// T80.4: a smart task runs; `true` while it is on pause.
+    pub smart_task: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1082,7 +1086,8 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
         "screen_ask" => {
             only(args, &["question"])?;
             let question = text(args, "question", super::screen::MAX_QUESTION)?.to_string();
-            if ctx.vision_ready {
+            // T80.3: in the smart mode the big model answers, with no package of this PC.
+            if ctx.vision_ready || ctx.smart {
                 ready(ToolCall::ScreenAsk { question }, false, "Look at the screen")
             } else if ctx.vision_off {
                 ready_key(ToolCall::ScreenAsk { question }, true, "Turn on Screen help?", "voice.confirm.screen_on", &[])
@@ -1580,6 +1585,8 @@ mod tests {
         chat_waits: false, pick_waits: false, timers: vec![],
         smart_coming: false,
         smart_left: 0,
+        smart: false,
+        smart_task: None,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

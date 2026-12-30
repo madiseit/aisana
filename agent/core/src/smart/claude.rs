@@ -85,6 +85,31 @@ fn line(text: &str) -> Option<Line> {
     }
 }
 
+/// T80.2: what Claude Code says about a request it could not do, as one of the reasons the person is told.
+fn reason(words: &str) -> ModelError {
+    let low = words.to_lowercase();
+    let has = |signs: &[&str]| signs.iter().any(|s| low.contains(s));
+    if has(&["usage limit", "hit your limit", "limit reached", "rate limit", "session limit", "weekly limit"]) {
+        // "... limit reached|1735689600", or "... resets 3pm (Asia/Almaty)".
+        let at = words.rsplit_once('|').and_then(|(_, t)| t.trim().parse::<u64>().ok()).map(|at| {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            super::clock_in(at.saturating_sub(now))
+        });
+        let said = || {
+            let after = &words[low.find("resets ")? + "resets ".len()..];
+            Some(after.split(['(', '·', '.', '\n']).next()?.trim().to_string()).filter(|t| !t.is_empty())
+        };
+        // Only where the small letters are as long as the words is the place in them the same.
+        ModelError::Limit(at.or_else(|| (low.len() == words.len()).then(said).flatten()))
+    } else if has(&["/login", "log in", "logged in", "invalid api key", "authentication_error", "oauth", "unauthorized"]) {
+        ModelError::SignIn
+    } else if has(&["enotfound", "econnrefused", "econnreset", "etimedout", "eai_again", "fetch failed", "unable to connect", "connection error", "network"]) {
+        ModelError::Offline
+    } else {
+        ModelError::Failed(words.to_string())
+    }
+}
+
 pub struct ClaudeCode {
     exe: PathBuf,
     model: String,
@@ -140,7 +165,7 @@ impl ClaudeCode {
                 }
                 Some(Line::End(Err(why))) => {
                     *slot = None;
-                    return Err(ModelError::Failed(why));
+                    return Err(reason(&why));
                 }
                 None => {}
             }
@@ -170,6 +195,15 @@ mod tests {
         for flag in ["--strict-mcp-config", "--safe-mode", "--no-session-persistence"] {
             assert!(args.iter().any(|a| a == flag), "{flag}");
         }
+    }
+
+    #[test]
+    fn the_reasons_the_person_is_told() {
+        assert!(matches!(reason("Claude AI usage limit reached|4102444800"), ModelError::Limit(Some(t)) if t.contains(':')));
+        assert_eq!(reason("You've hit your limit · resets 3pm (Asia/Almaty)"), ModelError::Limit(Some("3pm".into())));
+        assert_eq!(reason("Invalid API key · Please run /login"), ModelError::SignIn);
+        assert_eq!(reason("API Error: Connection error."), ModelError::Offline);
+        assert_eq!(reason("something else"), ModelError::Failed("something else".into()));
     }
 
     #[test]
