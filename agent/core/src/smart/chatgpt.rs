@@ -1,0 +1,372 @@
+//! T80.0: "Sign in with ChatGPT" for an open-source app (developers.openai.com/siwc/token-sharing-open-source) and the
+//! streamed requests that go with it. The refresh token is kept in the Credential Manager, the access token only in
+//! memory. No tool is given to the model.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+
+use super::run::{Fut, Model, ModelError, Turn};
+
+const AUTHORIZE: &str = "https://auth.openai.com/api/accounts/authorize";
+const TOKEN: &str = "https://auth.openai.com/api/accounts/oauth/token";
+const API: &str = "https://api.openai.com/v1";
+const RECORD: &str = "Aisana-ChatGPT";
+const SCOPE: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+const USE_SCOPE: &str = "chatgpt.tokens.use.direct";
+const EFFORT: &str = "medium";
+
+/// The model of the plan the owner asked for (D-67).
+pub const DEFAULT_MODEL: &str = "gpt-6.2-sol";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Record {
+    pub client_id: String,
+    pub refresh_token: String,
+    pub host_id: String,
+}
+
+pub fn stored() -> Option<Record> {
+    serde_json::from_str(&super::vault::read(RECORD)?).ok()
+}
+
+fn keep(record: &Record) -> Result<(), String> {
+    super::vault::write(RECORD, &serde_json::to_string(record).map_err(|e| e.to_string())?)
+}
+
+/// Forgets the sign-in on this PC.
+pub fn sign_out() {
+    super::vault::delete(RECORD);
+}
+
+fn url_safe(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn random() -> String {
+    url_safe(&rand::random::<[u8; 32]>())
+}
+
+fn challenge(verifier: &str) -> String {
+    url_safe(&Sha256::digest(verifier.as_bytes()))
+}
+
+fn new_host_id() -> String {
+    let mut b = rand::random::<[u8; 16]>();
+    b[6] = b[6] & 0x0f | 0x40;
+    b[8] = b[8] & 0x3f | 0x80;
+    let hex: String = b.iter().map(|b| format!("{b:02x}")).collect();
+    format!("urn:uuid:{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(format!("aisana-agent/{}", crate::VERSION))
+        .connect_timeout(Duration::from_secs(10))
+        .pool_idle_timeout(Duration::from_secs(300))
+        .build()
+        .unwrap_or_default()
+}
+
+fn form(fields: &[(&str, &str)]) -> String {
+    url::form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish()
+}
+
+/// The server's words, whole, for the report (they hold no secret).
+async fn exact(response: reqwest::Response) -> String {
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    format!("{status}: {}", body.chars().take(1500).collect::<String>())
+}
+
+#[derive(Deserialize)]
+struct Tokens {
+    access_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    #[serde(default)]
+    expires_in: Option<u64>,
+    #[serde(default)]
+    scope: Option<String>,
+}
+
+async fn token(http: &reqwest::Client, fields: &[(&str, &str)]) -> Result<Tokens, ModelError> {
+    let response = http.post(TOKEN).header("Content-Type", "application/x-www-form-urlencoded").body(form(fields)).send().await.map_err(|e| ModelError::Failed(e.to_string()))?;
+    if !response.status().is_success() {
+        let refused = response.status().is_client_error();
+        let words = exact(response).await;
+        return Err(if refused { ModelError::Refused(words) } else { ModelError::Failed(words) });
+    }
+    let body = response.bytes().await.map_err(|e| ModelError::Failed(e.to_string()))?;
+    serde_json::from_slice(&body).map_err(|e| ModelError::Failed(format!("the answer of the sign-in cannot be read: {e}")))
+}
+
+/// What the browser brings back.
+#[derive(Debug, PartialEq, Eq)]
+struct Callback {
+    code: String,
+    client_id: Option<String>,
+}
+
+fn callback(target: &str, state: &str) -> Result<Callback, String> {
+    let url = url::Url::parse(&format!("http://127.0.0.1{target}")).map_err(|e| e.to_string())?;
+    let get = |key: &str| url.query_pairs().find(|p| p.0 == key).map(|p| p.1.into_owned());
+    if get("state").as_deref() != Some(state) {
+        return Err("the state of the answer is not ours".into());
+    }
+    if let Some(error) = get("error") {
+        return Err(format!("{error}: {}", get("error_description").unwrap_or_default()));
+    }
+    Ok(Callback { code: get("code").ok_or("the answer has no code")?, client_id: get("client_id") })
+}
+
+async fn wait_for_browser(listener: TcpListener, state: &str) -> Result<Callback, String> {
+    loop {
+        let (mut stream, _) = listener.accept().await.map_err(|e| e.to_string())?;
+        let mut buffer = vec![0u8; 8192];
+        let n = stream.read(&mut buffer).await.map_err(|e| e.to_string())?;
+        let request = String::from_utf8_lossy(&buffer[..n]);
+        let target = request.split_whitespace().nth(1).unwrap_or_default().to_string();
+        if !target.starts_with("/auth/callback") {
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            continue;
+        }
+        let got = callback(&target, state);
+        let words = if got.is_ok() { "Aisana is signed in. You can close this window." } else { "The sign-in did not work. Look at Aisana." };
+        let page = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{words}", words.len());
+        let _ = stream.write_all(page.as_bytes()).await;
+        return got;
+    }
+}
+
+/// The whole sign-in: the browser is opened, the person signs in there, the record is kept.
+pub async fn sign_in(open: impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
+    let http = client();
+    let before = stored();
+    let host_id = before.as_ref().map_or_else(new_host_id, |r| r.host_id.clone());
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
+    let redirect = format!("http://127.0.0.1:{}/auth/callback", listener.local_addr().map_err(|e| e.to_string())?.port());
+    let (verifier, state, nonce) = (random(), random(), random());
+    let challenge = challenge(&verifier);
+    let client_id = before.as_ref().map_or("dynamic_agent_client", |r| r.client_id.as_str());
+    let mut fields = vec![
+        ("response_type", "code"),
+        ("client_id", client_id),
+        ("ext_agent_host_id", host_id.as_str()),
+        ("redirect_uri", redirect.as_str()),
+        ("scope", SCOPE),
+        ("resource", API),
+        ("state", state.as_str()),
+        ("nonce", nonce.as_str()),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ];
+    if before.is_none() {
+        fields.push(("agent_name_hint", "Aisana"));
+    }
+    open(&format!("{AUTHORIZE}?{}", form(&fields)))?;
+    let got = tokio::time::timeout(Duration::from_secs(600), wait_for_browser(listener, &state)).await.map_err(|_| "nobody signed in within ten minutes".to_string())??;
+    let issued = got.client_id.clone().unwrap_or_else(|| client_id.to_string());
+    let tokens = token(&http, &[("grant_type", "authorization_code"), ("client_id", &issued), ("code", &got.code), ("code_verifier", &verifier), ("redirect_uri", &redirect), ("resource", API)])
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    if tokens.scope.as_deref().is_some_and(|s| !s.split_whitespace().any(|w| w == USE_SCOPE)) {
+        return Err(format!("the account did not give the permission to use the plan (granted: {})", tokens.scope.unwrap_or_default()));
+    }
+    let refresh_token = tokens.refresh_token.ok_or("the sign-in gave no refresh token")?;
+    keep(&Record { client_id: issued, refresh_token, host_id })
+}
+
+pub struct ChatGpt {
+    http: reqwest::Client,
+    model: String,
+    /// The access token and its end. The lock is held over a refresh: the refresh tokens rotate.
+    access: tokio::sync::Mutex<Option<(String, Instant)>>,
+    /// What the server did not take, left out from then on.
+    plain: Mutex<(bool, bool)>,
+}
+
+impl ChatGpt {
+    pub fn new() -> Arc<ChatGpt> {
+        let model = std::env::var("AISANA_SMART_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
+        Arc::new(ChatGpt { http: client(), model, access: Default::default(), plain: Mutex::new((false, false)) })
+    }
+
+    async fn access(&self) -> Result<String, ModelError> {
+        let mut access = self.access.lock().await;
+        if let Some((token, end)) = access.as_ref() {
+            if Instant::now() < *end {
+                return Ok(token.clone());
+            }
+        }
+        let record = stored().ok_or_else(|| ModelError::Failed("not signed in with ChatGPT".into()))?;
+        let tokens = token(&self.http, &[("grant_type", "refresh_token"), ("client_id", &record.client_id), ("refresh_token", &record.refresh_token), ("resource", API)]).await?;
+        if let Some(refresh_token) = tokens.refresh_token {
+            keep(&Record { refresh_token, ..record }).map_err(ModelError::Failed)?;
+        }
+        let end = Instant::now() + Duration::from_secs(tokens.expires_in.unwrap_or(3600).saturating_sub(60));
+        *access = Some((tokens.access_token.clone(), end));
+        Ok(tokens.access_token)
+    }
+
+    /// The models the plan offers to a list.
+    pub async fn models(&self) -> Result<Vec<String>, ModelError> {
+        let token = self.access().await?;
+        let response = self.http.get(format!("{API}/models")).bearer_auth(token).timeout(Duration::from_secs(20)).send().await.map_err(|e| ModelError::Failed(e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(ModelError::Refused(exact(response).await));
+        }
+        let body = response.bytes().await.map_err(|e| ModelError::Failed(e.to_string()))?;
+        let v: Value = serde_json::from_slice(&body).map_err(|e| ModelError::Failed(e.to_string()))?;
+        let list = v.get("models").or_else(|| v.get("data")).and_then(Value::as_array).cloned().unwrap_or_default();
+        Ok(list.iter().filter(|m| m.get("visibility").and_then(Value::as_str).is_none_or(|v| v == "list")).filter_map(|m| m.get("slug").or_else(|| m.get("id")).and_then(Value::as_str).map(str::to_string)).collect())
+    }
+
+    /// Opens the connection before the request is known.
+    pub async fn warm(&self) {
+        if let Ok(token) = self.access().await {
+            let _ = self.http.get(format!("{API}/models")).bearer_auth(token).timeout(Duration::from_secs(10)).send().await;
+        }
+    }
+
+    fn body(&self, turns: &[Turn], with_effort: bool, with_format: bool) -> Value {
+        let input: Vec<Value> = turns
+            .iter()
+            .map(|t| {
+                let (role, kind) = if t.user { ("user", "input_text") } else { ("assistant", "output_text") };
+                json!({ "role": role, "content": [{ "type": kind, "text": t.text }] })
+            })
+            .collect();
+        let mut body = json!({ "model": self.model, "instructions": super::plan::INSTRUCTION, "input": input, "store": false, "stream": true });
+        if with_effort {
+            body["reasoning"] = json!({ "effort": EFFORT });
+        }
+        if with_format {
+            body["text"] = json!({ "format": { "type": "json_object" } });
+        }
+        body
+    }
+
+    async fn stream(&self, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Result<(), ModelError> {
+        let mut response = loop {
+            let token = self.access().await?;
+            let (no_effort, no_format) = *self.plain.lock().unwrap();
+            let response = self
+                .http
+                .post(format!("{API}/responses"))
+                .bearer_auth(token)
+                .header("Content-Type", "application/json")
+                .timeout(Duration::from_secs(120))
+                .body(self.body(&turns, !no_effort, !no_format).to_string())
+                .send()
+                .await
+                .map_err(|e| ModelError::Failed(e.to_string()))?;
+            let status = response.status();
+            if status.is_success() {
+                break response;
+            }
+            let words = exact(response).await;
+            // A field the plan's endpoint does not take is left out, once.
+            if status.as_u16() == 400 && !no_effort && words.contains("reasoning") {
+                tracing::warn!("smart: the server does not take the reasoning effort: {words}");
+                self.plain.lock().unwrap().0 = true;
+                continue;
+            }
+            if status.as_u16() == 400 && !no_format && (words.contains("format") || words.contains("json")) {
+                tracing::warn!("smart: the server does not take the answer format: {words}");
+                self.plain.lock().unwrap().1 = true;
+                continue;
+            }
+            return Err(if status.is_client_error() { ModelError::Refused(words) } else { ModelError::Failed(words) });
+        };
+        let mut buffer = Vec::new();
+        loop {
+            let Some(chunk) = response.chunk().await.map_err(|e| ModelError::Failed(e.to_string()))? else {
+                return Err(ModelError::Failed("the answer ended before it was complete".into()));
+            };
+            buffer.extend_from_slice(&chunk);
+            while let Some(end) = buffer.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = buffer.drain(..=end).collect();
+                match event(&String::from_utf8_lossy(&line))? {
+                    Some(Event::Text(text)) => {
+                        // Nobody listens any more: the task ended.
+                        if out.send(text).is_err() {
+                            return Ok(());
+                        }
+                    }
+                    Some(Event::Completed) => return Ok(()),
+                    None => {}
+                }
+            }
+        }
+    }
+}
+
+enum Event {
+    Text(String),
+    Completed,
+}
+
+/// One line of the stream.
+fn event(line: &str) -> Result<Option<Event>, ModelError> {
+    let Some(data) = line.trim().strip_prefix("data:") else { return Ok(None) };
+    let Ok(v) = serde_json::from_str::<Value>(data.trim()) else { return Ok(None) };
+    Ok(match v.get("type").and_then(Value::as_str).unwrap_or_default() {
+        "response.output_text.delta" => v.get("delta").and_then(Value::as_str).map(|d| Event::Text(d.to_string())),
+        "response.completed" => Some(Event::Completed),
+        "response.failed" | "response.incomplete" | "error" => return Err(ModelError::Failed(data.trim().chars().take(1500).collect())),
+        _ => None,
+    })
+}
+
+impl Model for ChatGpt {
+    fn name(&self) -> &'static str {
+        "ChatGPT"
+    }
+
+    fn ask(self: Arc<Self>, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
+        Box::pin(async move { self.stream(turns, out).await })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_challenge_is_the_one_of_rfc_7636() {
+        assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        let id = new_host_id();
+        assert!(id.starts_with("urn:uuid:") && id.len() == 45 && id.as_bytes()[23] == b'4', "{id}");
+    }
+
+    #[test]
+    fn the_answer_of_the_browser() {
+        assert_eq!(callback("/auth/callback?code=c1&state=s&client_id=oaiapp_1", "s"), Ok(Callback { code: "c1".into(), client_id: Some("oaiapp_1".into()) }));
+        assert!(callback("/auth/callback?code=c1&state=other", "s").is_err());
+        assert_eq!(callback("/auth/callback?error=access_denied&state=s", "s"), Err("access_denied: ".into()));
+    }
+
+    #[test]
+    fn the_lines_of_the_stream() {
+        assert!(matches!(event(r#"data: {"type":"response.output_text.delta","delta":"a"}"#), Ok(Some(Event::Text(t))) if t == "a"));
+        assert!(matches!(event(r#"data: {"type":"response.completed"}"#), Ok(Some(Event::Completed))));
+        assert!(matches!(event("event: response.created"), Ok(None)));
+        assert!(event(r#"data: {"type":"response.failed"}"#).is_err());
+    }
+
+    #[test]
+    fn the_request_gives_no_tools_and_keeps_nothing() {
+        let body = ChatGpt::new().body(&[Turn { user: true, text: "a".into() }, Turn { user: false, text: "b".into() }], true, true);
+        assert!(body.get("tools").is_none());
+        assert_eq!((&body["store"], &body["stream"], &body["reasoning"]["effort"]), (&json!(false), &json!(true), &json!("medium")));
+        assert_eq!(body["input"][1]["content"][0]["type"], "output_text");
+    }
+}

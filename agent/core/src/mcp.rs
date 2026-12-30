@@ -127,6 +127,18 @@ struct State {
     told: Option<McpInfo>,
 }
 
+/// No session of the protocol has this id: theirs are 32 hex digits.
+const OWN_SESSION: &str = "aisana-smart";
+
+/// What the smart mode holds while it works.
+pub(crate) struct Own {
+    pub card: String,
+    pub desk: Desk,
+    /// `true` once it is over: "Stop", Esc pressed twice.
+    pub over: watch::Receiver<bool>,
+    pub person: Box<dyn Person>,
+}
+
 pub struct Hub {
     me: Weak<Hub>,
     state: Mutex<State>,
@@ -362,6 +374,44 @@ impl Hub {
         desk.tasks.agent_confirm(card, Some(confirm));
         let limit = self.limits.lock().unwrap().answer;
         tokio::time::timeout(limit, wait).await.ok()?.ok()
+    }
+
+    // ---- Aisana's own smart mode (T80.0) ----------------------------------------------------------------------------
+
+    pub(crate) fn desk(&self) -> Option<Desk> {
+        self.desk.lock().unwrap().clone()
+    }
+
+    /// The smart mode works with the screen like an agent that already has the "yes": the request was the person's. It gets
+    /// the same card, questions, "Stop" and Esc pressed twice; `None` while an agent has the screen.
+    pub(crate) fn own_begin(&self, name: &str) -> Option<Own> {
+        let desk = self.desk()?;
+        let limits = *self.limits.lock().unwrap();
+        let card = format!("{:016x}", rand::random::<u64>());
+        let (over, ended) = watch::channel(false);
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.consent.is_some() {
+                return None;
+            }
+            st.consent = Some(Consent { session: OWN_SESSION.into(), card: card.clone(), granted: true, used: 0, last: Instant::now(), question: None, over });
+        }
+        desk.tasks.agent_begin(&card, name);
+        self.watch(card.clone(), desk.clone(), limits.idle);
+        let person = Box::new(Asker { hub: self.me.clone(), desk: desk.clone(), card: card.clone() });
+        Some(Own { card, desk, over: ended, person })
+    }
+
+    /// The line of the card for a step.
+    pub(crate) fn own_step(&self, own: &Own, call: &Call) {
+        own.desk.tasks.agent_step(&own.card, step_of(call));
+    }
+
+    /// Ends the card `id`, when "Stop" has not ended it already.
+    pub(crate) fn own_end(&self, id: &str, state: &'static str) {
+        if self.owns(id) {
+            self.end(state);
+        }
     }
 
     // ---- The protocol ----------------------------------------------------------------------------------------------

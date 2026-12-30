@@ -1414,6 +1414,8 @@ struct Inner {
     heavy: Arc<Mutex<Option<HeavyList>>>,
     /// T75.3: the question about a schedule that waits for its answer.
     schedule_asked: schedule_talk::Waiting,
+    /// T80.0: only with `AISANA_SMART=1`.
+    smart: Option<Arc<crate::smart::Smart>>,
     /// T30.4: the focus timer of a work mode.
     focus_timer: Arc<super::modes::FocusTimer>,
     /// T29.6: shows the settings window on a catalog key; the application gives it.
@@ -1522,6 +1524,7 @@ impl Host {
             current_page: Arc::default(),
             heavy: Arc::default(),
             schedule_asked: Arc::default(),
+            smart: crate::smart::Smart::from_env(&config_dir),
             focus_timer: Arc::default(),
             settings: OnceLock::new(),
             wake,
@@ -2763,6 +2766,22 @@ fn start_claimed(screen: Arc<super::screenrun::ScreenRun>, data: super::screenta
     });
 }
 
+/// T80.0: a task of the smart mode beside the requests: the card of the request waits for how it ends.
+fn start_smart(smart: Arc<crate::smart::Smart>, request: String, hub: Arc<crate::mcp::Hub>, driver: Driver, tasks: super::tasks::Tasks, handle: &tokio::runtime::Handle) {
+    let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
+    let front = super::winops::remembered_front().map(|f| f.0);
+    tasks.hold(&card, true);
+    handle.spawn(async move {
+        let began = Instant::now();
+        let said = smart.task(&request, hub, front).await;
+        // One that ends at once would come before the end of its own request.
+        tokio::time::sleep(Duration::from_millis(300).saturating_sub(began.elapsed())).await;
+        tasks.hold(&card, false);
+        let key = ReplyKey { key: said.key, args: said.args.into_iter().collect() };
+        driver.handle_event(Event::Announce { id: card, text: said.text, key, offer: None });
+    });
+}
+
 /// T78.10: what runs beside the requests until the person ends it.
 enum GuideWork {
     Guide { goal: String, lang_name: &'static str, asker: LlamaAsker },
@@ -3916,6 +3935,11 @@ impl Ports for Inner {
     }
 
     fn ask_llm(&self, text: String, mut ctx: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
+        // T80.0: what the tables do not know goes to the big model whole, instead of the model of this PC.
+        if self.smart.as_ref().is_some_and(|s| s.ready()) {
+            let goal: String = text.chars().take(300).collect();
+            return Box::pin(async move { Some((RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, None)) });
+        }
         // M51: the model is asked in the language the phrase was said in.
         let (sup, speech) = (self.service.supervisor().clone(), self.speech_language());
         self.phrases.asked_model();
@@ -3994,6 +4018,7 @@ impl Ports for Inner {
         }
         let focus_timer = self.focus_timer.clone();
         let driver = self.driver().clone();
+        let smart = self.smart.clone().filter(|s| s.ready());
         // T70.9: the answers without a key are written here, in the language of the phrase.
         let speech = self.speech_language();
         // T62.5: only the insertion of a dictation reports the missed translation.
@@ -4005,7 +4030,7 @@ impl Ports for Inner {
         }
         Box::pin(async move {
             // T54.1: in the mode `commands` what needs the model says so and starts nothing (no model, no screen pack).
-            if sup.commands_only() && needs_model(&call) {
+            if smart.is_none() && sup.commands_only() && needs_model(&call) {
                 return Err(super::pipeline::msg::SMART_ONLY.to_string());
             }
             let reply = answer_language(driver.state().heard.as_deref(), &speech, &lang).to_string();
@@ -4024,6 +4049,18 @@ impl Ports for Inner {
                         screen.opening(consent);
                     }
                     _ours = Some(super::inputwatch::as_ours());
+                }
+            }
+            // T80.0: a question and a task on the screen are the big model's, whole.
+            if let Some(smart) = smart {
+                let request = match &call {
+                    ToolCall::Ask { question } => Some(question.clone()),
+                    ToolCall::ScreenTask { goal: Some(goal), .. } => Some(goal.clone()),
+                    _ => None,
+                };
+                if let Some(request) = request {
+                    start_smart(smart, request, agent.mcp().clone(), driver.clone(), tasks.clone(), &handle);
+                    return Ok(super::status::encode(&answer("voice.reply.task_started", None, "Working on it")));
                 }
             }
             let command = screen.clone().zip(consent);

@@ -43,6 +43,7 @@ pub mod zipfile;
 pub mod safety;
 pub mod secure;
 pub mod server;
+pub mod smart;
 pub mod shot;
 pub mod show;
 #[cfg(windows)]
