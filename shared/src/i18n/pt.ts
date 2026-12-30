@@ -694,6 +694,8 @@ export const pt: Dictionary = {
   "issue.page_gone": "A página desta tecla foi excluída: escolha outra",
   "issue.popup_gone": "O grupo desta tecla foi excluído: escolha outro",
   "files.unread": "Não foi possível ler por completo: {what}. Há uma cópia salva ao lado.",
+  "files.busy_deck": "O arquivo de botões está sendo usado por outro programa. Os botões aparecerão assim que ele for liberado.",
+  "files.busy_settings": "O arquivo de configurações está sendo usado por outro programa. As configurações aparecerão assim que ele for liberado.",
   "files.kind.config": "configurações",
   "files.kind.actions": "ações",
   "files.kind.layout": "painel",

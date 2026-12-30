@@ -4,20 +4,15 @@
 use std::fs;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
-use std::sync::Arc;
 
-use aisana_core::actions::DryRunner;
-use aisana_core::agent::{Agent, AgentOptions};
 use aisana_core::assistant::{Assistant, Local, When};
 use aisana_core::auth::Devices;
 use aisana_core::automations::Automations;
-use aisana_core::config::{default_config, load_or_init, save_json_atomic};
-use aisana_core::model::SwitchConfig;
+use aisana_core::config::{load_or_init};
 use aisana_core::voice::dictation::DictationSettings;
 use aisana_core::voice::extra::{Alarm, Alarms};
 use aisana_core::voice::memory::Memory;
 use aisana_core::voice::modes::{self, Mode};
-use aisana_core::SaveResult;
 use serde_json::{json, Value};
 
 /// Another program that lets nobody else open the file.
@@ -211,46 +206,17 @@ fn t776_the_four_files_of_the_start() {
     }
 }
 
-async fn start(dir: &Path) -> Agent {
-    Agent::start(AgentOptions { config_dir: Some(dir.to_path_buf()), bind_override: Some("127.0.0.1".into()), client_dist: None, port_override: Some(0), runner: Arc::new(DryRunner), fixed_pair_code: None }).await.unwrap()
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn t776_busy_settings_are_joined_not_replaced() {
+/// The deck and the settings are not joined any more (T77.8, `busy_files.rs`); the paired phones still are.
+#[test]
+fn t776_busy_phones_are_joined_not_replaced() {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = default_config();
-    config.agent_name = "Study".into();
-    config.collectors.focus = Some(SwitchConfig { enabled: false });
-    config.collectors.media = Some(SwitchConfig { enabled: false });
-    save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
-    load_or_init(dir.path());
-    let phones = Devices::new(dir.path().join("devices.json"), load_or_init(dir.path()).devices);
+    let path = dir.path().join("devices.json");
+    let phones = Devices::new(path.clone(), load_or_init(dir.path()).devices);
     phones.create("Old phone");
-    let before = fs::read(dir.path().join("config.json")).unwrap();
-    let actions_before = json_of(&dir.path().join("actions.json"));
-
-    let held: Vec<fs::File> = ["config.json", "actions.json", "layout.json", "devices.json"].iter().map(|n| hold(&dir.path().join(n))).collect();
-    let agent = start(dir.path()).await;
-    // While they are held nothing is written over them.
-    let mut changed = agent.config();
-    changed.update_check = Some(Default::default());
-    assert!(matches!(agent.save_config(changed.clone()), SaveResult::Rejected(_)));
+    let held = hold(&path);
+    let phones = Devices::new(path.clone(), load_or_init(dir.path()).devices);
     drop(held);
-    assert_eq!(fs::read(dir.path().join("config.json")).unwrap(), before);
-
-    // Read again at the first write: the change is done to what the file holds.
-    changed.autostart = true;
-    assert_eq!(agent.save_config(changed), SaveResult::Saved);
-    let written = json_of(&dir.path().join("config.json"));
-    assert_eq!(written["agentName"], "Study");
-    assert_eq!(written["apiToken"], json!(config.api_token), "the token of the file, not the one made for the fallback");
-    assert_eq!(written["autostart"], true);
-    let mut actions = agent.actions();
-    actions.actions.insert("new-one".into(), serde_json::from_value(json!({ "name": "New", "type": "open_url", "url": "https://example.com" })).unwrap());
-    assert_eq!(agent.save_actions(actions), SaveResult::Saved);
-    let now = json_of(&dir.path().join("actions.json"));
-    assert_eq!(now["actions"].as_object().unwrap().len(), actions_before["actions"].as_object().unwrap().len() + 1);
-    assert_eq!(agent.save_layout(agent.layout()), SaveResult::Saved);
-    assert!(json_of(&dir.path().join("layout.json"))["pages"][0]["items"].as_array().is_some_and(|i| !i.is_empty()), "the deck of the file is there");
-    agent.shutdown().await;
+    phones.create("New phone");
+    let written = json_of(&path);
+    assert_eq!(written["devices"].as_array().unwrap().len(), 2, "{written}");
 }

@@ -694,6 +694,8 @@ export const ja: Dictionary = {
   "issue.page_gone": "このキーのページは削除されました。別のものを選んでください",
   "issue.popup_gone": "このキーのグループは削除されました。別のものを選んでください",
   "files.unread": "すべては読み込めませんでした: {what}。コピーを隣に保存しました。",
+  "files.busy_deck": "ボタンのファイルは別のプログラムが使用中です。空き次第、ボタンが表示されます。",
+  "files.busy_settings": "設定ファイルは別のプログラムが使用中です。空き次第、設定が表示されます。",
   "files.kind.config": "設定",
   "files.kind.actions": "アクション",
   "files.kind.layout": "デッキ",

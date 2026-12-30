@@ -694,6 +694,8 @@ export const es: Dictionary = {
   "issue.page_gone": "Se eliminó la página de esta tecla: elige otra",
   "issue.popup_gone": "Se eliminó el grupo de esta tecla: elige otro",
   "files.unread": "No se pudo leer por completo: {what}. Hay una copia al lado.",
+  "files.busy_deck": "Otro programa está usando el archivo de botones. Los botones aparecerán en cuanto quede libre.",
+  "files.busy_settings": "Otro programa está usando el archivo de ajustes. Los ajustes aparecerán en cuanto quede libre.",
   "files.kind.config": "ajustes",
   "files.kind.actions": "acciones",
   "files.kind.layout": "panel",

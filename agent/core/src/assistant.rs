@@ -650,6 +650,8 @@ impl Assistant {
         };
         times.sort_by_key(Local::minutes);
         let mut g = self.inner.lock().unwrap();
+        // T77.8: a reminder is saved or refused; a file that was busy is taken in first.
+        crate::userfile::rejoin(&self.dir.join("reminders.json"), &mut g.0)?;
         // Finished reminders make room for new ones.
         if g.0.reminders.len() + times.len() > MAX_REMINDERS {
             g.0.reminders.retain(|r| !r.done);
@@ -659,7 +661,10 @@ impl Assistant {
         }
         let made: Vec<Reminder> = times.iter().map(|at| Reminder { id: new_id(), text: text.clone(), at: at.iso(), done: false, repeat }).collect();
         g.0.reminders.extend(made.iter().cloned());
-        self.save_reminders(&mut g.0)?;
+        if let Err(e) = self.save_reminders(&mut g.0) {
+            g.0.reminders.retain(|r| !made.iter().any(|m| m.id == r.id));
+            return Err(e);
+        }
         // The next one to fire.
         made.into_iter().next().ok_or_else(|| "A repeating reminder needs a day".into())
     }
@@ -738,6 +743,9 @@ impl Assistant {
     pub fn list_add(&self, list: &str, item: &str) -> Result<String, String> {
         let item = clean_text(item, "item")?;
         let mut g = self.inner.lock().unwrap();
+        // T77.8: an item is saved or refused; a file that was busy is taken in first.
+        crate::userfile::rejoin(&self.dir.join("lists.json"), &mut g.1)?;
+        let mut made = None;
         let at = match find_name(g.1.lists.iter().map(|l| l.name.as_str()), list) {
             Some(i) => i,
             None => {
@@ -745,7 +753,9 @@ impl Assistant {
                 if g.1.lists.len() >= MAX_LISTS {
                     return Err("There are too many lists".into());
                 }
-                g.1.lists.push(List { id: new_id(), name, items: Vec::new() });
+                let id = new_id();
+                made = Some(id.clone());
+                g.1.lists.push(List { id, name, items: Vec::new() });
                 g.1.lists.len() - 1
             }
         };
@@ -753,9 +763,15 @@ impl Assistant {
         if l.items.len() >= MAX_ITEMS {
             return Err("The list is full".into());
         }
-        l.items.push(Item { id: new_id(), text: item, done: false });
+        let added = new_id();
+        l.items.push(Item { id: added.clone(), text: item, done: false });
         let name = l.name.clone();
-        self.save_lists(&mut g.1)?;
+        if let Err(e) = self.save_lists(&mut g.1) {
+            // Only what this request added goes: what was read from the file stays.
+            g.1.lists.retain(|l| made.as_ref() != Some(&l.id));
+            g.1.lists.iter_mut().for_each(|l| l.items.retain(|i| i.id != added));
+            return Err(e);
+        }
         Ok(name)
     }
 

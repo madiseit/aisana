@@ -182,6 +182,10 @@ fn icon_files(dir: &Path, layout: &LayoutFile) -> Vec<(String, Vec<u8>)> {
 
 /// The backup of the present state.
 pub fn export(agent: &Agent) -> Result<Vec<u8>, String> {
+    // T77.8: a copy of what stands in for a file that was not read would later replace the real one.
+    if agent.has_busy_files() {
+        return Err("a settings file is held by another program; try again when it is free".into());
+    }
     let dir = agent.config_dir();
     let at = Local::now();
     let layout = agent.layout();

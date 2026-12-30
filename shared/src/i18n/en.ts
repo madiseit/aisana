@@ -696,6 +696,8 @@ export const en = {
   "issue.page_gone": "The page of this key was deleted: choose another",
   "issue.popup_gone": "The popup group of this key was deleted: choose another",
   "files.unread": "Could not be read in full: {what}. A copy is saved next to it.",
+  "files.busy_deck": "The buttons file is in use by another program. The buttons will appear as soon as it is free.",
+  "files.busy_settings": "The settings file is in use by another program. The settings will appear as soon as it is free.",
   "files.kind.config": "settings",
   "files.kind.actions": "actions",
   "files.kind.layout": "deck",

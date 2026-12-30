@@ -694,6 +694,8 @@ export const fr: Dictionary = {
   "issue.page_gone": "La page de cette touche a été supprimée : choisis-en une autre",
   "issue.popup_gone": "Le groupe de cette touche a été supprimé : choisis-en un autre",
   "files.unread": "Lecture incomplète : {what}. Une copie est enregistrée à côté.",
+  "files.busy_deck": "Le fichier des boutons est utilisé par un autre programme. Les boutons apparaîtront dès qu’il sera libre.",
+  "files.busy_settings": "Le fichier des réglages est utilisé par un autre programme. Les réglages apparaîtront dès qu’il sera libre.",
   "files.kind.config": "réglages",
   "files.kind.actions": "actions",
   "files.kind.layout": "pupitre",
