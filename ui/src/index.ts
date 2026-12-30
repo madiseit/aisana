@@ -86,6 +86,21 @@ export {
   fitsActionCapsule,
   nextChoiceIndex,
 } from "./island/choiceModel";
+export { default as IslandTimers, type IslandTimersProps, type TimerOp } from "./island/IslandTimers";
+export {
+  MAX_ISLAND_TIMER_ROWS,
+  TIMER_SOON_SEC,
+  sortTimers,
+  timerLeftSec,
+  formatTimerLeft,
+  isTimerSoon,
+  timerRemainingRatio,
+  timerLabel,
+  timerDoneText,
+  isIslandBusyForTimer,
+  canShowInlineTimer,
+  timerSummary,
+} from "./island/timerModel";
 export { default as Island, CONFIRM_SPECS, chipIconKind, expandedStatusText, hasVoiceContent, resolveConfirmView, type ConfirmSpec, type ConfirmView, type IslandProps, type IslandRecordingState, type IslandMemoryProcess } from "./island/Island";
 export {
   orbStateFromIsland,

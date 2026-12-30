@@ -20,10 +20,12 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { CONFIRM_ACTIONS, DEFAULT_CONFIRM_ACTION, getLanguage, LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey } from "@aisana/shared";
+import { CONFIRM_ACTIONS, DEFAULT_CONFIRM_ACTION, getLanguage, LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey, type VoiceTimer } from "@aisana/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
 import ChoiceOptions from "./ChoiceOptions";
+import IslandTimers, { type TimerOp } from "./IslandTimers";
+import { canShowInlineTimer } from "./timerModel";
 import { fitsActionCapsule, isPartialRestKey, validChoices } from "./choiceModel";
 import { compactWidth, currentWraps } from "./compactWidth";
 import RingFace from "../ring/RingFace";
@@ -75,6 +77,12 @@ export interface IslandProps {
   onConfirm?: (confirmId: string, yes: boolean) => void;
   /** T76.7: 0-based button choice selection (never sends names). */
   onChoose?: (id: string, ask: string, index: number) => void;
+  /** T78.6b: active or recently finished voice timers (PROTOCOL §11). */
+  timers?: readonly VoiceTimer[];
+  /** T78.6b: timer button callback (`voice_timer_change`). */
+  onTimerChange?: (id: string, op: TimerOp) => void;
+  /** T78.6b: optional frozen clock for tests/snapshots. */
+  timerNowMs?: number;
   onTabHover?: () => void;
   /** T29.5 / T29.10b: top-bar height (6..16 px, default 10) and position. */
   barHeight?: number;
@@ -548,6 +556,9 @@ export default function Island({
   onStopSlow,
   onConfirm,
   onChoose,
+  timers,
+  onTimerChange,
+  timerNowMs,
   onTabHover,
   barHeight = 10,
   barPosition = "center",
@@ -1506,6 +1517,9 @@ export default function Island({
                   </div>
                 )}
               </div>
+            )}
+            {timers && timers.length > 0 && canShowInlineTimer(voice) && (
+              <IslandTimers mode="inline" timers={timers} onTimerChange={onTimerChange} nowMs={timerNowMs} />
             )}
           </div>
         )}
