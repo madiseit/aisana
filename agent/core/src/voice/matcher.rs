@@ -702,6 +702,11 @@ pub(crate) fn lang_code(name: &str) -> Option<&'static str> {
 /// The slot of a program in a pattern; `voice_commands` keeps it as it is (T60.F).
 pub const APP_SLOT: &str = "{app}";
 
+/// T77.10: an intent that pauses or stops what plays.
+fn stops_music(intent: &Intent) -> bool {
+    intent.tool == "media" && matches!(intent.args.get("op").and_then(Value::as_str), Some("play_pause" | "stop"))
+}
+
 impl Table {
     /// (tool, phrase) of every command that can be said without filling anything in, or with only a program filled in
     /// (then the phrase holds `{app}`).
@@ -884,10 +889,21 @@ impl Table {
         let Some((_, stop)) = self.guide_controls.iter().find(|(kind, _)| *kind == "stop") else { return false };
         let beside: Vec<Vec<String>> = self.end_words.iter().chain(&self.no).chain(&self.give_up).chain(&self.negations).cloned().collect();
         // T77.7: a negation turns a word of stop round only when it stands right before it, with no pause written
-        // between: "не стоп" goes on, "не, стоп" and "не надо стоп" stop.
+        // between: "не стоп" goes on, "не, стоп" and "не надо стоп" stop. T77.10: right after it too ("arrête pas"),
+        // unless it begins a dismissal ("stop never mind"), which is no "don't".
+        const DISMISSALS: [&str; 4] = ["не надо", "never mind", "नहीं चाहिए", "não quero"];
+        let dismissals: Vec<Vec<String>> = DISMISSALS.iter().map(|d| tokens(d)).collect();
         let turned = phrase.split([',', '.', ';', ':', '!', '?', '…', '，', '。', '、', '！', '？', '؟', '،', '؛', '।']).any(|part| {
             let toks = tokens(part);
-            self.negations.iter().any(|n| stop.iter().any(|s| toks.windows(n.len() + s.len()).any(|w| w[..n.len()] == n[..] && w[n.len()..] == s[..])))
+            self.negations.iter().any(|n| {
+                stop.iter().any(|s| {
+                    toks.windows(n.len() + s.len()).enumerate().any(|(i, w)| {
+                        let before = w[..n.len()] == n[..] && w[n.len()..] == s[..];
+                        let rest = &toks[i + s.len()..];
+                        before || w[..s.len()] == s[..] && w[s.len()..] == n[..] && !dismissals.iter().any(|d| rest.starts_with(d))
+                    })
+                })
+            })
         });
         !turned && self.only_beside(stop, &beside, phrase)
     }
@@ -1376,10 +1392,9 @@ impl Table {
     }
 
     fn fuzzy(&self, toks: &[String]) -> Match {
-        // T77.7: a word of stop only sounds like another command ("ストップ" is not "スキップ"): no guess for it.
-        if self.is_stop_word(toks) {
-            return Match::None;
-        }
+        // T77.7: a word of stop only sounds like another command ("ストップ" is not "スキップ"): the one guess for it is the
+        // one that stops the music too (T77.10).
+        let stopping = self.is_stop_word(toks);
         let phrase_chars: usize = toks.iter().map(|t| t.chars().count()).sum();
         let mut scored: Vec<(f64, Intent)> = Vec::new();
         for c in &self.patterns {
@@ -1417,7 +1432,7 @@ impl Table {
             // T67.1a: a word the template has no place for must carry no meaning.
             ok = ok && (extra.is_empty() || self.meaningless(&extra));
             if ok {
-                if let Some(intent) = self.intent(c.intent, &[]) {
+                if let Some(intent) = self.intent(c.intent, &[]).filter(|i| !stopping || stops_music(i)) {
                     scored.push((matched / phrase_chars.max(1) as f64, intent));
                 }
             }
@@ -1433,10 +1448,8 @@ impl Table {
     /// short commands of sound and music (the whole phrase). The caller acts only when exactly one of the nearest
     /// readings can be done on this PC.
     pub fn near_commands(&self, phrase: &str) -> Vec<(usize, Intent)> {
-        if self.is_stop_word(&tokens(phrase)) {
-            return Vec::new();
-        }
-        self.near_within(phrase, 0).into_iter().map(|(d, intent, _)| (d, intent)).collect()
+        let stopping = self.is_stop_word(&tokens(phrase));
+        self.near_within(phrase, 0).into_iter().map(|(d, intent, _)| (d, intent)).filter(|(_, i)| !stopping || stops_music(i)).collect()
     }
 
     /// The words are a word of stop as the table writes it.
