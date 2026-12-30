@@ -3,6 +3,7 @@ import { getLanguage, LANGUAGE_NAMES, t, type Language } from "@aisana/shared";
 import { invoke } from "@tauri-apps/api/core";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
+import Disclosure from "../ui/Disclosure";
 import PhIcon from "../ui/PhIcon";
 import Select from "../ui/Select";
 import { Group, Row, SectionHeader } from "../ui/SettingsGroup";
@@ -213,10 +214,15 @@ export default function ReplyVoiceBlock({ percent, onChange, speak, initialState
   const offerAisana = state.engine === "piper" && state.aisana.installed && !offerClosed;
   const speaks = (pack: ReplyVoicePack) => t("m68.speaks", { languages: pack.langs.map((code) => LANGUAGE_NAMES[code as Language] ?? code).join(", ") });
   const about = (pack: ReplyVoicePack) => (
-    <>
-      <div>{t("m68.size_license", { mb: pack.sizeMb, license: pack.license })}</div>
-      {!pack.installed && <div>{t("m68.until_downloaded")}</div>}
-    </>
+    <div style={{ marginTop: 2 }}>
+      <Disclosure title={t("voice.more_details")} className="reply-voice-details">
+        <div className="muted" style={{ fontSize: 13, lineHeight: 1.45 }}>
+          <div>{speaks(pack)}</div>
+          <div>{t("m68.size_license", { mb: pack.sizeMb, license: pack.license })}</div>
+        </div>
+      </Disclosure>
+      {!pack.installed && <div style={{ marginTop: 2 }}>{t("m68.until_downloaded")}</div>}
+    </div>
   );
   const controls = (id: "aisana" | "heart", pack: ReplyVoicePack, listen: string) =>
     pack.installed ? (
@@ -229,14 +235,14 @@ export default function ReplyVoiceBlock({ percent, onChange, speak, initialState
         </Button>
       </>
     ) : (
-      <Button variant="primary" disabled={busy || downloading !== null} onClick={() => download(id)}>
+      <Button disabled={busy || downloading !== null} onClick={() => download(id)}>
         {downloadLabel(id)}
       </Button>
     );
   const controlStyle = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" } as const;
 
   return (
-    <div id="voice-reply-voice" style={{ marginTop: 28 }}>
+    <div id="voice-reply-voice">
       {!hideHeader && <SectionHeader title={t("m33.reply_voice_title")} />}
       {error && <Banner kind="error">{error}</Banner>}
       {offerAisana && (
@@ -266,12 +272,7 @@ export default function ReplyVoiceBlock({ percent, onChange, speak, initialState
           current={current}
           title="Aisana"
           onPick={pick}
-          description={
-            <>
-              <div>{speaks(state.aisana)}</div>
-              {about(state.aisana)}
-            </>
-          }
+          description={about(state.aisana)}
         >
           <div style={controlStyle}>
             <Select
@@ -360,7 +361,7 @@ export default function ReplyVoiceBlock({ percent, onChange, speak, initialState
                     />
 
                     {activeVoice && !activeVoice.installed && (
-                      <Button variant="primary" disabled={busy || downloading !== null} onClick={() => download(activeVoice.id)}>
+                      <Button disabled={busy || downloading !== null} onClick={() => download(activeVoice.id)}>
                         {downloadLabel(activeVoice.id)}
                       </Button>
                     )}

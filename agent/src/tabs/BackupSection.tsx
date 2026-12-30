@@ -178,7 +178,16 @@ export default function BackupSection({ onRestored }: { onRestored: () => Promis
   return (
     <div style={{ marginTop: 24 }}>
       <Group>
-        <Row id="section-settings-backup" title={t("backup.title")} description={t("backup.hint")}>
+        <Row
+          id="section-settings-backup"
+          title={t("backup.title")}
+          description={
+            <>
+              <div>{t("backup.hint")}</div>
+              <div style={{ marginTop: 4 }}>{t("backup.row")}</div>
+            </>
+          }
+        >
           <div className="row">
             <Button disabled={busy} onClick={() => void exportFile()}>
               {t("backup.save")}
@@ -189,9 +198,6 @@ export default function BackupSection({ onRestored }: { onRestored: () => Promis
           </div>
         </Row>
       </Group>
-      <p className="muted" style={{ fontSize: 13, margin: "8px 0 0", lineHeight: 1.45 }}>
-        {t("backup.row")}
-      </p>
       {saved && <p className="ok-text" role="status">{t("backup.saved", { path: saved })}</p>}
       {checked && (
         <div className="card" style={{ marginTop: 12 }}>

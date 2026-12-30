@@ -35,7 +35,6 @@ import {
   resolveSmartState,
   smartBytesLabel,
   smartProgressText,
-  type VoiceStatusWithSmart,
 } from "./voiceSmart";
 
 const MODEL_9B_GB = 6.4;
@@ -102,7 +101,8 @@ export function unloadOptions(current: number): { value: string; label: string }
 }
 
 export interface VoiceSectionProps {
-  initialStatus?: VoiceStatusWithSmart;
+  initialStatus?: VoiceStatus;
+  initialSmartPaused?: boolean;
   initialModelTier?: VoiceModelTier;
   initialNotices?: boolean;
   initialContext?: boolean;
@@ -127,6 +127,7 @@ export interface VoiceSectionProps {
 /** Settings window: More → Voice (DATA_MODEL.md 12.7 + M27/M28 UI). */
 export default function VoiceSection({
   initialStatus,
+  initialSmartPaused = false,
   initialModelTier,
   initialNotices = true,
   initialDuckMusic = true,
@@ -145,7 +146,7 @@ export default function VoiceSection({
   initialTeachCommands,
   initialPhrasesInfo,
 }: VoiceSectionProps = {}) {
-  const [status, setStatus] = useState<VoiceStatusWithSmart>(initialStatus ?? DEFAULT_STATUS);
+  const [status, setStatus] = useState<VoiceStatus>(initialStatus ?? DEFAULT_STATUS);
   const [modelTier, setModelTier] = useState<VoiceModelTier>(initialModelTier ?? (initialStatus?.model ?? "standard"));
   const [noticesEnabled, setNoticesEnabled] = useState<boolean>(initialNotices);
   const [duckMusic, setDuckMusic] = useState<boolean>(initialDuckMusic);
@@ -160,7 +161,7 @@ export default function VoiceSection({
   const [replyVoice, setReplyVoice] = useState<ReplyVoiceState | null>(null);
   const [smartBusy, setSmartBusy] = useState(false);
   const [smartError, setSmartError] = useState<string | null>(null);
-  const [smartPaused, setSmartPaused] = useState(false);
+  const [smartPaused, setSmartPaused] = useState(initialSmartPaused);
   const [trainStatus, setTrainStatus] = useState<VoiceTrainStatus | null>(initialTrainStatus ?? null);
   const [trainOpen, setTrainOpen] = useState(initialTrainOpen);
   const [busy, setBusy] = useState(false);
@@ -812,9 +813,6 @@ export default function VoiceSection({
               </Disclosure>
 
               <Disclosure id="voice-sec-stt" title={t("voice.sec_stt")} subtitle={t("voice.sec_stt_sub")} open={sttOpen} onOpenChange={setSttOpen}>
-                <Group>
-                  <SpeechLanguages status={status} commands={currentMode === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
-                </Group>
                 {currentMode === "commands" && !noWhisper && (
                   <Group>
                     <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
@@ -827,7 +825,6 @@ export default function VoiceSection({
                   <Group>
                     <Row
                       id="section-voice-train"
-                      icon="waveform"
                       title={t("train.title")}
                       description={
                         <>
@@ -868,7 +865,7 @@ export default function VoiceSection({
 
               <Disclosure id="voice-sec-reply" title={t("voice.sec_reply_voice")} subtitle={t("voice.sec_reply_voice_sub")} defaultOpen={openAllSections}>
                 <ReplyVoiceBlock percent={status.speechPercent} speak={status.speak} onChange={(speechPercent) => void setConfig({ speechPercent })} hideHeader />
-                <Group style={{ marginTop: 12 }}>
+                <Group>
                   <Row id="section-voice-duck" title={t("m29.voice_duck")} description={t("m29.voice_duck_hint")}>
                     <Switch checked={duckMusic} onChange={changeDuck} />
                   </Row>
@@ -897,59 +894,41 @@ export default function VoiceSection({
                       }}
                     />
                   </Row>
-                  {island.restingMode === "bar" ? (
-                    <div className="settings-row island-bar-fields-row">
-                      <div id="section-island-bar-height" className="island-bar-field">
-                        <span className="settings-row-title">{t("m29.island_bar_height")}</span>
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <input
-                            type="range"
-                            aria-label={t("m29.island_bar_height")}
-                            min={6}
-                            max={16}
-                            step={1}
-                            value={island.barHeight}
-                            onChange={(e) => {
-                              changeIsland({ barHeight: Number(e.target.value) });
-                            }}
-                          />
-                          <span style={{ fontSize: "var(--font-sm)", minWidth: 42, textAlign: "right", color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
-                            {island.barHeight} px
-                          </span>
-                        </div>
-                      </div>
-                      <div id="section-island-bar-pos" className="island-bar-field">
-                        <span className="settings-row-title">{t("m29.island_bar_pos")}</span>
-                        <Select
-                          aria-label={t("m29.island_bar_pos")}
-                          value={island.barPosition}
-                          options={[
-                            { value: "left", label: t("m29.island_pos_left") },
-                            { value: "center", label: t("m29.island_pos_center") },
-                            { value: "right", label: t("m29.island_pos_right") },
-                          ]}
-                          onChange={(val) => {
-                            changeIsland({ barPosition: val as IslandSettings["barPosition"] });
+                  {island.restingMode === "bar" && (
+                    <Row id="section-island-bar-height" title={t("m29.island_bar_height")}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <input
+                          type="range"
+                          aria-label={t("m29.island_bar_height")}
+                          min={6}
+                          max={16}
+                          step={1}
+                          value={island.barHeight}
+                          style={{ accentColor: "var(--accent)" }}
+                          onChange={(e) => {
+                            changeIsland({ barHeight: Number(e.target.value) });
                           }}
                         />
+                        <span style={{ fontSize: "var(--font-sm)", minWidth: 42, textAlign: "right", color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+                          {island.barHeight} px
+                        </span>
                       </div>
-                    </div>
-                  ) : (
-                    <Row id="section-island-bar-pos" title={t("m29.island_bar_pos")}>
-                      <Select
-                        aria-label={t("m29.island_bar_pos")}
-                        value={island.barPosition}
-                        options={[
-                          { value: "left", label: t("m29.island_pos_left") },
-                          { value: "center", label: t("m29.island_pos_center") },
-                          { value: "right", label: t("m29.island_pos_right") },
-                        ]}
-                        onChange={(val) => {
-                          changeIsland({ barPosition: val as IslandSettings["barPosition"] });
-                        }}
-                      />
                     </Row>
                   )}
+                  <Row id="section-island-bar-pos" title={t("m29.island_bar_pos")}>
+                    <Select
+                      aria-label={t("m29.island_bar_pos")}
+                      value={island.barPosition}
+                      options={[
+                        { value: "left", label: t("m29.island_pos_left") },
+                        { value: "center", label: t("m29.island_pos_center") },
+                        { value: "right", label: t("m29.island_pos_right") },
+                      ]}
+                      onChange={(val) => {
+                        changeIsland({ barPosition: val as IslandSettings["barPosition"] });
+                      }}
+                    />
+                  </Row>
                 </Group>
               </Disclosure>
 
@@ -963,26 +942,22 @@ export default function VoiceSection({
 
               <Disclosure id="voice-sec-models" title={t("voice.sec_models")} subtitle={t("voice.sec_models_sub")} defaultOpen={openAdvanced || openAllSections}>
                 <Group>
-                  <Row id="section-voice-mode" title={t("voice.mode")} description={currentMode === "commands" ? t("voice.mode_commands_desc") : undefined}>
-                    <Segmented
-                      aria-label={t("voice.mode")}
-                      value={currentMode}
-                      options={[
-                        { value: "ai", label: t("voice.mode_ai") },
-                        { value: "commands", label: t("voice.mode_commands") },
-                      ]}
-                      onChange={(mode) => void setConfig({ mode })}
-                    />
-                  </Row>
                   {!status.commandsOnly && !status.weakPc && (
                     <Row
                       title={t("voice.model")}
                       description={
-                        supports9bModel(status.hardware)
-                          ? t("voice.models_info", {
-                              llm: modelTier === "light" ? "Qwen3.5 2B" : modelTier === "9b" ? "Qwen3.5 9B" : "Qwen3.5 4B",
-                            })
-                          : t("m27.model_9b_req")
+                        <>
+                          <div>
+                            {supports9bModel(status.hardware)
+                              ? t("voice.models_info", {
+                                  llm: modelTier === "light" ? "Qwen3.5 2B" : modelTier === "9b" ? "Qwen3.5 9B" : "Qwen3.5 4B",
+                                })
+                              : t("m27.model_9b_req")}
+                          </div>
+                          <div style={{ marginTop: 2 }}>
+                            {formatHardware(status.hardware, status.model, false)}
+                          </div>
+                        </>
                       }
                     >
                       <Select
@@ -1013,10 +988,9 @@ export default function VoiceSection({
                       onChange={(val) => void setConfig({ unloadAfterMin: Number(val), keepLoaded: false })}
                     />
                   </Row>
-                  <Row title={t("voice.title")} description={formatHardware(status.hardware, status.model, status.commandsOnly === true)} />
-                  <Row title={t("voice.remove")}>
+                  <Row title={t("voice.remove")} description={`~${t("size.gb", { n: sizeGb })}`}>
                     <Button variant="danger" disabled={busy} onClick={() => void run("voice_remove")}>
-                      {t("voice.remove")}
+                      {t("voice.remove_short")}
                     </Button>
                   </Row>
                 </Group>

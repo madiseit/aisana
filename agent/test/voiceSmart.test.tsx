@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { setLanguage } from "@aisana/shared";
+import { setLanguage, type VoiceStatus } from "@aisana/shared";
 import VoiceSection from "../src/tabs/VoiceSection";
-import { resolveSmartState, smartBytesLabel, smartProgressText, type VoiceStatusWithSmart } from "../src/tabs/voiceSmart";
-import { revealAnchor } from "../src/ui/searchRegistry";
+import VoiceCheckPanel from "../src/tabs/VoiceCheckPanel";
+import { resolveSmartState, smartBytesLabel, smartErrorFrom, smartProgressText } from "../src/tabs/voiceSmart";
+import { revealAnchor, searchRegistry } from "../src/ui/searchRegistry";
 
-const BASE: VoiceStatusWithSmart = {
+const BASE: VoiceStatus = {
   state: "ready",
   hardware: { ramGb: 32 },
   model: "standard",
   downloadGb: 3.2,
+  smart: { ready: false, leftBytes: 2_600_000_000 },
   hotkey: ["ctrl", "alt", "space"],
   keepLoaded: false,
   unloadAfterMin: 10,
@@ -19,9 +21,12 @@ const BASE: VoiceStatusWithSmart = {
   mics: ["Microphone (USB)"],
 };
 
-describe("T78.14b simple voice settings (§14.19)", () => {
-  it("resolves all Smart answers states including active weak PC states", () => {
-    expect(resolveSmartState({ ...BASE, smart: { ready: false, leftBytes: 2_600_000_000 } }, "commands")).toBe("none");
+describe("T78.14b simple voice settings (§14.19) with real VoiceStatus.smart", () => {
+  it("resolves all Smart answers states and hides raw not_downloaded", () => {
+    expect(smartErrorFrom("not_downloaded")).toBeNull();
+    expect(smartErrorFrom("network timeout")).toBe("network timeout");
+
+    expect(resolveSmartState({ ...BASE, error: "not_downloaded" }, "commands")).toBe("none");
     expect(
       resolveSmartState(
         { ...BASE, smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } } },
@@ -30,12 +35,10 @@ describe("T78.14b simple voice settings (§14.19)", () => {
     ).toBe("downloading");
     expect(
       resolveSmartState(
-        {
-          ...BASE,
-          smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } },
-          smartPaused: true,
-        },
+        { ...BASE, smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } } },
         "commands",
+        null,
+        true,
       ),
     ).toBe("paused");
     expect(resolveSmartState({ ...BASE, smart: { ready: true, leftBytes: 0 } }, "ai")).toBe("ready_on");
@@ -43,13 +46,14 @@ describe("T78.14b simple voice settings (§14.19)", () => {
     expect(resolveSmartState({ ...BASE, weakPc: true, smart: { ready: false, leftBytes: 2_600_000_000 } }, "commands")).toBe("weak_none");
     expect(resolveSmartState({ ...BASE, weakPc: true, smart: { ready: true, leftBytes: 0 } }, "ai")).toBe("weak_ready_on");
     expect(resolveSmartState({ ...BASE, weakPc: true, smart: { ready: true, leftBytes: 0 } }, "commands")).toBe("weak_ready_off");
-    expect(resolveSmartState({ ...BASE, smartError: "network" }, "commands")).toBe("error");
+    expect(resolveSmartState({ ...BASE, error: "network" }, "commands")).toBe("error");
   });
 
-  it("renders Essentials card with 6 rows, collapsed shortcut editor, and no technical jargon", () => {
+  it("renders Essentials card with 6 rows, collapsed shortcut editor, and no duplicates in sections", () => {
     setLanguage("ru");
     const html = renderToStaticMarkup(
       <VoiceSection
+        openAllSections
         initialStatus={{ ...BASE, mode: "ai", smart: { ready: true, leftBytes: 0 } }}
       />,
     );
@@ -67,17 +71,25 @@ describe("T78.14b simple voice settings (§14.19)", () => {
     expect(card).toContain("Ctrl + Alt + Space");
     expect(card).not.toContain("Win+D");
     expect(card).not.toMatch(/Режим|ИИ|STT|Qwen|Whisper/i);
+
+    // No language grid inside Recognition, no Mode row inside Models, short Remove button
+    const sttBlock = html.match(/id="voice-sec-stt"[\s\S]*?id="voice-sec-reply"/)?.[0] ?? "";
+    expect(sttBlock).not.toContain("speech-langs-grid");
+    const modelsBlock = html.match(/id="voice-sec-models"[\s\S]*?id="voice-help"/)?.[0] ?? "";
+    expect(modelsBlock).not.toContain('id="section-voice-mode"');
+    expect(modelsBlock).toContain("Удалить…");
   });
 
-  it("renders all Smart answers states with localized sizes and live weak PC controls", () => {
+  it("renders all Smart answers states with localized sizes and never exposes not_downloaded", () => {
     setLanguage("ru");
     expect(smartBytesLabel(2_600_000_000)).toBe("2,6 ГБ");
     expect(smartProgressText(1_200_000_000, 2_600_000_000)).toBe("1,2 из 2,6 ГБ");
 
     const noneHtml = renderToStaticMarkup(
-      <VoiceSection initialStatus={{ ...BASE, mode: "commands", smart: { ready: false, leftBytes: 2_600_000_000 } }} />,
+      <VoiceSection initialStatus={{ ...BASE, mode: "commands", error: "not_downloaded" }} />,
     );
     expect(noneHtml).toContain("Скачать · 2,6 ГБ");
+    expect(noneHtml).not.toContain("not_downloaded");
 
     const dlHtml = renderToStaticMarkup(
       <VoiceSection
@@ -93,11 +105,11 @@ describe("T78.14b simple voice settings (§14.19)", () => {
 
     const pausedHtml = renderToStaticMarkup(
       <VoiceSection
+        initialSmartPaused
         initialStatus={{
           ...BASE,
           mode: "commands",
           smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } },
-          smartPaused: true,
         }}
       />,
     );
@@ -127,22 +139,28 @@ describe("T78.14b simple voice settings (§14.19)", () => {
     expect(weakReadyRow).not.toContain("disabled");
 
     const errHtml = renderToStaticMarkup(
-      <VoiceSection initialStatus={{ ...BASE, mode: "commands", smartError: "Network error" }} />,
+      <VoiceSection initialStatus={{ ...BASE, mode: "commands", error: "Network error" }} />,
     );
     expect(errHtml).toContain("Не удалось скачать");
     expect(errHtml).toContain("Повторить");
   });
 
-  it("renders empty voice screen with after-download copy and collapsed Other options", () => {
+  it("renders VoiceCheckPanel in plain words, quiet button, and no Pending badges", () => {
     setLanguage("ru");
-    const html = renderToStaticMarkup(<VoiceSection initialStatus={{ ...BASE, state: "off" }} />);
-    expect(html).toContain("Включи голос");
-    expect(html).toContain("После скачивания скажи: «Aisana, который час»");
-    expect(html).toContain("Скачать · 3,2 ГБ");
-    expect(html).toContain("Всё работает на этом ПК, без интернета");
-    expect(html).toContain("Языки:");
-    expect(html).toContain("Другие варианты");
-    expect(html).toContain('aria-expanded="false"');
+    const html = renderToStaticMarkup(<VoiceCheckPanel />);
+    expect(html).toContain("Проверяет по шагам микрофон, распознавание и ответ");
+    expect(html).toContain("Задаёт пробный вопрос: который час");
+    expect(html).toContain("Показывает, что было бы сделано. Ничего не нажимается");
+    expect(html).not.toContain("/health");
+    expect(html).not.toContain("Ожидает");
+    expect(html).not.toContain("btn-primary");
+  });
+
+  it("finds languages and mode in searchRegistry pointing to Essentials rows", () => {
+    setLanguage("ru");
+    expect(searchRegistry("режим").some((e) => e.anchor === "voice-smart")).toBe(true);
+    expect(searchRegistry("языки").some((e) => e.anchor === "voice-langs-main")).toBe(true);
+    expect(searchRegistry("горячая клавиша").some((e) => e.anchor === "voice-hotkey")).toBe(true);
   });
 
   it("expands collapsed disclosure ancestor when revealAnchor targets a nested row", () => {

@@ -1,22 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import { gbNumber, t, type VoiceMode, type VoiceStatus } from "@aisana/shared";
-
-/**
- * Temporary local type for T78.14b until T78.14a lands `smart` in `shared/src/ipc.ts` (PROTOCOL §11).
- * Do NOT duplicate or modify `shared/src/ipc.ts` here.
- */
-export interface VoiceSmartStatus {
-  ready: boolean;
-  leftBytes: number;
-  progress?: { done: number; total: number };
-}
-
-export interface VoiceStatusWithSmart extends VoiceStatus {
-  smart?: VoiceSmartStatus;
-  /** Optional preview / local error marker (tests & snapshots). */
-  smartPaused?: boolean;
-  smartError?: string;
-}
+import { call } from "../ipc";
 
 export type SmartUiState =
   | "none"
@@ -32,33 +15,41 @@ export type SmartUiState =
 /** Default fallback size when the PC hasn't reported `smart.leftBytes` yet (matches DESIGN §14.19). */
 export const DEFAULT_SMART_BYTES = 2_600_000_000;
 
+/** Never expose the raw backend token `not_downloaded` to users. */
+export function smartErrorFrom(err: string | null | undefined): string | null {
+  if (!err) return null;
+  if (err.trim() === "not_downloaded" || err.includes("not_downloaded")) return null;
+  return err;
+}
+
 /**
- * Resolves the single visual state of the "Smart answers" row in Essentials (DESIGN §14.19).
+ * Resolves the single visual state of the "Smart answers" row in Essentials (DESIGN §14.19)
+ * using the real `VoiceStatus.smart` field from `shared/src/ipc.ts` (T78.14a).
  */
 export function resolveSmartState(
-  status: VoiceStatusWithSmart,
+  status: VoiceStatus,
   mode: VoiceMode,
   localError?: string | null,
   localPaused?: boolean,
 ): SmartUiState {
-  if (localError || status.smartError) return "error";
   const smart = status.smart;
-  if (smart?.progress && smart.progress.total > 0 && !smart.ready && !localPaused && !status.smartPaused) {
+  const visibleError = smartErrorFrom(localError) ?? (status.state !== "off" && !smart.ready ? smartErrorFrom(status.error) : null);
+  if (visibleError) return "error";
+  if (smart.progress && smart.progress.total > 0 && !smart.ready && !localPaused) {
     return "downloading";
   }
   if (status.weakPc) {
-    if (smart?.ready) return mode === "ai" ? "weak_ready_on" : "weak_ready_off";
+    if (smart.ready) return mode === "ai" ? "weak_ready_on" : "weak_ready_off";
     return "weak_none";
   }
-  if (smart?.ready) {
+  if (smart.ready) {
     return mode === "ai" ? "ready_on" : "ready_off";
   }
-  // If no explicit `smart` object is present (older backend before T78.14a), infer ready when voice is ready in AI mode.
-  if (!smart && status.state === "ready" && mode === "ai") {
-    return "ready_on";
+  if (localPaused) return "paused";
+  if (smart.progress && smart.progress.done > 0 && smart.progress.done < smart.progress.total) {
+    return "paused";
   }
-  if (localPaused || status.smartPaused) return "paused";
-  if (smart && smart.progress && smart.progress.done > 0 && smart.progress.done < smart.progress.total) {
+  if (!smart.ready && !smart.progress && smart.leftBytes > 0 && smart.leftBytes < DEFAULT_SMART_BYTES) {
     return "paused";
   }
   return "none";
@@ -78,12 +69,12 @@ export function smartProgressText(done: number, total: number): string {
   });
 }
 
-/** Safe IPC call to `voice_smart_download` (T78.14a). Throws when backend lacks command so UI shows error state. */
-export async function invokeSmartDownload(): Promise<VoiceStatusWithSmart> {
-  return await invoke<VoiceStatusWithSmart>("voice_smart_download");
+/** Typed IPC call to `voice_smart_download` (T78.14a). */
+export async function invokeSmartDownload(): Promise<VoiceStatus> {
+  return await call("voice_smart_download");
 }
 
-/** Safe IPC call to `voice_smart_pause` (T78.14a). Throws when backend lacks command so UI shows error state. */
-export async function invokeSmartPause(): Promise<VoiceStatusWithSmart> {
-  return await invoke<VoiceStatusWithSmart>("voice_smart_pause");
+/** Typed IPC call to `voice_smart_pause` (T78.14a). */
+export async function invokeSmartPause(): Promise<VoiceStatus> {
+  return await call("voice_smart_pause");
 }

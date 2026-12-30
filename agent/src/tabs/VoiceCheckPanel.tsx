@@ -109,10 +109,10 @@ export default function VoiceCheckPanel({ initialSteps, onRunCheck }: VoiceCheck
   };
 
   return (
-    <div id="voice-check" style={{ marginTop: 28 }}>
+    <div id="voice-check">
       <Group>
         <Row title={t("m28.check_title")} description={t("m28.check_subtitle")}>
-          <Button variant="primary" disabled={running} onClick={() => void runCheck()}>
+          <Button disabled={running} onClick={() => void runCheck()}>
             {running ? t("m28.check_running") : hasCompleted ? t("m28.check_rerun") : t("m28.check_run")}
           </Button>
         </Row>
@@ -141,7 +141,9 @@ export default function VoiceCheckPanel({ initialSteps, onRunCheck }: VoiceCheck
                 )
               }
             >
-              <span className={`voice-check-status is-${step.state}`}>{stepStatusLabel(step)}</span>
+              {step.state !== "pending" ? (
+                <span className={`voice-check-status is-${step.state}`}>{stepStatusLabel(step)}</span>
+              ) : null}
             </Row>
           );
         })}

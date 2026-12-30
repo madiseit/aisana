@@ -544,14 +544,14 @@ if (scene === "deck" || scene === "settings") {
             : smartParam === "downloading"
               ? { smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } }, commandsOnly: true, mode: "commands" }
               : smartParam === "paused"
-                ? { smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } }, smartPaused: true, commandsOnly: true, mode: "commands" }
+                ? { smart: { ready: false, leftBytes: 1_400_000_000 }, commandsOnly: true, mode: "commands" }
                 : smartParam === "ready_on"
                   ? { smart: { ready: true, leftBytes: 0 }, commandsOnly: false, mode: "ai" }
                   : smartParam === "ready_off"
                     ? { smart: { ready: true, leftBytes: 0 }, commandsOnly: true, mode: "commands" }
                     : smartParam === "error"
-                      ? { smart: { ready: false, leftBytes: 2_600_000_000 }, smartError: "Network error", commandsOnly: true, mode: "commands" }
-                      : {};
+                      ? { smart: { ready: false, leftBytes: 2_600_000_000 }, error: "Network error", commandsOnly: true, mode: "commands" }
+                      : { smart: { ready: true, leftBytes: 0 } };
         const base =
           q.get("weakPc") === "1"
             ? {

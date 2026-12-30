@@ -2102,16 +2102,43 @@ textarea:focus {
 .voice-disclosures {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 12px;
   margin-top: 20px;
 }
-.voice-disclosures .disclosure {
+.voice-disclosures > .disclosure {
   border-top: 1px solid var(--border);
-  padding-top: 2px;
+  padding-top: 4px;
 }
-.voice-disclosures .disclosure:last-child {
+.voice-disclosures > .disclosure:last-child {
   border-bottom: 1px solid var(--border);
-  padding-bottom: 2px;
+  padding-bottom: 4px;
+}
+.voice-disclosures > .disclosure > .disclosure-body {
+  margin-top: 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.voice-disclosures > .disclosure > .disclosure-body[hidden] {
+  display: none;
+}
+.voice-disclosures > .disclosure > .disclosure-body > #voice-wake-word,
+.voice-disclosures > .disclosure > .disclosure-body > #voice-reply-voice,
+.voice-disclosures > .disclosure > .disclosure-body > #voice-dictation,
+.voice-disclosures > .disclosure > .disclosure-body > #voice-check {
+  margin-top: 0 !important;
+}
+.voice-disclosures > .disclosure > .disclosure-body > #voice-dictation > .settings-section-header,
+.voice-disclosures > .disclosure > .disclosure-body > .voice-tri-grid {
+  margin-top: 0;
+}
+.voice-disclosures .disclosure-body .settings-group-card {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.page-container input[type="range"] {
+  accent-color: var(--accent);
 }
 .voice-disclosures .voice-tri-grid {
   grid-template-columns: 1fr;
@@ -2510,8 +2537,7 @@ textarea:focus {
   align-items: stretch;
   margin-top: 28px;
 }
-@container settings-page (max-width: 719px) {
-  /* M56: the languages of speech. */
+/* M56: the languages of speech. */
 .speech-langs { padding: var(--sp-2) 0; }
 .speech-langs-hint { margin: 4px 0 var(--sp-2); }
 .speech-langs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-2); }
@@ -2526,7 +2552,8 @@ textarea:focus {
 .speech-lang-name { font-weight: 600; }
 .speech-lang-note { font-size: var(--font-sm); }
 
-.voice-tri-grid {
+@container settings-page (max-width: 719px) {
+  .voice-tri-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -3451,31 +3478,43 @@ textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .radio-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
+  gap: 10px;
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
 }
 .radio-pill:hover {
-  background: var(--hover);
+  color: var(--text);
+}
+.radio-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 .radio-pill.checked {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  font-weight: 500;
+  font-weight: 600;
+}
+.reply-voice-details .disclosure-trigger {
+  padding: 2px 0;
+  width: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.reply-voice-details .disclosure-body {
+  margin-top: 4px !important;
+  margin-bottom: 0 !important;
+  gap: 2px !important;
 }
 .radio-dot {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--muted);
   box-sizing: border-box;
   position: relative;
   flex: none;

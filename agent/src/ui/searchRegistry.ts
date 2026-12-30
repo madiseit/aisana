@@ -75,6 +75,8 @@ export const SEARCH_REGISTRY: SearchEntry[] = [
   { id: "phone-pair", page: "phone", anchor: "phone-pairing", titleKey: "pair.title" },
   { id: "phone-saver", page: "look", anchor: "look-screen-saving", titleKey: "look.screen_saving" },
   { id: "voice-mic", page: "voice", anchor: "voice-mic", titleKey: "voice.mic" },
+  { id: "voice-smart", page: "voice", anchor: "voice-smart", titleKey: "voice.smart_title", keywords: ["режим", "умные ответы", "mode", "smart", "ai", "ии"] },
+  { id: "voice-langs", page: "voice", anchor: "voice-langs-main", titleKey: "voice.speak_langs_row", keywords: ["языки", "язык речи", "speech languages", "languages"] },
   { id: "voice-hotkey", page: "voice", anchor: "voice-hotkey", titleKey: "voice.hotkey_short", keywords: ["hotkey", "shortcut", "горячая клавиша", "сочетание клавиш"] },
   { id: "voice-dictation", page: "voice", anchor: "voice-dictation", titleKey: "dict.title" },
   { id: "voice-memory", page: "voice", anchor: "voice-memory", titleKey: "mem.title" },
