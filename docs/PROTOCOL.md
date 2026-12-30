@@ -614,6 +614,7 @@ curl.exe -s -X POST http://127.0.0.1:9247/api/notify -H "Authorization: Bearer $
 - **Таймеры (0.99.0, T78.1; только окна этого ПК).** `VoiceTimer = { id: string; label?: string; endsAt: number; totalSec: number; done?: true }`: `label` ≤ 60, `endsAt` — время окончания, мс Unix. Остаток окно считает само.
   - `voice_timers_get(): VoiceTimer[]` — по порядку окончания. Событие `aisana://voice_timers` с тем же списком приходит только при изменении: поставлен, продлён, отменён, закончился. Каждую секунду ничего не шлётся.
   - `voice_timer_change({ id: string; op: "add1" | "add5" | "cancel" | "dismiss" }): void`. Неизвестный `id` → молча игнорируется. Закончившийся таймер остаётся в списке с `done: true` 60 с или до `dismiss`; `add1` и `add5` у него запускают новый отсчёт от этого момента.
+  - Остров (T78.6a): `island_state` несёт `timer?: "set" | "last" | "done"` — остров сейчас открыт ради таймера: поставлен или изменён (4 с), последние 10 с, закончился (до `dismiss` или 60 с). Нет поля — остров открыт не ради таймера. Сами таймеры окно берёт из `voice_timers`.
   - Телефону список не отправляется, уведомление об окончании — как раньше.
 
 ## 8. Формат QR и ручного сопряжения
@@ -709,6 +710,7 @@ export interface IpcCommands {
   get_templates(): PageTemplate[];                             // M11: DATA_MODEL.md §7
   add_template(args: { templateId: string }): SaveResult;      // M11: добавляет действия и страницу шаблона, сохраняет оба файла
   open_config_dir(): void;
+  take_file_notices(): string[];          // T77.6: имена файлов, отложенных как .broken; повторный вызов вернёт пусто
   open_logs_dir(): void;                                       // T11.11: <configDir>\logs
   list_installed_apps(): InstalledApp[];                       // M12: ярлыки меню «Пуск», DATA_MODEL.md §8
   icon_from_program(args: { path: string }): { icon: string } | { error: string };  // M12: иконка exe → "img:<hash16>"
