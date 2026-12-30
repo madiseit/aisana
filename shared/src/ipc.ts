@@ -150,6 +150,10 @@ export interface VoiceTimer {
   done?: true;
 }
 
+/** T78.6a (`island_state.timer`): why the island is open for a timer now - one was set or changed (4 s), one ends within
+ *  10 s, one has ended (until `dismiss` or 60 s). The timers themselves come from `voice_timers_get` / `aisana://voice_timers`. */
+export type IslandTimer = "set" | "last" | "done";
+
 /** T71.3s: one card of the Talk screen (PROTOCOL.md 9). */
 export interface TaskCard {
   id: string;
