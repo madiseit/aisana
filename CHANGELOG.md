@@ -11,6 +11,11 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - With a screen scale of 125 % or 150 %, a press at a point of the picture of a window lands where it should also in programs that do not know the scale.
 - “Translate the selected text” with no language named translates it: into the language of Aisana, and a text already in it into the language chosen last, else English. Without the smart answers it says they are needed and offers “Download”.
 - When the windows of Aisana close for the second time and it does not start itself anew, a notification of Windows says so; pressing it starts Aisana again. With RivaTuner running it names it (see Troubleshooting in the README).
+- “At what time?” for today offers only the hours that are still to come.
+- The name of an ended timer is said after an answer, a recording or a dictation, and two timers one after another.
+- A download of the smart answers that stops for lack of disk space says so; a question asked while they download says they are still downloading.
+- The row “Answer aloud” follows a change of the voice; in “Commands only” what the PC has is still shown; the search of the settings finds “Wait for a follow-up” and “Bar position”.
+- A timers file kept busy by another program no longer holds up the island.
 
 ## 0.99.0 — 2026-12-30
 

@@ -1456,6 +1456,11 @@ impl VoiceService {
         self.emit();
     }
 
+    /// T78.19: whether the download of the smart answers runs now.
+    pub fn smart_coming(&self) -> bool {
+        self.inner.state.lock().unwrap().smart.as_ref().is_some_and(|d| !d.cancel.load(Ordering::Relaxed))
+    }
+
     fn start_smart(&self) {
         let mut st = self.inner.state.lock().unwrap();
         // One that was paused may still be writing its file: the new one waits for it.

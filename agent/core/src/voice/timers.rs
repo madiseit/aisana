@@ -346,6 +346,10 @@ impl Timers {
     }
 
     fn save(&self, list: &mut Vec<Timer>) {
+        // T78.19: a file that stayed busy is not waited for under the lock of the list: the next change or tick joins it.
+        if crate::userfile::is_unread(&self.path) && !crate::userfile::opens(&self.path) {
+            return;
+        }
         let written = crate::userfile::rejoin(&self.path, list).and_then(|_| {
             list.sort_by_key(|t| t.ends_at);
             let bytes = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
@@ -449,7 +453,7 @@ impl Timers {
 
     /// Those that ended since the last call, each once. A finished one leaves the list a minute later.
     pub fn tick(&self, now_ms: u64) -> Vec<Timer> {
-        if crate::userfile::is_unread(&self.path) {
+        if crate::userfile::is_unread(&self.path) && crate::userfile::opens(&self.path) {
             self.edit(|list| ((), crate::userfile::rejoin(&self.path, list) == Ok(true)));
         }
         self.edit(|list| {

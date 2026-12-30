@@ -56,6 +56,8 @@ export interface ReplyVoiceBlockProps {
   /** Deterministic state for unit tests and visual previews. */
   initialState?: ReplyVoiceState;
   hideHeader?: boolean;
+  /** Told what the block shows, so that the row that names the voice can follow. */
+  onState?: (state: ReplyVoiceState) => void;
 }
 
 const NO_PACK: ReplyVoicePack = { installed: false, sizeMb: 0, license: "", langs: [] };
@@ -104,7 +106,7 @@ function VoiceRow({ choice, current, title, description, onPick, children }: { c
 }
 
 /** T68.2: who answers aloud (Aisana, Heart for English, Windows, the Piper voices of before) and how fast. */
-export default function ReplyVoiceBlock({ percent, onChange, speak, initialState, hideHeader = false }: ReplyVoiceBlockProps) {
+export default function ReplyVoiceBlock({ percent, onChange, speak, initialState, hideHeader = false, onState }: ReplyVoiceBlockProps) {
   // The slider moves at once; the PC is told when it is let go.
   const [shown, setShown] = useState(percent);
   useEffect(() => setShown(percent), [percent]);
@@ -113,6 +115,10 @@ export default function ReplyVoiceBlock({ percent, onChange, speak, initialState
   };
 
   const [state, setState] = useState<ReplyVoiceState>(initialState ?? EMPTY_STATE);
+  // T78.19: the row above names the voice and plays its sample: it follows a change made here.
+  useEffect(() => {
+    if (state !== EMPTY_STATE && state.voices.length > 0) onState?.(state);
+  }, [state, onState]);
   const [activeLang, setActiveLang] = useState<string>(() => {
     const mine = getLanguage();
     return initialState && !initialState.voices.some((v) => v.lang === mine) ? (initialState.voices[0]?.lang ?? mine) : mine;

@@ -127,7 +127,8 @@ impl Voice {
 
     fn ask_hour(&self, text: String, when: When, part: Option<String>) -> Tell {
         let said = Said { when: SaidWhen::Audio { device: String::new() }, steps: Vec::new() };
-        self.ask(said, Slot::Hour { text, when, part }, HOURS.map(String::from).to_vec(), "sched.say_time")
+        let hours = hour_buttons(&when, &Local::now());
+        self.ask(said, Slot::Hour { text, when, part }, hours, "sched.say_time")
     }
 
     fn ask_date(&self, text: String, time: Option<(u32, u32)>) -> Tell {
@@ -473,6 +474,18 @@ fn half_answer(text: &str, hour: u32) -> Option<(u32, u32)> {
 /// T78.12: the buttons of "at what time?".
 const HOURS: [&str; 3] = ["9:00", "13:00", "19:00"];
 
+/// T78.19: the buttons of "at what time?"; for today, only the hours that are still to come.
+fn hour_buttons(day: &When, now: &Local) -> Vec<String> {
+    let today = now.minutes().div_euclid(1440);
+    let is_today = match day {
+        When::Day { day: Day::Today, .. } => true,
+        When::At(at) => at.minutes().div_euclid(1440) == today,
+        _ => false,
+    };
+    let ahead = |label: &str| !is_today || label.split(':').next().and_then(|h| h.parse::<i64>().ok()).is_some_and(|h| today * 1440 + h * 60 > now.minutes());
+    HOURS.iter().filter(|label| ahead(label)).map(|h| h.to_string()).collect()
+}
+
 /// A number of an answer, in digits or words.
 fn said_number(word: &str) -> Option<u32> {
     match crate::voice::matcher::number_words(vec![word.to_string()]).as_slice() {
@@ -719,6 +732,16 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+    #[test]
+    fn t7819_an_hour_that_has_passed_today_is_no_button() {
+        let today = When::Day { day: Day::Today, hour: 0, minute: 0 };
+        let at = |hour| Local::new(2026, 11, 24, hour, 0).unwrap();
+        assert_eq!(hour_buttons(&today, &at(8)), ["9:00", "13:00", "19:00"]);
+        assert_eq!(hour_buttons(&today, &at(12)), ["13:00", "19:00"]);
+        assert!(hour_buttons(&today, &at(20)).is_empty());
+        assert_eq!(hour_buttons(&When::Day { day: Day::Tomorrow, hour: 0, minute: 0 }, &at(20)).len(), 3);
+    }
+
     /// The check of 0.99.0, 2A-1: the part of the day said with the request and the afternoon of 1..4 hold for "9:30" too.
     #[test]
     fn t7817_a_time_with_a_colon_keeps_the_part_of_the_day() {

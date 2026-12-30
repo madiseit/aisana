@@ -32,6 +32,7 @@ import { downloadingText, enableLabel, useDownloadEta } from "./downloadEta";
 import {
   invokeSmartDownload,
   invokeSmartPause,
+  isNoSpace,
   resolveSmartState,
   smartBytesLabel,
   smartProgressText,
@@ -645,7 +646,7 @@ export default function VoiceSection({
           ) : smartUi === "error" ? (
             <>
               <div>{t("voice.smart_desc")}</div>
-              <div style={{ marginTop: 2 }}>{t("voice.smart_error")}</div>
+              <div style={{ marginTop: 2 }}>{t(isNoSpace(smartError ?? status.error) ? "voice.smart_error_space" : "voice.smart_error")}</div>
             </>
           ) : smartUi === "ready_off" ? (
             <>
@@ -890,7 +891,7 @@ export default function VoiceSection({
               </Disclosure>
 
               <Disclosure id="voice-sec-reply" title={t("voice.sec_reply_voice")} subtitle={t("voice.sec_reply_voice_sub")} defaultOpen={openAllSections}>
-                <ReplyVoiceBlock percent={status.speechPercent} speak={status.speak} onChange={(speechPercent) => void setConfig({ speechPercent })} hideHeader />
+                <ReplyVoiceBlock percent={status.speechPercent} speak={status.speak} onChange={(speechPercent) => void setConfig({ speechPercent })} onState={setReplyVoice} hideHeader />
                 <Group>
                   <Row id="section-voice-duck" title={t("m29.voice_duck")} description={t("m29.voice_duck_hint")}>
                     <Switch checked={duckMusic} onChange={changeDuck} />
@@ -968,6 +969,10 @@ export default function VoiceSection({
 
               <Disclosure id="voice-sec-models" title={t("voice.sec_models")} subtitle={t("voice.sec_models_sub")} defaultOpen={openAdvanced || openAllSections}>
                 <Group>
+                  {/* T78.19: without the model there is no "Model" row, and what the PC has is still told. */}
+                  {status.commandsOnly && (
+                    <p className="muted" style={{ margin: 0, padding: "12px 0" }}>{formatHardware(status.hardware, status.model, true)}</p>
+                  )}
                   {!status.commandsOnly && !status.weakPc && (
                     <Row
                       title={t("voice.model")}

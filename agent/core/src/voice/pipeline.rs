@@ -66,6 +66,7 @@ pub mod msg {
     pub const SMART_ONLY: &str = "This works in Smart mode: switch it in Voice → Mode";
     /// T79.1: a translation needs the model; the answer offers to download it.
     pub const TRANSLATE_SMART: &str = "Translating needs smart answers";
+    pub const SMART_COMING: &str = "The smart answers are still downloading";
     pub use crate::voice::calc::{DIV_ZERO, NOT_NUMBER};
     pub use crate::voice::textops::{NO_ANSWER, NO_CONTEXT, SELECT_FIRST, TOO_LONG};
 }
@@ -80,6 +81,7 @@ pub mod key {
     pub const COMMANDS_ONLY: &str = "voice.reply.commands_only";
     pub const SMART_ONLY: &str = "voice.reply.smart_only";
     pub const TRANSLATE_SMART: &str = "voice.reply.translate_smart";
+    pub const SMART_COMING: &str = "voice.reply.smart_coming";
     /// T62.5: the translation of a dictation did not come in time.
     pub const NOT_TRANSLATED: &str = "voice.reply.not_translated";
     pub const GUESS: &str = "voice.confirm.guess";
@@ -279,6 +281,7 @@ pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
         msg::COMMANDS_ONLY => Some(key::COMMANDS_ONLY),
         msg::SMART_ONLY => Some(key::SMART_ONLY),
         msg::TRANSLATE_SMART => Some(key::TRANSLATE_SMART),
+        msg::SMART_COMING => Some(key::SMART_COMING),
         _ => None,
     }
 }
@@ -2281,7 +2284,7 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             let why = if why != msg::COMMANDS_ONLY {
                 why
             } else if s.heard.as_deref().is_some_and(is_a_sentence) {
-                msg::SMART_ONLY
+                if env.ctx.smart_coming { msg::SMART_COMING } else { msg::SMART_ONLY }
             } else {
                 msg::DIDNT_GET
             };

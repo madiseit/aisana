@@ -26,6 +26,11 @@ export function smartErrorFrom(err: string | null | undefined): string | null {
   return err;
 }
 
+/** T78.19: a download that stopped because the disk is full (Windows says 112 or 39 in its own language). */
+export function isNoSpace(err: string | null | undefined): boolean {
+  return /os error (112|39)\b|not enough space|no space left/i.test(err ?? "");
+}
+
 /**
  * Resolves the single visual state of the "Smart answers" row in Essentials (DESIGN §14.19)
  * using the real `VoiceStatus.smart` field from `shared/src/ipc.ts` (T78.14a).

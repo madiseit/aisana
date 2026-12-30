@@ -889,6 +889,21 @@ struct Transformed {
     target: Option<String>,
 }
 
+/// How long the name of a timer waits for Aisana to be free; after that the notification alone says it.
+const TIMER_WAITS: Duration = Duration::from_secs(120);
+
+/// Waits until `busy` is over; `false` when it did not end within `most`.
+fn wait_while(busy: impl Fn() -> bool, most: Duration) -> bool {
+    let began = Instant::now();
+    while busy() {
+        if began.elapsed() >= most {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    true
+}
+
 /// Where the text of an operation comes from.
 enum TextSource<'a> {
     /// The selection of the focused program (UI Automation first, then `Ctrl+C`).
@@ -1208,6 +1223,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         guide_running: false,
         guide_recording: false,
         chat_waits: false, pick_waits: false, timers: Vec::new(),
+        smart_coming: false,
         schedule_waits: false,
         reminder_asks: false,
         folder_front: false,
@@ -3165,7 +3181,7 @@ impl Inner {
     }
 
     /// The notification of a timer that ended, and its name aloud when the answers are spoken.
-    fn timer_over(&self, timer: &super::timers::Timer) {
+    fn timer_over(self: &Arc<Self>, timer: &super::timers::Timer) {
         let body = timer.label.clone().unwrap_or_else(|| if timer.total_sec % 60 == 0 { format!("{} min", timer.total_sec / 60) } else { super::timers::clock(timer.total_sec) });
         self.agent.push_notification(crate::proto::NotifyReq { title: "Timer".into(), body: Some(body), level: Some(crate::model::NotifLevel::Info), source: Some("voice".into()) });
         let lang = self.speech_language();
@@ -3174,11 +3190,28 @@ impl Inner {
             return;
         }
         let (text, style) = (self.say_of("voice.reply.timer_done", &[("name", &timer.name())]), self.service.speech_style());
+        let inner = self.clone();
         std::thread::spawn(move || {
+            // T78.19: one timer after another, and never over an answer, a recording or a dictation.
+            static TURN: Mutex<()> = Mutex::new(());
+            let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+            if !wait_while(|| inner.busy_for_a_timer(), TIMER_WAITS) {
+                return;
+            }
             if let Err(e) = super::speak::answer(&text, &lang, style) {
                 tracing::warn!("saying that a timer ended: {e}");
             }
+            std::thread::sleep(Duration::from_millis(500));
+            wait_while(super::speak::is_speaking, TIMER_WAITS);
         });
+    }
+
+    /// Whether something is being said, heard, recorded or done: a timer's name waits for it.
+    fn busy_for_a_timer(&self) -> bool {
+        super::speak::is_speaking()
+            || self.agent.notes().status().active
+            || self.agent.show_recording()
+            || !matches!(self.driver().state().phase, super::pipeline::Phase::Idle | super::pipeline::Phase::Done(_) | super::pipeline::Phase::Failed(_))
     }
 
     fn drop_hushed(&self) {
@@ -3640,6 +3673,7 @@ impl Ports for Inner {
         ctx.speech_interrupted = self.interrupted.load(Ordering::SeqCst);
         ctx.lyrics_open = self.agent.lyrics_open();
         ctx.show_recording = self.agent.show_recording();
+        ctx.smart_coming = self.service.smart_coming();
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();
         (self.table(lang), ctx)
@@ -4025,11 +4059,16 @@ impl Ports for Inner {
             let summary = tool_action(&call).map_or_else(|_| super::intent_eval::label(&call), |(_, text)| text);
             agent.show_note_call(&call, &summary);
         }
+        let coming = self.service.smart_coming();
         Box::pin(async move {
             // T54.1: in the mode `commands` what needs the model says so and starts nothing (no model, no screen pack).
             if sup.commands_only() && needs_model(&call) {
                 let translate = matches!(call, ToolCall::TextTransform { op: super::textops::Op::Translate, .. });
-                let why = if translate { super::pipeline::msg::TRANSLATE_SMART } else { super::pipeline::msg::SMART_ONLY };
+                let why = match translate {
+                    _ if coming => super::pipeline::msg::SMART_COMING,
+                    true => super::pipeline::msg::TRANSLATE_SMART,
+                    false => super::pipeline::msg::SMART_ONLY,
+                };
                 return Err(why.to_string());
             }
             let reply = answer_language(driver.state().heard.as_deref(), &speech, &lang).to_string();

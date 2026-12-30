@@ -132,6 +132,8 @@ pub struct Context {
     pub lists: Vec<String>,
     /// T44.2: the last request that was done: what "save this as a button" means.
     pub last_done: Option<super::savebutton::Saved>,
+    /// T78.19: the smart answers are being downloaded now: what needs them says so.
+    pub smart_coming: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1574,6 +1576,7 @@ mod tests {
             memory: vec![],
         weather_place: None,
         chat_waits: false, pick_waits: false, timers: vec![],
+        smart_coming: false,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,
