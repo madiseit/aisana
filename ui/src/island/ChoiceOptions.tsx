@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { t, type VoiceChoices } from "@aisana/shared";
-import { choiceLabel, isShortChoicePair, nextChoiceIndex, validChoices } from "./choiceModel";
+import { choiceLabel, choiceNote, isShortChoicePair, nextChoiceIndex, validChoices } from "./choiceModel";
 
 export interface ChoiceOptionsProps {
   /** Validated choices (`2..5` items); renders nothing when absent or out of range. */
@@ -74,7 +74,7 @@ export default function ChoiceOptions({
       <div className={`choice-options-group${shortPair ? " is-pair" : " is-list"}`} role="group">
         {valid.items.map((item, idx) => {
           const label = choiceLabel(item, lang);
-          const note = !shortPair && item.note ? item.note : undefined;
+          const note = !shortPair ? choiceNote(item) : undefined;
           return (
             <button
               key={`${valid.ask}-${idx}`}

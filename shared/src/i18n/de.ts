@@ -1160,6 +1160,7 @@ export const de: Dictionary = {
   "voice.reply.commands_only": "Auf diesem PC versteht Aisana nur Befehle",
   "voice.reply.smart_only": "Das geht im smarten Modus: stell ihn unter Stimme → Modus um",
   "voice.reply.translate_smart": "Zum Übersetzen braucht es die smarten Antworten",
+  "voice.reply.translate_which": "In welche Sprache soll ich übersetzen?",
   "voice.reply.smart_coming": "Die smarten Antworten werden noch heruntergeladen",
   "voice.check.mic_too_quiet": "Das Mikrofon ist zu leise — erhöhe seinen Pegel in Windows",
   "voice.status.mic_silent": "Das Mikrofon liefert nur Stille — prüfe, ob es eingeschaltet und in den Datenschutzeinstellungen von Windows erlaubt ist",

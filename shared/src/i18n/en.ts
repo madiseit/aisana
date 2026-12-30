@@ -1169,6 +1169,7 @@ export const en = {
   "voice.reply.commands_only": "On this PC Aisana understands commands only",
   "voice.reply.smart_only": "This works in Smart mode: switch it in Voice → Mode",
   "voice.reply.translate_smart": "Translating needs smart answers",
+  "voice.reply.translate_which": "Into which language should I translate?",
   "voice.reply.smart_coming": "The smart answers are still downloading",
   "voice.check.mic_too_quiet": "Microphone is too quiet — raise its level in Windows",
   "voice.status.mic_silent": "The microphone gives silence — check that it is on and allowed in Windows privacy settings",

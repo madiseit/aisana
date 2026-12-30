@@ -30,6 +30,7 @@ fn ask_of(state: &State) -> String {
 #[test]
 fn t791_a_translation_without_smart_answers_offers_to_download_them() {
     let (table, ctx) = pc();
+    let ctx = Context { smart_left: 2_600_000_000, ..ctx };
     let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
     let (asked, effects) = typed(&env, "переведи выделенный текст");
     assert!(matches!(effects.iter().find(|e| matches!(e, Effect::Execute(_))), Some(Effect::Execute(ToolCall::TextTransform { lang: None, .. }))), "{effects:?}");
@@ -37,9 +38,29 @@ fn t791_a_translation_without_smart_answers_offers_to_download_them() {
     assert_eq!((answered.info().state, answered.info().reply_key), ("done", Some(key::TRANSLATE_SMART)));
     let choices = answered.info().choices.expect("two buttons");
     assert_eq!(choices.items.iter().map(|i| i.key.unwrap()).collect::<Vec<_>>(), ["voice.download_plain", "m68.offer_later"]);
-    assert_eq!(choose(&answered, &choices.ask, 0, &env).1, vec![Effect::OpenSettings("voice")]);
+    // The button says how much it fetches, and a press begins it at once.
+    assert_eq!(choices.items[0].note.as_deref(), Some("2600000000"));
+    assert_eq!(choose(&answered, &choices.ask, 0, &env).1, vec![Effect::DownloadSmart, Effect::OpenSettings("voice")]);
     let (later, effects) = choose(&answered, &choices.ask, 1, &env);
     assert_eq!((later.info().state, effects), ("idle", Vec::new()));
+}
+
+#[test]
+fn t791_the_language_of_the_text_itself_asks_into_which_one() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let (asked, _) = typed(&env, "переведи выделенный текст");
+    let why = format!("{}|en,kk,es", msg::TRANSLATE_WHICH);
+    let (answered, _) = step(&asked, Event::Executed(Err(why)), 1, &env);
+    assert_eq!((answered.info().state, answered.info().reply_key), ("done", Some(key::TRANSLATE_WHICH)));
+    let choices = answered.info().choices.expect("three buttons");
+    assert_eq!(choices.items.iter().map(|i| i.text.as_deref().unwrap()).collect::<Vec<_>>(), ["English", "Қазақша", "Español"]);
+    let translating = |effects: &[Effect], code: &str| matches!(effects.iter().find(|e| matches!(e, Effect::Execute(_))), Some(Effect::Execute(ToolCall::TextTransform { lang: Some(l), text: None, .. })) if l == code);
+    let (_, effects) = choose(&answered, &choices.ask, 1, &env);
+    assert!(translating(&effects, "kk"), "{effects:?}");
+    // The word does what the button does.
+    let (_, effects) = step(&answered, Event::Typed { id: "2".into(), text: "на английский".into() }, 2, &env);
+    assert!(translating(&effects, "en"), "{effects:?}");
 }
 
 #[test]

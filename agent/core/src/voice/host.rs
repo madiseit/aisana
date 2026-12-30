@@ -926,8 +926,14 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
     if let TextSource::Given(text) = source {
         let grabbed = textops::source_text(text).ok_or_else(|| textops::SELECT_FIRST.to_string())?;
         let target = chosen(&grabbed.text);
+        if let Some(codes) = textops::ask_instead(op, &grabbed.text, target.as_deref(), None, lang, last) {
+            return Err(which_language(&codes));
+        }
         let body = textops::request_body_at(op, target.as_deref(), lang, &grabbed.text, temperature);
         let answer = super::assist::chat_text(sup, &body, textops::TRANSFORM_TIMEOUT).await;
+        if let Some(codes) = textops::ask_instead(op, &grabbed.text, target.as_deref(), answer.as_deref(), lang, last) {
+            return Err(which_language(&codes));
+        }
         return Ok(Transformed { reply: textops::finish_shown(answer.as_deref())?, source: grabbed.text, target });
     }
     // T29.1: from where the user was when the request began. UI Automation first: the clipboard stays untouched when the
@@ -950,9 +956,22 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
     };
     mic::log_line(&format!("transform {}: selection chars={} by={}", op.name(), grabbed.text.chars().count(), if grabbed.previous.is_some() { "copy" } else { "uia" }));
     let target = chosen(&grabbed.text);
+    // T79.1 p. 4: asked before the model is called, and again after it: a text that came back as it was is not pasted.
+    let asked = |answer: Option<&str>| {
+        textops::ask_instead(op, &grabbed.text, target.as_deref(), answer, lang, last).map(|codes| {
+            super::clipboard::give_back(&SystemClipboard, &grabbed);
+            which_language(&codes)
+        })
+    };
+    if let Some(why) = asked(None) {
+        return Err(why);
+    }
     let body = textops::request_body_at(op, target.as_deref(), lang, &grabbed.text, temperature);
     let answer = super::assist::chat_text(sup, &body, textops::TRANSFORM_TIMEOUT).await;
     mic::log_line(&format!("transform {}: model answer chars={:?}", op.name(), answer.as_ref().map(|a| a.chars().count())));
+    if let Some(why) = asked(answer.as_deref()) {
+        return Err(why);
+    }
     let source = grabbed.text.clone();
     let memory = focus.clone();
     let reply = tokio::task::spawn_blocking(move || {
@@ -995,6 +1014,11 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
 #[cfg(not(windows))]
 async fn transform_text(_: &crate::ai::supervisor::Supervisor, _: &FocusMemory, _: &str, _: super::textops::Op, _: Option<&str>, _: Option<&str>, _: TextSource<'_>, _: f64, _: TypingGate) -> Result<Transformed, String> {
     Err("unsupported platform".into())
+}
+
+/// T79.1 p. 4: the question "into which language?" with the languages of its buttons.
+fn which_language(codes: &[&str]) -> String {
+    format!("{}|{}", super::pipeline::msg::TRANSLATE_WHICH, codes.join(","))
 }
 
 /// The temperature of "another variant": different words, same meaning.
@@ -1041,7 +1065,12 @@ async fn run_transform(
     let given = said.map(str::to_string).or(carried);
     let source = given.as_deref().map_or(TextSource::Selection, TextSource::Given);
     let last = answers.lock().unwrap().last_translation().map(str::to_string).or(chosen_before);
-    let done = transform_text(sup, focus, lang, op, target, last.as_deref(), source, 0.2, gate).await?;
+    let done = transform_text(sup, focus, lang, op, target, last.as_deref(), source, 0.2, gate).await.inspect_err(|why| {
+        // The answer to "into which language?" is about the selection: an answer shown before must not be taken for it.
+        if given.is_none() && why.starts_with(super::pipeline::msg::TRANSLATE_WHICH) {
+            answers.lock().unwrap().clear();
+        }
+    })?;
     remember(answers, op, target, lang, &done);
     Ok(done.reply)
 }
@@ -1224,6 +1253,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         guide_recording: false,
         chat_waits: false, pick_waits: false, timers: Vec::new(),
         smart_coming: false,
+        smart_left: 0,
         schedule_waits: false,
         reminder_asks: false,
         folder_front: false,
@@ -3637,6 +3667,10 @@ impl Ports for Inner {
         }
     }
 
+    fn download_smart(&self) {
+        self.service.smart_download();
+    }
+
     fn offered(&self, offer: Option<&super::choices::Offer>) {
         self.tasks.choices(offer.map(|o| (o.card.as_str(), &o.choices)));
         let Some(offer) = offer else { return };
@@ -3674,6 +3708,7 @@ impl Ports for Inner {
         ctx.lyrics_open = self.agent.lyrics_open();
         ctx.show_recording = self.agent.show_recording();
         ctx.smart_coming = self.service.smart_coming();
+        ctx.smart_left = self.service.smart_left_bytes();
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();
         (self.table(lang), ctx)

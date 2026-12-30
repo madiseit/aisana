@@ -1160,6 +1160,7 @@ export const ja: Dictionary = {
   "voice.reply.commands_only": "この PC では アイサナ はコマンドだけを理解します",
   "voice.reply.smart_only": "これはスマートモードで使えるよ：音声 → モード で切り替えて",
   "voice.reply.translate_smart": "翻訳にはスマート回答が必要です",
+  "voice.reply.translate_which": "何語に翻訳しますか？",
   "voice.reply.smart_coming": "スマート回答はまだダウンロード中です",
   "voice.check.mic_too_quiet": "マイクの音が小さすぎます。Windows でレベルを上げてください",
   "voice.status.mic_silent": "マイクから無音しか届きません。オンになっているか、Windows のプライバシー設定で許可されているか確認してください",

@@ -1456,6 +1456,11 @@ impl VoiceService {
         self.emit();
     }
 
+    /// T79.1: the bytes of the smart answers that are not on the disk yet.
+    pub fn smart_left_bytes(&self) -> u64 {
+        self.smart_files().iter().map(|e| left_of(&self.inner.root, e)).sum()
+    }
+
     /// T78.19: whether the download of the smart answers runs now.
     pub fn smart_coming(&self) -> bool {
         self.inner.state.lock().unwrap().smart.as_ref().is_some_and(|d| !d.cancel.load(Ordering::Relaxed))
