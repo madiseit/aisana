@@ -957,7 +957,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
         }
         "remind" => {
             use crate::assistant::{Day, Local, When};
-            only(args, &["text", "inMinutes", "day", "time", "at", "repeat", "half"])?;
+            only(args, &["text", "inMinutes", "day", "time", "at", "repeat", "half", "askTime", "part"])?;
             let what = text(args, "text", crate::assistant::MAX_TEXT)?.to_string();
             let clock = |s: &str| -> Option<(u32, u32)> {
                 let (h, m) = s.trim().split_once(':')?;
@@ -980,6 +980,16 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                     (_, None) if args.get("day").is_none() => {}
                     _ => return Err(reject("only a weekly reminder takes a day")),
                 }
+            }
+            // T78.12: set by the time parser only: a day and no hour. "At what time?" is asked before anything is set.
+            if args.get("askTime").and_then(Value::as_bool) == Some(true) {
+                let midnight = match (args.get("day"), args.get("at")) {
+                    (Some(d), None) => When::Day { day: d.as_str().and_then(Day::parse).ok_or_else(|| reject("unknown day"))?, hour: 0, minute: 0 },
+                    (None, Some(a)) => When::At(a.as_str().and_then(Local::parse_iso).ok_or_else(|| reject("at must be a local time YYYY-MM-DDTHH:MM"))?),
+                    _ => return Err(reject("a reminder needs its day")),
+                };
+                let part = args.get("part").and_then(Value::as_str).map(String::from);
+                return Ok(ready(ToolCall::Schedules(crate::automations::said::Talk::Hour { text: what, when: midnight, part }), false, "Set a reminder"));
             }
             let when = match (args.get("inMinutes"), args.get("day"), args.get("time"), args.get("at")) {
                 (None, None, Some(t), None) if repeat.is_some() => {

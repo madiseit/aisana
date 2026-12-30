@@ -14,7 +14,7 @@ const mockVoice: VoiceStatus = {
   unloadAfterMin: 10,
   speak: false,
   speechPercent: 105, phoneButton: true,
-  mics: [],
+  smart: { ready: false, leftBytes: 0 }, mics: [],
 };
 
 describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Phone -> Voice -> Done)", () => {

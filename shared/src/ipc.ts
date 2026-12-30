@@ -34,6 +34,11 @@ export interface AgentStatus {
   clients: { deviceId: Id; name: string; remote: string; connectedAt: number }[];
   usb: { enabled: boolean; adbFound: boolean; devices: { serial: string; reversed: boolean }[]; lastError?: string };
   configDir: string;
+  /**
+   * T77.8: `layout.json`, `actions.json`, `config.json` that another program held at the start and that have not been
+   * read since. They are not written; absent when every file has been read.
+   */
+  busyFiles?: string[];
 }
 /** A Start menu shortcut to a program (M12, DATA_MODEL.md 8.3). */
 export interface InstalledApp {
@@ -181,6 +186,9 @@ export interface VoiceStatus {
   model: VoiceModelTier;
   downloadGb: number;
   remainingBytes?: number;         // T38.4: still to download, only while "off" with a part on the disk
+  /** T78.14 (PROTOCOL.md 11): the model of the smart answers and its program. `ready`: both are on the disk; `leftBytes`:
+   *  what is still to download; `progress`: only while this download runs (`state` stays what it was). */
+  smart: { ready: boolean; leftBytes: number; progress?: { done: number; total: number } };
   hotkey: string[];
   keepLoaded: boolean;
   unloadAfterMin: number;          // T29.A: minutes without voice before the model leaves the memory; 0 = never
@@ -434,6 +442,8 @@ export interface IpcCommands {
   mcp_reset(): void;                                           // "Disconnect": a new token, the session is closed
   voice_enable(): VoiceStatus;                                 // Turn on voice control / Retry
   voice_cancel(): VoiceStatus;
+  voice_smart_download(): VoiceStatus;                         // T78.14: fetches only the smart answers; done: the mode becomes "ai" by itself
+  voice_smart_pause(): VoiceStatus;                            // T78.14: stops that download; what was downloaded stays
   island_open_answer(): void;                                  // T53.7: a click on the answer in the tray panel: the island shows it whole
   voice_redownload(): VoiceStatus;                             // T28.2: removes the damaged model file and downloads it again
   voice_self_check(): VoiceCheckStep[];                        // T28.3: microphone, recognition, model, dry run; nothing is executed

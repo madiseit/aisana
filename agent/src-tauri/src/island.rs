@@ -53,7 +53,7 @@ fn lines_now(media: &MediaInfo, lyrics: &Value, now: u64) -> Option<Lines> {
 }
 
 
-const LABEL: &str = "island";
+pub const LABEL: &str = "island";
 /// A paused song keeps the bar this long.
 const PAUSE_LINGER_MS: u64 = 5_000;
 /// The size of the bar, logical pixels wide (`island.css`).
@@ -91,6 +91,8 @@ pub struct Shared {
     voice: Mutex<Option<Value>>,
     /// A guide is running: the window stays up to show its card even when the island itself has nothing to say (T27.5).
     guide: std::sync::atomic::AtomicBool,
+    /// T78.11: the page was loaded again after its process died: it is told the state once more.
+    reloaded: std::sync::atomic::AtomicBool,
     /// A setting of the song changed: it is looked at again at the next step, not at the next turn (T35.8).
     resample: std::sync::atomic::AtomicBool,
     /// Where the window stands now.
@@ -117,7 +119,7 @@ enum Spot {
 
 impl Default for Shared {
     fn default() -> Shared {
-        Shared { rect: Mutex::default(), size: Mutex::new((WIDTH, HEIGHT)), voice: Mutex::default(), guide: Default::default(), resample: Default::default(), spot: Mutex::default(), wake: Default::default(), answer_asked: Default::default() }
+        Shared { rect: Mutex::default(), size: Mutex::new((WIDTH, HEIGHT)), voice: Mutex::default(), guide: Default::default(), reloaded: Default::default(), resample: Default::default(), spot: Mutex::default(), wake: Default::default(), answer_asked: Default::default() }
     }
 }
 
@@ -723,6 +725,10 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             if std::mem::take(&mut blanked) {
                 last_event = None;
             }
+            if loop_shared.reloaded.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                *loop_shared.rect.lock().unwrap() = None;
+                (last_event, sent_levels, fresh_until) = (None, None, Some(Instant::now() + FRESH));
+            }
             let spot = match mode {
                 Mode::Orb => Spot::Orb(anchor.unwrap_or_default()),
                 // The red dot and the timer need a taller bar.
@@ -798,6 +804,14 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
         }
     });
     shared
+}
+
+/// T78.11: the page of the island was loaded again.
+pub fn page_reloaded(app: &AppHandle) {
+    if let Some(shared) = app.try_state::<Arc<Shared>>() {
+        shared.reloaded.store(true, std::sync::atomic::Ordering::Relaxed);
+        shared.wake.notify_one();
+    }
 }
 
 /// The voice host shows a request on the PC window: the island takes it in place of the pill. `None`: the request is over.

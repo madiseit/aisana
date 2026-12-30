@@ -180,6 +180,8 @@ fn day_word(word: &str) -> bool {
 enum Span {
     Days(u32),
     Months(u32),
+    /// T78.12: "через полтора месяца": the months and fifteen days.
+    Mid(u32),
     /// "через несколько лет", "in a few weeks": how far is not read.
     Unread,
 }
@@ -212,6 +214,16 @@ fn far_day(words: &[String]) -> Option<(Span, usize, usize)> {
             }
             if word(at) == Some("half") && word(at + 1) == Some("a") && word(at + 2) == Some("year") {
                 return Some((Span::Months(6), i, at + 3));
+            }
+            // T78.12: "полтора месяца", "a month and a half", "one and a half months".
+            let said = |from: usize, form: &[&str]| form.iter().enumerate().all(|(k, w)| word(from + k) == Some(*w));
+            if matches!(word(at), Some("полтора" | "полторы")) && matches!(word(at + 1), Some("месяц" | "месяца")) {
+                return Some((Span::Mid(1), i, at + 2));
+            }
+            for form in [&["a", "month", "and", "a", "half"][..], &["one", "and", "a", "half", "months"]] {
+                if said(at, form) {
+                    return Some((Span::Mid(1), i, at + form.len()));
+                }
             }
             // How many, and where the unit stands. `None`: it is said, but not as a number.
             let (count, unit) = match (word(at)?, word(at + 1), word(at + 2)) {
@@ -251,8 +263,99 @@ fn span_day(span: Span, now: &Local) -> Option<i64> {
             // The 31st of a month that has 30 days is its last day.
             (1..=now.day).rev().find_map(|day| Local::new(year, month, day, 0, 0)).map(|at| at.minutes().div_euclid(1440))
         }
+        Span::Mid(n) if n < 12 => span_day(Span::Months(n), now).map(|date| date + 15),
         _ => None,
     }
+}
+
+/// T78.12: a weekday next to a distance ("через месяц в пятницу", "в пятницу через неделю"), Monday as 0, and the
+/// words it takes with its preposition.
+fn day_beside(words: &[String], from: usize, to: usize) -> Option<(usize, std::ops::Range<usize>)> {
+    let prep = |k: usize| words.get(k).is_some_and(|w| matches!(w.as_str(), "в" | "во" | "на" | "on"));
+    let after = to + usize::from(prep(to));
+    if let Some(day) = words.get(after).and_then(|w| single_day(w)) {
+        return Some((day, to..after + 1));
+    }
+    let before = from.checked_sub(1)?;
+    let start = before - usize::from(before > 0 && prep(before - 1));
+    single_day(&words[before]).map(|day| (day, start..before + 1))
+}
+
+/// The date of the first `day` of the week (Monday as 0) on or after `date`.
+fn on_or_after(date: i64, day: usize) -> i64 {
+    let of_date = i64::from(Local::from_minutes(date * 1440).weekday() as u32);
+    date + (day as i64 - of_date).rem_euclid(7)
+}
+
+/// T78.12: a one-off reminder that names a day and no hour: its day, and the words that say it. The hour is asked for.
+/// `far` is the distance in days or more, when one is said. `None`: no day is named, or the phrase is a question.
+fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local) -> Option<(Map<String, Value>, Vec<usize>)> {
+    const QUESTIONS: [&str; 11] = ["какие", "какой", "какая", "когда", "где", "сколько", "кто", "what", "when", "where", "which"];
+    let mut asked = words.iter().map(String::as_str).skip_while(|w| FILLERS.contains(w) && *w != "что" || *w == "пожалуйста" || *w == "please");
+    // "напомни что у меня завтра" asks about the day; "через пару часов" is a time that is not read.
+    let question = match (asked.next(), asked.next()) {
+        (Some("что"), Some("у" | "я" | "мы" | "там" | "на" | "по")) => true,
+        (Some(first), _) => QUESTIONS.contains(&first),
+        _ => false,
+    };
+    let soon = words.iter().enumerate().any(|(i, w)| matches!(w.as_str(), "через" | "in") && words[i + 1..].iter().take(3).any(|w| minutes_unit(w).is_some()));
+    // A date of the calendar is not read here: the day of the week beside it would be another day.
+    let dated = words.iter().any(|w| MONTHS.contains(&w.as_str()) || w == "числа");
+    // "в пятницу в 9 отчёт": the number may be the hour or a count; the model reads it.
+    let maybe_hour = (1..words.len()).any(|i| matches!(words[i - 1].as_str(), "в" | "во" | "к" | "at") && clock_at(words, i).is_some());
+    if question || soon || dated || maybe_hour {
+        return None;
+    }
+    let mut args = Map::new();
+    let mut used: Vec<usize> = match far {
+        Some((span, from, to)) => {
+            let mut date = span_day(span, now)?;
+            let mut used: Vec<usize> = (from..to).collect();
+            if let Some((day, at)) = day_beside(words, from, to) {
+                date = on_or_after(date, day);
+                used.extend(at);
+            }
+            args.insert("at".into(), json!(Local::from_minutes(date * 1440).iso()));
+            used
+        }
+        None => {
+            let text_clause = |i: usize| clause_before(words, i, &["что", "чтобы", "про", "о", "об", "that", "about"]).is_some();
+            let (at, day) = words.iter().enumerate().filter(|(i, _)| !text_clause(*i)).find_map(|(i, w)| match w.as_str() {
+                "завтра" | "tomorrow" => Some((i, "tomorrow")),
+                "сегодня" | "today" => Some((i, "today")),
+                other => weekday(other).map(|d| (i, d)),
+            })?;
+            args.insert("day".into(), json!(day));
+            let mut used = vec![at];
+            if at > 0 && matches!(words[at - 1].as_str(), "в" | "во" | "на" | "on") {
+                used.push(at - 1);
+            }
+            used
+        }
+    };
+    // "завтра вечером", "tomorrow in the morning": the part of the day beside the day says which hour is meant.
+    let (first, last) = (used.iter().copied().min()?, used.iter().copied().max()?);
+    let joins = |w: &String| matches!(w.as_str(), "in" | "the" | "this" | "с" | "рано" | "в");
+    let beside = |k: usize| if k < first { words[k + 1..first].iter().all(joins) } else { k > last && words[last + 1..k].iter().all(joins) };
+    if let Some((k, part)) = (0..words.len()).filter(|k| beside(*k)).find_map(|k| part_word(words, k).map(|p| (k, p))) {
+        args.insert("part".into(), json!(part));
+        let (from, to) = if k < first { (k, first) } else { (last + 1, k + 1) };
+        used.extend(from..to);
+        used.extend((from..k + 1).rev().take_while(|i| *i > 0 && joins(&words[*i - 1])).map(|i| i - 1));
+    }
+    args.insert("askTime".into(), json!(true));
+    Some((args, used))
+}
+
+/// What is left of the request without the lead-in and the words of the time.
+fn text_without(raw: &[&str], keep: &[usize], used: &[usize]) -> Option<String> {
+    let mut text: Vec<&str> = keep.iter().enumerate().filter(|(k, _)| !used.contains(k)).map(|(_, i)| raw[*i]).collect();
+    // "напомни мне пожалуйста выпить таблетку": the politeness in front is no text either, unless it is all there is.
+    while text.first().is_some_and(|w| FILLERS.contains(&norm(w).as_str()) || text.len() > 1 && matches!(norm(w).as_str(), "пожалуйста" | "please")) {
+        text.remove(0);
+    }
+    let text = text.join(" ").trim_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | '-' | ' ' | '!')).to_string();
+    (!text.is_empty() && text.chars().count() <= crate::assistant::MAX_TEXT).then_some(text)
 }
 
 /// T77.3: whether the phrase speaks of a distance in days or more ("через месяц", "in a few weeks"), and whether it is
@@ -727,14 +830,65 @@ fn in_text(words: &[String], from: usize) -> bool {
     clause_before(words, from, &["что", "чтобы", "that"]).is_some_and(|c| (1..c).any(|k| PREPS.contains(&words[k - 1].as_str()) && clock_at(words, k).is_some()))
 }
 
-/// A series said in words: (how it repeats, the weekdays of a weekly one, the indices of its words).
+/// T77.9: how a series was said.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Said {
+    /// "каждый …", "every …", "ежедневно": a series wherever it stands.
+    Each,
+    /// "по будням", "on weekdays", "по утрам": a day of the phrase's own wins over it.
+    On,
+    /// "по субботам", "on Sundays", "по выходным" (T77.3): also part of the text when it follows it, away from the hour.
+    OnDays,
+}
+
+/// T77.9: the series a phrase asks for: (how it repeats, the weekdays of a weekly one, the indices of its words). Words
+/// that only describe what is to be done ("спросить про скидки по выходным") are no series.
 fn find_repeat(words: &[String]) -> Option<(Repeat, Option<String>, Vec<usize>)> {
-    for i in 0..words.len() {
+    let mut from = 0;
+    loop {
+        let (repeat, days, used, said) = repeat_from(words, from)?;
+        if said == Said::Each || of_the_schedule(words, &used, said) {
+            return Some((repeat, days, used));
+        }
+        from = used.last()? + 1;
+    }
+}
+
+/// A word of the request itself: it is neither a time nor the beginning of what is to be done.
+fn asking(word: &str) -> bool {
+    FILLERS.contains(&word) || matches!(word, "напомни" | "напомните" | "напомнить" | "напоминай" | "мне" | "remind" | "me" | "пожалуйста" | "please")
+}
+
+const MONTHS: [&str; 23] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря", "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"];
+
+/// A day or a distance of its own: "завтра", "в пятницу", "5 декабря", "через час", "in two days".
+fn names_a_day(words: &[String]) -> bool {
+    let soon = |i: usize| words.get(i + 1).is_some_and(|w| matches!(w.as_str(), "a" | "an" | "half") || number(w).is_some()) && words[i + 1..].iter().take(4).any(|w| minutes_unit(w).is_some());
+    far_day(words).is_some() || words.iter().enumerate().any(|(i, w)| day_word(w) || matches!(w.as_str(), "tonight" | "через" | "числа") || MONTHS.contains(&w.as_str()) || w == "in" && soon(i))
+}
+
+/// Whether "по субботам" and the like say when, not what: in front of the text it does; after it only next to the hour
+/// (the plural days) and never when the phrase names a day of its own.
+fn of_the_schedule(words: &[String], used: &[usize], said: Said) -> bool {
+    let (Some(&start), Some(&last)) = (used.first(), used.last()) else { return false };
+    let rest: Vec<usize> = (0..words.len()).filter(|i| !used.contains(i)).collect();
+    let others: Vec<String> = rest.iter().map(|i| words[*i].clone()).collect();
+    let time: Vec<usize> = find(&others, None, true).map(|(_, at)| at.iter().map(|k| rest[*k]).collect()).unwrap_or_default();
+    let text = rest.iter().copied().find(|i| !time.contains(i) && !asking(&words[*i])).unwrap_or(words.len());
+    if start < text {
+        return !names_a_day(&others[..rest.iter().filter(|i| **i < text).count()]);
+    }
+    !names_a_day(&others) && (said == Said::On || start > 0 && time.contains(&(start - 1)) || time.contains(&(last + 1)))
+}
+
+/// The first series said in words from `from` on.
+fn repeat_from(words: &[String], from: usize) -> Option<(Repeat, Option<String>, Vec<usize>, Said)> {
+    for i in from..words.len() {
         let w = words[i].as_str();
         let next = words.get(i + 1).map(String::as_str);
         let after = words.get(i + 2).map(String::as_str);
         if habit_at(words, i).is_some() {
-            return Some((Repeat::Daily, None, vec![i, i + 1]));
+            return Some((Repeat::Daily, None, vec![i, i + 1], if w == "по" { Said::On } else { Said::Each }));
         }
         // T77.3: "по пятницам", "по понедельникам и средам", "по выходным", "on Fridays", "every weekend".
         let weekend = matches!((w, next), ("по", Some("выходным")) | ("on", Some("weekends")) | ("every", Some("weekend")));
@@ -746,15 +900,15 @@ fn find_repeat(words: &[String]) -> Option<(Repeat, Option<String>, Vec<usize>)>
         };
         if mask != 0 && !in_text(words, i) {
             let (repeat, days) = series_days(mask);
-            return Some((repeat, days, (i..end).collect()));
+            return Some((repeat, days, (i..end).collect(), if matches!(w, "по" | "on") { Said::OnDays } else { Said::Each }));
         }
         match (w, next) {
-            ("ежедневно" | "daily" | "everyday", _) => return Some((Repeat::Daily, None, vec![i])),
-            ("каждый" | "every", Some("день" | "day")) => return Some((Repeat::Daily, None, vec![i, i + 1])),
-            ("every", Some("weekday")) => return Some((Repeat::Weekdays, None, vec![i, i + 1])),
-            ("по", Some("будням")) | ("в", Some("будни")) | ("on", Some("weekdays")) => return Some((Repeat::Weekdays, None, vec![i, i + 1])),
-            ("по", Some("рабочим")) if after == Some("дням") => return Some((Repeat::Weekdays, None, vec![i, i + 1, i + 2])),
-            ("weekdays", _) => return Some((Repeat::Weekdays, None, vec![i])),
+            ("ежедневно" | "daily" | "everyday", _) => return Some((Repeat::Daily, None, vec![i], Said::Each)),
+            ("каждый" | "every", Some("день" | "day")) => return Some((Repeat::Daily, None, vec![i, i + 1], Said::Each)),
+            ("every", Some("weekday")) => return Some((Repeat::Weekdays, None, vec![i, i + 1], Said::Each)),
+            ("по", Some("будням")) | ("в", Some("будни")) | ("on", Some("weekdays")) => return Some((Repeat::Weekdays, None, vec![i, i + 1], Said::On)),
+            ("по", Some("рабочим")) if after == Some("дням") => return Some((Repeat::Weekdays, None, vec![i, i + 1, i + 2], Said::On)),
+            ("weekdays", _) => return Some((Repeat::Weekdays, None, vec![i], Said::Each)),
 
             _ => {}
         }
@@ -828,28 +982,31 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
         args.insert("at".into(), json!(never.iso()));
         return Some(Intent { tool: "remind".into(), args });
     }
-    let (found, mut used_free) = find(&seen, habit, series.is_some())?;
+    let Some((found, mut used_free)) = find(&seen, habit, series.is_some()) else {
+        // T78.12: a day and no hour. Without a series `rest_free` is all of the request.
+        let (mut args, used) = series.is_none().then(|| without_hour(&rest_free, far, now)).flatten()?;
+        args.insert("text".into(), Value::String(text_without(&raw, &keep, &used)?));
+        return Some(Intent { tool: "remind".into(), args });
+    };
+    let beside = far.and_then(|(_, from, to)| day_beside(&rest_free, from, to));
     let far_date = match (far, &found) {
-        (Some((span, from, to)), Found::At { day: Some("later"), .. }) => {
+        (Some((span, from, to)), Found::At { day: Some(day), .. }) if *day == "later" || beside.is_some() => {
             used_free.extend(from..to);
-            span_day(span, now)
+            span_day(span, now).map(|date| match &beside {
+                Some((day, at)) => {
+                    used_free.extend(at.clone());
+                    on_or_after(date, *day)
+                }
+                None => date,
+            })
         }
         _ => None,
     };
     // The indices of `rest_free` back to those of `rest`.
     let mut used: Vec<usize> = used_free.iter().map(|i| outside[*i]).collect();
     used.extend(cut);
-    let mut text: Vec<&str> = keep.iter().enumerate().filter(|(k, _)| !used.contains(k)).map(|(_, i)| raw[*i]).collect();
-    // "напомни мне пожалуйста выпить таблетку": the politeness in front is no text either, unless it is all there is.
-    while text.first().is_some_and(|w| FILLERS.contains(&norm(w).as_str()) || text.len() > 1 && matches!(norm(w).as_str(), "пожалуйста" | "please")) {
-        text.remove(0);
-    }
-    let text = text.join(" ").trim_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | '-' | ' ' | '!')).to_string();
-    if text.is_empty() || text.chars().count() > crate::assistant::MAX_TEXT {
-        return None;
-    }
     let mut args = Map::new();
-    args.insert("text".into(), Value::String(text));
+    args.insert("text".into(), Value::String(text_without(&raw, &keep, &used)?));
     if let Some((repeat, weekday, _)) = series {
         // A series needs a clock time and no other day; `weekly` carries its weekday.
         let Found::At { hour, minute, day: None, after_day, half, .. } = found else { return None };
@@ -918,6 +1075,50 @@ mod tests {
 
     fn at(text: &str, day: &str, time: &str) -> Option<(String, Value)> {
         Some((text.to_string(), json!({ "day": day, "time": time, "in": null })))
+    }
+
+    /// T78.12: a day without an hour is asked about, and a distance with a half or with a weekday is read.
+    /// Today is Tuesday 2026-11-24; "in a month" is Thursday 2026-12-24.
+    #[test]
+    fn t7812_a_day_without_an_hour_and_the_far_days() {
+        let read = |phrase: &str| {
+            remind_intent(phrase, &leads(), &evening()).map(|i| {
+                let get = |k: &str| i.args.get(k).and_then(|v| v.as_str()).map(String::from).unwrap_or_default();
+                let ask = i.args.get("askTime").and_then(|v| v.as_bool()) == Some(true);
+                (get("text"), [get("day"), get("at"), get("time"), get("part")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" "), ask)
+            })
+        };
+        let ask = |text: &str, when: &str| Some((text.to_string(), when.to_string(), true));
+        let set = |text: &str, when: &str| Some((text.to_string(), when.to_string(), false));
+        for (phrase, expected) in [
+            ("Напомни завтра купить хлеб", ask("купить хлеб", "tomorrow")),
+            ("remind me on Friday to call", ask("call", "fri")),
+            ("напомни мне в пятницу позвонить маме", ask("позвонить маме", "fri")),
+            ("напомни сегодня полить цветы", ask("полить цветы", "today")),
+            ("напомни послезавтра забрать посылку", ask("забрать посылку", "2026-11-26T00:00")),
+            ("напомни через месяц оплатить", ask("оплатить", "2026-12-24T00:00")),
+            ("напомни через 3 дня сдать отчёт", ask("сдать отчёт", "2026-11-27T00:00")),
+            ("напомни завтра вечером полить цветы", ask("полить цветы", "tomorrow вечера")),
+            ("remind me tomorrow morning to water the plants", ask("water the plants", "tomorrow am")),
+            ("напомни через полтора месяца продлить полис", ask("продлить полис", "2027-01-08T00:00")),
+            ("напомни через полтора месяца в 9 продлить полис", set("продлить полис", "2027-01-08T09:00")),
+            ("remind me in a month and a half at 9 pm to renew", set("renew", "2027-01-08T21:00")),
+            ("remind me in one and a half months at 9 pm to renew", set("renew", "2027-01-08T21:00")),
+            ("напомни через месяц в пятницу в 9 оплатить", set("оплатить", "2026-12-25T09:00")),
+            ("напомни в пятницу через неделю в 9 оплатить", set("оплатить", "2026-12-04T09:00")),
+            ("напомни позвонить в пятницу через неделю", ask("позвонить", "2026-12-04T00:00")),
+            // No day of the reminder: as before, these are left to the model.
+            ("напомни купить хлеб", None),
+            ("напомни сказать что завтра встреча", None),
+            ("напомни 5 декабря поздравить", None),
+            ("напоминай по пятницам поливать цветы", None),
+            ("напомни завтра", None),
+            ("напомни что у меня завтра", None),
+            ("remind me what I have tomorrow", None),
+            ("напомни сегодня через пару часов позвонить", None),
+        ] {
+            assert_eq!(read(phrase), expected, "{phrase}");
+        }
     }
 
     #[test]

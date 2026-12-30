@@ -41,7 +41,7 @@ describe("M28 Settings UI (T28.2b)", () => {
           unloadAfterMin: 10,
           speak: false,
           speechPercent: 105, phoneButton: true,
-          mics: [],
+          smart: { ready: false, leftBytes: 0 }, mics: [],
         }}
       />,
     );
@@ -72,7 +72,7 @@ describe("M28 Settings UI (T28.2b)", () => {
           unloadAfterMin: 10,
           speak: false,
           speechPercent: 105, phoneButton: true,
-          mics: ["USB Mic"],
+          smart: { ready: false, leftBytes: 0 }, mics: ["USB Mic"],
         }}
       />,
     );

@@ -2382,7 +2382,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                         if *key == "sched.say_half" {
                             s.offer = Some(Offer::half(s.id.as_deref().unwrap_or_default()));
                         }
-                        if key.starts_with("sched.say_which") {
+                        // T78.12: "at what time?" of a reminder comes with its three times; that of a schedule has none.
+                        if key.starts_with("sched.say_which") || *key == "sched.say_time" {
                             s.offer = Offer::names(s.id.as_deref().unwrap_or_default(), &options, None, Pick::Schedule(options.clone()));
                         }
                         finish_key(s, Phase::Done(text), ReplyKey { key, args: args.into_iter().collect() })
@@ -3244,6 +3245,23 @@ mod tests {
         // A question about a schedule stays with the PC.
         ctx.reminder_asks = false;
         assert!(!answered(&heard(&ctx)));
+    }
+
+    /// T78.12: a day without an hour asks "At what time?" with three buttons, and a button answers it.
+    #[test]
+    fn t7812_at_what_time_is_asked_with_buttons() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = pc("ru");
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let (asked, effects) = step(&State::idle(), Event::Typed { id: "1".into(), text: "напомни завтра купить хлеб".into() }, 0, &env);
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Hour { text, .. }))] if text == "купить хлеб"), "{effects:?}");
+        let buttons = ["9:00".to_string(), "13:00".into(), "19:00".into()];
+        let (done, _) = step(&asked, Event::Executed(Ok(Tell::say("sched.say_time", &[]).with_options(&buttons).encode())), 1, &env);
+        assert_eq!(done.info().reply_key, Some("sched.say_time"));
+        let offer = done.offer.clone().expect("buttons");
+        assert_eq!(offer.choices.items.iter().filter_map(|i| i.text.clone()).collect::<Vec<_>>(), buttons);
+        let (_, effects) = step(&done, Event::Choose { id: "2".into(), ask: offer.choices.ask, index: 1, said: "13:00".into() }, 2, &env);
+        assert!(effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(Talk::Answer(a))) if a == "13:00")), "{effects:?}");
     }
 
     /// T75.6: a message to a chat is a message, and a question of the phone is a question - neither is a schedule.

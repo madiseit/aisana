@@ -78,7 +78,7 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
           speak: true,
           speechPercent: 105,
           phoneButton: true,
-          mics: [],
+          smart: { ready: false, leftBytes: 0 }, mics: [],
         }}
         initialFace={{ state: "idle" }}
         initialRecent={[]}
@@ -96,7 +96,7 @@ describe("DESIGN §10.1-§10.4, §10.7: Tokens, Sidebar, HomeTab, TrayMiniPanel"
   // T54.4: the tile "Voice" says the mode "commands" and the recognition it uses.
   it("shows «Commands only · Light recognition» on the voice tile in the mode commands", () => {
     setLanguage("ru");
-    const voice = { state: "ready" as const, hardware: { ramGb: 8 }, model: "light" as const, downloadGb: 0.2, hotkey: ["Ctrl", "Alt", "Space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 100, phoneButton: true, mics: [] };
+    const voice = { state: "ready" as const, hardware: { ramGb: 8 }, model: "light" as const, downloadGb: 0.2, hotkey: ["Ctrl", "Alt", "Space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 100, phoneButton: true, smart: { ready: false, leftBytes: 0 }, mics: [] };
     const render = (extra: object) => renderToStaticMarkup(<HomeTab theme="dark" initialStatus={null} initialVoice={{ ...voice, ...extra }} initialFace={{ state: "idle" }} initialRecent={[]} />);
     expect(render({ mode: "commands", commandsOnly: true })).toContain("Только команды · Лёгкое распознавание");
     expect(render({ mode: "commands", commandsOnly: true, accurateStt: true })).toContain("Только команды · Точное распознавание");

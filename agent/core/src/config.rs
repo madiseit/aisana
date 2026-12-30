@@ -23,6 +23,9 @@ pub struct Loaded {
     pub devices: DevicesFile,
     /// (file name, issue) for every file that could not be used as written.
     pub issues: Vec<(String, ValidationIssue)>,
+    /// T77.8: files of the deck and the settings that another program holds: a fallback stands in, and nothing is written
+    /// to them until they have been read.
+    pub busy: Vec<&'static str>,
 }
 
 /// Cryptographically secure random bytes from the OS.
@@ -137,7 +140,8 @@ fn trouble(path: impl Into<String>, message: impl Into<String>) -> ValidationIss
 
 /// Generic per-file loading: missing -> create from defaults; what cannot be used -> left out (or the fallback), and
 /// the file is kept as `<name>.broken` before anything writes over it (T77.5). The file itself is not touched here.
-fn load_file<T: Serialize>(dir: &Path, name: &str, default: impl FnOnce() -> T, fallback: impl FnOnce() -> T, read: impl FnOnce(&str) -> Readable<T>, issues: &mut Vec<(String, ValidationIssue)>) -> T {
+/// `Err`: it cannot be opened now.
+fn load_file<T: Serialize>(dir: &Path, name: &str, default: impl FnOnce() -> T, fallback: impl FnOnce() -> T, read: impl FnOnce(&str) -> Readable<T>, issues: &mut Vec<(String, ValidationIssue)>) -> Result<T, std::io::Error> {
     use crate::userfile::Read;
     let path = dir.join(name);
     let bytes = match crate::userfile::read(&path) {
@@ -147,15 +151,9 @@ fn load_file<T: Serialize>(dir: &Path, name: &str, default: impl FnOnce() -> T, 
             if let Err(e) = save_json_atomic(&path, &value) {
                 issues.push((name.to_string(), trouble("", format!("cannot create file: {e}"))));
             }
-            return value;
+            return Ok(value);
         }
-        // T77.6: not written over until it has been read and joined with what is held.
-        Read::Unopened(e) => {
-            let value = fallback();
-            crate::userfile::unread(&path, &value);
-            issues.push((name.to_string(), trouble("", format!("cannot read file: {e}"))));
-            return value;
-        }
+        Read::Unopened(e) => return Err(e),
     };
     let found = match std::str::from_utf8(&bytes) {
         Ok(text) => read(text),
@@ -169,7 +167,7 @@ fn load_file<T: Serialize>(dir: &Path, name: &str, default: impl FnOnce() -> T, 
         crate::userfile::keep_broken_copy(&path);
         issues.extend(left_out.into_iter().map(|i| (name.to_string(), i)));
     }
-    value
+    Ok(value)
 }
 
 /// A file that is used as a whole or not at all (config.json, devices.json).
@@ -380,20 +378,17 @@ fn move_accent_once(dir: &Path, layout: &mut LayoutFile) {
     }
 }
 
-pub fn load_or_init(dir: &Path) -> Loaded {
-    let mut issues = Vec::new();
-    if let Err(e) = fs::create_dir_all(dir) {
-        issues.push(("config.json".to_string(), ValidationIssue { code: None, arg: None, path: String::new(), message: format!("cannot create config dir: {e}") }));
-    }
-
+/// config.json as at a start: its migrations are written back. `None`: another program holds it.
+pub(crate) fn load_config(dir: &Path, issues: &mut Vec<(String, ValidationIssue)>) -> Option<ConfigFile> {
+    let before = issues.len();
     // Secrets written by hand are encrypted before the file is validated (the validator accepts blobs only), and written back;
     // a config.json that could not be used is never rewritten.
     let protected = std::cell::Cell::new(false);
     let mut config = load_file(dir, "config.json", default_config, default_config, |text| whole(text, |c| protected.set(protect_secrets(c).unwrap_or_else(|e| {
         tracing::warn!("{e}; config.json is left as it is");
         false
-    })), validate_config), &mut issues);
-    if !issues.iter().any(|(file, _)| file == "config.json") {
+    })), validate_config), issues).ok()?;
+    if issues.len() == before {
         if protected.get() {
             if let Err(e) = save_json_atomic(&dir.join("config.json"), &config) {
                 tracing::warn!("cannot rewrite config.json with protected secrets: {e}");
@@ -401,29 +396,65 @@ pub fn load_or_init(dir: &Path) -> Loaded {
         }
         forget_processor_layers_once(dir, &mut config);
     }
+    Some(config)
+}
+
+pub(crate) fn load_actions(dir: &Path, issues: &mut Vec<(String, ValidationIssue)>) -> Option<ActionsFile> {
+    let before = issues.len();
     // T29.P: webhook headers that are still plain text (an older version, a hand edit) are protected and written back.
     let protected = std::cell::Cell::new(false);
     let migrate = |a: &mut ActionsFile| {
         migrate_actions(a);
         protected.set(crate::webhook::protect_headers(a));
     };
-    let actions = load_file(dir, "actions.json", default_actions, empty_actions, |text| read_actions(text, migrate), &mut issues);
-    if protected.get() && !issues.iter().any(|(file, _)| file == "actions.json") {
+    let actions = load_file(dir, "actions.json", default_actions, empty_actions, |text| read_actions(text, migrate), issues).ok()?;
+    if protected.get() && issues.len() == before {
         if let Err(e) = save_json_atomic(&dir.join("actions.json"), &actions) {
             tracing::warn!("cannot rewrite actions.json with protected headers: {e}");
         }
     }
-    let mut layout = load_file(dir, "layout.json", default_layout, empty_layout, |text| read_layout(text, &actions), &mut issues);
-    let devices = load_file(dir, "devices.json", default_devices, default_devices, |text| whole(text, |_| {}, |d: &DevicesFile| {
-        if d.version == 1 { Vec::new() } else { vec![trouble("/version", "version must be 1")] }
-    }), &mut issues);
-    if !issues.iter().any(|(file, _)| file == "layout.json") {
-        move_accent_once(dir, &mut layout);
-    }
-
-    Loaded { config, actions, layout, devices, issues }
+    Some(actions)
 }
 
+pub(crate) fn load_layout(dir: &Path, actions: &ActionsFile, issues: &mut Vec<(String, ValidationIssue)>) -> Option<LayoutFile> {
+    let before = issues.len();
+    let mut layout = load_file(dir, "layout.json", default_layout, empty_layout, |text| read_layout(text, actions), issues).ok()?;
+    if issues.len() == before {
+        move_accent_once(dir, &mut layout);
+    }
+    Some(layout)
+}
+
+pub fn load_or_init(dir: &Path) -> Loaded {
+    let mut issues = Vec::new();
+    if let Err(e) = fs::create_dir_all(dir) {
+        issues.push(("config.json".to_string(), ValidationIssue { code: None, arg: None, path: String::new(), message: format!("cannot create config dir: {e}") }));
+    }
+    let mut busy = Vec::new();
+    let config = load_config(dir, &mut issues).unwrap_or_else(|| {
+        busy.push("config.json");
+        default_config()
+    });
+    let actions = load_actions(dir, &mut issues).unwrap_or_else(|| {
+        busy.push("actions.json");
+        empty_actions()
+    });
+    let layout = load_layout(dir, &actions, &mut issues).unwrap_or_else(|| {
+        busy.push("layout.json");
+        empty_layout()
+    });
+    let devices = load_file(dir, "devices.json", default_devices, default_devices, |text| whole(text, |_| {}, |d: &DevicesFile| {
+        if d.version == 1 { Vec::new() } else { vec![trouble("/version", "version must be 1")] }
+    }), &mut issues).unwrap_or_else(|e| {
+        // T77.6: not written over until it has been read and joined with what is held.
+        let held = default_devices();
+        crate::userfile::unread(&dir.join("devices.json"), &held);
+        issues.push(("devices.json".to_string(), trouble("", format!("cannot read file: {e}"))));
+        held
+    });
+
+    Loaded { config, actions, layout, devices, issues, busy }
+}
 #[cfg(test)]
 mod accent_tests {
     use super::*;

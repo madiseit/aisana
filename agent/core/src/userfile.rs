@@ -7,6 +7,7 @@
 //! - A write goes through a temporary file of its own name, is flushed to the disk and renamed over the target; writes of
 //!   one file wait for each other.
 //! - A file that could not be opened is not written over: before a write it is read again and joined with what is held.
+//!   It stays marked until that write has succeeded. The deck and the settings are stricter: see `Agent::busy` (T77.8).
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -57,6 +58,11 @@ fn name_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// Whether the file can be opened now, without waiting. A file that is not there counts as open.
+pub fn opens(path: &Path) -> bool {
+    !matches!(std::fs::File::open(path), Err(e) if e.kind() != std::io::ErrorKind::NotFound) && !matches!(std::fs::read(path), Err(e) if e.kind() != std::io::ErrorKind::NotFound)
+}
+
 /// Reads a file of one value. Missing: `default`, and nothing is written. Spoiled: `default`, and the file is kept as
 /// `.broken`. Cannot be opened: `default`, and the file is not written until it has been read and joined (`rejoin`).
 pub fn load<T: DeserializeOwned + Serialize>(path: &Path, default: impl FnOnce() -> T) -> T {
@@ -96,7 +102,8 @@ pub fn read_again(path: &Path) {
 }
 
 /// To be called before a file is written. A file that was read: nothing happens. One that could not be opened is read
-/// now and joined with `held` (`Ok(true)`: `held` changed); `Err`: it still cannot be read and must not be written.
+/// now and joined with `held` (`Ok(true)`: `held` changed); `Err`: it must not be written. The mark stays until `write`
+/// has succeeded, and what was read is the new base, so that a write that fails loses nothing and can be tried again.
 pub fn rejoin<T: Serialize + DeserializeOwned>(path: &Path, held: &mut T) -> Result<bool, String> {
     let Some(base) = UNREAD.lock().unwrap().get(path).cloned() else { return Ok(false) };
     let bytes = match read(path) {
@@ -107,20 +114,25 @@ pub fn rejoin<T: Serialize + DeserializeOwned>(path: &Path, held: &mut T) -> Res
         }
         Read::Bytes(bytes) => bytes,
     };
+    let ours = serde_json::to_value(&*held).map_err(|e| e.to_string())?;
     let joined = serde_json::from_slice::<T>(&bytes).ok().and_then(|file| {
         let file = serde_json::to_value(&file).ok()?;
-        let ours = serde_json::to_value(&*held).ok()?;
-        serde_json::from_value::<T>(join(&base, &ours, &file)).ok()
+        let value = serde_json::from_value::<T>(join(&base, &ours, &file)).ok()?;
+        Some((value, file))
     });
     match joined {
-        Some(value) => *held = value,
-        // Spoiled: kept, and what is held goes to the file.
-        None => {
-            keep_broken_copy(path);
+        Some((value, file)) => {
+            UNREAD.lock().unwrap().insert(path.to_path_buf(), file);
+            let changed = serde_json::to_value(&value).is_ok_and(|now| now != ours);
+            *held = value;
+            Ok(changed)
         }
+        // Spoiled: what is held goes to the file, and only after a copy of it is there.
+        None => match keep_broken_copy(path) {
+            Some(_) => Ok(false),
+            None => Err(format!("no copy of {} can be kept, so it is not written", name_of(path))),
+        },
     }
-    read_again(path);
-    Ok(true)
 }
 
 /// Three ways: what changed from `base` to `ours` is done to `theirs`. Objects join by key, records of a list by their
@@ -208,6 +220,9 @@ pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
+    } else {
+        // What is there now is what was written: nothing of an unread file is left to join.
+        read_again(path);
     }
     result
 }

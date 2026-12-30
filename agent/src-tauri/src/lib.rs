@@ -2,6 +2,7 @@ mod commands;
 mod highlight;
 mod island;
 mod mini;
+mod pagewatch;
 mod tray;
 mod voice;
 
@@ -101,6 +102,7 @@ pub fn run() {
         // One-click update of the agent (T20.3): the plugin verifies the minisign signature against `plugins.updater.pubkey`.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(pagewatch::plugin())
         .manage(tray::WindowOpening::default())
         .manage(commands::ReportDraft::default())
         .manage(Arc::new(mini::Mini::default()))
@@ -217,6 +219,8 @@ pub fn run() {
             commands::wake_set,
             commands::wake_test,
             commands::voice_cancel,
+            commands::voice_smart_download,
+            commands::voice_smart_pause,
             commands::voice_listen,
             commands::island_open_answer,
             commands::voice_remove,
@@ -330,17 +334,26 @@ pub fn run() {
             // A failed start must not kill the app: the window opens and the problem is shown there.
             match tauri::async_runtime::block_on(Agent::start(opts)) {
                 Ok(agent) => {
-                    sync_autostart(app.handle(), agent.config().autostart);
+                    // T77.8: a busy config.json leaves the autostart entry alone until the file has been read.
+                    let mut autostart_unread = agent.autostart_wanted().is_none();
+                    if let Some(wanted) = agent.autostart_wanted() {
+                        sync_autostart(app.handle(), wanted);
+                    }
                     // T72.9: the starting actions are named in the language of the interface on the very first start.
                     agent.localize_first_run_actions(aisana_core::tray_text::agent_language(agent.layout().display.language.as_deref()));
 
                     // Forward every status change to the window as `aisana://status-changed`.
                     let handle = app.handle().clone();
                     let mut status = agent.subscribe_status();
+                    let watched = agent.clone();
                     tauri::async_runtime::spawn(async move {
                         while status.changed().await.is_ok() {
                             let snapshot = status.borrow_and_update().clone();
                             let _ = handle.emit("aisana://status-changed", snapshot);
+                            if let (true, Some(wanted)) = (autostart_unread, watched.autostart_wanted()) {
+                                autostart_unread = false;
+                                sync_autostart(&handle, wanted);
+                            }
                         }
                     });
 

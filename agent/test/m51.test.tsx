@@ -16,7 +16,7 @@ const READY: VoiceStatus = {
   speak: false,
   speechPercent: 105,
   phoneButton: true,
-  mics: ["Default"],
+  smart: { ready: false, leftBytes: 0 }, mics: ["Default"],
   speechLangs: ["ru"],
   keepPhrases: false,
 };

@@ -26,6 +26,11 @@ fn answer_at(table: &Table, phrase: &str, hour: u32) -> String {
             match i.tool.as_str() {
                 "remind" => {
                     let text = s("text").unwrap_or_default();
+                    // T78.12: a day and no hour waits for "at what time?".
+                    if i.args.get("askTime").is_some() {
+                        let on = [s("day"), s("at"), s("part")].into_iter().flatten().collect::<Vec<_>>().join(" ");
+                        return format!("when? {on} «{text}»");
+                    }
                     // T76.3: a bare 5 or 6 on a named day or in a series waits for "morning or evening?".
                     if i.args.get("half").is_some() {
                         let day = s("day").map(|d| format!("{d} ")).unwrap_or_default();
@@ -71,7 +76,7 @@ const RU: &[(&str, &str)] = &[
     ("напомни вечером в пятницу в 8 забрать посылку", "remind fri 20:00 «забрать посылку»"),
     ("напомни завтра утром в 7 позвонить", "remind tomorrow 07:00 «позвонить»"),
     ("напомни вечером позвонить маме в 7", "remind today 19:00 «позвонить маме»"),
-    ("напомни завтра вечером позвонить", "model"),
+    ("напомни завтра вечером позвонить", "when? tomorrow вечера «позвонить»"),
     ("напомни поздравить с днём рождения в 9", "remind today 21:00 «поздравить с днём рождения»"),
     // T75.8 p. 2: the night.
     ("напомни ночью в 3 проверить", "remind tomorrow 03:00 «проверить»"),
@@ -262,7 +267,7 @@ const PARTS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни на 5 минут раньше выйти", "model"),
     (12, "en", "remind me tomorrow at 9 to call mom", "remind tomorrow 09:00 «call mom»"),
     (12, "en", "remind me at 9 to call mom", "model"),
-    (12, "en", "remind me tomorrow to buy a 5 pack", "model"),
+    (12, "en", "remind me tomorrow to buy a 5 pack", "when? tomorrow «buy a 5 pack»"),
     (12, "en", "set a timer for 5 minutes", r#"timer {"minutes":5}"#),
     (12, "ru", "напечатаю позже", "model"),
     (12, "ru", "печатай", "model"),
@@ -534,13 +539,13 @@ const FAR: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни через неделю в 9 позвонить", "remind 2026-12-01T09:00 «позвонить»"),
     (12, "ru", "напомни позвонить через неделю в 9 утра", "remind 2026-12-01T09:00 «позвонить»"),
     (12, "ru", "напомни послезавтра вечером в 12 позвонить", "remind 2026-11-27T00:00 «позвонить»"),
-    (12, "ru", "напомни через неделю позвонить", "model"),
-    (12, "ru", "напомни послезавтра позвонить", "model"),
+    (12, "ru", "напомни через неделю позвонить", "when? 2026-12-01T00:00 «позвонить»"),
+    (12, "ru", "напомни послезавтра позвонить", "when? 2026-11-26T00:00 «позвонить»"),
     (12, "ru", "напомни в 9 сказать что отчёт через 2 дня", "remind today 21:00 «сказать что отчёт через 2 дня»"),
     (12, "en", "remind me the day after tomorrow at 9 to call mom", "remind 2026-11-26T09:00 «call mom»"),
     (12, "en", "remind me in 3 days at 9 to call mom", "remind 2026-11-27T09:00 «call mom»"),
     (12, "en", "remind me to call mom in a week at 9", "remind 2026-12-01T09:00 «call mom»"),
-    (12, "en", "remind me in a week to call mom", "model"),
+    (12, "en", "remind me in a week to call mom", "when? 2026-12-01T00:00 «call mom»"),
     // A bare 5 or 6 on a named day or in a series: one question.
     (12, "ru", "напомни завтра в 6 позвонить", "ask tomorrow 06:00 «позвонить»"),
     (12, "ru", "напомни в пятницу в 5 позвонить", "ask fri 05:00 «позвонить»"),
@@ -592,7 +597,7 @@ const SERIES_AND_YEARS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни через пару лет в 9 позвонить", "too far «позвонить»"),
     (12, "ru", "напомни через несколько месяцев в 9 позвонить", "too far «позвонить»"),
     (12, "en", "remind me in 2 years at 9 to call mom", "too far «to call mom»"),
-    (12, "ru", "напомни через месяц позвонить", "model"),
+    (12, "ru", "напомни через месяц позвонить", "when? 2026-12-24T00:00 «позвонить»"),
     (12, "ru", "напомни в 9 сказать что отчёт через год", "remind today 21:00 «сказать что отчёт через год»"),
 ];
 
@@ -652,4 +657,53 @@ fn t773_two_days_are_two_weekly_reminders_named_in_one_answer() {
     let line = super::worded::reminder_set_as(&first, &when, &now, "ru");
     assert!(line.contains("понедельник") && line.contains("сред") && line.ends_with("позвонить"), "{line}");
     assert!(Day::parse("mon,mon").is_none() && Day::parse("mon,").is_none());
+}
+
+/// T77.9: a day or a distance of its own wins over "по субботам" after the text; those words stay in the text.
+/// 2026-11-24 is a Tuesday, 12:00.
+const ONE_OFF_DAY: &[(&str, &str, &str)] = &[
+    ("ru", "напомни завтра в 9 спросить про скидки по выходным", "remind tomorrow 09:00 «спросить про скидки по выходным»"),
+    ("ru", "напомни завтра в 10 узнать расписание по субботам", "remind tomorrow 10:00 «узнать расписание по субботам»"),
+    ("ru", "напомни завтра в 9 узнать про занятия по средам", "remind tomorrow 09:00 «узнать про занятия по средам»"),
+    ("ru", "напомни сегодня в 18 написать про встречу по понедельникам", "remind today 18:00 «написать про встречу по понедельникам»"),
+    ("ru", "напомни через час спросить про уроки по субботам", "remind +60 «спросить про уроки по субботам»"),
+    ("en", "remind me tomorrow at 9 to ask about parking on Sundays", "remind tomorrow 09:00 «ask about parking on Sundays»"),
+    ("en", "remind me tomorrow at 9 to check the shop hours on weekends", "remind tomorrow 09:00 «check the shop hours on weekends»"),
+    // An hour without a day, the series after the text: as in 0.98.0.
+    ("en", "remind me at 9 pm to book the class on Mondays", "remind today 21:00 «book the class on Mondays»"),
+    // Before the text, or next to the hour, it is a series as T77.3 made it.
+    ("ru", "напомни по пятницам в 18 про отчёт", "remind weekly fri 18:00 «про отчёт»"),
+    ("ru", "напомни по субботам в 9 узнать что завтра", "model"),
+    ("ru", "напомни позвонить по пятницам в 18", "remind weekly fri 18:00 «позвонить»"),
+    ("en", "every Friday remind me at 18:00 to report", "remind weekly fri 18:00 «report»"),
+];
+
+#[test]
+fn t779_a_day_of_its_own_wins_over_a_series_after_the_text() {
+    let mut wrong = Vec::new();
+    for (lang, phrase, expected) in ONE_OFF_DAY {
+        let table = Table::parse(super::host::table_text(lang)).unwrap();
+        let got = answer_at(&table, phrase, 12);
+        if got != *expected {
+            wrong.push(format!("{phrase} => {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same for the answer of the model: no repeat is forced on it when the phrase names a day of its own.
+#[test]
+fn t779_the_model_is_not_given_a_series_for_a_one_off_day() {
+    let table = Table::parse(super::host::table_text("ru")).unwrap();
+    let ctx = super::tools::Context::default();
+    let forced = |phrase: &str| {
+        let call = super::tools::RawCall { tool: "remind".into(), args: serde_json::json!({ "text": "x", "day": "tomorrow", "time": "09:00" }) };
+        super::llm::adjust(call, phrase, &table, &ctx, "ru").args.get("repeat").is_some()
+    };
+    let mut wrong: Vec<&str> = ONE_OFF_DAY.iter().take(8).map(|(_, p, _)| *p).filter(|p| forced(p)).collect();
+    wrong.extend(["напомни в пятницу в 9 отчёт по субботам", "напомни 5 декабря в 9 про отчёт по субботам"].into_iter().filter(|p| forced(p)));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    for series in ["напомни по пятницам отчёт сдавать к обеду", "напомни мне по субботам поливать цветы в девять утра на даче", "remind me every Monday to plan the week"] {
+        assert!(forced(series), "{series}");
+    }
 }

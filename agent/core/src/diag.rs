@@ -201,6 +201,7 @@ mod tests {
             focus_app: None,
             user_name: None,
             config_dir: String::new(),
+            busy_files: Vec::new(),
         }
     }
 

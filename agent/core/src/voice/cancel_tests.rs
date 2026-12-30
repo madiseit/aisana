@@ -679,3 +679,73 @@ fn t771_the_words_that_reach_a_running_guide() {
         assert_eq!(guide_word(&table, said), kind, "{said}");
     }
 }
+
+/// T77.10 p. 1: a negation right after a word of stop turns it round too; with a pause written between, it stops.
+#[test]
+fn t7710_do_not_stop_said_the_other_way_round() {
+    const ON: [(&str, &str); 7] = [("de", "stopp nicht"), ("de", "halt nicht"), ("fr", "arrête pas"), ("fr", "stop pas"), ("hi", "रुको मत"), ("hi", "स्टॉप मत करो"), ("kk", "тоқтат емес")];
+    for (lang, phrase) in ON {
+        let table = Table::parse(crate::voice::host::table_text(lang)).unwrap();
+        assert!(!table.is_halt(phrase), "{lang} «{phrase}» goes on");
+    }
+    for (lang, phrase) in [("de", "halt, nicht"), ("fr", "arrête, non"), ("en", "stop never mind"), ("ru", "стоп не надо"), ("de", "stopp"), ("fr", "stop")] {
+        let table = Table::parse(crate::voice::host::table_text(lang)).unwrap();
+        assert!(table.is_halt(phrase), "{lang} «{phrase}» stops");
+    }
+}
+
+/// T77.10 p. 2: with nothing running every word of stop of T77.7 is read as 0.98.0 read it (measured on its matcher):
+/// these had a rule for the music, the others none. "ストップ" alone had one too, the next track: T77.7 took it away.
+#[test]
+fn t7710_with_no_task_the_words_of_stop_mean_what_they_did() {
+    const WORDS: [(&str, &[&str]); 11] = [
+        ("en", &["stop"]),
+        ("ru", &["стоп", "стой", "остановись", "прекрати"]),
+        ("zh", &["停", "停下", "停止"]),
+        ("hi", &["रुको", "स्टॉप", "रोकें"]),
+        ("es", &["para", "stop", "alto", "parar"]),
+        ("ar", &["قف", "توقف", "ستوب"]),
+        ("fr", &["stop", "arrête", "arrêter"]),
+        ("pt", &["para", "pare", "stop", "parar"]),
+        ("de", &["stop", "stopp", "halt", "hör auf"]),
+        ("ja", &["ストップ", "やめて", "止めて", "停止"]),
+        ("kk", &["стоп", "тоқта", "тоқтат"]),
+    ];
+    const MUSIC: [(&str, &str, &str); 7] = [("fr", "arrête", "play_pause"), ("fr", "arrêter", "play_pause"), ("es", "parar", "play_pause"), ("pt", "parar", "play_pause"), ("zh", "停止", "stop"), ("hi", "रोकें", "play_pause"), ("ja", "停止", "play_pause")];
+    let mut wrong = Vec::new();
+    for (lang, words) in WORDS {
+        let table = Table::parse(crate::voice::host::table_text(lang)).unwrap();
+        for word in words {
+            let mut ops: Vec<String> = table.near_commands(word).iter().map(|(_, i)| format!("{} {}", i.tool, i.args.get("op").and_then(|o| o.as_str()).unwrap_or_default())).collect();
+            if let Match::Hit(i) = table.matches(word) {
+                ops.push(format!("{} {}", i.tool, i.args.get("op").and_then(|o| o.as_str()).unwrap_or_default()));
+            }
+            ops.sort();
+            ops.dedup();
+            // "стоп", "stop" and the like are written commands of their own in some tables: they are as they were.
+            let written = table.is_written(word);
+            let expected: Vec<String> = MUSIC.iter().filter(|(l, w, _)| *l == lang && w == word).map(|(_, _, op)| format!("media {op}")).collect();
+            if !written && ops != expected {
+                wrong.push(format!("{lang} «{word}»: {ops:?}, was {expected:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same through the whole way of a phrase: the music is paused by the rules, without the model.
+#[test]
+fn t7710_the_music_pauses_without_the_model() {
+    let mut wrong = Vec::new();
+    for (lang, word) in [("fr", "arrête"), ("fr", "arrête, ouvre le courrier"), ("es", "parar"), ("pt", "parar"), ("zh", "停止")] {
+        let (table, ctx) = pc(lang, Question::Folder);
+        let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        for way in [Way::VoiceWithName, Way::TypedAfter] {
+            let effects = unasked(way, word, &env);
+            if !done(&effects).iter().any(|e| e.contains("Media")) {
+                wrong.push(format!("{lang} {way:?} «{word}»: {effects:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

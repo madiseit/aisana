@@ -16,7 +16,7 @@ const WEAK_READY: VoiceStatus = {
   speak: false,
   speechPercent: 105,
   phoneButton: true,
-  mics: ["Microphone"],
+  smart: { ready: false, leftBytes: 0 }, mics: ["Microphone"],
   weakPc: true,
   smartAnswers: false,
   commandsOnly: true,

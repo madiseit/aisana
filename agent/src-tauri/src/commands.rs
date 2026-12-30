@@ -760,8 +760,12 @@ pub async fn tray_mute(mic: bool) -> Result<(), String> {
 }
 
 /// "Open settings" of the panel.
+///
+/// `async` is required: a sync command runs inside the calling page's WebView2 message handler, and a window built there
+/// never finishes loading on Windows (it stays blank and the main thread hangs). From an async command the closure is
+/// queued to the event loop instead of running inline.
 #[tauri::command]
-pub fn tray_open_settings(app: AppHandle) {
+pub async fn tray_open_settings(app: AppHandle) {
     crate::mini::close(&app);
     let handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || crate::tray::show_settings(&handle)) {
@@ -1143,6 +1147,17 @@ pub async fn backup_apply(app: AppHandle, path: String, digest: String) -> Resul
 #[tauri::command]
 pub fn voice_cancel(app: AppHandle) -> Result<aisana_core::ai::service::VoiceStatus, String> {
     Ok(voice(&app)?.cancel())
+}
+
+/// T78.14: fetches only the model of the smart answers and its program; voice control goes on in commands meanwhile.
+#[tauri::command]
+pub fn voice_smart_download(app: AppHandle) -> Result<aisana_core::ai::service::VoiceStatus, String> {
+    Ok(voice(&app)?.smart_download())
+}
+
+#[tauri::command]
+pub fn voice_smart_pause(app: AppHandle) -> Result<aisana_core::ai::service::VoiceStatus, String> {
+    Ok(voice(&app)?.smart_pause())
 }
 
 /// `Retry` on the island after "Heard nothing": starts a PC voice request, as if the hotkey were pressed.

@@ -51,7 +51,7 @@ describe("T38.2 new voice tools", () => {
 });
 
 describe("T38.4 a paused download", () => {
-  const status: VoiceStatus = { state: "off", hardware: { ramGb: 16 }, model: "standard", downloadGb: 4.1, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: [], suggestLight: false, lightStt: false, suggestLightStt: false, autoLightStt: false };
+  const status: VoiceStatus = { state: "off", hardware: { ramGb: 16 }, model: "standard", downloadGb: 4.1, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, smart: { ready: false, leftBytes: 0 }, mics: [], suggestLight: false, lightStt: false, suggestLightStt: false, autoLightStt: false };
   const section = VoiceSection as FunctionComponent<{ initialStatus: VoiceStatus }>;
 
   it("offers to go on with what is left instead of the whole size", () => {

@@ -11,6 +11,8 @@ import { useApplyWindowStyle, WINDOW_STYLE_EVENT } from "./windowStyle";
 import ToastContainer from "./ui/Toast";
 import UpdateBanner from "./tabs/UpdateBanner";
 import FilesNotice from "./tabs/FilesNotice";
+import Banner from "./ui/Banner";
+import { busyLine } from "./busyFiles";
 import { useUpdates } from "./updates";
 import { showVoiceCommands } from "./tabs/showVoiceCommands";
 import FirstRun, { wizardDone } from "./tabs/FirstRun";
@@ -131,6 +133,32 @@ function TabBody({
   }
 }
 
+/** T77.8: the files the agent has not read yet; looked at every second while there are any. */
+function useBusyFiles(): string[] {
+  const [busy, setBusy] = useState<string[]>([]);
+  useEffect(() => {
+    let timer: number | undefined;
+    let gone = false;
+    const look = () => {
+      call("get_status").then(
+        (status) => {
+          if (gone) return;
+          const now = status?.busyFiles ?? [];
+          setBusy(now);
+          if (now.length > 0) timer = window.setTimeout(look, 1000);
+        },
+        () => {},
+      );
+    };
+    look();
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return busy;
+}
+
 export default function App() {
   const [route, setRoute] = useState<RouteTarget>({ tab: "talk" });
   const tab = route.tab;
@@ -225,6 +253,10 @@ export default function App() {
     );
   }, []);
   useEffect(refreshAccent, [tab, refreshAccent]);
+  // T77.8: once the files are read, the accent and the language of the real deck apply.
+  const busyFiles = useBusyFiles();
+  useEffect(refreshAccent, [busyFiles.length, refreshAccent]);
+  const busy = busyLine(tab, busyFiles);
   // T31.5: two animation frames after the first render the window is on screen; the agent logs the time since the click.
   useEffect(() => {
     requestAnimationFrame(() =>
@@ -297,16 +329,19 @@ export default function App() {
       <main className="content">
         <UpdateBanner status={updates.status} />
         <FilesNotice />
-        <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
-          <TabBody
-            route={route}
-            updates={updates}
-            onNavigate={open}
-            windowTheme={resolvedTheme}
-            smart={smartDemo.smart}
-            smartCards={smartDemo.smartCards}
-          />
-        </Suspense>
+        {busy && <Banner kind="warning">{t(busy.line)}</Banner>}
+        {!busy?.instead && (
+          <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
+            <TabBody
+              route={route}
+              updates={updates}
+              onNavigate={open}
+              windowTheme={resolvedTheme}
+              smart={smartDemo.smart}
+              smartCards={smartDemo.smartCards}
+            />
+          </Suspense>
+        )}
       </main>
       <ToastContainer />
       {firstRun && (
