@@ -2254,6 +2254,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.hotkey_taken": "Сочетание занято другой программой. Выбери другое.",
   "voice.smart_progress": "{done} из {total}",
   "voice.smart_resume_btn": "Продолжить · {size}",
+  "voice.smart_resume_plain": "Продолжить",
   "voice.smart_pause_btn": "Пауза",
   "voice.smart_weak": "На этом ПК будет медленно",
   "voice.smart_error": "Не удалось скачать",

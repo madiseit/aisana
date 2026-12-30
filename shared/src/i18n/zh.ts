@@ -2211,6 +2211,7 @@ export const zh: Dictionary = {
   "voice.hotkey_taken": "这个快捷键被别的程序占用了，换一个吧。",
   "voice.smart_progress": "{done} / {total}",
   "voice.smart_resume_btn": "继续 · {size}",
+  "voice.smart_resume_plain": "继续",
   "voice.smart_pause_btn": "暂停",
   "voice.smart_weak": "在此电脑上会较慢",
   "voice.smart_error": "下载失败",

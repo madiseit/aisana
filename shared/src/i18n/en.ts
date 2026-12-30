@@ -2222,6 +2222,7 @@ export const en = {
   "voice.hotkey_taken": "Another program uses this shortcut. Choose another one.",
   "voice.smart_progress": "{done} of {total}",
   "voice.smart_resume_btn": "Resume · {size}",
+  "voice.smart_resume_plain": "Resume",
   "voice.smart_pause_btn": "Pause",
   "voice.smart_weak": "Will be slow on this PC",
   "voice.smart_error": "Download failed",

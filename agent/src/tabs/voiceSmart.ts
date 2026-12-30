@@ -42,18 +42,15 @@ export function resolveSmartState(
   if (smart.progress && smart.progress.total > 0 && !smart.ready && !localPaused) {
     return "downloading";
   }
-  if (status.weakPc) {
-    if (smart.ready) return mode === "ai" ? "weak_ready_on" : "weak_ready_off";
-    return "weak_none";
-  }
   if (smart.ready) {
+    if (status.weakPc) return mode === "ai" ? "weak_ready_on" : "weak_ready_off";
     return mode === "ai" ? "ready_on" : "ready_off";
   }
-  if (localPaused) return "paused";
+  // T78.20: the PC says whether the button continues, also after a restart. The size says nothing: the light model is
+  // smaller than the default one before anything of it is on the disk.
+  if (localPaused || smart.paused) return "paused";
+  if (status.weakPc) return "weak_none";
   if (smart.progress && smart.progress.done > 0 && smart.progress.done < smart.progress.total) {
-    return "paused";
-  }
-  if (!smart.ready && !smart.progress && smart.leftBytes > 0 && smart.leftBytes < DEFAULT_SMART_BYTES) {
     return "paused";
   }
   return "none";

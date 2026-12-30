@@ -2271,6 +2271,7 @@ export const ar: Dictionary = {
   "voice.hotkey_taken": "برنامج آخر يستخدم هذا الاختصار. اختر غيره.",
   "voice.smart_progress": "{done} من {total}",
   "voice.smart_resume_btn": "متابعة · {size}",
+  "voice.smart_resume_plain": "متابعة",
   "voice.smart_pause_btn": "إيقاف مؤقت",
   "voice.smart_weak": "سيكون بطيئًا على هذا الحاسوب",
   "voice.smart_error": "تعذّر التنزيل",

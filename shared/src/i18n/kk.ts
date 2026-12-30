@@ -2218,6 +2218,7 @@ export const kk: Dictionary = {
   "voice.hotkey_taken": "Бұл тіркесім басқа бағдарламада бос емес. Басқасын таңда.",
   "voice.smart_progress": "{total} ішінен {done}",
   "voice.smart_resume_btn": "Жалғастыру · {size}",
+  "voice.smart_resume_plain": "Жалғастыру",
   "voice.smart_pause_btn": "Кідірту",
   "voice.smart_weak": "Бұл компьютерде баяу болады",
   "voice.smart_error": "Жүктелмеді",

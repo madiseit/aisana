@@ -2211,6 +2211,7 @@ export const ja: Dictionary = {
   "voice.hotkey_taken": "このショートカットは別のアプリが使ってるよ。ほかのを選んでね。",
   "voice.smart_progress": "{done} / {total}",
   "voice.smart_resume_btn": "再開 · {size}",
+  "voice.smart_resume_plain": "再開",
   "voice.smart_pause_btn": "一時停止",
   "voice.smart_weak": "このPCでは遅くなります",
   "voice.smart_error": "ダウンロードに失敗しました",

@@ -2211,6 +2211,7 @@ export const pt: Dictionary = {
   "voice.hotkey_taken": "Outro programa usa este atalho. Escolha outro.",
   "voice.smart_progress": "{done} de {total}",
   "voice.smart_resume_btn": "Retomar · {size}",
+  "voice.smart_resume_plain": "Retomar",
   "voice.smart_pause_btn": "Pausa",
   "voice.smart_weak": "Será lento neste PC",
   "voice.smart_error": "Falha ao baixar",

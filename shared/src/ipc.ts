@@ -188,7 +188,13 @@ export interface VoiceStatus {
   remainingBytes?: number;         // T38.4: still to download, only while "off" with a part on the disk
   /** T78.14 (PROTOCOL.md 11): the model of the smart answers and its program. `ready`: both are on the disk; `leftBytes`:
    *  what is still to download; `progress`: only while this download runs (`state` stays what it was). */
-  smart: { ready: boolean; leftBytes: number; progress?: { done: number; total: number } };
+  smart: {
+    ready: boolean;
+    leftBytes: number;
+    /** T78.20: the button continues a download (paused, or a part is on the disk; `leftBytes` 0 when only the check is left). */
+    paused?: boolean;
+    progress?: { done: number; total: number };
+  };
   hotkey: string[];
   keepLoaded: boolean;
   unloadAfterMin: number;          // T29.A: minutes without voice before the model leaves the memory; 0 = never

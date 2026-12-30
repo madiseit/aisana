@@ -2211,6 +2211,7 @@ export const hi: Dictionary = {
   "voice.hotkey_taken": "यह शॉर्टकट कोई दूसरा प्रोग्राम इस्तेमाल कर रहा है। दूसरा चुनो।",
   "voice.smart_progress": "{total} में से {done}",
   "voice.smart_resume_btn": "जारी रखें · {size}",
+  "voice.smart_resume_plain": "जारी रखें",
   "voice.smart_pause_btn": "रोकें",
   "voice.smart_weak": "इस PC पर धीमा चलेगा",
   "voice.smart_error": "डाउनलोड विफल हुआ",

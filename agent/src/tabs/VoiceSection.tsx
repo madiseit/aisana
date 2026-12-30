@@ -689,7 +689,9 @@ export default function VoiceSection({
             case "paused":
               return (
                 <Button disabled={smartBusy || busy} onClick={() => void handleSmartDownload()}>
-                  {t("voice.smart_resume_btn", { size: smartBytesLabel(status.smart?.leftBytes) })}
+                  {status.smart && status.smart.leftBytes === 0
+                    ? t("voice.smart_resume_plain")
+                    : t("voice.smart_resume_btn", { size: smartBytesLabel(status.smart?.leftBytes) })}
                 </Button>
               );
             case "ready_on":

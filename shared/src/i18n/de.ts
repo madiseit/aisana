@@ -2211,6 +2211,7 @@ export const de: Dictionary = {
   "voice.hotkey_taken": "Ein anderes Programm nutzt dieses Kürzel. Wähle ein anderes.",
   "voice.smart_progress": "{done} von {total}",
   "voice.smart_resume_btn": "Weiter · {size}",
+  "voice.smart_resume_plain": "Weiter",
   "voice.smart_pause_btn": "Pause",
   "voice.smart_weak": "Auf diesem PC langsam",
   "voice.smart_error": "Download fehlgeschlagen",
