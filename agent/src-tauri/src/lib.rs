@@ -2,6 +2,7 @@ mod commands;
 mod highlight;
 mod island;
 mod mini;
+mod pagewatch;
 mod tray;
 mod voice;
 
@@ -101,6 +102,7 @@ pub fn run() {
         // One-click update of the agent (T20.3): the plugin verifies the minisign signature against `plugins.updater.pubkey`.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(pagewatch::plugin())
         .manage(tray::WindowOpening::default())
         .manage(commands::ReportDraft::default())
         .manage(Arc::new(mini::Mini::default()))
