@@ -186,6 +186,26 @@ enum Span {
     Unread,
 }
 
+/// T78.15: "через полтора часа", "in an hour and a half", "через полтора дня": the minutes of one and a half of a minute
+/// (the half rounds down), an hour or a day said at `at`, and how many words it takes with "через" or "in".
+fn and_a_half(words: &[String], at: usize) -> Option<(u32, usize)> {
+    if !matches!(words.get(at)?.as_str(), "через" | "in") {
+        return None;
+    }
+    let word = |k: usize| words.get(at + k).map(String::as_str);
+    let minutes = |unit: &str| match unit {
+        "минуты" | "минуту" | "minute" | "minutes" => Some(1),
+        "часа" | "час" | "hour" | "hours" => Some(90),
+        "дня" | "день" | "day" | "days" => Some(36 * 60),
+        _ => None,
+    };
+    match (word(1)?, word(2), word(3), word(4), word(5)) {
+        ("полтора" | "полторы", Some(unit), ..) => minutes(unit).map(|m| (m, 3)),
+        ("a" | "an", Some(unit), Some("and"), Some("a"), Some("half")) | ("one", Some("and"), Some("a"), Some("half"), Some(unit)) => minutes(unit).map(|m| (m, 6)),
+        _ => None,
+    }
+}
+
 /// The unit a distance is counted in: one of it.
 fn span_unit(word: &str) -> Option<Span> {
     Some(match word {
@@ -205,6 +225,10 @@ fn far_day(words: &[String]) -> Option<(Span, usize, usize)> {
         "послезавтра" => Some((Span::Days(2), i, i + 1)),
         "day" if word(i + 1) == Some("after") && word(i + 2) == Some("tomorrow") => Some((Span::Days(2), if i > 0 && words[i - 1] == "the" { i - 1 } else { i }, i + 3)),
         "через" | "in" => {
+            // One and a half of an hour or a day is a delay in minutes, not a distance in days.
+            if and_a_half(words, i).is_some() {
+                return None;
+            }
             let at = i + 1;
             if word(at) == Some("полгода") {
                 return Some((Span::Months(6), i, at + 1));
@@ -219,6 +243,15 @@ fn far_day(words: &[String]) -> Option<(Span, usize, usize)> {
             let said = |from: usize, form: &[&str]| form.iter().enumerate().all(|(k, w)| word(from + k) == Some(*w));
             if matches!(word(at), Some("полтора" | "полторы")) && matches!(word(at + 1), Some("месяц" | "месяца")) {
                 return Some((Span::Mid(1), i, at + 2));
+            }
+            // T78.15: a week and a half is ten days.
+            if matches!(word(at), Some("полтора" | "полторы")) && matches!(word(at + 1), Some("недели" | "неделю")) {
+                return Some((Span::Days(10), i, at + 2));
+            }
+            for form in [&["a", "week", "and", "a", "half"][..], &["one", "and", "a", "half", "weeks"]] {
+                if said(at, form) {
+                    return Some((Span::Days(10), i, at + form.len()));
+                }
             }
             for form in [&["a", "month", "and", "a", "half"][..], &["one", "and", "a", "half", "months"]] {
                 if said(at, form) {
@@ -302,8 +335,7 @@ fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local
     // A date of the calendar is not read here: the day of the week beside it would be another day.
     let dated = words.iter().any(|w| MONTHS.contains(&w.as_str()) || w == "числа");
     // "в пятницу в 9 отчёт": the number may be the hour or a count; the model reads it.
-    let maybe_hour = (1..words.len()).any(|i| matches!(words[i - 1].as_str(), "в" | "во" | "к" | "at") && clock_at(words, i).is_some());
-    if question || soon || dated || maybe_hour {
+    if question || soon || dated || says_hour(words) {
         return None;
     }
     let mut args = Map::new();
@@ -345,6 +377,11 @@ fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local
     }
     args.insert("askTime".into(), json!(true));
     Some((args, used))
+}
+
+/// Whether a number stands where an hour is said: after "в", "во", "к" or "at".
+fn says_hour(words: &[String]) -> bool {
+    (1..words.len()).any(|i| matches!(words[i - 1].as_str(), "в" | "во" | "к" | "at") && clock_at(words, i).is_some())
 }
 
 /// What is left of the request without the lead-in and the words of the time.
@@ -629,6 +666,9 @@ fn find(words: &[String], habit: Option<&'static str>, series: bool) -> Option<(
     for (i, w) in words.iter().enumerate() {
         if !matches!(w.as_str(), "через" | "in") {
             continue;
+        }
+        if let Some((minutes, len)) = and_a_half(words, i) {
+            return Some((Found::In(minutes), (i..i + len).collect()));
         }
         let at = |k: usize| words.get(i + k).map(String::as_str);
         let found = match (at(1), at(2), at(3)) {
@@ -982,6 +1022,10 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
         args.insert("at".into(), json!(never.iso()));
         return Some(Intent { tool: "remind".into(), args });
     }
+    // T78.15: "через полтора дня в 9": thirty-six hours and an hour of the day do not go together; the model reads it.
+    if (0..rest_free.len()).any(|i| and_a_half(&rest_free, i).is_some_and(|(minutes, _)| minutes == 36 * 60)) && says_hour(&rest_free) {
+        return None;
+    }
     let Some((found, mut used_free)) = find(&seen, habit, series.is_some()) else {
         // T78.12: a day and no hour. Without a series `rest_free` is all of the request.
         let (mut args, used) = series.is_none().then(|| without_hour(&rest_free, far, now)).flatten()?;
@@ -1119,6 +1163,36 @@ mod tests {
         ] {
             assert_eq!(read(phrase), expected, "{phrase}");
         }
+    }
+
+    /// T78.15: "one and a half" of a week is ten days (the half rounds down), of a minute, an hour or a day it is a delay.
+    #[test]
+    fn t7815_one_and_a_half() {
+        let read = |phrase: &str| {
+            remind_intent(phrase, &leads(), &evening()).map(|i| {
+                let ask = if i.args.get("askTime").is_some() { "ask " } else { "" };
+                let when = i.args.get("inMinutes").map(|m| format!("+{m}")).or_else(|| i.args.get("at").and_then(|a| a.as_str()).map(String::from)).unwrap_or_default();
+                format!("{ask}{when} «{}»", i.args["text"].as_str().unwrap_or_default())
+            })
+        };
+        for (phrase, expected) in [
+            ("напомни через полторы недели позвонить", Some("ask 2026-12-04T00:00 «позвонить»")),
+            ("напомни через полторы недели в 9 позвонить", Some("2026-12-04T09:00 «позвонить»")),
+            ("remind me in a week and a half to call", Some("ask 2026-12-04T00:00 «call»")),
+            ("remind me in one and a half weeks at 9 to call", Some("2026-12-04T09:00 «call»")),
+            ("напомни через полторы минуты выключить плиту", Some("+1 «выключить плиту»")),
+            ("напомни через полтора часа выключить плиту", Some("+90 «выключить плиту»")),
+            ("напомни через полтора дня позвонить", Some("+2160 «позвонить»")),
+            ("remind me in a minute and a half to stretch", Some("+1 «stretch»")),
+            ("remind me in an hour and a half to stretch", Some("+90 «stretch»")),
+            ("remind me in one and a half hours to stretch", Some("+90 «stretch»")),
+            ("remind me in a day and a half to call", Some("+2160 «call»")),
+            // An hour said beside thirty-six hours: which of the two is meant is left to the model.
+            ("напомни через полтора дня в 9 позвонить", None),
+        ] {
+            assert_eq!(read(phrase).as_deref(), expected, "{phrase}");
+        }
+        assert_eq!(relative_minutes("выключи компьютер через полтора часа"), Some((90, "выключи компьютер".to_string())));
     }
 
     #[test]
