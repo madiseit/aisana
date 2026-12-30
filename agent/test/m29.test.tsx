@@ -34,7 +34,7 @@ describe("M29.10b Voice & Island settings + Catalog", () => {
     );
 
     expect(html).toContain("Приглушать музыку, пока слушаю");
-    expect(html).toContain("Отвечать голосом");
+    expect(html).toContain("Отвечать вслух");
     expect(html).toContain("Покой острова");
     expect(html).toContain("Высота полосы");
     expect(html).toContain("10 px");

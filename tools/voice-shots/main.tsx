@@ -536,26 +536,47 @@ if (scene === "deck" || scene === "settings") {
               : { id: "model", state: "ok", durationMs: 2300, detail: "status" },
             { id: "action", state: "ok", durationMs: 8, detail: "Open Calculator", understood: { text: "Open Calculator", key: "voice.did.open", args: { name: "Калькулятор" } }, confirm: false },
           ],
-      voice_status: q.get("weakPc") === "1"
-        ? {
-            state: q.get("voiceState") === "off" ? "off" : "ready",
-            hardware: { gpu: "Intel UHD Graphics 630", ramGb: 8.0 },
-            model: "light",
-            downloadGb: 0.5,
-            hotkey: ["ctrl", "alt", "space"],
-            keepLoaded: false,
-            unloadAfterMin: 10,
-            speak: false,
-            speechPercent: 105,
-            phoneButton: true,
-            mics: ["Realtek Audio (Built-in)"],
-            weakPc: true,
-            smartAnswers: false,
-            commandsOnly: true,
-          }
-        : q.get("voiceError")
-          ? { state: "error", reason: q.get("voiceError"), hardware: { gpu: "GTX 1050", vramGb: 2, ramGb: 8 }, model: "standard", downloadGb: 3.2, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: ["Microphone (USB)"] }
-          : { state: "ready", hardware: { ramGb: 32 }, model: "standard", downloadGb: 3.2, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: ["Microphone (USB)"] },
+      voice_status: (() => {
+        const smartParam = q.get("smartState");
+        const smartField =
+          smartParam === "none"
+            ? { smart: { ready: false, leftBytes: 2_600_000_000 }, commandsOnly: true, mode: "commands" }
+            : smartParam === "downloading"
+              ? { smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } }, commandsOnly: true, mode: "commands" }
+              : smartParam === "paused"
+                ? { smart: { ready: false, leftBytes: 1_400_000_000, progress: { done: 1_200_000_000, total: 2_600_000_000 } }, smartPaused: true, commandsOnly: true, mode: "commands" }
+                : smartParam === "ready_on"
+                  ? { smart: { ready: true, leftBytes: 0 }, commandsOnly: false, mode: "ai" }
+                  : smartParam === "ready_off"
+                    ? { smart: { ready: true, leftBytes: 0 }, commandsOnly: true, mode: "commands" }
+                    : smartParam === "error"
+                      ? { smart: { ready: false, leftBytes: 2_600_000_000 }, smartError: "Network error", commandsOnly: true, mode: "commands" }
+                      : {};
+        const base =
+          q.get("weakPc") === "1"
+            ? {
+                state: q.get("voiceState") === "off" ? "off" : "ready",
+                hardware: { gpu: "Intel UHD Graphics 630", ramGb: 8.0 },
+                model: "light",
+                downloadGb: 0.5,
+                hotkey: ["ctrl", "alt", "space"],
+                keepLoaded: false,
+                unloadAfterMin: 10,
+                speak: false,
+                speechPercent: 105,
+                phoneButton: true,
+                mics: ["Realtek Audio (Built-in)"],
+                weakPc: true,
+                smartAnswers: false,
+                commandsOnly: true,
+              }
+            : q.get("voiceError")
+              ? { state: "error", reason: q.get("voiceError"), hardware: { gpu: "GTX 1050", vramGb: 2, ramGb: 8 }, model: "standard", downloadGb: 3.2, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: ["Microphone (USB)"] }
+              : q.get("voiceState") === "off"
+                ? { state: "off", hardware: { ramGb: 32 }, model: "standard", downloadGb: 3.2, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: ["Microphone (USB)"] }
+                : { state: "ready", hardware: { ramGb: 32 }, model: "standard", downloadGb: 3.2, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: ["Microphone (USB)"] };
+        return { ...base, ...smartField };
+      })(),
       voice_train_status: { trained: false, at: null, keptRecordings: 0 },
       // Home (DESIGN §10.4): the recent requests of this run; empty shows "Your requests will appear here".
       voice_recent: [],

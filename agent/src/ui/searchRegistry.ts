@@ -171,13 +171,29 @@ export function anchorId(entry: SearchEntry): string | null {
   return entry.anchor ? `section-${entry.anchor}` : null;
 }
 
-/** Scrolls the element of the entry into view and highlights it for 1.2 s (accent 10 %, DESIGN.md 4.14); false when the page has no such element. */
+/** Scrolls the element of the entry into view and highlights it for 1.2 s (accent 10 %, DESIGN.md 4.14); false when the page has no such element.
+ *  Automatically expands any collapsed `.disclosure` ancestors (DESIGN.md §14.19). */
 export function revealAnchor(entry: SearchEntry, root: Document = document, hold = 1200): boolean {
   const id = anchorId(entry);
   const el = id ? root.getElementById(id) : null;
   if (!el) return false;
+  let openedAny = false;
+  let node: HTMLElement | null = el.parentElement;
+  while (node) {
+    if (node.classList.contains("disclosure")) {
+      const trigger = node.querySelector<HTMLButtonElement>(":scope > .disclosure-trigger[aria-expanded='false']");
+      if (trigger) {
+        trigger.click();
+        openedAny = true;
+      }
+    }
+    node = node.parentElement;
+  }
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   el.classList.add("search-highlight");
+  if (openedAny && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "center" }));
+  }
   setTimeout(() => el.classList.remove("search-highlight"), hold);
   return true;
 }

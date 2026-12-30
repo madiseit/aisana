@@ -31,9 +31,10 @@ describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Phone -> Voice 
     const voiceStep = renderToString(
       createElement(FirstRun, { onClose: () => {}, startStep: 2, initialVoiceStatus: { ...mockVoice, suggestLight: true } }),
     );
-    expect(voiceStep).toContain("settings-page-header");
     expect(voiceStep).toContain("settings-group-card");
-    expect(voiceStep).toContain("Голос");
+    expect(voiceStep).toContain("Включи голос");
+    expect(voiceStep).toContain("Скачать · 3,2 ГБ");
+    expect(voiceStep).toContain("Другие варианты");
     expect(voiceStep).toContain("Рекомендуется");
     expect(voiceStep).toContain("Пропустить");
 

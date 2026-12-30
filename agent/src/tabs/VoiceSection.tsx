@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { gbNumber, LANGUAGE_NAMES, sizeNumber, t, type IslandSettings, type Language, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@aisana/shared";
 import type { SavedGuide, VoiceModelTier, WorkMode } from "@aisana/ui";
-import { call, onVoiceStatus } from "../ipc";
+import { call, listen, onVoiceStatus } from "../ipc";
 import Button from "../ui/Button";
 import Banner from "../ui/Banner";
 import Modal from "../ui/Modal";
@@ -18,8 +19,8 @@ import MemoryBlock from "./MemoryBlock";
 import GuidesBlock from "./GuidesBlock";
 import ModesBlock from "./ModesBlock";
 import VoiceCheckPanel from "./VoiceCheckPanel";
-import WakeWordBlock from "./WakeWordBlock";
-import ReplyVoiceBlock from "./ReplyVoiceBlock";
+import WakeWordBlock, { wakeStateText } from "./WakeWordBlock";
+import ReplyVoiceBlock, { previewId, type ReplyVoiceState } from "./ReplyVoiceBlock";
 import VoiceTrainModal from "./VoiceTrainModal";
 import { voiceErrorCopy, type VoiceCheckStep } from "./voiceM28Types";
 import { Group, PageHeader, Row, SectionHeader } from "../ui/SettingsGroup";
@@ -28,6 +29,14 @@ import Select from "../ui/Select";
 import Switch from "../ui/Switch";
 import Segmented from "../ui/Segmented";
 import { downloadingText, enableLabel, useDownloadEta } from "./downloadEta";
+import {
+  invokeSmartDownload,
+  invokeSmartPause,
+  resolveSmartState,
+  smartBytesLabel,
+  smartProgressText,
+  type VoiceStatusWithSmart,
+} from "./voiceSmart";
 
 const MODEL_9B_GB = 6.4;
 
@@ -93,7 +102,7 @@ export function unloadOptions(current: number): { value: string; label: string }
 }
 
 export interface VoiceSectionProps {
-  initialStatus?: VoiceStatus;
+  initialStatus?: VoiceStatusWithSmart;
   initialModelTier?: VoiceModelTier;
   initialNotices?: boolean;
   initialContext?: boolean;
@@ -133,13 +142,20 @@ export default function VoiceSection({
   initialTeachCommands,
   initialPhrasesInfo,
 }: VoiceSectionProps = {}) {
-  const [status, setStatus] = useState<VoiceStatus>(initialStatus ?? DEFAULT_STATUS);
+  const [status, setStatus] = useState<VoiceStatusWithSmart>(initialStatus ?? DEFAULT_STATUS);
   const [modelTier, setModelTier] = useState<VoiceModelTier>(initialModelTier ?? (initialStatus?.model ?? "standard"));
   const [noticesEnabled, setNoticesEnabled] = useState<boolean>(initialNotices);
   const [duckMusic, setDuckMusic] = useState<boolean>(initialDuckMusic);
   const [island, setIsland] = useState<IslandSettings>({ restingMode: initialIslandRest, barHeight: initialIslandBarHeight, barPosition: initialIslandBarPosition });
   const [confirm9bOpen, setConfirm9bOpen] = useState(false);
   const [deleteLang, setDeleteLang] = useState<string | null>(null);
+  const [langsOpen, setLangsOpen] = useState(false);
+  const [sttOpen, setSttOpen] = useState(Boolean(openAdvanced));
+  const [wakeStatus, setWakeStatus] = useState<WakeStatus | null>(initialWakeWord ?? null);
+  const [replyVoice, setReplyVoice] = useState<ReplyVoiceState | null>(null);
+  const [smartBusy, setSmartBusy] = useState(false);
+  const [smartError, setSmartError] = useState<string | null>(null);
+  const [smartPaused, setSmartPaused] = useState(false);
   const [trainStatus, setTrainStatus] = useState<VoiceTrainStatus | null>(initialTrainStatus ?? null);
   const [trainOpen, setTrainOpen] = useState(initialTrainOpen);
   const [busy, setBusy] = useState(false);
@@ -182,6 +198,31 @@ export default function VoiceSection({
         if (active) setError(String(e));
       },
     );
+    call("wake_get").then(
+      (w) => {
+        if (active) setWakeStatus(w);
+      },
+      (e) => {
+        if (active) setError(String(e));
+      },
+    );
+    invoke<ReplyVoiceState>("reply_voice_get").then(
+      (rv) => {
+        if (active && rv) setReplyVoice(rv);
+      },
+      () => {},
+    );
+
+    let offWake: (() => void) | null = null;
+    listen<WakeStatus>("wake-status", (e) => {
+      if (active) setWakeStatus(e.payload);
+    }).then(
+      (unlisten) => {
+        if (active) offWake = unlisten;
+        else unlisten();
+      },
+      () => {},
+    );
 
     let off: (() => void) | null = null;
     onVoiceStatus((s) => {
@@ -197,8 +238,84 @@ export default function VoiceSection({
     return () => {
       active = false;
       off?.();
+      offWake?.();
     };
   }, [initialStatus]);
+
+  // Also fetch wake_get / reply_voice_get for initialStatus preview ONLY if initialWakeWord omitted.
+  useEffect(() => {
+    if (!initialStatus) return;
+    let active = true;
+    if (!initialWakeWord) {
+      call("wake_get").then((w) => { if (active) setWakeStatus(w); }, () => {});
+    }
+    invoke<ReplyVoiceState>("reply_voice_get").then((rv) => { if (active && rv) setReplyVoice(rv); }, () => {});
+    return () => { active = false; };
+  }, [initialStatus, initialWakeWord]);
+
+  async function toggleWake(enabled: boolean) {
+    setError(null);
+    const sensitivity = wakeStatus?.sensitivity ?? "medium";
+    try {
+      const next = await call("wake_set", { enabled, sensitivity });
+      setWakeStatus(next);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function handleSmartDownload() {
+    setSmartBusy(true);
+    setSmartError(null);
+    setSmartPaused(false);
+    try {
+      const next = await invokeSmartDownload();
+      setStatus(next);
+    } catch (e) {
+      setSmartError(String(e));
+    } finally {
+      setSmartBusy(false);
+    }
+  }
+
+  async function handleSmartPause() {
+    setSmartBusy(true);
+    setSmartError(null);
+    try {
+      const next = await invokeSmartPause();
+      setStatus(next);
+      setSmartPaused(true);
+    } catch (e) {
+      setSmartError(String(e));
+    } finally {
+      setSmartBusy(false);
+    }
+  }
+
+  function previewReplyVoice() {
+    if (!replyVoice) return;
+    const lang = speechLangsOf(status)[0] ?? "en";
+    const id =
+      replyVoice.engine === "aisana"
+        ? replyVoice.englishVoice === "heart"
+          ? "heart"
+          : previewId(replyVoice.timbre, replyVoice.aisana, lang)
+        : replyVoice.selectedByLang[lang] ?? replyVoice.voices.find((v) => v.lang === lang)?.id;
+    if (!id) return;
+    void invoke("reply_voice_preview", { id }).catch((e) => setError(String(e)));
+  }
+
+  function activeReplyVoiceName(): string {
+    if (!replyVoice) return "Aisana";
+    if (replyVoice.engine === "windows") return t("m68.windows");
+    if (replyVoice.engine === "piper") {
+      const lang = speechLangsOf(status)[0] ?? "en";
+      const id = replyVoice.selectedByLang[lang];
+      const entry = replyVoice.voices.find((v) => v.id === id);
+      return entry?.name ?? t("m33.engine_piper");
+    }
+    return replyVoice.englishVoice === "heart" ? t("m68.heart") : "Aisana";
+  }
 
   async function run(cmd: "voice_enable" | "voice_cancel" | "voice_remove" | "voice_redownload") {
     setBusy(true);
@@ -302,62 +419,73 @@ export default function VoiceSection({
         );
       })()}
 
-      {/* T70.6b (item 10): when voice is off, show ONLY Recommended card + Other options. */}
-      {status.state === "off" && (
-        <>
-          <Group>
-            <div style={{ padding: "14px 0" }}>
-              <strong>{t("voice.recommended_title")}</strong>
-              <p style={{ margin: "6px 0" }}>{t("voice.try_phrase_example")}</p>
-              <div style={{ marginTop: 12 }}>
-                <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
-                  {enableLabel(status, sizeGb)}
-                </Button>
-                <p className="muted" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
-                  {t("voice.privacy")}
-                </p>
-              </div>
-            </div>
-          </Group>
-          <Disclosure title={t("voice.other_options")} defaultOpen={openAdvanced} style={{ marginTop: 12 }}>
+      {/* T78.14b (DESIGN §14.19): when voice is off, show heading, example, 1 primary button, offline line, languages row, and Other options. */}
+      {status.state === "off" && (() => {
+        const chosenLangs = speechLangsOf(status)
+          .map((c) => LANGUAGE_NAMES[c as Language] ?? c)
+          .join(", ");
+        return (
+          <>
             <Group>
-              <Row id="section-voice-mode" title={t("voice.mode")} description={voiceMode(status) === "commands" ? t("voice.mode_commands_desc") : undefined}>
-                <Segmented
-                  aria-label={t("voice.mode")}
-                  value={voiceMode(status)}
-                  options={[
-                    { value: "ai", label: t("voice.mode_ai") },
-                    { value: "commands", label: t("voice.mode_commands") },
-                  ]}
-                  onChange={(mode) => void setConfig({ mode })}
-                />
-              </Row>
-              {voiceMode(status) === "commands" && !noWhisper && (
-                <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
-                  <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
-                </Row>
-              )}
-            </Group>
-            <Group>
-              <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
-              {status.speechUpdateBytes != null && (
-                <div style={{ padding: "0 0 14px" }}>
+              <div className="voice-off-card">
+                <h2 className="voice-off-title">{t("voice.enable_heading")}</h2>
+                <p style={{ margin: "2px 0 8px" }}>{t("voice.try_phrase_example")}</p>
+                <div>
                   <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
-                    {t("voice.speech_get", { size: gbNumber(status.speechUpdateBytes) })}
+                    {status.remainingBytes ? enableLabel(status, sizeGb) : t("voice.smart_download_btn", { size: t("size.gb", { n: sizeGb }) })}
                   </Button>
                 </div>
-              )}
-            </Group>
-            {sttChoices}
-            <Group>
-              <div style={{ padding: "12px 0" }}>
-                <p style={{ margin: "0 0 6px" }}>{t("voice.desc")}</p>
-                <p className="muted" style={{ margin: 0 }}>{formatHardware(status.hardware, status.model, status.commandsOnly === true)}</p>
+                <p className="muted" style={{ fontSize: 13, margin: "4px 0 0" }}>
+                  {t("voice.local_offline")}
+                </p>
+                <div className="voice-off-langs">
+                  <span>{t("voice.langs_inline", { langs: chosenLangs })}</span>
+                  <button type="button" className="voice-text-btn" disabled={busy} onClick={() => setLangsOpen(true)}>
+                    {t("common.change")}
+                  </button>
+                </div>
               </div>
             </Group>
-          </Disclosure>
-        </>
-      )}
+            <Disclosure title={t("voice.other_options")} defaultOpen={openAdvanced} style={{ marginTop: 16 }}>
+              <Group>
+                <Row id="section-voice-mode" title={t("voice.mode")} description={voiceMode(status) === "commands" ? t("voice.mode_commands_desc") : undefined}>
+                  <Segmented
+                    aria-label={t("voice.mode")}
+                    value={voiceMode(status)}
+                    options={[
+                      { value: "ai", label: t("voice.mode_ai") },
+                      { value: "commands", label: t("voice.mode_commands") },
+                    ]}
+                    onChange={(mode) => void setConfig({ mode })}
+                  />
+                </Row>
+                {voiceMode(status) === "commands" && !noWhisper && (
+                  <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
+                    <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
+                  </Row>
+                )}
+              </Group>
+              <Group>
+                <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
+                {status.speechUpdateBytes != null && (
+                  <div style={{ padding: "0 0 14px" }}>
+                    <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
+                      {t("voice.speech_get", { size: gbNumber(status.speechUpdateBytes) })}
+                    </Button>
+                  </div>
+                )}
+              </Group>
+              {sttChoices}
+              <Group>
+                <div style={{ padding: "12px 0" }}>
+                  <p style={{ margin: "0 0 6px" }}>{t("voice.desc")}</p>
+                  <p className="muted" style={{ margin: 0 }}>{formatHardware(status.hardware, status.model, status.commandsOnly === true)}</p>
+                </div>
+              </Group>
+            </Disclosure>
+          </>
+        );
+      })()}
 
       {status.state === "downloading" && (
         <Group>
@@ -465,288 +593,451 @@ export default function VoiceSection({
         </Group>
       )}
 
-      {status.state !== "off" && status.state !== "downloading" && (
-        <>
-          {/* 1. How to call */}
-          <SectionHeader id="voice-how-to-call" title={t("voice.sec_how_to_call")} />
-          <WakeWordBlock initialStatus={initialWakeWord} hideHeader />
-          <Group>
-            <Row
-              id="section-voice-hotkey"
-              className="row-hotkey"
-              title={t("voice.hotkey")}
-              description={
-                status.commandsOnly ? (
-                  <>
-                    <span>{t("voice.ready", { hotkey: formatChord(status.hotkey) })}</span>
-                    <span style={{ display: "block", marginTop: 4 }}>
-                      {formatHardware(status.hardware, status.model, true)}
-                    </span>
-                  </>
-                ) : (
-                  t("voice.ready", { hotkey: formatChord(status.hotkey) })
-                )
-              }
-            >
-              <ChordField compact keys={status.hotkey} onChange={(keys) => void setConfig({ hotkey: keys })} />
-            </Row>
+      {status.state !== "off" && status.state !== "downloading" && (() => {
+        const currentMode = voiceMode(status);
+        const smartUi = resolveSmartState(status, currentMode, smartError, smartPaused);
+        const smartProg = status.smart?.progress;
+        const smartPct =
+          smartProg && smartProg.total > 0
+            ? Math.min(100, Math.round((smartProg.done / smartProg.total) * 100))
+            : 0;
+        const wakeHint = wakeStatus ? wakeStateText(wakeStatus) : null;
+        const chosenLangs = speechLangsOf(status)
+          .map((c) => LANGUAGE_NAMES[c as Language] ?? c)
+          .join(", ");
 
-            <Row id="section-voice-hold" title={t("voice.hotkey_hold")} description={t("voice.hotkey_hold_desc", { hotkey: formatChord(status.hotkey) })}>
-              <Switch checked={status.hotkeyHold === true} onChange={(val) => void setConfig({ hotkeyHold: val })} />
-            </Row>
+        const smartDescription =
+          smartUi === "weak" ? (
+            <>
+              <div>{t("voice.smart_desc")}</div>
+              <div style={{ marginTop: 2 }}>{t("voice.smart_weak")}</div>
+            </>
+          ) : smartUi === "error" ? (
+            <>
+              <div>{t("voice.smart_desc")}</div>
+              <div style={{ marginTop: 2 }}>{t("voice.smart_error")}</div>
+            </>
+          ) : smartUi === "ready_off" ? (
+            <>
+              <div>{t("voice.smart_desc")}</div>
+              <div style={{ marginTop: 2 }}>{t("voice.smart_desc_commands")}</div>
+            </>
+          ) : (
+            t("voice.smart_desc")
+          );
 
-            <Row title={t("voice.phone_button")}>
-              <Switch checked={status.phoneButton} onChange={(val) => void setConfig({ phoneButton: val })} />
-            </Row>
-
-            <Row id="section-voice-mic" title={t("voice.mic")}>
-              <Select
-                aria-label={t("voice.mic")}
-                value={status.mic ?? ""}
-                options={[
-                  { value: "", label: t("voice.mic_default") },
-                  ...status.mics.map((m) => ({ value: m, label: m })),
-                ]}
-                onChange={(mic) => void setConfig({ mic })}
-              />
-            </Row>
-
-            <Row id="section-voice-sound" title={t("m43.sound_title")}>
-              <Switch checked={status.startSound !== false} onChange={(val) => void setConfig({ startSound: val })} />
-            </Row>
-
-            <Row id="section-voice-namecheck" title={t("m43.namecheck_title")} description={t("m43.namecheck_desc")}>
-              <Switch checked={status.nameCheck === true} onChange={(val) => void setConfig({ nameCheck: val })} />
-            </Row>
-          </Group>
-
-          {/* 2. What I hear */}
-          <SectionHeader id="voice-what-i-hear" title={t("voice.sec_what_i_hear")} />
-          <Group>
-            <Row id="section-voice-mode" title={t("voice.mode")} description={voiceMode(status) === "commands" ? t("voice.mode_commands_desc") : undefined}>
-              <Segmented
-                aria-label={t("voice.mode")}
-                value={voiceMode(status)}
-                options={[
-                  { value: "ai", label: t("voice.mode_ai") },
-                  { value: "commands", label: t("voice.mode_commands") },
-                ]}
-                onChange={(mode) => void setConfig({ mode })}
-              />
-            </Row>
-            {voiceMode(status) === "commands" && !noWhisper && (
-              <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
-                <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
-              </Row>
-            )}
-          </Group>
-          <Group>
-            <SpeechLanguages status={status} commands={voiceMode(status) === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
-            {status.speechUpdateBytes != null && (
-              <div style={{ padding: "0 0 14px" }}>
-                <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
-                  {t("voice.speech_get", { size: gbNumber(status.speechUpdateBytes) })}
+        const smartControl = (() => {
+          switch (smartUi) {
+            case "none":
+              return (
+                <Button variant="primary" disabled={smartBusy || busy} onClick={() => void handleSmartDownload()}>
+                  {t("voice.smart_download_btn", { size: smartBytesLabel(status.smart?.leftBytes) })}
                 </Button>
-              </div>
-            )}
-          </Group>
-          {sttChoices}
-          <Group>
-            <Row id="section-voice-unload" title={t("voice.unload_after")} description={t("voice.unload_after_hint")}>
-              <Select
-                aria-label={t("voice.unload_after")}
-                value={String(unloadChoice(status))}
-                options={unloadOptions(unloadChoice(status))}
-                onChange={(val) => void setConfig({ unloadAfterMin: Number(val), keepLoaded: false })}
-              />
-            </Row>
-            <Row id="section-voice-follow" title={t("m43.follow_title")} description={t("m43.follow_desc")}>
-              <Select
-                aria-label={t("m43.follow_title")}
-                value={String(status.followUpSec ?? 4)}
-                options={FOLLOW_UP_CHOICES.map((sec) => ({ value: String(sec), label: sec === 0 ? t("m43.follow_off") : t("m43.follow_sec", { sec }) }))}
-                onChange={(val) => void setConfig({ followUpSec: Number(val) })}
-              />
-            </Row>
-          </Group>
-          {status.state === "ready" && (
-            <Group>
-              <Row
-                id="section-voice-train"
-                icon="waveform"
-                title={t("train.title")}
-                description={
-                  <>
-                    {t("train.desc")}
-                    {trainStatus?.trained && trainStatus.at != null && (
-                      <span style={{ display: "block", marginTop: 4 }}>
-                        {t("train.status_done", { date: new Date(trainStatus.at).toLocaleDateString() })}
-                        {trainStatus.keptRecordings > 0
-                          ? ` · ${t("train.status_kept", { count: trainStatus.keptRecordings })}`
-                          : ""}
-                      </span>
-                    )}
-                  </>
-                }
-              >
-                <Button id="btn-voice-train" disabled={busy} onClick={() => setTrainOpen(true)}>
-                  {trainStatus?.trained ? t("train.repeat_btn") : t("train.start_btn")}
-                </Button>
-              </Row>
-            </Group>
-          )}
-          {trainStatus?.retrainAsk && (
-            <p className="muted" role="status">
-              {t("train.old_name")}
-            </p>
-          )}
-          <UnheardBlock
-            keepPhrases={status.keepPhrases === true}
-            busy={busy}
-            onKeepPhrasesChange={(keepPhrases) => void setConfig({ keepPhrases })}
-            initialPhrases={initialUnheardPhrases}
-            initialCommands={initialTeachCommands}
-            initialPhrasesInfo={initialPhrasesInfo}
-            hideHeader
-          />
-          <VoiceCheckPanel initialSteps={initialCheckSteps} />
-          <DictationBlock noAi={voiceMode(status) === "commands"} />
-
-          {/* 3. How I reply */}
-          <SectionHeader id="voice-how-i-reply" title={t("voice.sec_how_i_reply")} />
-          <ReplyVoiceBlock percent={status.speechPercent} speak={status.speak} onChange={(speechPercent) => void setConfig({ speechPercent })} hideHeader />
-          <Group>
-            <Row id="section-voice-speak" title={t("m29.voice_speak")} description={t("m29.voice_speak_hint")}>
-              <Switch checked={status.speak} onChange={(val) => void setConfig({ speak: val })} />
-            </Row>
-            <Row id="section-voice-duck" title={t("m29.voice_duck")} description={t("m29.voice_duck_hint")}>
-              <Switch checked={duckMusic} onChange={changeDuck} />
-            </Row>
-            <Row title={t("m27.notices_title")} description={t("m27.notices_desc")}>
-              <Switch checked={noticesEnabled} onChange={changeNotices} />
-            </Row>
-          </Group>
-          <Group>
-            <Row id="section-island-rest" title={t("m29.island_rest")}>
-              <Select
-                aria-label={t("m29.island_rest")}
-                value={island.restingMode}
-                options={[
-                  { value: "bar", label: t("m29.island_rest_bar") },
-                  { value: "lyrics", label: t("m29.island_rest_lyrics") },
-                ]}
-                onChange={(val) => {
-                  changeIsland({ restingMode: val as IslandSettings["restingMode"] });
-                }}
-              />
-            </Row>
-
-            {island.restingMode === "bar" ? (
-              <div className="settings-row island-bar-fields-row">
-                <div id="section-island-bar-height" className="island-bar-field">
-                  <span className="settings-row-title">{t("m29.island_bar_height")}</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <input
-                      type="range"
-                      aria-label={t("m29.island_bar_height")}
-                      min={6}
-                      max={16}
-                      step={1}
-                      value={island.barHeight}
-                      onChange={(e) => {
-                        changeIsland({ barHeight: Number(e.target.value) });
-                      }}
-                    />
-                    <span style={{ fontSize: "var(--font-sm)", minWidth: 42, textAlign: "right", color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
-                      {island.barHeight} px
+              );
+            case "downloading":
+              return (
+                <div className="voice-smart-progress">
+                  <div className="voice-smart-progress-row">
+                    <span className="voice-inline-note" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {smartProgressText(smartProg?.done ?? 0, smartProg?.total ?? 1)}
                     </span>
+                    <button type="button" className="voice-text-btn" disabled={smartBusy} onClick={() => void handleSmartPause()}>
+                      {t("voice.smart_pause_btn")}
+                    </button>
+                  </div>
+                  <div className="voice-smart-bar" role="progressbar" aria-valuenow={smartPct} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="voice-smart-bar-fill" style={{ width: `${smartPct}%` }} />
                   </div>
                 </div>
-                <div id="section-island-bar-pos" className="island-bar-field">
-                  <span className="settings-row-title">{t("m29.island_bar_pos")}</span>
-                  <Select
-                    aria-label={t("m29.island_bar_pos")}
-                    value={island.barPosition}
-                    options={[
-                      { value: "left", label: t("m29.island_pos_left") },
-                      { value: "center", label: t("m29.island_pos_center") },
-                      { value: "right", label: t("m29.island_pos_right") },
-                    ]}
-                    onChange={(val) => {
-                      changeIsland({ barPosition: val as IslandSettings["barPosition"] });
-                    }}
+              );
+            case "paused":
+              return (
+                <Button disabled={smartBusy || busy} onClick={() => void handleSmartDownload()}>
+                  {t("voice.smart_resume_btn", { size: smartBytesLabel(status.smart?.leftBytes) })}
+                </Button>
+              );
+            case "ready_on":
+              return (
+                <div className="voice-inline-controls">
+                  <span className="voice-inline-note">{t("voice.smart_downloaded")}</span>
+                  <Switch
+                    checked={true}
+                    onChange={(on) => void setConfig({ mode: on ? "ai" : "commands" })}
                   />
                 </div>
-              </div>
-            ) : (
-              <Row id="section-island-bar-pos" title={t("m29.island_bar_pos")}>
-                <Select
-                  aria-label={t("m29.island_bar_pos")}
-                  value={island.barPosition}
-                  options={[
-                    { value: "left", label: t("m29.island_pos_left") },
-                    { value: "center", label: t("m29.island_pos_center") },
-                    { value: "right", label: t("m29.island_pos_right") },
-                  ]}
-                  onChange={(val) => {
-                    changeIsland({ barPosition: val as IslandSettings["barPosition"] });
-                  }}
+              );
+            case "ready_off":
+              return (
+                <div className="voice-inline-controls">
+                  <span className="voice-inline-note">{t("voice.smart_downloaded")}</span>
+                  <Switch
+                    checked={false}
+                    onChange={(on) => void setConfig({ mode: on ? "ai" : "commands" })}
+                  />
+                </div>
+              );
+            case "weak":
+              return <Switch checked={false} disabled onChange={() => {}} />;
+            case "error":
+              return (
+                <Button disabled={smartBusy || busy} onClick={() => void handleSmartDownload()}>
+                  {t("common.retry")}
+                </Button>
+              );
+          }
+        })();
+
+        return (
+          <>
+            {/* DESIGN §14.19: Essentials — strictly 1 card, 6 rows, zero technical jargon. */}
+            <SectionHeader id="voice-essentials" title={t("voice.main_title")} />
+            <Group>
+              {/* 1. Wake word */}
+              <Row
+                id="section-voice-wake-toggle"
+                title={t("voice.wake_short_title")}
+                description={wakeHint ? <span style={{ color: wakeStatus?.micSilent ? "var(--warn)" : undefined }}>{wakeHint}</span> : undefined}
+              >
+                <Switch
+                  checked={wakeStatus?.enabled ?? false}
+                  disabled={wakeStatus === null}
+                  onChange={(on) => void toggleWake(on)}
                 />
               </Row>
-            )}
-          </Group>
 
-          <Disclosure title={t("voice.advanced")} defaultOpen={openAdvanced} style={{ marginTop: 16 }}>
-            <Group>
-              {!status.commandsOnly && !status.weakPc && (
-                <Row
-                  title={t("voice.model")}
-                  description={
-                    supports9bModel(status.hardware)
-                      ? t("voice.models_info", {
-                          llm: modelTier === "light" ? "Qwen3.5 2B" : modelTier === "9b" ? "Qwen3.5 9B" : "Qwen3.5 4B",
-                        })
-                      : t("m27.model_9b_req")
-                  }
-                >
+              {/* 2. Smart answers (7 states) */}
+              <Row id="section-voice-smart" title={t("voice.smart_title")} description={smartDescription}>
+                {smartControl}
+              </Row>
+
+              {/* 3. Speech languages */}
+              <Row id="section-voice-langs-main" title={t("voice.speak_langs_row")} description={chosenLangs}>
+                <div className="voice-inline-controls">
+                  {status.speechUpdateBytes != null && (
+                    <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
+                      {t("voice.smart_download_btn", { size: `${gbNumber(status.speechUpdateBytes)}` })}
+                    </Button>
+                  )}
+                  <button type="button" className="voice-text-btn" disabled={busy} onClick={() => setLangsOpen(true)}>
+                    {t("common.change")}
+                  </button>
+                </div>
+              </Row>
+
+              {/* 4. Microphone */}
+              <Row id="section-voice-mic" title={t("voice.mic")}>
+                <div className="voice-inline-controls">
                   <Select
-                    aria-label={t("voice.model")}
-                    value={modelTier}
+                    aria-label={t("voice.mic")}
+                    value={status.mic ?? ""}
                     options={[
-                      { value: "standard", label: t("voice.model_standard") },
-                      { value: "light", label: t("voice.model_light") },
-                      ...(supports9bModel(status.hardware) ? [{ value: "9b", label: t("m27.model_9b") }] : []),
+                      { value: "", label: t("voice.mic_default") },
+                      ...status.mics.map((m) => ({ value: m, label: m })),
                     ]}
-                    onChange={(val) => {
-                      const tier = val as VoiceModelTier;
-                      if (tier === "9b") {
-                        setConfirm9bOpen(true);
-                        return;
-                      }
-                      setModelTier(tier);
-                      void setConfig({ model: tier });
-                    }}
+                    onChange={(mic) => void setConfig({ mic })}
                   />
-                </Row>
-              )}
-              <Row title={t("voice.remove")}>
-                <Button variant="danger" disabled={busy} onClick={() => void run("voice_remove")}>
-                  {t("voice.remove")}
-                </Button>
+                  <button
+                    type="button"
+                    className="voice-text-btn"
+                    onClick={() => {
+                      setSttOpen(true);
+                      requestAnimationFrame(() => document.getElementById("voice-check")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+                    }}
+                  >
+                    {t("voice.check_btn")}
+                  </button>
+                </div>
+              </Row>
+
+              {/* 5. Reply aloud */}
+              <Row id="section-voice-speak" title={t("voice.reply_aloud_short")}>
+                <div className="voice-inline-controls">
+                  {status.speak && (
+                    <>
+                      <span className="voice-inline-note">{activeReplyVoiceName()}</span>
+                      <button type="button" className="voice-text-btn" onClick={previewReplyVoice}>
+                        {t("m33.preview")}
+                      </button>
+                    </>
+                  )}
+                  <Switch checked={status.speak} onChange={(val) => void setConfig({ speak: val })} />
+                </div>
+              </Row>
+
+              {/* 6. Hotkey */}
+              <Row id="section-voice-hotkey" className="row-hotkey" title={t("voice.hotkey")}>
+                <ChordField compact keys={status.hotkey} onChange={(keys) => void setConfig({ hotkey: keys })} />
               </Row>
             </Group>
-          </Disclosure>
 
-          <div className="voice-tri-grid">
-            <MemoryBlock />
-            <GuidesBlock initialGuides={previewGuides} />
-            <ModesBlock initialModes={previewModes} />
-          </div>
-          <div id="voice-help" style={{ marginTop: 24 }}>
-            <VoiceCommands />
-            <VoiceHelp />
-          </div>
-        </>
+            {/* DESIGN §14.19: 7 collapsed sections below — nothing removed. */}
+            <div className="voice-disclosures">
+              <Disclosure id="voice-sec-wake" title={t("voice.sec_wake")} subtitle={t("voice.sec_wake_sub")}>
+                <WakeWordBlock initialStatus={initialWakeWord} hideHeader hideToggle />
+                <Group style={{ marginTop: 12 }}>
+                  <Row id="section-voice-hold" title={t("voice.hotkey_hold")} description={t("voice.hotkey_hold_desc", { hotkey: formatChord(status.hotkey) })}>
+                    <Switch checked={status.hotkeyHold === true} onChange={(val) => void setConfig({ hotkeyHold: val })} />
+                  </Row>
+                  <Row title={t("voice.phone_button")}>
+                    <Switch checked={status.phoneButton} onChange={(val) => void setConfig({ phoneButton: val })} />
+                  </Row>
+                  <Row id="section-voice-sound" title={t("m43.sound_title")}>
+                    <Switch checked={status.startSound !== false} onChange={(val) => void setConfig({ startSound: val })} />
+                  </Row>
+                  <Row id="section-voice-namecheck" title={t("m43.namecheck_title")} description={t("m43.namecheck_desc")}>
+                    <Switch checked={status.nameCheck === true} onChange={(val) => void setConfig({ nameCheck: val })} />
+                  </Row>
+                  <Row id="section-voice-follow" title={t("m43.follow_title")} description={t("m43.follow_desc")}>
+                    <Select
+                      aria-label={t("m43.follow_title")}
+                      value={String(status.followUpSec ?? 4)}
+                      options={FOLLOW_UP_CHOICES.map((sec) => ({ value: String(sec), label: sec === 0 ? t("m43.follow_off") : t("m43.follow_sec", { sec }) }))}
+                      onChange={(val) => void setConfig({ followUpSec: Number(val) })}
+                    />
+                  </Row>
+                </Group>
+              </Disclosure>
+
+              <Disclosure id="voice-sec-stt" title={t("voice.sec_stt")} subtitle={t("voice.sec_stt_sub")} open={sttOpen} onOpenChange={setSttOpen}>
+                <Group>
+                  <SpeechLanguages status={status} commands={currentMode === "commands"} disabled={busy} onChange={(speechLangs) => void setConfig({ speechLangs })} onDelete={setDeleteLang} />
+                </Group>
+                {currentMode === "commands" && !noWhisper && (
+                  <Group>
+                    <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
+                      <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
+                    </Row>
+                  </Group>
+                )}
+                {sttChoices}
+                {status.state === "ready" && (
+                  <Group>
+                    <Row
+                      id="section-voice-train"
+                      icon="waveform"
+                      title={t("train.title")}
+                      description={
+                        <>
+                          {t("train.desc")}
+                          {trainStatus?.trained && trainStatus.at != null && (
+                            <span style={{ display: "block", marginTop: 4 }}>
+                              {t("train.status_done", { date: new Date(trainStatus.at).toLocaleDateString() })}
+                              {trainStatus.keptRecordings > 0
+                                ? ` · ${t("train.status_kept", { count: trainStatus.keptRecordings })}`
+                                : ""}
+                            </span>
+                          )}
+                        </>
+                      }
+                    >
+                      <Button id="btn-voice-train" disabled={busy} onClick={() => setTrainOpen(true)}>
+                        {trainStatus?.trained ? t("train.repeat_btn") : t("train.start_btn")}
+                      </Button>
+                    </Row>
+                  </Group>
+                )}
+                {trainStatus?.retrainAsk && (
+                  <p className="muted" role="status">
+                    {t("train.old_name")}
+                  </p>
+                )}
+                <UnheardBlock
+                  keepPhrases={status.keepPhrases === true}
+                  busy={busy}
+                  onKeepPhrasesChange={(keepPhrases) => void setConfig({ keepPhrases })}
+                  initialPhrases={initialUnheardPhrases}
+                  initialCommands={initialTeachCommands}
+                  initialPhrasesInfo={initialPhrasesInfo}
+                  hideHeader
+                />
+                <VoiceCheckPanel initialSteps={initialCheckSteps} />
+              </Disclosure>
+
+              <Disclosure id="voice-sec-reply" title={t("voice.sec_reply_voice")} subtitle={t("voice.sec_reply_voice_sub")}>
+                <ReplyVoiceBlock percent={status.speechPercent} speak={status.speak} onChange={(speechPercent) => void setConfig({ speechPercent })} hideHeader />
+                <Group style={{ marginTop: 12 }}>
+                  <Row id="section-voice-duck" title={t("m29.voice_duck")} description={t("m29.voice_duck_hint")}>
+                    <Switch checked={duckMusic} onChange={changeDuck} />
+                  </Row>
+                  <Row title={t("m27.notices_title")} description={t("m27.notices_desc")}>
+                    <Switch checked={noticesEnabled} onChange={changeNotices} />
+                  </Row>
+                </Group>
+              </Disclosure>
+
+              <Disclosure id="voice-sec-dictation" title={t("voice.sec_dictation")}>
+                <DictationBlock noAi={currentMode === "commands"} />
+              </Disclosure>
+
+              <Disclosure id="voice-sec-island" title={t("voice.sec_island")}>
+                <Group>
+                  <Row id="section-island-rest" title={t("m29.island_rest")}>
+                    <Select
+                      aria-label={t("m29.island_rest")}
+                      value={island.restingMode}
+                      options={[
+                        { value: "bar", label: t("m29.island_rest_bar") },
+                        { value: "lyrics", label: t("m29.island_rest_lyrics") },
+                      ]}
+                      onChange={(val) => {
+                        changeIsland({ restingMode: val as IslandSettings["restingMode"] });
+                      }}
+                    />
+                  </Row>
+                  {island.restingMode === "bar" ? (
+                    <div className="settings-row island-bar-fields-row">
+                      <div id="section-island-bar-height" className="island-bar-field">
+                        <span className="settings-row-title">{t("m29.island_bar_height")}</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <input
+                            type="range"
+                            aria-label={t("m29.island_bar_height")}
+                            min={6}
+                            max={16}
+                            step={1}
+                            value={island.barHeight}
+                            onChange={(e) => {
+                              changeIsland({ barHeight: Number(e.target.value) });
+                            }}
+                          />
+                          <span style={{ fontSize: "var(--font-sm)", minWidth: 42, textAlign: "right", color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+                            {island.barHeight} px
+                          </span>
+                        </div>
+                      </div>
+                      <div id="section-island-bar-pos" className="island-bar-field">
+                        <span className="settings-row-title">{t("m29.island_bar_pos")}</span>
+                        <Select
+                          aria-label={t("m29.island_bar_pos")}
+                          value={island.barPosition}
+                          options={[
+                            { value: "left", label: t("m29.island_pos_left") },
+                            { value: "center", label: t("m29.island_pos_center") },
+                            { value: "right", label: t("m29.island_pos_right") },
+                          ]}
+                          onChange={(val) => {
+                            changeIsland({ barPosition: val as IslandSettings["barPosition"] });
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <Row id="section-island-bar-pos" title={t("m29.island_bar_pos")}>
+                      <Select
+                        aria-label={t("m29.island_bar_pos")}
+                        value={island.barPosition}
+                        options={[
+                          { value: "left", label: t("m29.island_pos_left") },
+                          { value: "center", label: t("m29.island_pos_center") },
+                          { value: "right", label: t("m29.island_pos_right") },
+                        ]}
+                        onChange={(val) => {
+                          changeIsland({ barPosition: val as IslandSettings["barPosition"] });
+                        }}
+                      />
+                    </Row>
+                  )}
+                </Group>
+              </Disclosure>
+
+              <Disclosure id="voice-sec-memory" title={t("voice.sec_memory")}>
+                <div className="voice-tri-grid">
+                  <MemoryBlock />
+                  <GuidesBlock initialGuides={previewGuides} />
+                  <ModesBlock initialModes={previewModes} />
+                </div>
+              </Disclosure>
+
+              <Disclosure id="voice-sec-models" title={t("voice.sec_models")} subtitle={t("voice.sec_models_sub")} defaultOpen={openAdvanced}>
+                <Group>
+                  <Row id="section-voice-mode" title={t("voice.mode")} description={currentMode === "commands" ? t("voice.mode_commands_desc") : undefined}>
+                    <Segmented
+                      aria-label={t("voice.mode")}
+                      value={currentMode}
+                      options={[
+                        { value: "ai", label: t("voice.mode_ai") },
+                        { value: "commands", label: t("voice.mode_commands") },
+                      ]}
+                      onChange={(mode) => void setConfig({ mode })}
+                    />
+                  </Row>
+                  {!status.commandsOnly && !status.weakPc && (
+                    <Row
+                      title={t("voice.model")}
+                      description={
+                        supports9bModel(status.hardware)
+                          ? t("voice.models_info", {
+                              llm: modelTier === "light" ? "Qwen3.5 2B" : modelTier === "9b" ? "Qwen3.5 9B" : "Qwen3.5 4B",
+                            })
+                          : t("m27.model_9b_req")
+                      }
+                    >
+                      <Select
+                        aria-label={t("voice.model")}
+                        value={modelTier}
+                        options={[
+                          { value: "standard", label: t("voice.model_standard") },
+                          { value: "light", label: t("voice.model_light") },
+                          ...(supports9bModel(status.hardware) ? [{ value: "9b", label: t("m27.model_9b") }] : []),
+                        ]}
+                        onChange={(val) => {
+                          const tier = val as VoiceModelTier;
+                          if (tier === "9b") {
+                            setConfirm9bOpen(true);
+                            return;
+                          }
+                          setModelTier(tier);
+                          void setConfig({ model: tier });
+                        }}
+                      />
+                    </Row>
+                  )}
+                  <Row id="section-voice-unload" title={t("voice.unload_after")} description={t("voice.unload_after_hint")}>
+                    <Select
+                      aria-label={t("voice.unload_after")}
+                      value={String(unloadChoice(status))}
+                      options={unloadOptions(unloadChoice(status))}
+                      onChange={(val) => void setConfig({ unloadAfterMin: Number(val), keepLoaded: false })}
+                    />
+                  </Row>
+                  <Row title={t("voice.title")} description={formatHardware(status.hardware, status.model, status.commandsOnly === true)} />
+                  <Row title={t("voice.remove")}>
+                    <Button variant="danger" disabled={busy} onClick={() => void run("voice_remove")}>
+                      {t("voice.remove")}
+                    </Button>
+                  </Row>
+                </Group>
+              </Disclosure>
+            </div>
+
+            <div className="voice-what-link">
+              <Disclosure id="voice-help" title={t("voice.what_i_can_do")}>
+                <VoiceCommands />
+                <VoiceHelp />
+              </Disclosure>
+            </div>
+          </>
+        );
+      })()}
+
+      {langsOpen && (
+        <Modal
+          title={t("voice.speech_langs_title")}
+          onClose={() => setLangsOpen(false)}
+          footer={
+            <Button variant="primary" onClick={() => setLangsOpen(false)}>
+              {t("common.done")}
+            </Button>
+          }
+        >
+          <SpeechLanguages
+            status={status}
+            commands={voiceMode(status) === "commands"}
+            disabled={busy}
+            onChange={(speechLangs) => void setConfig({ speechLangs })}
+            onDelete={setDeleteLang}
+          />
+        </Modal>
       )}
 
       {deleteLang !== null && (
