@@ -5,6 +5,7 @@
   "fold_words": ["tira","tira isso","oculta","ocultar","esconde","esconde isso","recolhe","minimiza"],
   "show_save": ["lembre como {name}","salve isso como {name}","guarda como {name}"],
   "show_cancel": ["cancelar","cancela a gravação","não guarde","para de olhar"],
+  "timers": {"words":["temporizador","temporizadores","timer","cronômetro","contagem regressiva"],"hours":["hora","horas"],"minutes":["minuto","minutos","min"],"seconds":["segundo","segundos","seg"],"fixed":{"30":["meio minuto"],"60":["um minuto"],"900":["um quarto de hora"],"1800":["meia hora"],"3600":["uma hora"],"5400":["uma hora e meia","hora e meia"]},"half":[],"fill":["de","um","uma","o","a","os","as","para","coloca","coloque","põe","defina","definir","inicia","por favor","no","do","me"],"left":["quanto falta","quanto tempo falta","quanto resta"],"add":["adiciona","adicione","acrescenta"],"cancel":["cancela","cancelar","remove","apaga","desliga"],"all":["todos","todas"],"not":["computador","alarme","todo dia"]},
   "end_words": ["obrigado","obrigada","muito obrigado","é só isso","é tudo","chega","basta","pare","para","só isso"],
   "agree": ["tá bom","está bem","beleza","bom","pode ser"],
   "yes": [
@@ -58,6 +59,7 @@
     "mostra a área de trabalho"
   ],
   "hedges": ["não", "nunca", "como", "por que", "porque", "o que", "onde", "quando", "qual"],
+  "task_only": ["para", "pare", "stop"],
   "negations": ["não","nunca"],
   "fillers": ["aisana", "ei aisana", "por favor", "pode", "você pode"],
   "microphone_words": ["microfone", "mic"],
@@ -1384,6 +1386,7 @@
       "anterior"
     ],
     "stop": [
+      "para", "pare", "stop",
       "parar o guia",
       "para o guia",
       "fechar o guia",

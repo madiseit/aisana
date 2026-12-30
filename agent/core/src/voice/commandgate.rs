@@ -258,7 +258,7 @@ mod table {
         T::SystemTheme(..) => T::SystemTheme(crate::wintheme::Wanted::Dark), "system_theme", Acts, START;
         T::AppearanceSettings => T::AppearanceSettings, "appearance_settings", Acts, START;
         T::Dictate => T::Dictate, "dictate", Nothing, "";
-        T::Timer { .. } => T::Timer { minutes: 1, label: None }, "timer", Nothing, "";
+        T::Timers(_) => T::Timers(crate::voice::timers::TimerOp::CancelAll), "timer", Nothing, "";
         T::System(..) => T::System(SystemOp::Lock), "system", Acts, GO;
         T::TextTransform { .. } => T::TextTransform { op: crate::voice::textops::Op::Fix, lang: None, text: None }, "text_transform", Types, "Ctrl+C and the paste behind typing_gate";
         T::ScreenAsk { .. } => T::ScreenAsk { question: s() }, "screen_ask", Nothing, "";
@@ -284,8 +284,6 @@ mod table {
         T::Quick(Quick::ScreenRecord { .. }) => T::Quick(Quick::ScreenRecord { start: true }), "quick: screen record", GlobalKey, PRESS;
         T::Quick(Quick::Discord(..)) => T::Quick(Quick::Discord(DiscordKey::Mute)), "quick: discord", GlobalKey, PRESS;
         T::Quick(Quick::OpenSystem(..)) => T::Quick(Quick::OpenSystem(SysTarget::Notepad)), "quick: open_system", Acts, "go before a launch, press before keys";
-        T::Quick(Quick::TimerList) => T::Quick(Quick::TimerList), "quick: timer list", Nothing, "";
-        T::Quick(Quick::TimerCancel) => T::Quick(Quick::TimerCancel), "quick: timer cancel", Nothing, "";
         T::Quick(Quick::ShutdownIn(..)) => T::Quick(Quick::ShutdownIn(5)), "quick: shutdown in", Acts, GO;
         T::Quick(Quick::CancelShutdown) => T::Quick(Quick::CancelShutdown), "quick: cancel shutdown", Acts, GO;
         T::Quick(Quick::Talk(..)) => T::Quick(Quick::Talk(Talk::Hello)), "quick: small talk", Nothing, "";

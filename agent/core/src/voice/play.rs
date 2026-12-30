@@ -240,13 +240,13 @@ pub fn goes_into_front(call: &super::tools::ToolCall, places: &Places) -> bool {
     use super::quick::{Open, Quick};
     use super::tools::ToolCall as T;
     match call {
-        T::Volume(_) | T::Media(_) | T::MediaPlay | T::MediaSeek { .. } | T::Mic(_) | T::Status { .. } | T::Timer { .. } | T::Calc { .. } => false,
+        T::Volume(_) | T::Media(_) | T::MediaPlay | T::MediaSeek { .. } | T::Mic(_) | T::Status { .. } | T::Timers(_) | T::Calc { .. } => false,
         T::Remind { .. } | T::RemindersShow | T::ListAdd { .. } | T::ListShow { .. } | T::ListRemove { .. } | T::MemoryAdd { .. } | T::MemoryRemove { .. } | T::MemoryTop => false,
         T::Calendar { .. } | T::DayBrief | T::Ask { .. } | T::ReplyVoice(_) | T::StopReading | T::NotesRecord { .. } | T::Ha { .. } => false,
         T::DictationTranslate { .. } | T::LyricsWindow { .. } | T::GoPage { .. } | T::SystemTheme(_) | T::CloseHeavy { .. } => false,
         T::OpenApp { .. } | T::SwitchApp { .. } | T::CloseApp { .. } | T::OpenUrl { .. } | T::AppPlay { .. } | T::YoutubePlay { .. } => false,
         T::Quick(Quick::OpenSystem(target)) => matches!(super::quick::open_of(*target), Open::Keys(_)),
-        T::Quick(Quick::MediaStop | Quick::Brightness(_) | Quick::TimerList | Quick::TimerCancel | Quick::Talk(_) | Quick::ShutdownIn(_) | Quick::CancelShutdown) => false,
+        T::Quick(Quick::MediaStop | Quick::Brightness(_) | Quick::Talk(_) | Quick::ShutdownIn(_) | Quick::CancelShutdown) => false,
         T::Extra(extra) => matches!(extra, Extra::Desktop(_)),
         T::RunAction { action_id } => !matches!(
             (places.action)(action_id),
@@ -343,6 +343,15 @@ mod win {
         }
     }
 
+    /// T78.4: a session that is waited for, to "play" in it; a request that was taken back starts nothing.
+    pub(super) fn play_when_there(go: &Go, wait_ms: u64, mut resume: impl FnMut() -> bool) -> bool {
+        let mut gone = false;
+        until(wait_ms, || {
+            gone = !go();
+            gone || resume()
+        }) && !gone
+    }
+
     pub fn run_step(step: &Step) -> bool {
         run_step_gated(step, std::sync::Arc::new(|| true))
     }
@@ -366,7 +375,7 @@ mod win {
             }
             Step::PlayIn { program, name } => {
                 let hints = session_hints(program, name);
-                until(SESSION_WAIT_MS, || crate::media_control::resume_in(&hints) == crate::media_control::SessionOutcome::Done)
+                play_when_there(&go, SESSION_WAIT_MS, || crate::media_control::resume_in(&hints) == crate::media_control::SessionOutcome::Done)
             }
             Step::WaitSite => {
                 std::thread::sleep(Duration::from_millis(SITE_WAIT_MS));
@@ -538,6 +547,24 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_secs(2));
             assert!(run_step(&Step::PlayIn { program, name: "Spotify".into() }), "its music session");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn t784_after_cancel_nothing_is_started_seconds_later() {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = asked.clone();
+        // "Cancel" comes after the second look; the session appears only after that.
+        let go: Go = std::sync::Arc::new(move || counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2);
+        let mut presses = 0;
+        let played = super::win::play_when_there(&go, 5_000, || {
+            presses += 1;
+            presses > 2
+        });
+        assert!(!played);
+        assert_eq!(presses, 2, "nothing was asked of the player after the cancel");
+        let free: Go = std::sync::Arc::new(|| true);
+        assert!(super::win::play_when_there(&free, 5_000, || true));
     }
 
     #[test]

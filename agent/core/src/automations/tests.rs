@@ -185,13 +185,14 @@ fn a_restart_between_the_steps_does_not_run_them_again() {
 #[test]
 fn nothing_runs_when_the_key_cannot_be_written() {
     let (dir, store, _) = kept(&morning());
-    // The temporary file cannot be made: every write fails.
-    std::fs::create_dir(dir.path().join("automations.json.tmp")).unwrap();
+    // The file cannot be written over: every write fails.
+    std::fs::remove_file(dir.path().join("automations.json")).unwrap();
+    std::fs::create_dir(dir.path().join("automations.json")).unwrap();
     let mut work = Clockwork::default();
     assert!(tick(&mut work, &store, at(12, 27, 9, 0), false).is_empty());
     assert!(store.items()[0].last.is_none() && store.items()[0].handled.is_empty());
     // The disk is back while it is not too late: it runs.
-    std::fs::remove_dir(dir.path().join("automations.json.tmp")).unwrap();
+    std::fs::remove_dir(dir.path().join("automations.json")).unwrap();
     assert_eq!(ran(&tick(&mut work, &store, at(12, 27, 9, 5), false)), 1);
 }
 

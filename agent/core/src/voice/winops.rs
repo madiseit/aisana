@@ -231,23 +231,6 @@ pub fn is_window_of(exe: &str, title: &str, app_id: &str, program: &str, name: &
     same_program(exe, program) || calculator || framed || !name.is_empty() && title.contains(&name)
 }
 
-/// At most this many timers run at once: a model or a speaker cannot pile them up without limit.
-pub const MAX_TIMERS: usize = 10;
-
-/// The notification of a finished timer: `(title, body)`.
-pub fn timer_notice(minutes: u32, label: Option<&str>) -> (String, String) {
-    let body = match label.map(str::trim).filter(|l| !l.is_empty()) {
-        Some(l) => l.to_string(),
-        None => format!("{minutes} min"),
-    };
-    ("Timer".to_string(), body)
-}
-
-/// The reply of a timer that was set.
-pub fn timer_set_text(minutes: u32) -> String {
-    super::status::encode(&super::status::Answer { key: "voice.reply.timer_set", args: [("minutes".to_string(), minutes.to_string())].into(), text: format!("Timer set for {minutes} min") })
-}
-
 /// The reply of a finished volume change, translated by the island (`voice.reply.volume`).
 pub fn volume_text(percent: u8) -> String {
     super::status::encode(&super::status::Answer { key: "voice.reply.volume", args: [("value".to_string(), percent.to_string())].into(), text: format!("Volume {percent}%") })
@@ -1189,17 +1172,6 @@ mod tests {
         assert!(same_program(r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe", spotify));
         assert!(!same_program(r"C:\Program Files\WindowsApps\Other.App_1.0.0.0_x64__zpdnekdrzrea0\Spotify.exe", spotify));
         assert!(!same_program(r"C:\Windows\explorer.exe", spotify));
-    }
-
-    #[test]
-    fn the_timer_notice_names_the_label_or_the_minutes() {
-        assert_eq!(timer_notice(5, Some("pasta")), ("Timer".to_string(), "pasta".to_string()));
-        assert_eq!(timer_notice(5, Some("  ")).1, "5 min");
-        assert_eq!(timer_notice(25, None).1, "25 min");
-        let (key, args, text) = super::super::status::decode(&timer_set_text(5)).unwrap();
-        assert_eq!((key, args["minutes"].as_str(), text.as_str()), ("voice.reply.timer_set", "5", "Timer set for 5 min"));
-        let (key, args, text) = super::super::status::decode(&volume_text(30)).unwrap();
-        assert_eq!((key, args["value"].as_str(), text.as_str()), ("voice.reply.volume", "30", "Volume 30%"));
     }
 
     #[test]

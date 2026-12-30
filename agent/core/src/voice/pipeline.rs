@@ -14,6 +14,7 @@ use super::choices::{Choices, Offer, Pick};
 use super::matcher::{Intent, Match, Table};
 use crate::automations::said::{self, Talk, Tell};
 use super::permit::Ticket;
+use super::timers::TimerOp;
 use super::tools::{validate, Context, RawCall, Resolved, ToolCall, Validated};
 
 /// A risky call waits this long for `voice_confirm` (or a spoken yes/no), then it is cancelled.
@@ -150,7 +151,8 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
         ToolCall::SystemTheme(_) | ToolCall::AppearanceSettings => plain("voice.did.theme"),
         ToolCall::ModeRun { name } => with("voice.did.mode", "name", name.clone()),
         ToolCall::Schedules(_) => plain("voice.did.schedule"),
-        ToolCall::Timer { minutes, .. } => with("voice.did.timer", "minutes", minutes.to_string()),
+        ToolCall::Timers(TimerOp::Set { seconds, .. }) => with("voice.did.timer", "minutes", (seconds / 60).max(1).to_string()),
+        ToolCall::Timers(_) => plain("voice.did.timers"),
         ToolCall::OpenUrl { .. } => plain("voice.did.web"),
         ToolCall::TypeText { .. } | ToolCall::PasteText { .. } | ToolCall::Dictate => plain("voice.did.type"),
         ToolCall::Volume(_) => plain("voice.did.volume"),
@@ -197,7 +199,6 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
                 Quick::Brightness(_) => plain("voice.did.brightness"),
                 Quick::ScreenRecord { .. } => plain("voice.did.record"),
                 Quick::OpenSystem(_) => plain("voice.did.open_system"),
-                Quick::TimerList | Quick::TimerCancel => plain("voice.did.timers"),
                 Quick::ShutdownIn(_) | Quick::CancelShutdown => plain("voice.did.power"),
                 Quick::Talk(_) => plain("voice.did.question"),
             }
@@ -221,6 +222,8 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
 pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
     match text {
         msg::COPIED_PASTE => Some(key::COPIED_PASTE),
+        // T77.3
+        crate::assistant::TOO_FAR => Some("voice.reply.remind_too_far"),
         msg::PASTED_CHECK => Some(key::PASTED_CHECK),
         crate::voice::addbutton::NO_ROOM => Some(key::NO_ROOM),
         // T44.2: why a request could not be saved as a button.
@@ -1003,8 +1006,75 @@ fn resolve(s: State, raw: &RawCall, now_ms: u64, env: &Env, from_model: bool) ->
     offering(s, raw, resolved, now_ms, env, from_model)
 }
 
+enum Which {
+    /// One timer is meant, or none runs by that name (the answer says so).
+    One(State, ToolCall),
+    /// Several are: the question, with a button for each.
+    Asked(State),
+}
+
+/// T78.1: which timer `op` is about, by its name among those that run.
+fn which_timer(mut s: State, op: &TimerOp, env: &Env) -> Which {
+    let label = match op {
+        TimerOp::Add { label, .. } | TimerOp::Cancel { label, .. } => label.as_deref(),
+        _ => None,
+    };
+    let meant = super::timers::named(&env.ctx.timers, label);
+    let repeated = |name: &str| meant.iter().filter(|t| t.label.as_deref() == Some(name)).count() > 1;
+    // Two called alike are told apart by the length they were set for.
+    let names: Vec<String> = meant
+        .iter()
+        .map(|t| match t.label.as_deref() {
+            Some(l) if repeated(l) => format!("{l} {}", super::timers::clock(t.total_sec)),
+            Some(l) => l.to_string(),
+            None => super::timers::clock(t.total_sec),
+        })
+        .collect();
+    let ids: Vec<String> = meant.iter().map(|t| t.id.clone()).collect();
+    let card = s.id.clone().unwrap_or_default();
+    // Alike in the name and in the length, or too many for buttons: the nearest one is meant.
+    match Offer::names(&card, &names, None, Pick::Timer { op: op.clone(), ids: ids.clone(), names: names.clone() }) {
+        Some(offer) if meant.len() > 1 => {
+            s.offer = Some(offer);
+            let (asked, _) = finish_key(s, Phase::Done("Which timer?".into()), ReplyKey::plain("voice.reply.timer_which"));
+            Which::Asked(asked)
+        }
+        _ => {
+            let call = match ids.first() {
+                Some(id) => op.of(id),
+                None => op.clone(),
+            };
+            Which::One(s, ToolCall::Timers(call))
+        }
+    }
+}
+
+/// T78.1: the name of one of the timers asked about, or its number ("the second"), said or typed as the answer.
+fn timer_answer(s: &State, text: &str, env: &Env) -> Option<ToolCall> {
+    let offer = s.offer.as_ref().filter(|o| std::time::Instant::now() < o.until)?;
+    let Pick::Timer { op, ids, names } = &offer.pick else { return None };
+    let rest = super::namecheck::strip(text, env.table.wake_forms());
+    let said = rest.as_deref().unwrap_or(text);
+    let index = super::timers::ordinal(said).filter(|i| *i < ids.len()).or_else(|| names.iter().position(|n| super::timers::same_name(n, said)))?;
+    Some(ToolCall::Timers(op.of(&ids[index])))
+}
+
 /// `proceed`, with buttons when the question is which of several programs.
 fn offering(mut s: State, raw: &RawCall, resolved: Resolved, now_ms: u64, env: &Env, from_model: bool) -> (State, Vec<Effect>) {
+    let resolved = match resolved {
+        Resolved::Ready(mut v) => match v.call.clone() {
+            ToolCall::Timers(op @ (TimerOp::Add { id: None, .. } | TimerOp::Cancel { id: None, .. })) => match which_timer(s, &op, env) {
+                Which::One(state, call) => {
+                    s = state;
+                    v.call = call;
+                    Resolved::Ready(v)
+                }
+                Which::Asked(asked) => return (asked, Vec::new()),
+            },
+            _ => Resolved::Ready(v),
+        },
+        other => other,
+    };
     if let (Resolved::Ask { options, .. }, "open_app" | "switch_app" | "close_app" | "app_play") = (&resolved, raw.tool.as_str()) {
         let pick = Pick::Program { raw: raw.clone(), names: options.clone(), heard: s.heard.clone(), said: s.said.clone(), from_model };
         let card = s.id.clone().unwrap_or_default();
@@ -1345,6 +1415,11 @@ pub(crate) fn stops_what_runs(table: &Table, guide: bool, show: bool, text: &str
     guide && (table.is_halt(text) || table.guide_control(text) == Some("done")) || show && table.is_show_cancel(text)
 }
 
+/// T27.5: the control of a guide or of a recording these words are: `next`, `back`, `done`, or `stop` however it is said.
+pub(crate) fn guide_word(table: &Table, text: &str) -> Option<&'static str> {
+    table.guide_control(text).or_else(|| table.is_halt(text).then_some("stop"))
+}
+
 /// T76.9: whether a question of a chat, a folder, a program or a schedule is there now.
 fn asked_now(state: &State, ctx: &Context) -> bool {
     ctx.chat_waits || ctx.pick_waits || ctx.schedule_waits || state.offer.as_ref().is_some_and(|o| std::time::Instant::now() < o.until)
@@ -1532,6 +1607,12 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
         let call = ToolCall::ScreenTask { goal: Some(text.clone()), press_only: false, slot: 0 };
         return executing(s, &Validated { call, confirm: false, summary: "Chat".into(), key: None, args: Default::default() });
     }
+    // T78.1: timers have rules of their own: any length, a name, how long is left.
+    if !env.dictate {
+        if let Some(args) = env.table.timer(&text, &env.ctx.timers) {
+            return resolve(s, &RawCall { tool: "timer".into(), args }, now_ms, env, false);
+        }
+    }
     // T67.1c: the tables read a polite request without its polite words: "could you open calculator".
     if !env.dictate && super::safety::asking(&text, env.table) != super::safety::Asking::World && !env.table.negated(&text, &[]) {
         if let Some(Match::Hit(intent)) = super::safety::request_rest(&text, env.table).map(|rest| env.table.matches(&rest)) {
@@ -1699,6 +1780,11 @@ pub(crate) fn takes_typed(state: &State) -> bool {
     matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.is_some()
 }
 
+/// T78.4: the island shows something else than the question whose buttons wait: how another task ended.
+fn shows_another(state: &State) -> bool {
+    state.offer.as_ref().is_some_and(|o| state.id.as_deref().is_some_and(|id| id != o.on && id != o.card))
+}
+
 /// T75.7: whether the island can tell how a task ended: nothing is in progress, or a continuation nobody has begun.
 fn free_for_a_task(state: &State) -> bool {
     matches!(state.phase, Phase::Idle | Phase::Done(_) | Phase::Failed(_)) || state.phase == Phase::Listening && state.follow.as_ref().is_some_and(|f| !f.speaking)
@@ -1780,8 +1866,10 @@ fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_
             resolve(from(heard.clone(), phrase.clone()), &raw, now_ms, &Env { ctx: &only, ..*env }, *from_model)
         }
         Pick::Screen(names) => answer(ToolCall::ScreenTask { goal: Some(names[index].clone()), press_only: false, slot: 0 }),
+        Pick::Timer { op, ids, .. } => answer(ToolCall::Timers(op.of(&ids[index]))),
         // The words the question of the reminder reads.
         Pick::Half => answer(ToolCall::Schedules(Talk::Answer(["утром", "вечером"][index].into()))),
+        Pick::Schedule(names) => answer(ToolCall::Schedules(Talk::Answer(names[index].clone()))),
     };
     if state.phase == Phase::Listening {
         effects.insert(0, Effect::StopCapture);
@@ -1855,7 +1943,9 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Typed { id, text }) => {
             // T76.10: the note of a question lasts one request: only buttons that are still there make it.
             let after_question = state.offer.is_some();
-            let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), after_question, ..State::idle() };
+            // T78.1: "which timer?" is kept only here, so the typed answer needs it.
+            let offer = state.offer.clone().filter(|o| matches!(o.pick, Pick::Timer { .. }));
+            let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), offer, after_question, ..State::idle() };
             advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
         }
         // T76.8: typed words end the listening for a continuation and are its answer, or a new request.
@@ -1909,6 +1999,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         }
         (_, Event::Cancel) => (State::idle(), vec![Effect::StopCapture]),
         // T76.9: only what is on show for the question goes; a request in progress goes on.
+        // T78.4: "cancel" on the card of a question closes that question only: another result on the island stays.
+        (_, Event::GiveUp) if shows_another(state) => (s, Vec::new()),
         (Phase::Listening, Event::GiveUp) if state.follow.is_some() => (State::idle(), vec![Effect::StopCapture]),
         (Phase::Done(_) | Phase::Failed(_), Event::GiveUp) => (State::idle(), Vec::new()),
         (Phase::Done(_) | Phase::Failed(_), Event::Reset) => (State::idle(), Vec::new()),
@@ -1966,7 +2058,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                 return resolve(s, &RawCall { tool: "type_text".into(), args }, now_ms, env, false);
             }
             // T29.8: "stop" said over a spoken answer: the answer is silent already, nothing else is stopped.
-            if env.ctx.speech_interrupted && !env.ctx.guide_running && env.table.guide_control(&text) == Some("stop") {
+            // T77.7: with nothing running the words added for a task mean what they did.
+            if env.ctx.speech_interrupted && !env.ctx.guide_running && env.table.guide_control(&text) == Some("stop") && !env.table.is_task_only(&text) {
                 return finish_key(s, Phase::Done(msg::DONE.into()), ReplyKey::plain(key::DONE));
             }
             // M63: while "show me once" records, "remember as ..." and "cancel" end it, before anything else.
@@ -1981,10 +2074,15 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             }
             // During a guide the words "next", "back", "stop", "done" are its controls, before anything else (T27.5).
             if env.ctx.guide_running {
-                if let Some(kind) = env.table.guide_control(&text).or_else(|| env.table.is_halt(&text).then_some("stop")) {
+                if let Some(kind) = guide_word(env.table, &text) {
                     let raw = RawCall { tool: "guide_control".into(), args: serde_json::json!({ "kind": kind }) };
                     return resolve(s, &raw, now_ms, env, false);
                 }
+            }
+            // T78.1: the answer to "which timer?".
+            if let Some(call) = (!env.dictate).then(|| timer_answer(&s, &text, env)).flatten() {
+                s.offer = None;
+                return executing(s, &Validated { call, confirm: false, summary: "Answer".into(), key: None, args: Default::default() });
             }
             // T43.4: "hide" said alone while the words of a song are open folds them; otherwise it means what it did.
             if env.ctx.lyrics_open && env.table.is_fold(&text) {
@@ -2000,7 +2098,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             // But the one word that answers what was just asked ("вечером", "второй") is heard, unless it is a command.
             // T77.2: "next" and "back" are never that word: they steer what plays, as in 0.97.0.
             let answers = (env.ctx.schedule_waits || env.ctx.chat_waits) && !matches!(env.table.matches(&text), Match::Hit(_)) && !names_a_track(env.table, &text);
-            if s.follow.is_some() && !env.dictate && !answers && super::safety::one_word(&text, env.table) {
+            // T77.7: "next step" and the words of ja and zh are not "one word" by their shape; they steer all the same.
+            if s.follow.is_some() && !env.dictate && !answers && (super::safety::one_word(&text, env.table) || names_a_track(env.table, &text)) {
                 // "Next" and "back" are controls of a guide; with none running they steer what plays.
                 let track = match env.table.guide_control(&text) {
                     Some("next") => Some("next"),
@@ -2258,10 +2357,13 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                     let args = [("phrase".to_string(), phrase.clone())].into();
                     confirming(s, Validated { call, confirm: true, summary: phrase, key: Some("voice.confirm.schedule"), args }, now_ms, env)
                 }
-                Tell::Say { key, args, text } => match said::SAY_KEYS.iter().find(|k| **k == key) {
+                Tell::Say { key, args, text, options } => match said::SAY_KEYS.iter().find(|k| **k == key) {
                     Some(key) => {
                         if *key == "sched.say_half" {
                             s.offer = Some(Offer::half(s.id.as_deref().unwrap_or_default()));
+                        }
+                        if key.starts_with("sched.say_which") {
+                            s.offer = Offer::names(s.id.as_deref().unwrap_or_default(), &options, None, Pick::Schedule(options.clone()));
                         }
                         finish_key(s, Phase::Done(text), ReplyKey { key, args: args.into_iter().collect() })
                     }
@@ -2810,7 +2912,10 @@ impl Driver {
             let goodbye = says_goodbye(&sh.state, &event, env.table, env.ctx, env.dictate);
             let asked = matches!(event, Event::GiveUp) || question_waits(&sh.state, env.ctx);
             // T76.9: a result that waits for its turn may have brought a question of its own: that one stays.
-            let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || key.key.strip_prefix("voice.reply.").is_some_and(|k| k.starts_with("chat_"))));
+            let chat_key = |key: &str| key.strip_prefix("voice.reply.").is_some_and(|k| k.starts_with("chat_"));
+            // T78.4: so does the question of the result on show, when it is another one that is given up.
+            let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || chat_key(key.key)))
+                || matches!(event, Event::GiveUp) && shows_another(&sh.state) && sh.state.reply_key.as_ref().is_some_and(|k| chat_key(k.key));
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
             if goodbye && (asked || next.phase == Phase::Idle) {
                 self.ports.dismissed(held_asks);
@@ -4292,7 +4397,7 @@ mod tests {
             (ToolCall::Guide { goal: "цель".into() }, "That is as far as I can guide".into()),
             (ToolCall::GuideRecord { goal: "цель".into() }, worded::recipe_saved("цель")),
             (ToolCall::WhichMonitor, winops::monitor_text(1, 2)),
-            (ToolCall::Timer { minutes: 5, label: None }, winops::timer_set_text(5)),
+            (ToolCall::Timers(TimerOp::Set { seconds: 300, label: None }), worded::timer_set(300, None)),
             (ToolCall::RemindersShow, worded::reminders(&[], &crate::assistant::Local::now(), "ru")),
             (ToolCall::ListShow { list: "покупки".into() }, worded::list_shown(&list())),
             (ToolCall::ListAdd { list: "покупки".into(), item: "хлеб".into() }, worded::list_added("покупки")),
@@ -4484,7 +4589,7 @@ mod tests {
         let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
         let ctx = pc("ru");
         let env = Env { table: &ru, ctx: &ctx, confirm_ms: CONFIRM_TIMEOUT_MS, dictate: false };
-        let (asked, _) = step(&State::idle(), Event::Typed { id: "1".into(), text: "таймер на 500 минут".into() }, 0, &env);
+        let (asked, _) = step(&State::idle(), Event::Typed { id: "1".into(), text: "таймер на 2000 минут".into() }, 0, &env);
         let (s, _) = step(&asked, Event::LlmAnswer(None), 1, &env);
         let info = s.info();
         assert_eq!((info.reply_key, info.reply_args.is_empty()), (Some("voice.reply.task_failed"), true), "{:?}", info.reply);

@@ -10,7 +10,7 @@
 //! list.json: [{ "lang": "ru", "kind": "simple" | "window" | "question", "wav": "...", "say": "..." }]
 //!
 //! With AISANA_STAGES_COLD=1 the model is out of the memory before every phrase and starts loading at the first sound of
-//! speech, as in the agent (T67.3a). With AISANA_STAGES_IDLE=<seconds> the servers are left alone for that long after the
+//! speech, as in the agent (T67.3a); with AISANA_STAGES_LAZY=1 it waits until a phrase needs it (T78.3). With AISANA_STAGES_IDLE=<seconds> the servers are left alone for that long after the
 //! last phrase, so their memory can be read from outside.
 //!
 //! T70.10: with AISANA_STAGES_WAKE=1 every WAV begins with the name. The sound goes through the real spotter of the wake
@@ -158,7 +158,10 @@ impl Ports for Bench {
     }
 
     fn speech_began(&self) {
-        self.service.supervisor().preload_llm();
+        // T78.3: "lazy" measures a model that starts only when a phrase needs it.
+        if std::env::var_os("AISANA_STAGES_LAZY").is_none() {
+            self.service.supervisor().preload_llm();
+        }
     }
 
     fn quick_command(&self, pcm: Vec<u8>) -> BoxFut<bool> {

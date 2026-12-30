@@ -44,6 +44,18 @@ fn gestures(b: &mut ButtonItem) {
     b.hold_action_id = Some("media-prev".into());
 }
 
+/// T77.4: what was deleted is also said by a code, so that the window has its own words for it.
+#[test]
+fn what_was_deleted_has_a_code_for_the_window() {
+    let layout = with(|b| {
+        b.action_id = Some("gone".into());
+        b.hold_action_id = Some("lost".into());
+    });
+    let codes: Vec<_> = validate_layout(&layout, &default_actions()).into_iter().map(|i| (i.path, i.code.unwrap_or_default(), i.arg.unwrap_or_default())).collect();
+    let row = |path: &str, code: &str, arg: &str| (path.to_string(), code.to_string(), arg.to_string());
+    assert_eq!(codes, [row("/pages/0/items/14", "action_gone", "gone"), row("/pages/0/items/14/holdActionId", "gesture_gone", "lost")]);
+}
+
 #[test]
 fn gestures_name_actions_that_exist() {
     assert!(problems(gestures).is_empty());

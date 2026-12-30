@@ -150,11 +150,14 @@ async fn a_broken_or_foreign_file_changes_nothing() {
         }
         aisana_core::zipfile::write(&changed, &at).unwrap()
     };
+    // T77.5: a key whose action is gone no longer refuses a copy; a layout that is wrong by itself still does.
+    let mut off_grid = serde_json::to_value(agent.layout()).unwrap();
+    off_grid["grid"]["cols"] = json!(99);
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("not an archive", b"hello".to_vec()),
         ("another format", with("manifest.json", r#"{"format":"other","version":1,"decka":"1","made":"x"}"#)),
         ("a newer version", with("manifest.json", r#"{"format":"decka-backup","version":2,"decka":"9","made":"x"}"#)),
-        ("a layout that points nowhere", with("actions.json", r#"{"version":1,"actions":{}}"#)),
+        ("a layout that does not fit its grid", with("layout.json", &off_grid.to_string())),
         ("broken settings", with("config.json", "{")),
         ("a guide that leaves its folder", with("guides/x.json", r#"{"id":"../x","goal":["g"],"process":"a.exe","steps":[{"role":"button","name":"n"}],"created":"x"}"#)),
         ("an icon that is not what its name says", with("icons/0123456789abcdef.png", "text")),

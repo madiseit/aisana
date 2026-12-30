@@ -49,12 +49,15 @@ impl<'de> Deserialize<'de> for Rect {
 }
 
 pub fn load(dir: &Path) -> Vec<Mode> {
-    std::fs::read(dir.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::userfile::load(&dir.join(FILE), Vec::new)
 }
 
 pub fn write(dir: &Path, modes: &[Mode]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(FILE), serde_json::to_vec_pretty(modes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    let path = dir.join(FILE);
+    let mut modes = modes.to_vec();
+    crate::userfile::rejoin(&path, &mut modes)?;
+    crate::userfile::write(&path, &serde_json::to_vec_pretty(&modes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// The mode of this name (case and word forms do not matter much).

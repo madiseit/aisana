@@ -2831,7 +2831,11 @@ impl Agent {
     }
 
     fn write_config(&self, mut config: ConfigFile) -> SaveResult {
-        let rejected = |message: String| SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message }]);
+        let rejected = |message: String| SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        // T77.6: a file that could not be opened is read and joined before it is written.
+        if let Err(e) = crate::userfile::rejoin(&self.inner.config_dir.join("config.json"), &mut config) {
+            return rejected(e);
+        }
         // T73.10: DPAPI failed: the old file and the old settings stay.
         if let Err(e) = crate::config::protect_secrets(&mut config) {
             return rejected(e);
@@ -3468,14 +3472,19 @@ impl Agent {
             }
             applied.insert(name, text.clone());
         }
+        // T77.5: a hand edit that is not taken is kept beside the file, so that a later save does not lose it.
+        let refused = |message: &str| {
+            crate::userfile::keep_broken_copy(&self.inner.config_dir.join(name));
+            self.invalid_file_notification(name, message);
+        };
         match name {
             "actions.json" => match serde_json::from_str::<ActionsFile>(&text) {
-                Err(e) => self.invalid_file_notification(name, &format!("invalid JSON: {e}")),
+                Err(e) => refused(&format!("invalid JSON: {e}")),
                 Ok(mut actions) => {
                     config::migrate_actions(&mut actions);
-                    match crate::validate::validate_actions(&actions).first() {
-                        Some(issue) => self.invalid_file_notification(name, &issue.message),
-                        // A dangling button reference is allowed: the press answers UNKNOWN_ACTION.
+                    match crate::validate::errors(crate::validate::validate_actions(&actions)).first() {
+                        Some(issue) => refused(&issue.message),
+                        // A dangling reference is allowed: the press answers UNKNOWN_ACTION.
                         None => {
                             // T29.P: a header written by hand in plain text is protected and the file written back.
                             if crate::webhook::protect_headers(&mut actions) {
@@ -3486,18 +3495,20 @@ impl Agent {
                                 }
                             }
                             *self.inner.actions.lock().unwrap() = actions;
+                            crate::userfile::read_again(&self.inner.config_dir.join(name));
                         }
                     }
                 }
             },
             "layout.json" => match serde_json::from_str::<LayoutFile>(&text) {
-                Err(e) => self.invalid_file_notification(name, &format!("invalid JSON: {e}")),
-                Ok(mut layout) => match crate::validate::validate_layout(&layout, &self.actions()).first() {
-                    Some(issue) => self.invalid_file_notification(name, &issue.message),
+                Err(e) => refused(&format!("invalid JSON: {e}")),
+                Ok(mut layout) => match crate::validate::errors(crate::validate::validate_layout(&layout, &self.actions())).first() {
+                    Some(issue) => refused(&issue.message),
                     None => {
                         // The file of the user stays as it is; the default icon stands in while a picture is missing.
                         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
                         self.apply_layout(layout);
+                        crate::userfile::read_again(&self.inner.config_dir.join(name));
                     }
                 },
             },
@@ -3514,13 +3525,16 @@ impl Agent {
                 Some(p) => applied.insert(name, p),
                 None => applied.remove(name),
             };
-            SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message: format!("cannot write {name}: {e}") }])
+            SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message: format!("cannot write {name}: {e}") }])
         })
     }
 
     /// Validates the actions themselves (not button references), writes actions.json, updates memory.
     pub fn save_actions(&self, mut actions: ActionsFile) -> SaveResult {
-        let issues = crate::validate::validate_actions(&actions);
+        if let Err(message) = crate::userfile::rejoin(&self.inner.config_dir.join("actions.json"), &mut actions) {
+            return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        }
+        let issues = crate::validate::refused_actions(&actions, &self.actions());
         if !issues.is_empty() {
             return SaveResult::Rejected(issues);
         }
@@ -3528,7 +3542,7 @@ impl Agent {
         crate::webhook::protect_headers(&mut actions);
         let text = match json_text(&actions) {
             Ok(t) => t,
-            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message: e.to_string() }]),
+            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message: e.to_string() }]),
         };
         if let Err(rejected) = self.write_watched("actions.json", &text) {
             return rejected;
@@ -3540,14 +3554,17 @@ impl Agent {
 
     /// Validates against the current actions, writes layout.json, updates memory and the layout section.
     pub fn save_layout(&self, mut layout: LayoutFile) -> SaveResult {
+        if let Err(message) = crate::userfile::rejoin(&self.inner.config_dir.join("layout.json"), &mut layout) {
+            return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        }
         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
-        let issues = crate::validate::validate_layout(&layout, &self.actions());
+        let issues = crate::validate::errors(crate::validate::validate_layout(&layout, &self.actions()));
         if !issues.is_empty() {
             return SaveResult::Rejected(issues);
         }
         let text = match json_text(&layout) {
             Ok(t) => t,
-            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { path: String::new(), message: e.to_string() }]),
+            Err(e) => return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message: e.to_string() }]),
         };
         if let Err(rejected) = self.write_watched("layout.json", &text) {
             return rejected;

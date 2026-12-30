@@ -10,6 +10,7 @@ import { useApplyWindowTheme, WINDOW_THEME_EVENT } from "./windowTheme";
 import { useApplyWindowStyle, WINDOW_STYLE_EVENT } from "./windowStyle";
 import ToastContainer from "./ui/Toast";
 import UpdateBanner from "./tabs/UpdateBanner";
+import FilesNotice from "./tabs/FilesNotice";
 import { useUpdates } from "./updates";
 import { showVoiceCommands } from "./tabs/showVoiceCommands";
 import FirstRun, { wizardDone } from "./tabs/FirstRun";
@@ -295,6 +296,7 @@ export default function App() {
       />
       <main className="content">
         <UpdateBanner status={updates.status} />
+        <FilesNotice />
         <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
           <TabBody
             route={route}

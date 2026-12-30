@@ -249,6 +249,11 @@ impl Probe {
 }
 
 impl Screen for Probe {
+    fn scroll_snapshot(&self) -> Option<Snapshot> {
+        self.step("scroll_snapshot");
+        self.read_now();
+        self.inner.snapshot()
+    }
     fn snapshot(&self) -> Option<Snapshot> {
         self.step("snapshot");
         self.read_now();
@@ -942,6 +947,15 @@ async fn t7318_every_case_of_the_probe_types_presses_or_opens_something() {
         println!("{case:?}: {} calls, {sent:?}", rig.probe.count.load(Ordering::SeqCst));
         let _ = &rig.folder;
     }
+}
+
+/// T78.4: scrolling does not wait for a window to be read a second time.
+#[tokio::test]
+async fn t784_an_agent_scrolls_after_one_reading() {
+    let rig = rig(Case::AgentScroll, true, 0, Trouble::Mouse);
+    play(Case::AgentScroll, &rig).await;
+    let calls = rig.probe.state.lock().unwrap().calls.clone();
+    assert_eq!(calls.iter().filter(|c| **c == "scroll_snapshot").count(), 1, "{calls:?}");
 }
 
 #[tokio::test]

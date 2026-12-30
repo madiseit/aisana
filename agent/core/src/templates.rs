@@ -94,7 +94,7 @@ pub fn all() -> Vec<PageTemplate> {
 }
 
 fn issue(path: impl Into<String>, message: impl Into<String>) -> ValidationIssue {
-    ValidationIssue { path: path.into(), message: message.into() }
+    ValidationIssue { code: None, arg: None, path: path.into(), message: message.into() }
 }
 
 /// First page id of the form `<id>`, `<id>-2`, `<id>-3`, ... that is not taken.
@@ -205,6 +205,8 @@ pub fn build(template_id: &str, layout: &LayoutFile, actions: &ActionsFile) -> R
 
     let mut issues = validate_actions(&new_actions);
     issues.extend(validate_layout(&new_layout, &new_actions));
+    // T77.5: a key of the deck whose action was deleted stops no template.
+    let issues = crate::validate::errors(issues);
     if issues.is_empty() {
         Ok((new_actions, new_layout))
     } else {

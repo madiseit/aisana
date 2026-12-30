@@ -634,7 +634,20 @@ pub type ScreenHelp = Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl VoiceService {
     pub fn new(handle: tokio::runtime::Handle, deps: VoiceDeps) -> std::io::Result<VoiceService> {
-        let mut settings = read_settings(std::fs::read_to_string(&deps.settings_path).ok().as_deref());
+        let file = match crate::userfile::read(&deps.settings_path) {
+            crate::userfile::Read::Bytes(bytes) => {
+                if serde_json::from_slice::<VoiceSettings>(&bytes).is_err() {
+                    crate::userfile::keep_broken_copy(&deps.settings_path);
+                }
+                String::from_utf8(bytes).ok()
+            }
+            crate::userfile::Read::Missing => None,
+            crate::userfile::Read::Unopened(_) => {
+                crate::userfile::unread(&deps.settings_path, &VoiceSettings::default());
+                None
+            }
+        };
+        let mut settings = read_settings(file.as_deref());
         let config_dir = deps.settings_path.parent().map(Path::to_path_buf).unwrap_or_default();
         let threshold = crate::voice::wake::WakeSettings::load(&config_dir).sensitivity.spellings()[0].2;
         let mut moved = settings.profile.as_mut().is_some_and(|p| p.move_to_new_name(threshold));
@@ -1279,8 +1292,12 @@ impl VoiceService {
     }
 
     fn save_settings(&self) {
-        let s = self.inner.state.lock().unwrap().settings.clone();
-        if let Err(e) = crate::config::save_json_atomic(&self.inner.settings_path, &s) {
+        let written = {
+            let mut st = self.inner.state.lock().unwrap();
+            // T77.6: a file that could not be opened is read and joined before it is written.
+            crate::userfile::rejoin(&self.inner.settings_path, &mut st.settings).map(|_| st.settings.clone())
+        };
+        if let Err(e) = written.and_then(|s| crate::config::save_json_atomic(&self.inner.settings_path, &s).map_err(|e| e.to_string())) {
             tracing::warn!("voice settings were not saved: {e}");
         }
     }

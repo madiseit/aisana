@@ -273,14 +273,15 @@ struct Kept {
 fn read_file(dir: &Path) -> Kept {
     let mut kept = Kept::default();
     let path = dir.join(FILE);
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            kept.unread = e.kind() != std::io::ErrorKind::NotFound;
+    let bytes = match crate::userfile::read(&path) {
+        crate::userfile::Read::Bytes(bytes) => bytes,
+        crate::userfile::Read::Missing => return kept,
+        crate::userfile::Read::Unopened(_) => {
+            kept.unread = true;
             return kept;
         }
     };
-    let file: Option<Value> = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok();
+    let file: Option<Value> = serde_json::from_slice(&bytes).ok();
     match file.as_ref().filter(|f| f["version"] == 1).and_then(|f| f["items"].as_array()) {
         Some(items) => {
             for raw in items {
@@ -293,10 +294,9 @@ fn read_file(dir: &Path) -> Kept {
                 }
             }
         }
-        // Not a file of this version: it is put aside, never written over.
+        // Not a file of this version: it is kept beside, and only then written over.
         None => {
-            tracing::error!("automations.json cannot be read; it is kept as automations.json.broken");
-            let _ = std::fs::rename(&path, dir.join(format!("{FILE}.broken")));
+            crate::userfile::keep_broken_copy(&path);
         }
     }
     kept
@@ -342,9 +342,7 @@ impl Automations {
         let items: Vec<Value> = kept.items.iter().map(|i| json!(i)).chain(kept.foreign.iter().cloned()).collect();
         let bytes = serde_json::to_vec_pretty(&json!({ "version": 1, "items": items })).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let tmp = self.dir.join(format!("{FILE}.tmp"));
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, self.dir.join(FILE)).map_err(|e| e.to_string())
+        crate::userfile::write(&self.dir.join(FILE), &bytes).map_err(|e| e.to_string())
     }
 
     /// Wakes when a schedule was added, changed or deleted.

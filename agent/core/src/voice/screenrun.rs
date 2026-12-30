@@ -274,6 +274,8 @@ pub struct ScreenRun {
     pub(super) recording: AtomicBool,
     /// M72: a task runs, "stop" was said, "only show", what waits for the person, the numbers on the screen.
     pub(super) task_running: Arc<AtomicBool>,
+    /// T78.4: the card of the task that runs.
+    pub(super) running_card: Mutex<Option<String>>,
     pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
     /// T73.20: the consent of a phrase of several commands, while it is carried out.
     pub(super) chain: Mutex<Option<super::permit::Held>>,
@@ -331,6 +333,7 @@ impl ScreenRun {
             running: AtomicBool::new(false),
             recording: AtomicBool::new(false),
             task_running: Arc::default(),
+            running_card: Mutex::new(None),
             input_watch: Mutex::new(None),
             chain: Mutex::new(None),
             cancels: Arc::default(),
@@ -590,6 +593,11 @@ impl ScreenRun {
             Some(tx) if tx.send(kind).is_ok() => Ok("OK".into()),
             _ => Err("No guide is running".into()),
         }
+    }
+
+    /// A guide or a recording of one: it runs inside the request that started it, unlike a task.
+    pub fn is_guiding(&self) -> bool {
+        self.running.load(Ordering::Relaxed) || self.recording.load(Ordering::Relaxed)
     }
 
     pub fn task_running(&self) -> bool {

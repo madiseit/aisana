@@ -232,8 +232,8 @@ impl Devices {
         }
         let devices = Devices { path, file: Mutex::new(file) };
         if migrated {
-            let file = devices.file.lock().unwrap();
-            devices.save(&file);
+            let mut file = devices.file.lock().unwrap();
+            devices.save(&mut file);
             tracing::info!("devices.json: token hashes moved to DPAPI-protected keys");
         }
         devices
@@ -249,7 +249,7 @@ impl Devices {
         let mut file = self.file.lock().unwrap();
         let Some(d) = file.devices.iter_mut().find(|d| d.id == id) else { return false };
         d.can_approve = Some(allowed);
-        self.save(&file);
+        self.save(&mut file);
         true
     }
 
@@ -262,8 +262,9 @@ impl Devices {
         self.file.lock().unwrap().devices.iter().find(|d| d.id == id).and_then(key_of_record)
     }
 
-    fn save(&self, file: &DevicesFile) {
-        if let Err(e) = save_json_atomic(&self.path, file) {
+    fn save(&self, file: &mut DevicesFile) {
+        // T77.6: a file that could not be opened is read and joined before it is written.
+        if let Err(e) = crate::userfile::rejoin(&self.path, file).and_then(|_| save_json_atomic(&self.path, file).map_err(|e| e.to_string())) {
             tracing::warn!("cannot save devices.json: {e}");
         }
     }
@@ -284,7 +285,7 @@ impl Devices {
         // A new phone may not answer Claude Code until the owner allows it in the window (DATA_MODEL.md 11.3).
         let record = DeviceRecord { id, name, token_hash, key_dpapi, can_approve: Some(false), created_at: now, last_seen_at: now, app_version: None };
         file.devices.push(record.clone());
-        self.save(&file);
+        self.save(&mut file);
         (record, token)
     }
 
@@ -315,7 +316,7 @@ impl Devices {
             if let Some(v) = version.filter(|v| is_app_version(v)) {
                 d.app_version = Some(v.to_string());
             }
-            self.save(&file);
+            self.save(&mut file);
         }
     }
 
@@ -325,7 +326,7 @@ impl Devices {
         file.devices.retain(|d| d.id != id);
         let removed = file.devices.len() != before;
         if removed {
-            self.save(&file);
+            self.save(&mut file);
         }
         removed
     }

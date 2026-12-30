@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 const LANGS: [&str; 11] = ["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "kk"];
-const WANTED: [&str; 7] = ["common.cancel", "sched.", "voice.status.weather", "voice.status.none.weather", "voice.word.", "voice.brief.", "voice.reply.brief_none"];
+const WANTED: [&str; 9] = ["common.cancel", "sched.", "voice.status.weather", "voice.status.none.weather", "voice.word.", "voice.brief.", "voice.reply.brief_none", "voice.reply.timer_done", "voice.reply.timer_missed"];
 
 /// `\uXXXX` of TypeScript is `\u{XXXX}` in Rust; the other escapes of the dictionaries are the same in both.
 fn rust_literal(value: &str) -> String {

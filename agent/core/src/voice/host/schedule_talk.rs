@@ -66,8 +66,9 @@ impl Voice {
 
     fn ask(&self, said: Said, slot: Slot, options: Vec<String>, key: &str) -> Tell {
         let shown = options.iter().take(OFFERED).cloned().collect::<Vec<_>>().join(" / ");
+        let tell = Tell::say(key, &[("options", &shown)]).with_options(&options);
         *self.asked.lock().unwrap() = Some(Asked { at: Instant::now(), said, slot, options, key: key.to_string(), again: false });
-        Tell::say(key, &[("options", &shown)])
+        tell
     }
 
     /// T75.6: an answer that is not understood: the same question once more, then that it was not. The phrase goes
@@ -87,7 +88,7 @@ impl Voice {
             Slot::Half { when, .. } => hour_of(when).to_string(),
             _ => String::new(),
         };
-        let tell = Tell::say(&asked.key, &[("options", &shown), ("hour", &hour)]);
+        let tell = Tell::say(&asked.key, &[("options", &shown), ("hour", &hour)]).with_options(&asked.options);
         *self.asked.lock().unwrap() = Some(asked);
         tell
     }
@@ -120,11 +121,12 @@ impl Voice {
         let Slot::Half { text, when, repeat } = &asked.slot else { return Ok(Tell::NotOne) };
         let Some((hour, minute)) = half_answer(answer, hour_of(when)) else { return Ok(self.again(asked)) };
         let now = Local::now();
-        let r = self.agent.assistant().add_reminder_repeat(text, &moved(when, hour, minute), *repeat, &now)?;
-        let line = crate::voice::worded::reminder_set(&r, &now, &self.lang);
+        let when = moved(when, hour, minute);
+        let r = self.agent.assistant().add_reminder_repeat(text, &when, *repeat, &now)?;
+        let line = crate::voice::worded::reminder_set_as(&r, &when, &now, &self.lang);
         // A key that no dictionary of schedules has: the text is already in the language of the request.
         let text = crate::voice::said::said(&self.lang, crate::voice::said::Said::Reminder(&line));
-        Ok(Tell::Say { key: String::new(), args: Vec::new(), text })
+        Ok(Tell::Say { key: String::new(), args: Vec::new(), text, options: Vec::new() })
     }
 
     fn resolve(&self, said: Said) -> Tell {
@@ -228,7 +230,9 @@ impl Voice {
                 None => self.again(asked),
             });
         }
-        let picked = chosen(text, &asked.options);
+        // T78.2: a button answers with the whole name, which a shorter name must not share.
+        let whole = text.trim().to_lowercase();
+        let picked = asked.options.iter().position(|o| o.trim().to_lowercase() == whole).or_else(|| chosen(text, &asked.options));
         Ok(match (&asked.slot, picked) {
             (Slot::Device, Some(i)) => {
                 asked.said.when = SaidWhen::Audio { device: asked.options[i].clone() };
@@ -524,6 +528,25 @@ mod tests {
         assert_eq!(voice.tell(&Talk::Answer("ну не знаю".into())).unwrap(), Tell::say("sched.say_half", &[("options", ""), ("hour", "6")]));
         assert_eq!(voice.tell(&Talk::Answer("как обычно".into())).unwrap(), Tell::say("sched.say_no_reminder", &[]));
         assert_eq!(set().len(), 1);
+    }
+
+    #[test]
+    fn t782_the_whole_name_of_a_button_wins_over_a_shorter_one() {
+        let options = vec!["Outlook".to_string(), "Outlook (classic)".to_string()];
+        assert_eq!(chosen("Outlook", &options), None, "the word alone fits both");
+    }
+
+    #[tokio::test]
+    async fn t782_the_question_carries_its_names_and_the_button_name_is_understood() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = crate::agent::AgentOptions { config_dir: Some(dir.path().to_path_buf()), port_override: Some(0), bind_override: Some("127.0.0.1".into()), client_dist: None, runner: Arc::new(crate::actions::DryRunner), fixed_pair_code: None };
+        let apps = ["Outlook", "Outlook (classic)"].map(|n| (n.to_string(), format!(r"C:\p\{n}.exe"))).to_vec();
+        let voice = Voice { agent: Agent::start(opts).await.unwrap(), apps, asked: Waiting::default(), lang: "ru".into() };
+        let said = Said { when: SaidWhen::Time { at: Some("09:00".into()), days: vec![1] }, steps: vec![Do::Open("почту".into())] };
+        let Tell::Say { key, options, .. } = voice.tell(&Talk::Add(said)).unwrap() else { panic!("no question") };
+        assert_eq!((key.as_str(), options.len()), ("sched.say_which_mail", 2));
+        let answered = voice.tell(&Talk::Answer(options[0].clone())).unwrap();
+        assert!(matches!(answered, Tell::Card { .. }), "{answered:?}");
     }
 
     #[test]

@@ -88,6 +88,13 @@ struct RawTable {
     /// T47.5: words that negate an order ("не", "don't"): a command said with one of them is not done.
     #[serde(default)]
     negations: Vec<String>,
+    /// T77.7: words of `guide_controls.stop` that mean "stop" only while something runs; with nothing running they are
+    /// read as before.
+    #[serde(default)]
+    task_only: Vec<String>,
+    /// T78.1: the words of the timers.
+    #[serde(default)]
+    timers: super::timers::RawWords,
     /// T36.4: words that name the microphone, and words of winding a track.
     #[serde(default)]
     negated_orders: Vec<String>,
@@ -198,6 +205,8 @@ pub struct Table {
     hedges: Vec<Vec<String>>,
     fillers: Vec<Vec<String>>,
     negations: Vec<Vec<String>>,
+    task_only: Vec<Vec<String>>,
+    timers: super::timers::Words,
     negated_orders: Vec<Vec<String>>,
     microphone_words: Vec<Vec<String>>,
     seek_words: Vec<Vec<String>>,
@@ -538,7 +547,7 @@ pub(crate) fn is_m50(tool: &str, args: &Map<String, Value>) -> bool {
             ("ui_act", "right_click" | "double_click" | "page_up" | "page_down" | "scroll_top" | "scroll_bottom")
                 | ("window", "switch" | "restore")
                 | ("media", "stop")
-                | ("timer", "list" | "cancel")
+                | ("timer", "list" | "left" | "add" | "cancel" | "cancel_all")
                 | ("system", "shutdown" | "restart" | "shutdown_in" | "cancel_shutdown" | "empty_recycle_bin")
         )
 }
@@ -704,6 +713,12 @@ impl Table {
         self.examples.iter().map(|(tool, text)| (tool.as_str(), text.as_str()))
     }
 
+    /// T78.1: the arguments of the tool `timer` the phrase asks for, the name of the assistant aside.
+    pub fn timer(&self, phrase: &str, running: &[super::timers::Running]) -> Option<serde_json::Value> {
+        let rest = super::namecheck::strip(phrase, &self.wake_forms);
+        self.timers.parse(rest.as_deref().unwrap_or(phrase), running)
+    }
+
     pub fn wake_forms(&self) -> &[String] {
         &self.wake_forms
     }
@@ -832,6 +847,8 @@ impl Table {
             hedges: words(raw.hedges),
             fillers: words(raw.fillers),
             negations: words(raw.negations),
+            task_only: words(raw.task_only),
+            timers: super::timers::Words::new(raw.timers),
             negated_orders: words(raw.negated_orders),
             microphone_words: words(raw.microphone_words),
             seek_words: words(raw.seek_words),
@@ -876,14 +893,19 @@ impl Table {
     /// polite words, a repetition, a word that ends a conversation or cancels. "Don't stop" is not one.
     pub fn is_halt(&self, phrase: &str) -> bool {
         let Some((_, stop)) = self.guide_controls.iter().find(|(kind, _)| *kind == "stop") else { return false };
-        let toks = tokens(phrase);
-        let beside: Vec<Vec<String>> = self.end_words.iter().chain(&self.no).chain(&self.give_up).cloned().collect();
-        // A word with a negation in it, right before the word of stop, turns it round.
-        let negates = |word: &[String]| self.negations.iter().any(|n| word.windows(n.len()).any(|w| w == n.as_slice()));
-        let turned = beside.iter().chain(&self.negations).filter(|word| negates(word)).any(|word| {
-            stop.iter().any(|s| toks.windows(word.len() + s.len()).any(|w| w[..word.len()] == word[..] && w[word.len()..] == s[..]))
+        let beside: Vec<Vec<String>> = self.end_words.iter().chain(&self.no).chain(&self.give_up).chain(&self.negations).cloned().collect();
+        // T77.7: a negation turns a word of stop round only when it stands right before it, with no pause written
+        // between: "не стоп" goes on, "не, стоп" and "не надо стоп" stop.
+        let turned = phrase.split([',', '.', ';', ':', '!', '?', '…', '，', '。', '、', '！', '？', '؟', '،', '؛', '।']).any(|part| {
+            let toks = tokens(part);
+            self.negations.iter().any(|n| stop.iter().any(|s| toks.windows(n.len() + s.len()).any(|w| w[..n.len()] == n[..] && w[n.len()..] == s[..])))
         });
         !turned && self.only_beside(stop, &beside, phrase)
+    }
+
+    /// T77.7: a word that means "stop" only while something runs.
+    pub fn is_task_only(&self, phrase: &str) -> bool {
+        self.only(&self.task_only, phrase)
     }
 
     /// Whether the phrase is one of `list` and nothing else but the name of the assistant and polite words.
@@ -1365,6 +1387,10 @@ impl Table {
     }
 
     fn fuzzy(&self, toks: &[String]) -> Match {
+        // T77.7: a word of stop only sounds like another command ("ストップ" is not "スキップ"): no guess for it.
+        if self.is_stop_word(toks) {
+            return Match::None;
+        }
         let phrase_chars: usize = toks.iter().map(|t| t.chars().count()).sum();
         let mut scored: Vec<(f64, Intent)> = Vec::new();
         for c in &self.patterns {
@@ -1418,7 +1444,15 @@ impl Table {
     /// short commands of sound and music (the whole phrase). The caller acts only when exactly one of the nearest
     /// readings can be done on this PC.
     pub fn near_commands(&self, phrase: &str) -> Vec<(usize, Intent)> {
+        if self.is_stop_word(&tokens(phrase)) {
+            return Vec::new();
+        }
         self.near_within(phrase, 0).into_iter().map(|(d, intent, _)| (d, intent)).collect()
+    }
+
+    /// The words are a word of stop as the table writes it.
+    fn is_stop_word(&self, toks: &[String]) -> bool {
+        self.guide_controls.iter().any(|(kind, list)| *kind == "stop" && list.iter().any(|w| w.as_slice() == toks))
     }
 
     /// T47.4: readings of a phrase a little further away than [`Table::near_commands`] allows (`slack` more sounds),

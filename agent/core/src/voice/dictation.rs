@@ -156,15 +156,17 @@ impl Default for DictationSettings {
 impl DictationSettings {
     /// A missing or broken file gives the defaults.
     pub fn load(dir: &Path) -> DictationSettings {
-        let mut s: DictationSettings =
-            std::fs::read_to_string(dir.join("dictation.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut s: DictationSettings = crate::userfile::load(&dir.join("dictation.json"), DictationSettings::default);
         s.dictionary = normalize_dictionary(&s.dictionary);
         s
     }
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("dictation.json"), text).map_err(|e| e.to_string())
+        let path = dir.join("dictation.json");
+        let mut settings = self.clone();
+        crate::userfile::rejoin(&path, &mut settings)?;
+        let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+        crate::userfile::write(&path, text.as_bytes()).map_err(|e| e.to_string())
     }
 }
 

@@ -76,6 +76,28 @@ fn t7313_continue_of_a_card_takes_the_task_of_that_card() {
 }
 
 #[test]
+fn t784_stopping_one_card_leaves_the_question_of_another() {
+    let (run, _w, _d) = up(&[], "app.exe");
+    let keep = |card: &str| {
+        let mut data = ScreenRun::new_task("goal", "English");
+        data.card = card.into();
+        run.keep(Pending::Task(data));
+    };
+    keep("a");
+    keep("b");
+    assert!(!run.stop_card("a"), "nothing of it runs");
+    assert!(!run.has_paused_task_of("a") && run.has_paused_task_of("b"));
+    // While the task of "c" runs, "stop" of "b" takes its question only.
+    assert!(run.claim_task());
+    *run.running_card.lock().unwrap() = Some("c".into());
+    assert!(!run.stop_card("b"));
+    assert!(!run.has_paused_task_of("b") && !run.stop.load(std::sync::atomic::Ordering::SeqCst));
+    keep("a");
+    assert!(run.stop_card("c"), "its own task");
+    assert!(run.has_paused_task_of("a") && run.stop.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
 fn t7313_an_unknown_program_and_a_listed_app_of_store_are_protected() {
     for process in ["", "applicationframehost.exe"] {
         let (run, _w, _d) = up(&["Secret"], process);

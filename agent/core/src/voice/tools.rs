@@ -36,7 +36,6 @@ pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "d
 
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_QUERY: usize = 300;
-const MAX_LABEL: usize = 40;
 /// Candidates whose scores differ by less than this are ambiguous.
 const TIE_MARGIN: f64 = 0.05;
 
@@ -102,6 +101,8 @@ pub struct Context {
     pub chat_waits: bool,
     /// T76.9: the question "which folder?" waits for its answer.
     pub pick_waits: bool,
+    /// T78.1: the timers that run: "how long is left" without the word "timer" means one of them.
+    pub timers: Vec<super::timers::Running>,
     /// T75.3: the PC has asked which mail, which headphones or what time, and the next phrase may be the answer.
     pub schedule_waits: bool,
     /// T76.3: that question is "morning or evening?" of a reminder, which the phone may answer too.
@@ -268,7 +269,8 @@ pub enum ToolCall {
     /// T29.11: "the theme of Aisana" is a setting of the application: the settings open on it.
     AppearanceSettings,
     Dictate,
-    Timer { minutes: u32, label: Option<String> },
+    /// T78.1.
+    Timers(super::timers::TimerOp),
     System(SystemOp),
     /// Work on the selected text (DATA_MODEL.md 13.2); `lang` is the target of `translate`.
     /// `text` (T26.2): said by the user instead of selected; then nothing is captured and the result is only shown.
@@ -904,24 +906,31 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
             ready(ToolCall::Dictate, false, "Dictate")
         }
         "timer" => {
-            only(args, &["minutes", "label", "op"])?;
-            // M50: what runs, and cancelling the timer set last.
-            if let Some(op) = args.get("op") {
-                if args.contains_key("minutes") || args.contains_key("label") {
-                    return Err(reject("list and cancel take nothing else"));
-                }
-                return Ok(match op.as_str() {
-                    Some("list") => ready(ToolCall::Quick(super::quick::Quick::TimerList), false, "Timers"),
-                    Some("cancel") => ready(ToolCall::Quick(super::quick::Quick::TimerCancel), false, "Cancel the timer"),
-                    _ => reject("unknown timer op"),
-                });
-            }
-            let minutes = args.get("minutes").and_then(Value::as_u64).filter(|m| (1..=180).contains(m)).ok_or_else(|| reject("minutes must be 1..180"))? as u32;
+            use super::timers::{TimerOp, MAX_SECS, MIN_SECS};
+            only(args, &["minutes", "seconds", "label", "op"])?;
             let label = match args.get("label") {
                 None | Some(Value::Null) => None,
-                Some(_) => Some(text(args, "label", MAX_LABEL)?.to_string()),
+                Some(_) => Some(text(args, "label", super::timers::MAX_LABEL)?.to_string()),
             };
-            ready(ToolCall::Timer { minutes, label }, false, format!("Timer for {minutes} min"))
+            // T78.1: a length is seconds or whole minutes, never both.
+            let seconds = match (args.get("seconds"), args.get("minutes")) {
+                (Some(_), Some(_)) => return Err(reject("seconds or minutes, not both")),
+                (Some(s), None) => Some(s.as_u64().filter(|s| (MIN_SECS..=MAX_SECS).contains(s)).ok_or_else(|| reject("seconds must be 5..86400"))?),
+                (None, Some(m)) => Some(m.as_u64().filter(|m| (1..=MAX_SECS / 60).contains(m)).ok_or_else(|| reject("minutes must be 1..1440"))? * 60),
+                (None, None) => None,
+            }
+            .map(|s| s as u32);
+            let op = args.get("op").map(|op| op.as_str().unwrap_or_default());
+            let (op, summary) = match (op, seconds) {
+                (None, Some(seconds)) => (TimerOp::Set { seconds, label }, format!("Timer for {}", super::timers::clock(u64::from(seconds)))),
+                (None, None) => return Err(reject("how long is missing")),
+                (Some("add"), Some(seconds)) => (TimerOp::Add { seconds, id: None, label }, "Add time to the timer".to_string()),
+                (Some("list" | "left"), None) => (TimerOp::List { label }, "Timers".to_string()),
+                (Some("cancel"), None) => (TimerOp::Cancel { id: None, label }, "Cancel the timer".to_string()),
+                (Some("cancel_all"), None) if label.is_none() => (TimerOp::CancelAll, "Cancel all timers".to_string()),
+                _ => return Err(reject("unknown timer op")),
+            };
+            ready(ToolCall::Timers(op), false, summary)
         }
         "text_transform" => {
             only(args, &["op", "lang", "text"])?;
@@ -964,7 +973,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 }
                 let day = args.get("day").and_then(Value::as_str).and_then(Day::parse);
                 match (r, day) {
-                    (crate::assistant::Repeat::Weekly, Some(Day::Weekday(_))) => {}
+                    (crate::assistant::Repeat::Weekly, Some(Day::Weekday(_) | Day::Weekdays(_))) => {}
                     (crate::assistant::Repeat::Weekly, _) => return Err(reject("a weekly reminder needs a weekday")),
                     (_, None) if args.get("day").is_none() => {}
                     _ => return Err(reject("only a weekly reminder takes a day")),
@@ -980,7 +989,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                     When::InMinutes(m as u32)
                 }
                 (None, Some(d), Some(t), None) => {
-                    let day = d.as_str().and_then(Day::parse).ok_or_else(|| reject("unknown day"))?;
+                    let day = d.as_str().and_then(Day::parse).filter(|day| repeat.is_some() || !matches!(day, Day::Weekdays(_))).ok_or_else(|| reject("unknown day"))?;
                     let (hour, minute) = t.as_str().and_then(clock).ok_or_else(|| reject("time must be HH:MM"))?;
                     When::Day { day, hour, minute }
                 }
@@ -1436,8 +1445,9 @@ mod tests {
         assert_eq!(ready_of(call("window", json!({ "op": "show_desktop" }))).call, ToolCall::ShowDesktop);
         assert_eq!(ready_of(call("window", json!({ "op": "restore" }))).call, ToolCall::Window(crate::voice::winops::WindowOp::Restore));
         assert_eq!(ready_of(call("media", json!({ "op": "stop" }))).call, ToolCall::Quick(Quick::MediaStop));
-        assert_eq!(ready_of(call("timer", json!({ "op": "list" }))).call, ToolCall::Quick(Quick::TimerList));
-        assert_eq!(ready_of(call("timer", json!({ "op": "cancel" }))).call, ToolCall::Quick(Quick::TimerCancel));
+        use crate::voice::timers::TimerOp;
+        assert_eq!(ready_of(call("timer", json!({ "op": "list" }))).call, ToolCall::Timers(TimerOp::List { label: None }));
+        assert_eq!(ready_of(call("timer", json!({ "op": "cancel" }))).call, ToolCall::Timers(TimerOp::Cancel { id: None, label: None }));
         assert!(matches!(ready_of(call("ui_act", json!({ "action": "right_click", "target": "file" }))).call, ToolCall::UiAct { action: crate::voice::screenhelp::UiAction::RightClick, .. }));
         // An unknown op, a key or a path instead of a value, a stray field: refused.
         for (tool, bad) in [
@@ -1548,7 +1558,7 @@ mod tests {
             heavy: vec![],
             memory: vec![],
         weather_place: None,
-        chat_waits: false, pick_waits: false,
+        chat_waits: false, pick_waits: false, timers: vec![],
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,
@@ -1748,9 +1758,10 @@ mod tests {
         assert!(is_reject(call("volume", json!({ "op": "set" }))));
         assert!(is_reject(call("volume", json!({ "op": "up", "value": 5 }))));
         assert!(is_reject(call("volume", json!({ "op": "louder" }))));
-        assert_eq!(ready_of(call("timer", json!({ "minutes": 15 }))).call, ToolCall::Timer { minutes: 15, label: None });
-        assert!(matches!(ready_of(call("timer", json!({ "minutes": 180, "label": "tea" }))).call, ToolCall::Timer { .. }));
-        for bad in [json!({ "minutes": 0 }), json!({ "minutes": 181 }), json!({ "minutes": -3 }), json!({ "minutes": "5" }), json!({})] {
+        use crate::voice::timers::TimerOp;
+        assert_eq!(ready_of(call("timer", json!({ "minutes": 15 }))).call, ToolCall::Timers(TimerOp::Set { seconds: 900, label: None }));
+        assert!(matches!(ready_of(call("timer", json!({ "seconds": 30, "label": "tea" }))).call, ToolCall::Timers(TimerOp::Set { seconds: 30, .. })));
+        for bad in [json!({ "minutes": 0 }), json!({ "minutes": 1441 }), json!({ "seconds": 4 }), json!({ "seconds": 30, "minutes": 1 }), json!({ "op": "add" }), json!({ "minutes": -3 }), json!({ "minutes": "5" }), json!({})] {
             assert!(is_reject(call("timer", bad)));
         }
         assert!(matches!(ready_of(call("type_text", json!({ "text": "hello\nworld" }))).call, ToolCall::TypeText { .. }));

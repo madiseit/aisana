@@ -89,6 +89,8 @@ pub mod quick;
 pub mod sites;
 pub mod appnames;
 pub mod timephrase;
+/// T78.1: the timers by voice.
+pub mod timers;
 #[cfg(test)]
 mod timetable_tests;
 pub mod tools;

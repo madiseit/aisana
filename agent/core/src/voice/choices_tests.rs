@@ -167,3 +167,80 @@ fn t767_esc_and_cancel_end_the_question_with_its_buttons() {
         assert!(!gives_up(&table, "ru", word), "{word}");
     }
 }
+/// T78.1: "cancel the timer" with two running asks which one; a button, a number or a name answers.
+#[test]
+fn t781_which_timer_has_buttons_and_the_voice_answers_too() {
+    use crate::voice::timers::{Running, TimerOp};
+    let (table, mut ctx) = pc();
+    let timer = |id: &str, label: &str, ends_at: u64| Running { id: id.into(), label: Some(label.into()), total_sec: 300, ends_at };
+    ctx.timers = vec![timer("a", "чай", 1_000), timer("b", "паста", 2_000)];
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let cancels = |effects: &[Effect], wanted: &str| matches!(effects, [Effect::Execute(ToolCall::Timers(TimerOp::Cancel { id: Some(id), .. }))] if id == wanted);
+    let (asked, effects) = typed(&env, "отмени таймер");
+    assert!(effects.is_empty(), "{effects:?}");
+    let ask = ask_of(&asked);
+    assert!(choose(&asked, &ask, 2, &env).1.is_empty(), "out of the list");
+    let effects = choose(&asked, &ask, 1, &env).1;
+    assert!(cancels(&effects, "b"), "{effects:?}");
+    for (answer, id) in [("второй", "b"), ("чай", "a"), ("пасты", "b")] {
+        let effects = step(&asked, Event::Typed { id: "2".into(), text: answer.into() }, 1, &env).1;
+        assert!(cancels(&effects, id), "{answer}: {effects:?}");
+    }
+    // The same said in the listening after the question, one word without the name too.
+    let waiting = step(&asked, Event::FollowUp { id: "3".into(), window_ms: 6000 }, 2, &env).0;
+    let hearing = step(&step(&waiting, Event::SpeechStarted, 3, &env).0, Event::AudioEnd, 4, &env).0;
+    let effects = step(&hearing, Event::Transcript(Ok("второй".into())), 5, &env).1;
+    assert!(cancels(&effects, "b"), "{effects:?}");
+    // Another request drops the question and is what it was.
+    let effects = step(&asked, Event::Typed { id: "4".into(), text: "открой телеграм".into() }, 1, &env).1;
+    assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::OpenApp { .. })]), "{effects:?}");
+    // Its name leaves nothing to ask.
+    let effects = typed(&env, "отмени таймер пасты").1;
+    assert!(cancels(&effects, "b"), "{effects:?}");
+}
+
+/// T78.2: the four "which one?" of the schedules have buttons; a button answers with the name, as the voice does.
+#[test]
+fn t782_the_questions_of_the_schedules_have_buttons() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let asked_with = |key: &str, names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        let tell = Tell::say(key, &[("options", &names.join(" / "))]).with_options(&names);
+        step(&typed(&env, "напомни завтра в 6 позвонить").0, Event::Executed(Ok(tell.encode())), 1, &env).0
+    };
+    for key in ["sched.say_which", "sched.say_which_mail", "sched.say_which_device", "sched.say_which_off"] {
+        let asked = asked_with(key, &["Outlook", "Outlook (classic)"]);
+        let choices = asked.info().choices.expect(key);
+        let shown: Vec<_> = choices.items.iter().map(|i| i.text.clone().unwrap()).collect();
+        assert_eq!(shown, ["Outlook", "Outlook (classic)"], "{key}");
+        // An old number and one out of the list do nothing.
+        for (ask, index) in [("0000000000000000", 0), (choices.ask.as_str(), 2)] {
+            assert_eq!(choose(&asked, ask, index, &env), (asked.clone(), Vec::new()), "{key} {ask} {index}");
+        }
+        let (next, effects) = choose(&asked, &choices.ask, 0, &env);
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Answer(a)))] if a == "Outlook"), "{key}: {effects:?}");
+        assert!(next.offer.is_none(), "{key}");
+        // One name, two alike, or too many to show: the words only.
+        for names in [&["Outlook"][..], &["Outlook", "outlook"], &["1", "2", "3", "4", "5", "6"]] {
+            assert!(asked_with(key, names).offer.is_none(), "{key} {names:?}");
+        }
+    }
+}
+
+/// T78.4: "cancel" on the card of a question takes its buttons; how another task ended stays on the island.
+#[test]
+fn t784_giving_up_a_question_leaves_another_result() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let asked = typed(&env, "открой хром").0;
+    assert!(asked.offer.is_some());
+    // Alone on the island the question goes away with its view.
+    let gone = step(&asked, Event::GiveUp, 1, &env).0;
+    assert_eq!((&gone.phase, gone.offer.is_none()), (&Phase::Idle, true));
+    let news = Event::Announce { id: "b".into(), text: "Готово: отчёт".into(), key: ReplyKey::plain("voice.reply.task_done"), offer: None };
+    let shown = step(&asked, news, 1, &env).0;
+    assert!(shown.offer.is_some() && shown.id.as_deref() == Some("b"));
+    let after = step(&shown, Event::GiveUp, 2, &env).0;
+    assert_eq!((after.id.as_deref(), &after.phase, after.offer.is_none()), (Some("b"), &shown.phase, true));
+}

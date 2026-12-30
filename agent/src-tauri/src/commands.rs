@@ -655,6 +655,12 @@ pub fn open_config_dir(app: AppHandle) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(agent.config_dir()).spawn().map(drop).map_err(|e| e.to_string())
 }
 
+/// T77.6: the files that could not be read and were kept as `.broken`; asking forgets them.
+#[tauri::command]
+pub fn take_file_notices(app: AppHandle) -> Result<Vec<String>, String> {
+    Ok(aisana_core::userfile::take_notices(agent(&app)?.config_dir()))
+}
+
 /// T30.8: Home Assistant as the settings window shows it.
 #[tauri::command]
 pub async fn ha_get(app: AppHandle) -> Result<aisana_core::agent::HaStatus, String> {
@@ -879,6 +885,18 @@ pub fn voice_text(app: AppHandle, text: String) -> Result<TextStarted, String> {
 #[tauri::command]
 pub fn task_answer(app: AppHandle, id: String, text: String, ask: Option<String>) -> Result<(), String> {
     voice_host(&app)?.task_answer(&id, &text, ask.as_deref())
+}
+
+/// T78.1: the timers set by voice, the one that ends first at the top; then the event `aisana://voice_timers`.
+#[tauri::command]
+pub fn voice_timers_get(app: AppHandle) -> Result<Vec<aisana_core::voice::timers::View>, String> {
+    Ok(voice_host(&app)?.timers())
+}
+
+/// T78.1: a button of a timer: a minute or five more, cancel, or take a finished one off.
+#[tauri::command]
+pub fn voice_timer_change(app: AppHandle, id: String, op: String) -> Result<(), String> {
+    voice_host(&app)?.timer_change(&id, &op)
 }
 
 /// T76.6: a button of a question; only its number goes back.

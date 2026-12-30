@@ -465,7 +465,8 @@ impl ScreenRun {
                 let (scene, grant) = view.window().map(|v| (v.scene.clone(), v.grant)).ok_or(Fail("stale", STALE.into()))?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
-                let at = self.screen.snapshot().and_then(|s: Snapshot| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or(Fail("not_found", "nothing to scroll".into()))?;
+                // T78.4: a place to scroll at needs one reading; a window that says little is not waited for.
+                let at = self.screen.scroll_snapshot().and_then(|s: Snapshot| s.elements.get(s.elements.len() / 2).map(|e| e.rect)).ok_or(Fail("not_found", "nothing to scroll".into()))?;
                 for _ in 0..*amount {
                     let (aim, _) = self.under(at, &scene)?;
                     self.screen.perform(&self.permit(&grant, &scene).on(aim), at, if *down { UiAction::ScrollDown } else { UiAction::ScrollUp }).map_err(refused)?;

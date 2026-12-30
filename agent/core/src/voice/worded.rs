@@ -52,16 +52,26 @@ pub fn reminders_line(list: &[Reminder], now: &Local, lang: &str) -> String {
 
 /// T76.3: the line of a reminder that was just set. A series is named by how it repeats: "каждый день в 21:00: ...".
 pub fn reminder_set(r: &Reminder, now: &Local, lang: &str) -> String {
-    series_line(r, lang).unwrap_or_else(|| reminders_line(std::slice::from_ref(r), now, lang))
+    series_line(r, None, lang).unwrap_or_else(|| reminders_line(std::slice::from_ref(r), now, lang))
 }
 
-fn series_line(r: &Reminder, lang: &str) -> Option<String> {
+/// T77.3: the same for what was asked as `when`: a series of several days names all of them.
+pub fn reminder_set_as(r: &Reminder, when: &crate::assistant::When, now: &Local, lang: &str) -> String {
+    use crate::assistant::{Day, When};
+    match when {
+        When::Day { day: Day::Weekdays(mask), .. } => series_line(r, Some(crate::assistant::days_of(*mask).map(|d| d as u8 + 1).collect()), lang),
+        _ => None,
+    }
+    .unwrap_or_else(|| reminder_set(r, now, lang))
+}
+
+fn series_line(r: &Reminder, several: Option<Vec<u8>>, lang: &str) -> Option<String> {
     use crate::assistant::Repeat;
     let at = Local::parse_iso(&r.at)?;
     let days: Vec<u8> = match r.repeat? {
         Repeat::Daily => (1..=7).collect(),
         Repeat::Weekdays => (1..=5).collect(),
-        Repeat::Weekly => vec![at.weekday() as u8 + 1],
+        Repeat::Weekly => several.unwrap_or_else(|| vec![at.weekday() as u8 + 1]),
     };
     let when = crate::automations::phrase::at_time(lang, &format!("{:02}:{:02}", at.hour, at.minute), &days);
     let mut letters = when.chars();
@@ -75,6 +85,29 @@ pub fn reminders(list: &[Reminder], now: &Local, lang: &str) -> String {
         return keyed("voice.reply.reminders_none", line, &[]);
     }
     keyed("voice.reply.reminders", line.clone(), &[("list", &line)])
+}
+
+/// T78.1: a timer was set; the length is a clock, which every language reads.
+pub fn timer_set(seconds: u32, label: Option<&str>) -> String {
+    let time = super::timers::clock(u64::from(seconds));
+    match label {
+        Some(name) => encode(&Answer { key: "voice.reply.timer_named", args: [("name".to_string(), name.to_string()), ("time".to_string(), time.clone())].into(), text: format!("Timer \"{name}\" set: {time}") }),
+        None => encode(&Answer { key: "voice.reply.timer_for", args: [("time".to_string(), time.clone())].into(), text: format!("Timer set: {time}") }),
+    }
+}
+
+/// T78.1: how long is left of each, the nearest first; `added` says that more time was just given.
+pub fn timers_left(list: &[&super::timers::Running], now_ms: u64, added: bool) -> String {
+    let list = list
+        .iter()
+        .map(|t| {
+            let left = super::timers::clock(t.ends_at.saturating_sub(now_ms).div_ceil(1000));
+            t.label.as_ref().map_or_else(|| left.clone(), |name| format!("{name} \u{2014} {left}"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (key, text) = if added { ("voice.reply.timer_added", format!("Added. Time left: {list}")) } else { ("voice.reply.timer_left", format!("Time left: {list}")) };
+    encode(&Answer { key, args: [("list".to_string(), list)].into(), text })
 }
 
 pub fn brief_none() -> String {

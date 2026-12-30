@@ -50,7 +50,8 @@ export interface UpdateStatus {
   failed: boolean;                                                            // the last check could not reach GitHub
 }
 export interface PairingInfo { code: string; url: string; qrSvg: string; expiresAt: number; }
-export interface ValidationIssue { path: string; message: string; }   // path = JSON pointer
+// path = JSON pointer. `code` and `arg` (T77.4) let the window say it in its own language; `message` is for the log.
+export interface ValidationIssue { path: string; message: string; code?: string; arg?: string; }
 export type SaveResult = { ok: true } | { ok: false; issues: ValidationIssue[] };
 
 /** M16: Claude Code and Codex as the settings window sees them (PROTOCOL.md 9). */
@@ -138,6 +139,15 @@ export interface McpCommand {
 export interface VoiceDraft {
   id: string;
   text: string;
+}
+
+/** T78.1: a timer set by voice (PROTOCOL.md 11); `endsAt` is Unix ms, `done` stays for a minute after the end. */
+export interface VoiceTimer {
+  id: string;
+  label?: string;
+  endsAt: number;
+  totalSec: number;
+  done?: true;
 }
 
 /** T71.3s: one card of the Talk screen (PROTOCOL.md 9). */
@@ -424,6 +434,8 @@ export interface IpcCommands {
   task_answer(args: { id: string; text: string; ask?: string }): void;       // T73.6: the answer to ask_user, from the card itself
   voice_confirm(args: { id: string; yes: boolean; ask?: string }): void;     // the Yes/No of the PC pill (the pill window arrives with C2)
   voice_choose(args: { id: string; ask: string; index: number }): void;      // T76.6 / T76.7: 0-based choice index only, never names
+  voice_timers_get(): VoiceTimer[];                            // T78.1: ordered by the end; then the event `aisana://voice_timers` (the same list, only on a change)
+  voice_timer_change(args: { id: string; op: "add1" | "add5" | "cancel" | "dismiss" }): void; // an unknown id is ignored
   voice_action(args: { kind: "copy" | "insert" | "speak" | "again" | `lang:${string}` }): void; // T26.3: a button under the shown answer; the PC decides what it does
   voice_context_get(): boolean;                                 // T26.7: hints by the active program when the island opens (off by default)
   voice_context_set(args: { enabled: boolean }): boolean;
@@ -504,6 +516,7 @@ export interface IpcCommands {
   add_template(args: { templateId: string }): SaveResult;      // M11: adds the template's actions and page, saves both files
   open_config_dir(): void;
   open_logs_dir(): void;                                       // opens <configDir>\logs
+  take_file_notices(): string[];                               // T77.6: files kept as .broken and not spoken of yet; asking forgets them
   open_sound_settings(): void;                                 // M49: opens ms-settings:sound (a quiet microphone)
   list_installed_apps(): InstalledApp[];                       // M12: Start menu shortcuts, DATA_MODEL.md 8
   refresh_program_icons(): { updated: number; failed: number };  // M14: DATA_MODEL.md 8.1; saves the layout when updated > 0

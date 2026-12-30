@@ -131,6 +131,8 @@ pub enum Day {
     Tomorrow,
     /// 0 = Monday .. 6 = Sunday: the next such day.
     Weekday(u32),
+    /// T77.3: several weekdays of a weekly series, Monday the lowest bit: one reminder is kept for each.
+    Weekdays(u8),
 }
 
 impl Day {
@@ -145,9 +147,39 @@ impl Day {
             "fri" => Day::Weekday(4),
             "sat" => Day::Weekday(5),
             "sun" => Day::Weekday(6),
-            _ => return None,
+            // "mon,wed": two days or more, each once.
+            list => {
+                let mut mask = 0u8;
+                for name in list.split(',') {
+                    let Some(Day::Weekday(day)) = (name.len() == 3).then(|| Day::parse(name)).flatten() else { return None };
+                    if mask & (1 << day) != 0 {
+                        return None;
+                    }
+                    mask |= 1 << day;
+                }
+                if mask.count_ones() < 2 {
+                    return None;
+                }
+                Day::Weekdays(mask)
+            }
         })
     }
+}
+
+/// The weekdays of a mask, 0 = Monday.
+pub fn days_of(mask: u8) -> impl Iterator<Item = u32> {
+    (0..7u32).filter(move |d| mask & (1 << d) != 0)
+}
+
+/// How many days ahead the next such weekday is; 0 is today.
+fn ahead_of(day: u32, now: &Local) -> i64 {
+    (day as i64 - now.weekday() as i64).rem_euclid(7)
+}
+
+/// T77.3: the last moment a reminder of a date may be set for: 365 days, or the whole of the same date a year ahead.
+fn latest_date(now: &Local) -> i64 {
+    let next_year = (1..=now.day).rev().find_map(|day| Local::new(now.year + 1, now.month, day, 23, 59)).map_or(0, |at| at.minutes());
+    next_year.max(now.minutes() + MAX_AHEAD_MINUTES)
 }
 
 /// When a reminder fires, as the tool call states it.
@@ -174,20 +206,21 @@ pub fn resolve(when: &When, now: &Local) -> Result<Local, &'static str> {
                 Day::Today => today,
                 Day::Tomorrow => today + 1,
                 Day::Weekday(w) => {
-                    let mut ahead = (*w as i64 - now.weekday() as i64).rem_euclid(7);
+                    let mut ahead = ahead_of(*w, now);
                     // The same weekday later today counts; at or after the time it is next week.
                     if ahead == 0 && today * 1440 + clock <= now_m {
                         ahead = 7;
                     }
                     today + ahead
                 }
+                Day::Weekdays(mask) => today + days_of(*mask).map(|d| ahead_of(d, now)).min().unwrap_or(0),
             };
             date * 1440 + clock
         }
     };
     if target <= now_m {
         Err(PAST)
-    } else if target - now_m > MAX_AHEAD_MINUTES {
+    } else if target > if matches!(when, When::At(_)) { latest_date(now) } else { now_m + MAX_AHEAD_MINUTES } {
         Err(TOO_FAR)
     } else {
         Ok(Local::from_minutes(target))
@@ -295,7 +328,8 @@ fn day_clock(day: &Day, hour: u32, minute: u32, now: &Local) -> Local {
     let date = match day {
         Day::Today => today,
         Day::Tomorrow => today + 1,
-        Day::Weekday(w) => today + (*w as i64 - now.weekday() as i64).rem_euclid(7),
+        Day::Weekday(w) => today + ahead_of(*w, now),
+        Day::Weekdays(mask) => today + days_of(*mask).map(|d| ahead_of(d, now)).min().unwrap_or(0),
     };
     Local::from_minutes(date * 1440 + hour as i64 * 60 + minute as i64)
 }
@@ -397,14 +431,10 @@ pub struct Assistant {
     unsaved: AtomicBool,
 }
 
-fn read<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
-    std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+/// T77.6: a file that could not be opened is read and joined before it is written.
+fn write<T: Serialize + for<'de> Deserialize<'de>>(path: &Path, value: &mut T) -> Result<(), String> {
+    crate::userfile::rejoin(path, value)?;
+    crate::userfile::write(path, &serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// What `list_show` and the phone get.
@@ -417,8 +447,8 @@ pub struct ListView {
 
 impl Assistant {
     pub fn load(dir: &Path) -> Assistant {
-        let mut rem: RemindersFile = read(&dir.join("reminders.json"));
-        let mut lists: ListsFile = read(&dir.join("lists.json"));
+        let mut rem: RemindersFile = crate::userfile::load(&dir.join("reminders.json"), RemindersFile::default);
+        let mut lists: ListsFile = crate::userfile::load(&dir.join("lists.json"), ListsFile::default);
         // A hand-edited file may exceed the limits or hold broken ids: it is cut to what the agent itself would have written.
         rem.reminders.truncate(MAX_REMINDERS);
         lists.lists.truncate(MAX_LISTS);
@@ -428,13 +458,13 @@ impl Assistant {
         Assistant { dir: dir.to_path_buf(), inner: Mutex::new((rem, lists)), changed: tokio::sync::watch::channel(0).0, unsaved: AtomicBool::new(false) }
     }
 
-    fn save_reminders(&self, f: &RemindersFile) -> Result<(), String> {
+    fn save_reminders(&self, f: &mut RemindersFile) -> Result<(), String> {
         let r = write(&self.dir.join("reminders.json"), f);
         self.changed.send_modify(|n| *n += 1);
         r
     }
 
-    fn save_lists(&self, f: &ListsFile) -> Result<(), String> {
+    fn save_lists(&self, f: &mut ListsFile) -> Result<(), String> {
         let r = write(&self.dir.join("lists.json"), f);
         self.changed.send_modify(|n| *n += 1);
         r
@@ -489,7 +519,7 @@ impl Assistant {
             }
         }
         let r = g.0.reminders[i].clone();
-        self.save_reminders(&g.0)?;
+        self.save_reminders(&mut g.0)?;
         Ok(r)
     }
 
@@ -499,7 +529,7 @@ impl Assistant {
         let r = g.0.reminders.iter_mut().find(|r| r.id == id)?;
         r.repeat = repeat;
         let out = r.clone();
-        let _ = self.save_reminders(&g.0);
+        let _ = self.save_reminders(&mut g.0);
         Some(out)
     }
 
@@ -551,7 +581,7 @@ impl Assistant {
         g.1.lists[at].name = name;
         g.1.lists[at].items = new_items;        let l = &g.1.lists[at];
         let view = ListView { id: l.id.clone(), name: l.name.clone(), items: l.items.clone() };
-        self.save_lists(&g.1)?;
+        self.save_lists(&mut g.1)?;
         Ok(view)
     }
 
@@ -562,7 +592,7 @@ impl Assistant {
         g.1.lists.retain(|l| l.id != id);
         let removed = g.1.lists.len() != before;
         if removed {
-            let _ = self.save_lists(&g.1);
+            let _ = self.save_lists(&mut g.1);
         }
         removed
     }
@@ -609,34 +639,48 @@ impl Assistant {
     /// the series after `now`.
     pub fn add_reminder_repeat(&self, text: &str, when: &When, repeat: Option<Repeat>, now: &Local) -> Result<Reminder, String> {
         let text = clean_text(text, "reminder")?;
-        let at = match (repeat, when) {
-            (None, w) => resolve(w, now).map_err(String::from)?,
-            (Some(r), When::Day { day, hour, minute }) => occurrence_after(&day_clock(day, *hour, *minute, now), r, now, true),
+        let mut times = match (repeat, when) {
+            (None, w) => vec![resolve(w, now).map_err(String::from)?],
+            // T77.3: a weekly series of several days is one reminder for each of them.
+            (Some(Repeat::Weekly), When::Day { day: Day::Weekdays(mask), hour, minute }) => {
+                days_of(*mask).map(|d| occurrence_after(&day_clock(&Day::Weekday(d), *hour, *minute, now), Repeat::Weekly, now, true)).collect()
+            }
+            (Some(r), When::Day { day, hour, minute }) => vec![occurrence_after(&day_clock(day, *hour, *minute, now), r, now, true)],
             (Some(_), _) => return Err("A repeating reminder needs a time of the day".into()),
         };
+        times.sort_by_key(Local::minutes);
         let mut g = self.inner.lock().unwrap();
         // Finished reminders make room for new ones.
-        if g.0.reminders.len() >= MAX_REMINDERS {
+        if g.0.reminders.len() + times.len() > MAX_REMINDERS {
             g.0.reminders.retain(|r| !r.done);
         }
-        if g.0.reminders.len() >= MAX_REMINDERS {
+        if g.0.reminders.len() + times.len() > MAX_REMINDERS {
             return Err("There are too many reminders".into());
         }
-        let r = Reminder { id: new_id(), text, at: at.iso(), done: false, repeat };
-        g.0.reminders.push(r.clone());
-        self.save_reminders(&g.0)?;
-        Ok(r)
+        let made: Vec<Reminder> = times.iter().map(|at| Reminder { id: new_id(), text: text.clone(), at: at.iso(), done: false, repeat }).collect();
+        g.0.reminders.extend(made.iter().cloned());
+        self.save_reminders(&mut g.0)?;
+        // The next one to fire.
+        made.into_iter().next().ok_or_else(|| "A repeating reminder needs a day".into())
     }
 
     /// The reminders that are due at `now` (finished ones are marked and saved, so each fires once).
     pub fn take_due(&self, now: &Local) -> Vec<Reminder> {
         let mut g = self.inner.lock().unwrap();
+        // T77.6: a file that was busy at the start is taken in as soon as it can be read.
+        let (reminders, lists) = (self.dir.join("reminders.json"), self.dir.join("lists.json"));
+        if crate::userfile::is_unread(&reminders) && crate::userfile::rejoin(&reminders, &mut g.0) == Ok(true) {
+            self.changed.send_modify(|n| *n += 1);
+        }
+        if crate::userfile::is_unread(&lists) && crate::userfile::rejoin(&lists, &mut g.1) == Ok(true) {
+            self.changed.send_modify(|n| *n += 1);
+        }
         let now_iso = now.iso();
         let mut due: Vec<Reminder> = g.0.reminders.iter().filter(|r| !r.done && r.at <= now_iso).cloned().collect();
         if due.is_empty() {
             // T75.1: what could not be written is written again, or a restart would tell it a second time.
             if self.unsaved.load(Ordering::SeqCst) {
-                self.keep_fired(&g.0);
+                self.keep_fired(&mut g.0);
             }
             return due;
         }
@@ -651,12 +695,12 @@ impl Assistant {
                 }
             }
         }
-        self.keep_fired(&g.0);
+        self.keep_fired(&mut g.0);
         due
     }
 
     /// Writes what has fired; a failure is logged and tried again at the next look. The reminder is told either way.
-    fn keep_fired(&self, f: &RemindersFile) {
+    fn keep_fired(&self, f: &mut RemindersFile) {
         let saved = self.save_reminders(f);
         if let Err(e) = &saved {
             tracing::warn!("reminders: what has fired is not saved: {e}");
@@ -679,7 +723,7 @@ impl Assistant {
         g.0.reminders.retain(|r| r.id != id);
         let removed = g.0.reminders.len() != before;
         if removed {
-            let _ = self.save_reminders(&g.0);
+            let _ = self.save_reminders(&mut g.0);
         }
         removed
     }
@@ -711,7 +755,7 @@ impl Assistant {
         }
         l.items.push(Item { id: new_id(), text: item, done: false });
         let name = l.name.clone();
-        self.save_lists(&g.1)?;
+        self.save_lists(&mut g.1)?;
         Ok(name)
     }
 
@@ -729,7 +773,7 @@ impl Assistant {
         let ii = find_name(g.1.lists[li].items.iter().map(|i| i.text.as_str()), item).ok_or("There is no such item")?;
         let removed = g.1.lists[li].items.remove(ii);
         let name = g.1.lists[li].name.clone();
-        self.save_lists(&g.1)?;
+        self.save_lists(&mut g.1)?;
         Ok((name, removed.text))
     }
 
@@ -738,7 +782,7 @@ impl Assistant {
         let mut g = self.inner.lock().unwrap();
         let li = find_name(g.1.lists.iter().map(|l| l.name.as_str()), list).ok_or("There is no such list")?;
         let l = g.1.lists.remove(li);
-        self.save_lists(&g.1)?;
+        self.save_lists(&mut g.1)?;
         Ok(l.name)
     }
 
@@ -749,7 +793,7 @@ impl Assistant {
             return false;
         };
         item.done = !item.done;
-        let _ = self.save_lists(&g.1);
+        let _ = self.save_lists(&mut g.1);
         true
     }
 }
@@ -921,10 +965,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let a = Assistant::load(dir.path());
         a.add_reminder("pills", &When::At(at(2026, 11, 25, 15, 0)), &now()).unwrap();
-        // The temporary file cannot be made: the write of the firing fails.
-        std::fs::create_dir(dir.path().join("reminders.json.tmp")).unwrap();
+        // The file cannot be written over: the write of the firing fails.
+        std::fs::remove_file(dir.path().join("reminders.json")).unwrap();
+        std::fs::create_dir(dir.path().join("reminders.json")).unwrap();
         assert_eq!(a.take_due(&at(2026, 11, 25, 15, 0)).len(), 1, "told all the same");
-        std::fs::remove_dir(dir.path().join("reminders.json.tmp")).unwrap();
+        std::fs::remove_dir(dir.path().join("reminders.json")).unwrap();
         assert!(a.take_due(&at(2026, 11, 25, 15, 1)).is_empty());
         assert!(Assistant::load(dir.path()).take_due(&at(2026, 11, 25, 15, 2)).is_empty(), "not told twice after a restart");
     }
@@ -993,7 +1038,10 @@ mod tests {
         assert_eq!(resolve(&When::At(at(2026, 11, 25, 14, 30)), &now()), Err(PAST));
         assert_eq!(resolve(&When::At(at(2025, 1, 1, 0, 0)), &now()), Err(PAST));
         assert_eq!(resolve(&When::At(at(2027, 11, 25, 14, 30)), &now()), Ok(at(2027, 11, 25, 14, 30)), "exactly a year");
-        assert_eq!(resolve(&When::At(at(2027, 11, 25, 14, 31)), &now()), Err(TOO_FAR));
+        assert_eq!(resolve(&When::At(at(2027, 11, 26, 0, 0)), &now()), Err(TOO_FAR));
+        // T77.3: "in a year" is the whole of the same date next year, also over a leap day.
+        assert!(resolve(&When::At(at(2027, 11, 25, 23, 0)), &now()).is_ok());
+        assert!(resolve(&When::At(at(2028, 3, 1, 9, 0)), &at(2027, 3, 1, 8, 0)).is_ok());
         assert_eq!(resolve(&When::InMinutes(525_601), &now()), Err(TOO_FAR));
     }
 
