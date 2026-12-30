@@ -272,7 +272,7 @@ export default function FirstRun({
                     ) : (
                       <div className="voice-off-card">
                         <h2 className="voice-off-title">{t("voice.enable_heading")}</h2>
-                        <p style={{ margin: "2px 0 8px" }}>{t("voice.try_phrase_example")}</p>
+                        <p style={{ margin: "2px 0 8px" }}>{t("voice.try_after_download")}</p>
                         {voice.state === "error" && voice.error && (
                           <Banner kind="error">{voice.reason ? voiceErrorCopy(voice.reason, voice.exitCode).reason : voice.error}</Banner>
                         )}
@@ -348,17 +348,31 @@ export default function FirstRun({
             {t("picker.back")}
           </Button>
           <span style={{ flex: 1 }} />
-          <Button onClick={() => (step < 3 ? setStep(step + 1) : finish())} disabled={busy}>
-            {t("wizard.skip")}
-          </Button>
-          {step < 3 ? (
-            <Button variant="primary" disabled={busy} onClick={() => setStep(step + 1)}>
-              {step === 0 ? t("wizard.welcome.cta") : t("tips.next")}
-            </Button>
+          {step === 2 ? (
+            voice?.state === "downloading" || voice?.state === "ready" ? (
+              <Button variant="primary" disabled={busy} onClick={() => setStep(3)}>
+                {t("tips.next")}
+              </Button>
+            ) : (
+              <button type="button" className="voice-text-btn" disabled={busy} onClick={() => setStep(3)}>
+                {t("common.later")}
+              </button>
+            )
           ) : (
-            <Button variant="primary" disabled={busy} onClick={finish}>
-              {t("wizard.done.cta")}
-            </Button>
+            <>
+              <Button onClick={() => (step < 3 ? setStep(step + 1) : finish())} disabled={busy}>
+                {t("wizard.skip")}
+              </Button>
+              {step < 3 ? (
+                <Button variant="primary" disabled={busy} onClick={() => setStep(step + 1)}>
+                  {step === 0 ? t("wizard.welcome.cta") : t("tips.next")}
+                </Button>
+              ) : (
+                <Button variant="primary" disabled={busy} onClick={finish}>
+                  {t("wizard.done.cta")}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>

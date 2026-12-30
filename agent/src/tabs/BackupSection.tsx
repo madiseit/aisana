@@ -176,10 +176,9 @@ export default function BackupSection({ onRestored }: { onRestored: () => Promis
     });
 
   return (
-    <>
-      <SectionHeader id="section-settings-backup" title={t("backup.title")} />
+    <div style={{ marginTop: 24 }}>
       <Group>
-        <Row title={t("backup.title")} description={t("backup.hint")}>
+        <Row id="section-settings-backup" title={t("backup.title")} description={t("backup.hint")}>
           <div className="row">
             <Button disabled={busy} onClick={() => void exportFile()}>
               {t("backup.save")}
@@ -215,6 +214,6 @@ export default function BackupSection({ onRestored }: { onRestored: () => Promis
         </Banner>
       )}
       {error && <Banner kind="error">{error}</Banner>}
-    </>
+    </div>
   );
 }

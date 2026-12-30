@@ -2113,6 +2113,21 @@ textarea:focus {
   border-bottom: 1px solid var(--border);
   padding-bottom: 2px;
 }
+.voice-disclosures .voice-tri-grid {
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+.voice-disclosures .island-bar-fields-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+.voice-disclosures .island-bar-field {
+  min-width: 0;
+  flex: 1 1 220px;
+}
 .voice-smart-progress {
   display: flex;
   flex-direction: column;
@@ -2160,12 +2175,12 @@ textarea:focus {
 .voice-text-btn {
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--text);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
-  padding: 4px 6px;
-  border-radius: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
   cursor: pointer;
 }
 .voice-text-btn:hover {
@@ -2178,9 +2193,23 @@ textarea:focus {
 .voice-inline-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+.voice-chord-value {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hub-body > .page-container > .settings-page-header + .settings-section-header,
+.hub-body > .page-container > .settings-section-header:first-child,
+.hub-body > .page-container > .settings-page-header + .settings-group-card,
+.hub-body > .page-container > .settings-group-card:first-child {
+  margin-top: 12px;
+}
+.voice-off-card + .disclosure {
+  margin-top: 16px;
 }
 .voice-inline-note {
   font-size: 13px;

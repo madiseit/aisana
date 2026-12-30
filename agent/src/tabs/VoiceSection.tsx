@@ -114,6 +114,8 @@ export interface VoiceSectionProps {
   previewGuides?: SavedGuide[];
   previewModes?: WorkMode[];
   openAdvanced?: boolean;
+  /** Preview/test helper: open all 7 collapsed sections (never used in normal view). */
+  openAllSections?: boolean;
   initialWakeWord?: WakeStatus;
   initialTrainStatus?: VoiceTrainStatus;
   initialTrainOpen?: boolean;
@@ -135,6 +137,7 @@ export default function VoiceSection({
   previewGuides,
   previewModes,
   openAdvanced,
+  openAllSections = false,
   initialWakeWord,
   initialTrainStatus,
   initialTrainOpen = false,
@@ -150,7 +153,9 @@ export default function VoiceSection({
   const [confirm9bOpen, setConfirm9bOpen] = useState(false);
   const [deleteLang, setDeleteLang] = useState<string | null>(null);
   const [langsOpen, setLangsOpen] = useState(false);
-  const [sttOpen, setSttOpen] = useState(Boolean(openAdvanced));
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [hotkeyOpen, setHotkeyOpen] = useState(false);
+  const [sttOpen, setSttOpen] = useState(Boolean(openAdvanced || openAllSections));
   const [wakeStatus, setWakeStatus] = useState<WakeStatus | null>(initialWakeWord ?? null);
   const [replyVoice, setReplyVoice] = useState<ReplyVoiceState | null>(null);
   const [smartBusy, setSmartBusy] = useState(false);
@@ -429,7 +434,7 @@ export default function VoiceSection({
             <Group>
               <div className="voice-off-card">
                 <h2 className="voice-off-title">{t("voice.enable_heading")}</h2>
-                <p style={{ margin: "2px 0 8px" }}>{t("voice.try_phrase_example")}</p>
+                <p style={{ margin: "2px 0 8px" }}>{t("voice.try_after_download")}</p>
                 <div>
                   <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
                     {status.remainingBytes ? enableLabel(status, sizeGb) : t("voice.smart_download_btn", { size: t("size.gb", { n: sizeGb }) })}
@@ -607,7 +612,7 @@ export default function VoiceSection({
           .join(", ");
 
         const smartDescription =
-          smartUi === "weak" ? (
+          smartUi === "weak_none" || smartUi === "weak_ready_on" || smartUi === "weak_ready_off" ? (
             <>
               <div>{t("voice.smart_desc")}</div>
               <div style={{ marginTop: 2 }}>{t("voice.smart_weak")}</div>
@@ -634,6 +639,12 @@ export default function VoiceSection({
                   {t("voice.smart_download_btn", { size: smartBytesLabel(status.smart?.leftBytes) })}
                 </Button>
               );
+            case "weak_none":
+              return (
+                <Button disabled={smartBusy || busy} onClick={() => void handleSmartDownload()}>
+                  {t("voice.smart_download_btn", { size: smartBytesLabel(status.smart?.leftBytes) })}
+                </Button>
+              );
             case "downloading":
               return (
                 <div className="voice-smart-progress">
@@ -657,6 +668,7 @@ export default function VoiceSection({
                 </Button>
               );
             case "ready_on":
+            case "weak_ready_on":
               return (
                 <div className="voice-inline-controls">
                   <span className="voice-inline-note">{t("voice.smart_downloaded")}</span>
@@ -667,6 +679,7 @@ export default function VoiceSection({
                 </div>
               );
             case "ready_off":
+            case "weak_ready_off":
               return (
                 <div className="voice-inline-controls">
                   <span className="voice-inline-note">{t("voice.smart_downloaded")}</span>
@@ -676,8 +689,6 @@ export default function VoiceSection({
                   />
                 </div>
               );
-            case "weak":
-              return <Switch checked={false} disabled onChange={() => {}} />;
             case "error":
               return (
                 <Button disabled={smartBusy || busy} onClick={() => void handleSmartDownload()}>
@@ -739,10 +750,7 @@ export default function VoiceSection({
                   <button
                     type="button"
                     className="voice-text-btn"
-                    onClick={() => {
-                      setSttOpen(true);
-                      requestAnimationFrame(() => document.getElementById("voice-check")?.scrollIntoView({ behavior: "smooth", block: "center" }));
-                    }}
+                    onClick={() => setCheckOpen(true)}
                   >
                     {t("voice.check_btn")}
                   </button>
@@ -764,15 +772,20 @@ export default function VoiceSection({
                 </div>
               </Row>
 
-              {/* 6. Hotkey */}
-              <Row id="section-voice-hotkey" className="row-hotkey" title={t("voice.hotkey")}>
-                <ChordField compact keys={status.hotkey} onChange={(keys) => void setConfig({ hotkey: keys })} />
+              {/* 6. Shortcut (opens editor modal via Change) */}
+              <Row id="section-voice-hotkey" title={t("voice.hotkey_short")}>
+                <div className="voice-inline-controls">
+                  <span className="voice-chord-value">{formatChord(status.hotkey).replace(/\+/g, " + ")}</span>
+                  <button type="button" className="voice-text-btn" onClick={() => setHotkeyOpen(true)}>
+                    {t("common.change")}
+                  </button>
+                </div>
               </Row>
             </Group>
 
             {/* DESIGN §14.19: 7 collapsed sections below — nothing removed. */}
             <div className="voice-disclosures">
-              <Disclosure id="voice-sec-wake" title={t("voice.sec_wake")} subtitle={t("voice.sec_wake_sub")}>
+              <Disclosure id="voice-sec-wake" title={t("voice.sec_wake")} subtitle={t("voice.sec_wake_sub")} defaultOpen={openAllSections}>
                 <WakeWordBlock initialStatus={initialWakeWord} hideHeader hideToggle />
                 <Group style={{ marginTop: 12 }}>
                   <Row id="section-voice-hold" title={t("voice.hotkey_hold")} description={t("voice.hotkey_hold_desc", { hotkey: formatChord(status.hotkey) })}>
@@ -853,7 +866,7 @@ export default function VoiceSection({
                 <VoiceCheckPanel initialSteps={initialCheckSteps} />
               </Disclosure>
 
-              <Disclosure id="voice-sec-reply" title={t("voice.sec_reply_voice")} subtitle={t("voice.sec_reply_voice_sub")}>
+              <Disclosure id="voice-sec-reply" title={t("voice.sec_reply_voice")} subtitle={t("voice.sec_reply_voice_sub")} defaultOpen={openAllSections}>
                 <ReplyVoiceBlock percent={status.speechPercent} speak={status.speak} onChange={(speechPercent) => void setConfig({ speechPercent })} hideHeader />
                 <Group style={{ marginTop: 12 }}>
                   <Row id="section-voice-duck" title={t("m29.voice_duck")} description={t("m29.voice_duck_hint")}>
@@ -865,11 +878,11 @@ export default function VoiceSection({
                 </Group>
               </Disclosure>
 
-              <Disclosure id="voice-sec-dictation" title={t("voice.sec_dictation")}>
+              <Disclosure id="voice-sec-dictation" title={t("voice.sec_dictation")} subtitle={t("voice.sec_dictation_sub")} defaultOpen={openAllSections}>
                 <DictationBlock noAi={currentMode === "commands"} />
               </Disclosure>
 
-              <Disclosure id="voice-sec-island" title={t("voice.sec_island")}>
+              <Disclosure id="voice-sec-island" title={t("voice.sec_island")} subtitle={t("voice.sec_island_sub")} defaultOpen={openAllSections}>
                 <Group>
                   <Row id="section-island-rest" title={t("m29.island_rest")}>
                     <Select
@@ -940,7 +953,7 @@ export default function VoiceSection({
                 </Group>
               </Disclosure>
 
-              <Disclosure id="voice-sec-memory" title={t("voice.sec_memory")}>
+              <Disclosure id="voice-sec-memory" title={t("voice.sec_memory")} subtitle={t("voice.sec_memory_sub")} defaultOpen={openAllSections}>
                 <div className="voice-tri-grid">
                   <MemoryBlock />
                   <GuidesBlock initialGuides={previewGuides} />
@@ -948,7 +961,7 @@ export default function VoiceSection({
                 </div>
               </Disclosure>
 
-              <Disclosure id="voice-sec-models" title={t("voice.sec_models")} subtitle={t("voice.sec_models_sub")} defaultOpen={openAdvanced}>
+              <Disclosure id="voice-sec-models" title={t("voice.sec_models")} subtitle={t("voice.sec_models_sub")} defaultOpen={openAdvanced || openAllSections}>
                 <Group>
                   <Row id="section-voice-mode" title={t("voice.mode")} description={currentMode === "commands" ? t("voice.mode_commands_desc") : undefined}>
                     <Segmented
@@ -1020,6 +1033,34 @@ export default function VoiceSection({
         );
       })()}
 
+      {checkOpen && (
+        <Modal
+          title={t("m28.check_title")}
+          onClose={() => setCheckOpen(false)}
+          footer={
+            <Button variant="primary" onClick={() => setCheckOpen(false)}>
+              {t("common.done")}
+            </Button>
+          }
+        >
+          <VoiceCheckPanel initialSteps={initialCheckSteps} />
+        </Modal>
+      )}
+      {hotkeyOpen && (
+        <Modal
+          title={t("voice.hotkey_short")}
+          onClose={() => setHotkeyOpen(false)}
+          footer={
+            <Button variant="primary" onClick={() => setHotkeyOpen(false)}>
+              {t("common.done")}
+            </Button>
+          }
+        >
+          <div style={{ padding: "8px 0" }}>
+            <ChordField compact keys={status.hotkey} onChange={(keys) => void setConfig({ hotkey: keys })} />
+          </div>
+        </Modal>
+      )}
       {langsOpen && (
         <Modal
           title={t("voice.speech_langs_title")}

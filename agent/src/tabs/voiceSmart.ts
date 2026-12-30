@@ -24,7 +24,9 @@ export type SmartUiState =
   | "paused"
   | "ready_on"
   | "ready_off"
-  | "weak"
+  | "weak_none"
+  | "weak_ready_on"
+  | "weak_ready_off"
   | "error";
 
 /** Default fallback size when the PC hasn't reported `smart.leftBytes` yet (matches DESIGN §14.19). */
@@ -39,11 +41,14 @@ export function resolveSmartState(
   localError?: string | null,
   localPaused?: boolean,
 ): SmartUiState {
-  if (status.weakPc) return "weak";
   if (localError || status.smartError) return "error";
   const smart = status.smart;
   if (smart?.progress && smart.progress.total > 0 && !smart.ready && !localPaused && !status.smartPaused) {
     return "downloading";
+  }
+  if (status.weakPc) {
+    if (smart?.ready) return mode === "ai" ? "weak_ready_on" : "weak_ready_off";
+    return "weak_none";
   }
   if (smart?.ready) {
     return mode === "ai" ? "ready_on" : "ready_off";

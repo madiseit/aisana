@@ -174,7 +174,6 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div className="row" style={{ gap: 6, alignItems: "center", justifyContent: "center" }}>
                     <span className="window-style-label">{t(`style.${styleId}`)}</span>
-                    <span className="theme-device-tag">{t("theme.device_pc")}</span>
                   </div>
                 </button>
               );
