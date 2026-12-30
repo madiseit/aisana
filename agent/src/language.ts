@@ -1,4 +1,4 @@
-import type { LanguageSetting, LayoutFile } from "@aisana/shared";
+import type { DisplaySettings, LanguageSetting, LayoutFile } from "@aisana/shared";
 import { call } from "./ipc";
 
 /**
@@ -11,6 +11,22 @@ export async function saveLayoutKeepingLanguage(layout: LayoutFile) {
   if (fresh.display.language === undefined) delete display.language;
   else display.language = fresh.display.language;
   return call("save_layout", { layout: { ...layout, display } });
+}
+
+/** One write of the display after another, so that the second of two quick changes does not drop the first. */
+let displayWrites: Promise<unknown> = Promise.resolve();
+
+/**
+ * T77.13: changes only `patch` in the saved `display`. A page holds its copy from when it was opened, maybe of what stood
+ * in for a file another program held; that copy is never written whole.
+ */
+export function saveDisplayPatch(patch: Partial<DisplaySettings>) {
+  const write = displayWrites.then(async () => {
+    const fresh = await call("get_layout");
+    return call("save_layout", { layout: { ...fresh, display: { ...fresh.display, ...patch } } });
+  });
+  displayWrites = write.catch(() => {});
+  return write;
 }
 
 /** Fired on `window` after the language setting was saved; the root of the window applies it at once. */

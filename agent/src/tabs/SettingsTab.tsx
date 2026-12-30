@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { t, type ConfigFile, type DisplaySettings, type LanguageSetting, type LayoutFile, type ValidationIssue, type WindowStyle, type WindowTheme } from "@aisana/shared";
+import { t, type ConfigFile, type DisplaySettings, type LanguageSetting, type ValidationIssue, type WindowStyle, type WindowTheme } from "@aisana/shared";
 import { applyAccent } from "../accent";
 import { call } from "../ipc";
-import { saveLanguage, saveLayoutKeepingLanguage } from "../language";
+import { saveDisplayPatch, saveLanguage } from "../language";
+import { FILES_READ_EVENT } from "../busyFiles";
 import { applyWindowTheme } from "../windowTheme";
 import { applyWindowStyle, normalizeWindowStyle } from "../windowStyle";
 import { languageSelectOptions } from "./LanguageOptions";
@@ -27,29 +28,35 @@ export default function SettingsTab({ embedded = false }: { embedded?: boolean }
   const [language, setLanguage] = useState<LanguageSetting>("auto");
   const [display, setDisplay] = useState<DisplaySettings | null>(null);
 
-  const load = useCallback(async () => {
-    const fresh = await call("get_config");
-    setConfig(fresh);
-    setSavedConfig(fresh);
-    call("get_status").then((s) => setAdbMissing(!s.usb.adbFound), () => {});
+  const loadDisplay = useCallback(() => {
     call("get_layout").then((l) => {
       setLanguage(l.display.language ?? "auto");
       setDisplay(l.display);
     }, () => {});
   }, []);
 
+  const load = useCallback(async () => {
+    const fresh = await call("get_config");
+    setConfig(fresh);
+    setSavedConfig(fresh);
+    call("get_status").then((s) => setAdbMissing(!s.usb.adbFound), () => {});
+    loadDisplay();
+  }, [loadDisplay]);
+
   const updateDisplay = (patch: Partial<DisplaySettings>) => {
-    setDisplay((prev) => {
-      if (!prev) return prev;
-      const next = { ...prev, ...patch };
-      void call("get_layout").then((fresh: LayoutFile) => saveLayoutKeepingLanguage({ ...fresh, display: next }), () => {});
-      return next;
-    });
+    setDisplay((prev) => prev && { ...prev, ...patch });
+    void saveDisplayPatch(patch).catch(() => {});
   };
 
   useEffect(() => {
     load().catch((e) => setError(String(e)));
   }, [load]);
+
+  // T77.13: the layout was held when this page was opened; only what it shows of it is read again, typed text stays.
+  useEffect(() => {
+    window.addEventListener(FILES_READ_EVENT, loadDisplay);
+    return () => window.removeEventListener(FILES_READ_EVENT, loadDisplay);
+  }, [loadDisplay]);
 
   useAutosave({
     value: config,

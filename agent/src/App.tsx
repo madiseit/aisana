@@ -12,7 +12,7 @@ import ToastContainer from "./ui/Toast";
 import UpdateBanner from "./tabs/UpdateBanner";
 import FilesNotice from "./tabs/FilesNotice";
 import Banner from "./ui/Banner";
-import { busyLine } from "./busyFiles";
+import { FILES_READ_EVENT, busyLine, filesRead } from "./busyFiles";
 import { useUpdates } from "./updates";
 import { showVoiceCommands } from "./tabs/showVoiceCommands";
 import FirstRun, { wizardDone } from "./tabs/FirstRun";
@@ -139,12 +139,15 @@ function useBusyFiles(): string[] {
   useEffect(() => {
     let timer: number | undefined;
     let gone = false;
+    let held: string[] = [];
     const look = () => {
       call("get_status").then(
         (status) => {
           if (gone) return;
           const now = status?.busyFiles ?? [];
           setBusy(now);
+          if (filesRead(held, now)) window.dispatchEvent(new CustomEvent(FILES_READ_EVENT));
+          held = now;
           if (now.length > 0) timer = window.setTimeout(look, 1000);
         },
         () => {},
