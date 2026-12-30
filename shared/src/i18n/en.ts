@@ -1228,6 +1228,7 @@ export const en = {
   "sched.half_morning": "Morning",
   "sched.half_evening": "Evening",
   "sched.say_no_reminder": "I did not catch whether it is morning or evening, so no reminder was set.",
+  "sched.say_no_reminder_time": "I did not catch the time, so no reminder was set.",
   "voice.reply.not_found_screen": "Did not find it on the screen",
   "voice.reply.no_candidates": "No other candidates",
   "voice.reply.cannot_read_window": "Cannot read this window",

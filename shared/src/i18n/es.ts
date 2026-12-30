@@ -1219,6 +1219,7 @@ export const es: Dictionary = {
   "sched.half_morning": "De la mañana",
   "sched.half_evening": "De la tarde",
   "sched.say_no_reminder": "No entendí si es de mañana o de tarde, así que no puse el recordatorio.",
+  "sched.say_no_reminder_time": "No he entendido la hora, así que no hay recordatorio.",
   "voice.reply.not_found_screen": "No lo encontré en la pantalla",
   "voice.reply.no_candidates": "No hay más opciones",
   "voice.reply.cannot_read_window": "No puedo leer esta ventana",

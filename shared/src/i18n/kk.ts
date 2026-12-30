@@ -1226,6 +1226,7 @@ export const kk: Dictionary = {
   "sched.half_morning": "Таңғы",
   "sched.half_evening": "Кешкі",
   "sched.say_no_reminder": "Таң ба, кеш пе — түсінбедім. Еске салғыш қойылмады.",
+  "sched.say_no_reminder_time": "Уақытты түсінбедім. Еске салу қойылмады.",
   "voice.reply.not_found_screen": "Экраннан таппадым",
   "voice.reply.no_candidates": "Басқа нұсқа жоқ",
   "voice.reply.cannot_read_window": "Бұл терезені оқу мүмкін емес",

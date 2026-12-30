@@ -1254,6 +1254,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "sched.half_morning": "Утра",
   "sched.half_evening": "Вечера",
   "sched.say_no_reminder": "Не поняла, утро или вечер. Напоминание не поставлено.",
+  "sched.say_no_reminder_time": "Не поняла время. Напоминание не поставлено.",
   "voice.reply.not_found_screen": "Не нашла это на экране",
   "voice.reply.no_candidates": "Других вариантов нет",
   "voice.reply.cannot_read_window": "Не получается прочитать это окно",

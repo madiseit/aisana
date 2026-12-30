@@ -26,6 +26,11 @@ fn answer_at(table: &Table, phrase: &str, hour: u32) -> String {
             match i.tool.as_str() {
                 "remind" => {
                     let text = s("text").unwrap_or_default();
+                    // T78.12: a day and no hour waits for "at what time?".
+                    if i.args.get("askTime").is_some() {
+                        let on = [s("day"), s("at"), s("part")].into_iter().flatten().collect::<Vec<_>>().join(" ");
+                        return format!("when? {on} «{text}»");
+                    }
                     // T76.3: a bare 5 or 6 on a named day or in a series waits for "morning or evening?".
                     if i.args.get("half").is_some() {
                         let day = s("day").map(|d| format!("{d} ")).unwrap_or_default();
@@ -71,7 +76,7 @@ const RU: &[(&str, &str)] = &[
     ("напомни вечером в пятницу в 8 забрать посылку", "remind fri 20:00 «забрать посылку»"),
     ("напомни завтра утром в 7 позвонить", "remind tomorrow 07:00 «позвонить»"),
     ("напомни вечером позвонить маме в 7", "remind today 19:00 «позвонить маме»"),
-    ("напомни завтра вечером позвонить", "model"),
+    ("напомни завтра вечером позвонить", "when? tomorrow вечера «позвонить»"),
     ("напомни поздравить с днём рождения в 9", "remind today 21:00 «поздравить с днём рождения»"),
     // T75.8 p. 2: the night.
     ("напомни ночью в 3 проверить", "remind tomorrow 03:00 «проверить»"),
@@ -262,7 +267,7 @@ const PARTS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни на 5 минут раньше выйти", "model"),
     (12, "en", "remind me tomorrow at 9 to call mom", "remind tomorrow 09:00 «call mom»"),
     (12, "en", "remind me at 9 to call mom", "model"),
-    (12, "en", "remind me tomorrow to buy a 5 pack", "model"),
+    (12, "en", "remind me tomorrow to buy a 5 pack", "when? tomorrow «buy a 5 pack»"),
     (12, "en", "set a timer for 5 minutes", r#"timer {"minutes":5}"#),
     (12, "ru", "напечатаю позже", "model"),
     (12, "ru", "печатай", "model"),
@@ -534,13 +539,13 @@ const FAR: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни через неделю в 9 позвонить", "remind 2026-12-01T09:00 «позвонить»"),
     (12, "ru", "напомни позвонить через неделю в 9 утра", "remind 2026-12-01T09:00 «позвонить»"),
     (12, "ru", "напомни послезавтра вечером в 12 позвонить", "remind 2026-11-27T00:00 «позвонить»"),
-    (12, "ru", "напомни через неделю позвонить", "model"),
-    (12, "ru", "напомни послезавтра позвонить", "model"),
+    (12, "ru", "напомни через неделю позвонить", "when? 2026-12-01T00:00 «позвонить»"),
+    (12, "ru", "напомни послезавтра позвонить", "when? 2026-11-26T00:00 «позвонить»"),
     (12, "ru", "напомни в 9 сказать что отчёт через 2 дня", "remind today 21:00 «сказать что отчёт через 2 дня»"),
     (12, "en", "remind me the day after tomorrow at 9 to call mom", "remind 2026-11-26T09:00 «call mom»"),
     (12, "en", "remind me in 3 days at 9 to call mom", "remind 2026-11-27T09:00 «call mom»"),
     (12, "en", "remind me to call mom in a week at 9", "remind 2026-12-01T09:00 «call mom»"),
-    (12, "en", "remind me in a week to call mom", "model"),
+    (12, "en", "remind me in a week to call mom", "when? 2026-12-01T00:00 «call mom»"),
     // A bare 5 or 6 on a named day or in a series: one question.
     (12, "ru", "напомни завтра в 6 позвонить", "ask tomorrow 06:00 «позвонить»"),
     (12, "ru", "напомни в пятницу в 5 позвонить", "ask fri 05:00 «позвонить»"),
@@ -592,7 +597,7 @@ const SERIES_AND_YEARS: &[(u32, &str, &str, &str)] = &[
     (12, "ru", "напомни через пару лет в 9 позвонить", "too far «позвонить»"),
     (12, "ru", "напомни через несколько месяцев в 9 позвонить", "too far «позвонить»"),
     (12, "en", "remind me in 2 years at 9 to call mom", "too far «to call mom»"),
-    (12, "ru", "напомни через месяц позвонить", "model"),
+    (12, "ru", "напомни через месяц позвонить", "when? 2026-12-24T00:00 «позвонить»"),
     (12, "ru", "напомни в 9 сказать что отчёт через год", "remind today 21:00 «сказать что отчёт через год»"),
 ];
 
