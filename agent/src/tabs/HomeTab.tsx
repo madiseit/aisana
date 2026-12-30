@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { LANGUAGE_NAMES, locale, t, type AgentStatus, type DeviceInfo, type FaceInfo, type Language, type VoiceStatus } from "@aisana/shared";
-import { RingFace, type RingState } from "@aisana/ui";
+import { LANGUAGE_NAMES, locale, t, type AgentStatus, type DeviceInfo, type FaceInfo, type Language, type VoiceStatus, type VoiceTimer } from "@aisana/shared";
+import { RingFace, formatTimerLeft, isTimerSoon, sortTimers, timerLabel, timerRemainingRatio, type RingState } from "@aisana/ui";
 import { call, listen, onFace } from "../ipc";
 import type { useUpdates } from "../updates";
 import Button from "../ui/Button";
@@ -23,6 +23,8 @@ export interface HomeTabProps {
   initialVoice?: VoiceStatus | null;
   initialFace?: FaceInfo | null;
   initialRecent?: HomeRecentItem[];
+  initialTimers?: VoiceTimer[];
+  initialTimerNowMs?: number;
 }
 
 export function greetingKeyForHour(hour: number) {
@@ -107,12 +109,16 @@ export default function HomeTab({
   initialVoice,
   initialFace,
   initialRecent,
+  initialTimers,
+  initialTimerNowMs,
 }: HomeTabProps) {
   const [status, setStatus] = useState<AgentStatus | null>(initialStatus ?? null);
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(initialVoice ?? null);
   const [face, setFace] = useState<FaceInfo | null>(initialFace ?? null);
   const [recent, setRecent] = useState<HomeRecentItem[]>(initialRecent ?? []);
+  const [timers, setTimers] = useState<VoiceTimer[]>(initialTimers ?? []);
+  const [timerNow, setTimerNow] = useState<number>(() => initialTimerNowMs ?? Date.now());
 
   useEffect(() => {
     if (initialStatus === undefined) {
@@ -155,6 +161,37 @@ export default function HomeTab({
     };
   }, [initialRecent]);
 
+  // T78.6b: voice timers in the Home "Now" column (PROTOCOL §11). Zero timers = zero rows.
+  useEffect(() => {
+    if (initialTimers !== undefined) return;
+    let live = true;
+    let off: (() => void) | undefined;
+    call("voice_timers_get").then((list) => { if (live) setTimers(list); }, () => {});
+    void listen<VoiceTimer[]>("aisana://voice_timers", (e) => {
+      if (live) setTimers(e.payload);
+    }).then((fn) => {
+      if (live) off = fn;
+      else fn();
+    }, () => {});
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [initialTimers]);
+
+  const orderedTimers = useMemo(() => sortTimers(timers), [timers]);
+  const hasRunningTimer = orderedTimers.some((x) => !x.done);
+  useEffect(() => {
+    if (initialTimerNowMs !== undefined) {
+      setTimerNow(initialTimerNowMs);
+      return;
+    }
+    if (!hasRunningTimer) return;
+    setTimerNow(Date.now());
+    const id = window.setInterval(() => setTimerNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasRunningTimer, initialTimerNowMs]);
+
   const resolvedTheme: "light" | "dark" =
     theme ?? (typeof document !== "undefined" && document.documentElement.dataset.windowTheme === "light" ? "light" : "dark");
 
@@ -169,8 +206,14 @@ export default function HomeTab({
   const { sayRows, totalCommands } = useMemo(() => {
     const groups = VOICE_COMMAND_GROUPS.filter((g) => g.examples.length > 0);
     const total = groups.reduce((sum, g) => sum + g.examples.length, 0);
-    const pool = groups.map((g) => {
-      const ex = g.examples[Math.floor(Math.random() * g.examples.length)]!;
+    const useKeyed = activeLang !== "ru" && activeLang !== "en";
+    const candidates = useKeyed
+      ? groups.filter((g) => g.examples.some((e) => e.key))
+      : groups;
+    const pool = (candidates.length >= 4 ? candidates : groups).map((g) => {
+      const list = useKeyed ? g.examples.filter((e) => e.key) : g.examples;
+      const pickFrom = list.length > 0 ? list : g.examples;
+      const ex = pickFrom[Math.floor(Math.random() * pickFrom.length)]!;
       const phrase = ex.key ? t(ex.key) : (activeLang === "ru" ? ex.ru : ex.en);
       return { phrase, category: t(`home.cat.${g.id}` as Parameters<typeof t>[0]) };
     });
@@ -345,6 +388,41 @@ export default function HomeTab({
                 {updates?.status?.available ? ` · ${t("home.tile.update")}` : ""}
               </strong>
             </button>
+            {orderedTimers.map((item) => {
+              const nowMs = initialTimerNowMs ?? timerNow;
+              const soon = isTimerSoon(item, nowMs);
+              const pct = Math.round(timerRemainingRatio(item, nowMs) * 100);
+              return (
+                <div key={item.id} className="home-timer-item">
+                  <div className="home-timer-row">
+                    <span className="home-timer-label">{timerLabel(item)}</span>
+                    <span className={`home-timer-time${soon ? " is-soon" : ""}`} dir="ltr">
+                      {item.done ? "00:00" : formatTimerLeft(item.endsAt, nowMs)}
+                    </span>
+                    <div className="home-timer-actions">
+                      <button
+                        type="button"
+                        className="home-timer-btn"
+                        onClick={() => void call("voice_timer_change", { id: item.id, op: "add1" }).catch(() => {})}
+                      >
+                        {t("timer.add1")}
+                      </button>
+                      <button
+                        type="button"
+                        className="home-timer-btn is-icon"
+                        aria-label={t(item.done ? "timer.dismiss" : "timer.cancel")}
+                        onClick={() => void call("voice_timer_change", { id: item.id, op: item.done ? "dismiss" : "cancel" }).catch(() => {})}
+                      >
+                        <PhIcon name="x" size={14} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="home-timer-bar" aria-hidden="true">
+                    <span style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>

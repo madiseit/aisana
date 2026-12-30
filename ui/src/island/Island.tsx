@@ -20,10 +20,12 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { CONFIRM_ACTIONS, DEFAULT_CONFIRM_ACTION, getLanguage, LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey } from "@aisana/shared";
+import { CONFIRM_ACTIONS, DEFAULT_CONFIRM_ACTION, getLanguage, LANGUAGE_NAMES, LANGUAGES, locale, t, tVoice, type FaceInfo, type Language, type ShowState, type TranslationKey, type VoiceTimer } from "@aisana/shared";
 import { formatTime } from "../widgets/mediaPos";
 import { compactVoiceText, ringStateFromIsland, songView, type IslandContextChip, type IslandEvent, type IslandMediaKind, type IslandVoicePhase } from "./islandTypes";
 import ChoiceOptions from "./ChoiceOptions";
+import IslandTimers, { type TimerOp } from "./IslandTimers";
+import { canShowInlineTimer } from "./timerModel";
 import { fitsActionCapsule, isPartialRestKey, validChoices } from "./choiceModel";
 import { compactWidth, currentWraps } from "./compactWidth";
 import RingFace from "../ring/RingFace";
@@ -75,6 +77,12 @@ export interface IslandProps {
   onConfirm?: (confirmId: string, yes: boolean) => void;
   /** T76.7: 0-based button choice selection (never sends names). */
   onChoose?: (id: string, ask: string, index: number) => void;
+  /** T78.6b: active or recently finished voice timers (PROTOCOL §11). */
+  timers?: readonly VoiceTimer[];
+  /** T78.6b: timer button callback (`voice_timer_change`). */
+  onTimerChange?: (id: string, op: TimerOp) => void;
+  /** T78.6b: optional frozen clock for tests/snapshots. */
+  timerNowMs?: number;
   onTabHover?: () => void;
   /** T29.5 / T29.10b: top-bar height (6..16 px, default 10) and position. */
   barHeight?: number;
@@ -548,6 +556,9 @@ export default function Island({
   onStopSlow,
   onConfirm,
   onChoose,
+  timers,
+  onTimerChange,
+  timerNowMs,
   onTabHover,
   barHeight = 10,
   barPosition = "center",
@@ -579,12 +590,24 @@ export default function Island({
   const copyTimerRef = useRef<number | null>(null);
   const langRef = useRef<HTMLDivElement>(null);
 
+  const [timerExpanded, setTimerExpanded] = useState(false);
   const confirmId = voice?.phase === "confirm" ? voice.confirmId : undefined;
   // T29.6: the button that is about to be made: its icon, caption and page.
   const draft = voice?.confirm?.args;
   const memCount = memoryProcesses?.length ?? 0;
-  const isCapsule = mode === "expanded" && isShortCapsuleEvent(event, memCount);
-  const rawHasContent = mode === "expanded" && !isCapsule && (hasVoiceContent(event) || memCount > 0);
+  const hasActiveVoice = Boolean(voice?.active || (voice && hasVoiceContent(event)));
+  const isTimerMode = Boolean(
+    mode === "expanded" && memCount === 0 && event.timer && timers && timers.length > 0 && !hasActiveVoice,
+  );
+  const hasDoneTimer = Boolean(timers?.some((x) => x.done));
+  const isTimerDone = isTimerMode && event.timer === "done" && hasDoneTimer;
+  const showTimerExpanded = isTimerMode && !isTimerDone && timerExpanded;
+  const isTimerCapsule = isTimerMode && !isTimerDone && !timerExpanded;
+  useEffect(() => {
+    if (!isTimerMode || isTimerDone) setTimerExpanded(false);
+  }, [isTimerMode, isTimerDone]);
+  const isCapsule = mode === "expanded" && (isTimerCapsule || isShortCapsuleEvent(event, memCount));
+  const rawHasContent = mode === "expanded" && !isCapsule && (hasVoiceContent(event) || memCount > 0 || isTimerDone || showTimerExpanded);
   const [stickyContent, setStickyContent] = useState(rawHasContent);
   const prevModeRef = useRef(mode);
   const prevPhaseRef = useRef<IslandVoicePhase | undefined>(voice?.phase);
@@ -1116,10 +1139,19 @@ export default function Island({
     >
       <div
         ref={panelRef}
-        className={`island-panel island-expanded ${isContent ? "is-content is-w-560" : "is-capsule"}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
+        className={`island-panel island-expanded ${isContent ? "is-content is-w-560" : "is-capsule"}${isTimerCapsule ? " is-timer-capsule" : ""}${flipping || isPreviewMid ? " is-transitioning" : ""}${hovered ? " is-hovered" : ""}`}
         style={previewPanelStyle}
         role="dialog"
         aria-label={t("orb.aria")}
+        onMouseEnter={isTimerMode && !isTimerDone ? () => setTimerExpanded(true) : undefined}
+        onMouseLeave={isTimerMode && !isTimerDone ? () => setTimerExpanded(false) : undefined}
+        onBlurCapture={
+          isTimerMode && !isTimerDone
+            ? (e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTimerExpanded(false);
+              }
+            : undefined
+        }
       >
         <div className={`island-orb-slot ${isContent ? "is-content" : "is-capsule"}`}>
           <div className={`island-orb-wrap expanded${isError ? " is-error" : ""}`}>
@@ -1138,6 +1170,16 @@ export default function Island({
         </div>
 
         {!isContent ? (
+          isTimerCapsule ? (
+            <div className="island-capsule-copy">
+              <IslandTimers
+                mode="capsule"
+                timers={timers!}
+                onTimerChange={onTimerChange}
+                nowMs={timerNowMs}
+              />
+            </div>
+          ) : (
           <>
             <div className="island-capsule-copy">
               {showState?.recording ? (
@@ -1196,12 +1238,17 @@ export default function Island({
               )
             )}
           </>
+          )
         ) : (
           <div
             className={`island-content-col${animateContent ? " is-entering" : ""}`}
             style={previewContentStyle}
           >
-            {isWorkingMode ? (
+            {isTimerDone ? (
+              <IslandTimers mode="done" timers={timers!} onTimerChange={onTimerChange} nowMs={timerNowMs} />
+            ) : showTimerExpanded ? (
+              <IslandTimers mode="expanded" timers={timers!} onTimerChange={onTimerChange} nowMs={timerNowMs} />
+            ) : isWorkingMode ? (
               <div className="island-work">
                 <div className="island-work-row">
                   <div className="island-work-title">{workingTitle}</div>
@@ -1506,6 +1553,9 @@ export default function Island({
                   </div>
                 )}
               </div>
+            )}
+            {timers && timers.length > 0 && canShowInlineTimer(voice) && (
+              <IslandTimers mode="inline" timers={timers} onTimerChange={onTimerChange} nowMs={timerNowMs} />
             )}
           </div>
         )}

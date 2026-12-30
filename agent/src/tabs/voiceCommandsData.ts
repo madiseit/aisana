@@ -91,7 +91,7 @@ export const VOICE_COMMAND_GROUPS: CommandGroup[] = [
     titleKey: "m29.cmd_g1_title",
     descKey: "m29.cmd_g1_desc",
     examples: [
-      { tool: "media", ru: "Поставь музыку на паузу", en: "Pause the music", badges: ["no_ai"] },
+      { tool: "media", ru: "Поставь музыку на паузу", en: "Pause the music", key: "home.ex.pause_music", badges: ["no_ai"] },
       { tool: "media", ru: "Включи следующий трек", en: "Next track", badges: ["no_ai"] },
       { tool: "volume", ru: "Сделай потише на 15%", en: "Turn volume down by 15%", badges: ["no_ai"] },
       { tool: "volume", ru: "Выключи звук", en: "Mute audio", badges: ["no_ai"] },
@@ -106,7 +106,7 @@ export const VOICE_COMMAND_GROUPS: CommandGroup[] = [
     titleKey: "m29.cmd_g2_title",
     descKey: "m29.cmd_g2_desc",
     examples: [
-      { tool: "open_app", ru: "Открой Калькулятор", en: "Open Calculator", badges: ["no_ai"] },
+      { tool: "open_app", ru: "Открой Калькулятор", en: "Open Calculator", key: "home.ex.open_calc", badges: ["no_ai"] },
       { tool: "switch_app", ru: "Переключись на браузер", en: "Switch to browser", badges: ["no_ai"] },
       { tool: "close_app", ru: "Закрой Блокнот", en: "Close Notepad", badges: ["no_ai", "confirm"] },
       { tool: "show_desktop", ru: "Сверни все окна", en: "Minimize all windows", badges: ["no_ai"] },
@@ -123,7 +123,7 @@ export const VOICE_COMMAND_GROUPS: CommandGroup[] = [
     titleKey: "m29.cmd_g3_title",
     descKey: "m29.cmd_g3_desc",
     examples: [
-      { tool: "text_transform", ru: "Переведи выделенный текст на английский", en: "Translate selected text to English", badges: ["ai"] },
+      { tool: "text_transform", ru: "Переведи выделенный текст на английский", en: "Translate selected text to English", key: "home.ex.translate_en", badges: ["ai"] },
       { tool: "text_transform", ru: "Исправь ошибки в тексте", en: "Fix grammar in the text", badges: ["ai"] },
       { tool: "reply_action", ru: "Напиши короткий вежливый ответ", en: "Write a short polite reply", badges: ["ai"] },
       { tool: "reply_action", ru: "Вставь это", en: "Insert it", badges: ["no_ai"] },

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState } from "@aisana/shared";
+import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState, type VoiceTimer } from "@aisana/shared";
 import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@aisana/ui";
 import { applyAccent } from "./accent";
 import { call, listen, onFace, onShowState } from "./ipc";
@@ -56,6 +56,23 @@ export default function IslandApp() {
   // M48 (T48.4): authoritative face state for island & dictation orb (`face_get` + `face` event).
   const [face, setFace] = useState<FaceInfo | null>(null);
   const [showState, setShowState] = useState<ShowState | null>(null);
+  // T78.6b: voice timers for inline reply note and timer island views (PROTOCOL §11).
+  const [timers, setTimers] = useState<VoiceTimer[]>([]);
+  useEffect(() => {
+    let live = true;
+    let off: (() => void) | undefined;
+    call("voice_timers_get").then((list) => { if (live) setTimers(list); }, () => {});
+    void listen<VoiceTimer[]>("aisana://voice_timers", (e) => {
+      if (live) setTimers(e.payload);
+    }).then((fn) => {
+      if (live) off = fn;
+      else fn();
+    }, () => {});
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, []);
   useApplyLanguage(language, navigator.language);
   // T32.F: the levels come 20 times a second and move the meter and the orb without a new state.
   const [levels] = useState(createLevels);
@@ -249,6 +266,10 @@ export default function IslandApp() {
         }}
         onChoose={(id, ask, index) => {
           void call("voice_choose", { id, ask, index }).catch(() => {});
+        }}
+        timers={timers}
+        onTimerChange={(id, op) => {
+          void call("voice_timer_change", { id, op }).catch(() => {});
         }}
         recording={event.recording}
         showState={showState}
