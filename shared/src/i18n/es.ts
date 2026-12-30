@@ -1372,7 +1372,7 @@ export const es: Dictionary = {
   "voice.reply.guide_end": "Hasta aquí puedo guiarte",
   "voice.reply.recipe_saved": "Recordado: {goal}",
   "voice.reply.recording_first": "Primero termina la grabación",
-  "voice.reply.recording_note": "Grabando tus clics. Di «listo» o «para»",
+  "voice.reply.recording_note": "Grabando tus clics. Di «hecho» o «para»",
   "voice.brief.weather": "{place}: {now}, {temp}°{unit}, hoy de {min} a {max}.",
   "voice.brief.expected": "{kind} hacia las {time}.",
   "voice.brief.mail": "{mailbox}: {count} sin leer.",
