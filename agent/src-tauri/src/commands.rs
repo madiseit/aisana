@@ -1145,6 +1145,17 @@ pub fn voice_cancel(app: AppHandle) -> Result<aisana_core::ai::service::VoiceSta
     Ok(voice(&app)?.cancel())
 }
 
+/// T78.14: fetches only the model of the smart answers and its program; voice control goes on in commands meanwhile.
+#[tauri::command]
+pub fn voice_smart_download(app: AppHandle) -> Result<aisana_core::ai::service::VoiceStatus, String> {
+    Ok(voice(&app)?.smart_download())
+}
+
+#[tauri::command]
+pub fn voice_smart_pause(app: AppHandle) -> Result<aisana_core::ai::service::VoiceStatus, String> {
+    Ok(voice(&app)?.smart_pause())
+}
+
 /// `Retry` on the island after "Heard nothing": starts a PC voice request, as if the hotkey were pressed.
 #[tauri::command]
 /// T72.7: with `mode` the orb of the field of the Talk screen listens (`send`: done like a spoken request; `draft`: the

@@ -34,6 +34,18 @@ fn pill(app: &AppHandle, cmd: PillCmd) {
         PillCmd::Destroy => crate::island::on_voice(app, None),
     }
 }
+/// Where the model files are kept, their list and what may be downloaded from. A debug build of a test copy can take a
+/// stand-in list served by this PC (`AISANA_AI_MANIFEST`) and keep the files in its own folder: a live check then
+/// touches no installed model and fetches no gigabytes. A release build has none of it.
+fn sources(app: &AppHandle, _agent: &Agent) -> (std::path::PathBuf, Vec<ManifestEntry>, Downloader) {
+    #[cfg(debug_assertions)]
+    if let (Some(_), Some(list)) = (std::env::var_os("AISANA_CONFIG_DIR"), std::env::var_os("AISANA_AI_MANIFEST")) {
+        let entries = std::fs::read_to_string(list).ok().and_then(|t| serde_json::from_str::<Vec<ManifestEntry>>(&t).ok()).unwrap_or_default();
+        return (_agent.config_dir().join("ai"), entries, Downloader::with_hosts(&["127.0.0.1"]));
+    }
+    (default_root(), load_manifest(app), Downloader::default())
+}
+
 pub fn setup(app: &AppHandle, agent: &Agent) {
     let tauri::async_runtime::RuntimeHandle::Tokio(handle) = tauri::async_runtime::handle();
     let window = app.clone();
@@ -43,15 +55,16 @@ pub fn setup(app: &AppHandle, agent: &Agent) {
     let language = agent.clone();
     // T32.H.4: helpers an earlier run left behind (a killed or hung agent) are ended before new ones start.
     aisana_core::children::sweep(&default_root());
+    let (root, manifest, downloader) = sources(app, agent);
     let deps = VoiceDeps {
         screen_help: Arc::new(move || screen_help.voice_context_enabled()),
         language: Arc::new(move || aisana_core::tray_text::agent_language(language.layout().display.language.as_deref()).to_string()),
-        root: default_root(),
+        root,
         settings_path: agent.config_dir().join("voice.json"),
-        manifest: load_manifest(app),
+        manifest,
         hardware: Arc::new(DetectProbe),
         mics: Arc::new(aisana_core::voice::mic::list_mics),
-        downloader: Downloader::default(),
+        downloader,
         layers: Arc::new(agent.clone()),
         emit: Arc::new(move |status| {
             let _ = window.emit("voice-status", status.clone());

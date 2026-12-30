@@ -217,6 +217,8 @@ pub fn run() {
             commands::wake_set,
             commands::wake_test,
             commands::voice_cancel,
+            commands::voice_smart_download,
+            commands::voice_smart_pause,
             commands::voice_listen,
             commands::island_open_answer,
             commands::voice_remove,

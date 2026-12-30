@@ -56,6 +56,16 @@ pub struct Progress {
 /// How often the window hears of a download.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
+/// `ready`: the model and its program are on the disk; `progress`: only while their download runs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartStatus {
+    pub ready: bool,
+    pub left_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceStatus {
@@ -83,6 +93,8 @@ pub struct VoiceStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mic: Option<String>,
     pub mics: Vec<String>,
+    /// T78.14 (PROTOCOL 11): the model of the smart answers and its program.
+    pub smart: SmartStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// T28.2: why a server does not work; `error` keeps the raw line.
@@ -434,6 +446,20 @@ fn is_archive(e: &ManifestEntry) -> bool {
 pub const VOSK_RUNTIME: &str = "vosk-runtime";
 pub const VOSK_MODEL: &str = "vosk-model-kz";
 
+/// T78.14: a file of the smart answers, not of the recognition.
+fn is_smart(e: &ManifestEntry) -> bool {
+    e.id == "llama-runtime" || e.kind == "llm"
+}
+
+/// The download of the smart answers, or the one of voice control.
+fn slot(st: &mut State, smart: bool) -> &mut Option<Download> {
+    if smart {
+        &mut st.smart
+    } else {
+        &mut st.download
+    }
+}
+
 /// The bytes of a folder, all its files.
 fn dir_bytes(dir: &Path) -> u64 {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| match e.metadata() {
@@ -563,6 +589,10 @@ struct Download {
 struct State {
     settings: VoiceSettings,
     download: Option<Download>,
+    /// T78.14: the download of the smart answers; voice control works meanwhile, so `state` knows nothing of it.
+    smart: Option<Download>,
+    /// Why the download of the smart answers stopped; shown as `error` while voice control goes on.
+    smart_error: Option<String>,
     last_error: Option<String>,
     /// The hotkey could not be registered (taken by another program): shown in the status, voice control still works.
     hotkey_error: Option<String>,
@@ -673,7 +703,7 @@ impl VoiceService {
                 screen_help: deps.screen_help,
                 language: deps.language,
                 vision_percent: AtomicU8::new(IDLE),
-                state: Mutex::new(State { settings, download: None, last_error: None, hotkey_error: None }),
+                state: Mutex::new(State { settings, download: None, smart: None, smart_error: None, last_error: None, hotkey_error: None }),
             }),
             handle,
         };
@@ -717,7 +747,7 @@ impl VoiceService {
     /// 1 GB; the card serves it there only when "More accurate (more memory)" is on.
     fn whisper_gpu(&self) -> bool {
         let card = self.inner.manifest.iter().any(|e| e.id == "whisper-runtime-cuda") && self.hardware().whisper_gpu();
-        card && (!self.commands_only() || self.inner.state.lock().unwrap().settings.accurate_stt)
+        card && (!self.speech_commands() || self.inner.state.lock().unwrap().settings.accurate_stt)
     }
 
     /// T29.P2: the recognition model in use. A choice made by hand wins. Without one the small model serves a PC whose
@@ -806,7 +836,7 @@ impl VoiceService {
             return None;
         }
         if others.iter().all(|l| l == "en") {
-            let lighter = self.commands_only() && self.inner.state.lock().unwrap().settings.lighter_stt;
+            let lighter = self.speech_commands() && self.inner.state.lock().unwrap().settings.lighter_stt;
             if let Some(id) = [if lighter { "stt-base" } else { "stt-small" }, "stt-small"].into_iter().find(|id| self.entry(id).is_some()) {
                 return Some(id);
             }
@@ -839,7 +869,7 @@ impl VoiceService {
     /// T54.2: the quiet time of the supervisor in ms. In `commands` (only the recognition runs) it leaves the memory a
     /// minute after the last speech unless `sttKeepLoaded` or "Keep the model loaded" is on.
     pub fn quiet_ms(&self) -> u64 {
-        let commands = self.commands_only();
+        let commands = self.speech_commands();
         let st = self.inner.state.lock().unwrap();
         if commands && !st.settings.keep_loaded && !st.settings.stt_keep_loaded.unwrap_or(false) {
             COMMANDS_STT_UNLOAD_MS
@@ -848,16 +878,47 @@ impl VoiceService {
         }
     }
 
-    /// T54.1: the mode in force on this PC.
-    pub fn mode(&self) -> VoiceMode {
+    /// The mode the user chose (or the one of this kind of PC).
+    fn chosen_mode(&self) -> VoiceMode {
         let weak = self.hardware().weak();
         self.inner.state.lock().unwrap().settings.mode_for(weak)
     }
 
-    /// What has to be on the disk: `files` without the model in commands-only mode.
+    /// Which recognition is wanted follows the choice, not what is on the disk: it must not be fetched twice.
+    fn speech_commands(&self) -> bool {
+        self.chosen_mode() == VoiceMode::Commands
+    }
+
+    /// T54.1: the mode in force on this PC. T78.14: where the recognition is there and the model is not, the commands
+    /// work: the smart answers begin when their download has ended.
+    pub fn mode(&self) -> VoiceMode {
+        let chosen = self.chosen_mode();
+        if chosen == VoiceMode::Ai && !self.smart_ready() && self.speech_any() {
+            VoiceMode::Commands
+        } else {
+            chosen
+        }
+    }
+
+    fn speech_any(&self) -> bool {
+        let (whisper, sherpa) = self.speech_on_disk();
+        whisper.is_some() || sherpa.is_some()
+    }
+
+    /// T78.14: what the smart answers need: the model and the program that runs it.
+    fn smart_files(&self) -> Vec<&ManifestEntry> {
+        self.files().into_iter().filter(|e| is_smart(e)).collect()
+    }
+
+    fn smart_ready(&self) -> bool {
+        let files = self.smart_files();
+        !files.is_empty() && files.iter().all(|e| is_present(&self.inner.root, e))
+    }
+
+    /// What has to be on the disk: `files` without the model and its program in commands-only mode.
     fn needed(&self) -> Vec<&ManifestEntry> {
         let only = self.commands_only();
-        self.files().into_iter().filter(|e| !(only && e.kind == "llm")).collect()
+        self.files().into_iter().filter(|e| !(only && is_smart(e))).collect()
     }
 
     /// T47.3: the larger recognition model needs the recognition on a video card with this much memory.
@@ -871,7 +932,7 @@ impl VoiceService {
     /// The recognition model in use: the small one, the larger one (T47.3) or the usual one. T54.2: in `commands` the
     /// light one of `COMMANDS_STT`, or the usual one (turbo) when "More accurate" is on.
     fn stt_id(&self) -> &'static str {
-        if self.commands_only() {
+        if self.speech_commands() {
             let (accurate, lighter) = {
                 let st = self.inner.state.lock().unwrap();
                 (st.settings.accurate_stt, st.settings.lighter_stt)
@@ -918,7 +979,7 @@ impl VoiceService {
 
     /// The model of the AI and its runtime are there, or not needed.
     fn llm_on_disk(&self) -> bool {
-        self.files().iter().filter(|e| e.id == "llama-runtime" || e.kind == "llm").filter(|e| !(self.commands_only() && e.kind == "llm")).all(|e| is_present(&self.inner.root, e))
+        self.commands_only() || self.smart_ready()
     }
 
     /// Voice control works: with the wanted files, or with those that were there.
@@ -943,7 +1004,10 @@ impl VoiceService {
         }
         let files = self.files();
         let root = &self.inner.root;
-        let llama_exe = find_file(&target_of(root, files.iter().find(|e| e.id == "llama-runtime")?), "llama-server.exe")?;
+        let commands_only = self.commands_only();
+        let program = files.iter().find(|e| e.id == "llama-runtime").and_then(|e| find_file(&target_of(root, e), "llama-server.exe"));
+        // T78.14: the commands work before the model and its program are downloaded.
+        let llama_exe = if commands_only { program.unwrap_or_default() } else { program? };
         let unload_after_ms = self.quiet_ms();
         let llama_model = target_of(root, files.iter().find(|e| e.kind == "llm")?);
         // About 0.8 GB of memory: loaded only while Screen help is switched on (T29.P2).
@@ -974,7 +1038,7 @@ impl VoiceService {
             whisper_model,
             unload_after_ms,
             whisper_gpu,
-            commands_only: self.commands_only(),
+            commands_only,
             no_card: self.hardware().integrated(),
             sherpa,
             vosk,
@@ -1028,6 +1092,7 @@ impl VoiceService {
         if files.len() != 4 {
             return Err("The voice package list is incomplete".into());
         }
+        let had_smart = self.smart_ready();
         let mut vision = false;
         for failure in &broken {
             let line = failure.detail.to_ascii_lowercase();
@@ -1047,6 +1112,10 @@ impl VoiceService {
         self.inner.supervisor.retry().await;
         if vision {
             self.install_vision().await?;
+        }
+        // A damaged model is fetched as the button fetches it: the commands work meanwhile.
+        if had_smart && !self.smart_ready() && self.chosen_mode() == VoiceMode::Ai {
+            self.start_smart();
         }
         Ok(self.enable())
     }
@@ -1210,7 +1279,10 @@ impl VoiceService {
         let (weak_pc, commands_only) = (hw.weak(), self.commands_only());
         let light_stt = self.light_stt();
         // T54.2: in `commands` "More accurate" is turbo instead of the light model, and any PC can have it.
-        let (accurate_stt, accurate_stt_ok) = if commands_only { (self.stt_id() == "stt", true) } else { (self.stt_id() == "stt-accurate", self.accurate_ok()) };
+        let speech_commands = self.speech_commands();
+        let (accurate_stt, accurate_stt_ok) = if speech_commands { (self.stt_id() == "stt", true) } else { (self.stt_id() == "stt-accurate", self.accurate_ok()) };
+        let smart_ready = self.smart_ready();
+        let smart_left = self.smart_files().iter().map(|e| left_of(&self.inner.root, e)).sum();
         let speech_files = self.speech_files();
         let st = self.inner.state.lock().unwrap();
         let mut failure = None;
@@ -1247,7 +1319,7 @@ impl VoiceService {
             smart_answers: !commands_only,
             commands_only,
             mode: if commands_only { VoiceMode::Commands } else { VoiceMode::Ai },
-            stt_keep_loaded: st.settings.stt_keep_loaded.unwrap_or(!commands_only),
+            stt_keep_loaded: st.settings.stt_keep_loaded.unwrap_or(!speech_commands),
             hotkey_hold: st.settings.hotkey_hold,
             speech_langs: st.settings.speech_langs.clone(),
             speech_notice: st.settings.speech_notice,
@@ -1271,7 +1343,8 @@ impl VoiceService {
             phone_button: st.settings.phone_button,
             mic: st.settings.mic.clone(),
             mics: (self.inner.mics)(),
-            error: error.or_else(|| st.hotkey_error.clone()),
+            smart: SmartStatus { ready: smart_ready, left_bytes: smart_left, progress: st.smart.as_ref().filter(|d| !d.cancel.load(Ordering::Relaxed)).map(|d| d.progress.clone()) },
+            error: error.or_else(|| st.smart_error.clone()).or_else(|| st.hotkey_error.clone()),
         }
     }
 
@@ -1336,11 +1409,12 @@ impl VoiceService {
 
     async fn run_download(&self, cancel: Arc<AtomicBool>) {
         let files: Vec<ManifestEntry> = self.files().into_iter().cloned().collect();
-        let needed: Vec<ManifestEntry> = self.needed().into_iter().cloned().collect();
+        // T78.14: the recognition first, so that the commands work while the model is still coming.
+        let speech: Vec<ManifestEntry> = self.needed().into_iter().filter(|e| !is_smart(e)).cloned().collect();
         let result = if !self.listed() {
             Err("The voice package list is incomplete".to_string())
         } else {
-            self.download_all(&needed, &cancel).await
+            self.download_all(&speech, &cancel, false).await
         };
         {
             let mut st = self.inner.state.lock().unwrap();
@@ -1357,8 +1431,67 @@ impl VoiceService {
         if result.is_ok() {
             self.drop_other_models(&files);
             self.configure_supervisor();
+            if self.chosen_mode() == VoiceMode::Ai && !self.smart_ready() {
+                self.start_smart();
+            }
         }
         self.emit();
+    }
+
+    fn start_smart(&self) {
+        let mut st = self.inner.state.lock().unwrap();
+        // One that was paused may still be writing its file: the new one waits for it.
+        let previous = match st.smart.as_mut() {
+            Some(d) if !d.cancel.load(Ordering::Relaxed) => return,
+            Some(d) => d.join.take(),
+            None => None,
+        };
+        st.smart_error = None;
+        let cancel = Arc::new(AtomicBool::new(false));
+        st.smart = Some(Download { cancel: cancel.clone(), progress: Progress { done: 0, total: 0, langs: Vec::new() }, join: None });
+        let me = self.clone();
+        let join = self.handle.spawn(async move { me.run_smart(cancel, previous).await });
+        if let Some(d) = st.smart.as_mut() {
+            d.join = Some(join);
+        }
+    }
+
+    async fn run_smart(&self, cancel: Arc<AtomicBool>, previous: Option<tokio::task::JoinHandle<()>>) {
+        if let Some(previous) = previous {
+            let _ = previous.await;
+        }
+        let files: Vec<ManifestEntry> = self.smart_files().into_iter().cloned().collect();
+        let result = self.download_all(&files, &cancel, true).await;
+        let stopped = cancel.load(Ordering::Relaxed);
+        {
+            let mut st = self.inner.state.lock().unwrap();
+            if st.smart.as_ref().is_some_and(|d| Arc::ptr_eq(&d.cancel, &cancel)) {
+                st.smart = None;
+            }
+            if let (Err(message), false) = (&result, stopped) {
+                st.smart_error = Some(message.clone());
+            }
+        }
+        if result.is_ok() && !stopped {
+            // One model at a time, as after any change of the model.
+            for e in self.inner.manifest.iter().filter(|e| e.kind == "llm" && !files.iter().any(|k| k.id == e.id)) {
+                let _ = std::fs::remove_file(target_of(&self.inner.root, e));
+            }
+            self.use_smart();
+        }
+        self.emit();
+    }
+
+    /// The model is here: the mode becomes "ai" by itself.
+    fn use_smart(&self) {
+        {
+            let mut st = self.inner.state.lock().unwrap();
+            st.settings.mode = Some(VoiceMode::Ai);
+            st.settings.smart_answers = true;
+        }
+        self.save_settings();
+        self.configure_supervisor();
+        self.inner.supervisor.set_unload_after(self.quiet_ms());
     }
 
     /// The languages of speech whose recognition `missing` is, when it is nothing but recognition of speech.
@@ -1374,16 +1507,17 @@ impl VoiceService {
     }
 
     /// The share of the file that is downloading; only the state changes here, the download is never held up.
-    fn downloaded(&self, done: u64) {
-        if let Some(d) = self.inner.state.lock().unwrap().download.as_mut() {
+    fn downloaded(&self, done: u64, smart: bool) {
+        if let Some(d) = slot(&mut self.inner.state.lock().unwrap(), smart).as_mut() {
             d.progress.done = done;
         }
     }
 
-    async fn download_all(&self, files: &[ManifestEntry], cancel: &Arc<AtomicBool>) -> Result<(), String> {
+    /// `smart`: whose progress this is.
+    async fn download_all(&self, files: &[ManifestEntry], cancel: &Arc<AtomicBool>, smart: bool) -> Result<(), String> {
         let missing: Vec<&ManifestEntry> = files.iter().filter(|e| !is_present(&self.inner.root, e)).collect();
         let progress = Progress { done: 0, total: missing.iter().map(|e| e.size).sum(), langs: self.langs_of(&missing) };
-        if let Some(d) = self.inner.state.lock().unwrap().download.as_mut() {
+        if let Some(d) = slot(&mut self.inner.state.lock().unwrap(), smart).as_mut() {
             d.progress = progress;
         }
         // The status (the microphones, the files, the window) is read beside the download, not by it: it used to be
@@ -1400,20 +1534,20 @@ impl VoiceService {
                 }
             }
         });
-        let result = self.download_files(&missing, cancel).await;
+        let result = self.download_files(&missing, cancel, smart).await;
         // Waited for, so that an older picture never arrives after the last one.
         drop(stop);
         let _ = teller.await;
         result
     }
 
-    async fn download_files(&self, missing: &[&ManifestEntry], cancel: &Arc<AtomicBool>) -> Result<(), String> {
+    async fn download_files(&self, missing: &[&ManifestEntry], cancel: &Arc<AtomicBool>, smart: bool) -> Result<(), String> {
         let mut finished = 0u64;
         for &e in missing {
             let dest = download_file(&self.inner.root, e);
             let me = self.clone();
             let base = finished;
-            let mut on_progress = move |done: u64| me.downloaded(base + done);
+            let mut on_progress = move |done: u64| me.downloaded(base + done, smart);
             self.inner.downloader.fetch(e, &dest, cancel, &mut on_progress).await.map_err(|err| err.to_string())?;
             if is_archive(e) {
                 let (archive, target) = (dest.clone(), target_of(&self.inner.root, e));
@@ -1556,18 +1690,42 @@ impl VoiceService {
         self.status()
     }
 
+    /// T78.14: the button of the smart answers: fetches only them; voice control goes on in commands meanwhile.
+    pub fn smart_download(&self) -> VoiceStatus {
+        if self.smart_ready() {
+            self.use_smart();
+        } else {
+            self.start_smart();
+        }
+        self.emit();
+        self.status()
+    }
+
+    /// Stops that download; what was downloaded stays.
+    pub fn smart_pause(&self) -> VoiceStatus {
+        if let Some(d) = self.inner.state.lock().unwrap().smart.as_ref() {
+            d.cancel.store(true, Ordering::Relaxed);
+        }
+        self.emit();
+        self.status()
+    }
+
     /// `Remove voice control`: stops the servers and erases everything in `ai\`.
     pub async fn remove(&self) -> VoiceStatus {
-        let join = {
+        let joins = {
             let mut st = self.inner.state.lock().unwrap();
             st.last_error = None;
-            st.download.as_mut().and_then(|d| {
-                d.cancel.store(true, Ordering::Relaxed);
-                d.join.take()
+            st.smart_error = None;
+            let st = &mut *st;
+            [&mut st.download, &mut st.smart].map(|d| {
+                d.as_mut().and_then(|d| {
+                    d.cancel.store(true, Ordering::Relaxed);
+                    d.join.take()
+                })
             })
         };
-        if let Some(j) = join {
-            let _ = j.await;
+        for join in joins.into_iter().flatten() {
+            let _ = join.await;
         }
         self.inner.supervisor.stop().await;
         self.inner.supervisor.configure(None);
@@ -1589,13 +1747,19 @@ impl VoiceService {
                 return Err("Invalid hotkey".into());
             }
         }
+        let wanted = args.mode.or(args.smart_answers.map(|smart| if smart { VoiceMode::Ai } else { VoiceMode::Commands }));
+        // T78.14: choosing the smart answers never downloads by itself; the button does.
+        let had_smart = self.smart_ready();
+        if wanted == Some(VoiceMode::Ai) && !had_smart {
+            return Err("not_downloaded".into());
+        }
         let mut switch_model = false;
         let light_before = self.light_stt();
         let only_before = self.commands_only();
         let speech_before = (self.whisper_id(), self.sherpa_entries().is_some());
         let had_voice = self.installed();
         // T54.2: in `commands` "More accurate" is the usual model (turbo) on the processor, possible on any PC.
-        if args.accurate_stt == Some(true) && !self.accurate_ok() && !self.commands_only() && args.mode != Some(VoiceMode::Commands) {
+        if args.accurate_stt == Some(true) && !self.accurate_ok() && !self.speech_commands() && args.mode != Some(VoiceMode::Commands) {
             return Err(format!("The accurate recognition needs the recognition on a video card with {} GB of memory", Self::ACCURATE_STT_VRAM_GB));
         }
         {
@@ -1633,7 +1797,7 @@ impl VoiceService {
             }
             // A model change while a download runs is ignored: the running install keeps its model.
             if let Some(m) = args.model {
-                if st.download.is_none() && st.settings.model != Some(m) {
+                if st.download.is_none() && st.smart.is_none() && st.settings.model != Some(m) {
                     st.settings.model = Some(m);
                     switch_model = true;
                 }
@@ -1663,14 +1827,19 @@ impl VoiceService {
                 }
             }
         }
-        // T54.1: the mode (and the earlier "Smart answers", which is the same choice) fetches the model or stops
-        // using it; a download that runs keeps its plan.
-        let wanted = args.mode.or(args.smart_answers.map(|smart| if smart { VoiceMode::Ai } else { VoiceMode::Commands }));
+        // T54.1: the mode (and the earlier "Smart answers", which is the same choice) uses the model or stops using
+        // it; a download that runs keeps its plan.
         if let Some(mode) = wanted {
             let mut st = self.inner.state.lock().unwrap();
             if st.download.is_none() {
                 st.settings.mode = Some(mode);
                 st.settings.smart_answers = mode == VoiceMode::Ai;
+                // Commands chosen while the model is coming: it must not turn the smart answers on by itself later.
+                if mode == VoiceMode::Commands {
+                    if let Some(d) = st.smart.as_ref() {
+                        d.cancel.store(true, Ordering::Relaxed);
+                    }
+                }
             }
         }
         // M51: the languages of speech: known codes only, the main one first, at most two, none twice.
@@ -1714,15 +1883,21 @@ impl VoiceService {
         self.inner.supervisor.set_unload_after(unload_after_ms);
         self.inner.supervisor.set_recognition_after(self.settings().unload_after_ms());
         if switch_model {
+            let to_smart = wanted == Some(VoiceMode::Ai) && only_before;
             let sup = self.inner.supervisor.clone();
             let me = self.clone();
             self.handle.spawn(async move {
                 sup.stop().await; // unload the old model before the next start
                 me.configure_supervisor();
                 // Already installed with another model: fetch the new one (and drop the old one afterwards).
-                if me.inner.state.lock().unwrap().last_error.is_none() && had_voice && !me.complete() {
+                let healthy = me.inner.state.lock().unwrap().last_error.is_none() && had_voice;
+                if healthy && !to_smart && !me.complete() {
                     me.enable();
                 } else {
+                    // Another model for one who has the smart answers: by their own way, the commands work meanwhile.
+                    if healthy && had_smart && me.chosen_mode() == VoiceMode::Ai && !me.smart_ready() {
+                        me.start_smart();
+                    }
                     me.emit();
                 }
             });
@@ -2288,18 +2463,22 @@ mod tests {
         assert!(cfg.whisper_model.as_os_str().is_empty() && cfg.sherpa.is_some_and(|s| s.model.ends_with("model.int8.onnx")));
     }
 
-    /// M49: a weak PC is commands only: the model is not in the download; "Smart answers" brings it back. A strong PC
-    /// always has the model.
+    /// M49: a weak PC is commands only: the model is not in the download; "Smart answers" is chosen once the model is
+    /// there (T78.14). A strong PC has the model in its plan.
     #[tokio::test]
     async fn a_weak_pc_downloads_no_model_until_smart_answers_are_on() {
         let dir = tempfile::tempdir().unwrap();
         let (weak, _) = service(dir.path(), hw(Some(0.1), 7.8));
         let s = weak.status();
         assert_eq!((s.weak_pc, s.commands_only, s.smart_answers), (true, true, false));
-        assert!((s.download_gb - 6.0 / 1e9).abs() < 1e-12, "the runtimes and the recognition only: {}", s.download_gb);
-        let s = weak.set(VoiceSetArgs { smart_answers: Some(true), ..Default::default() }).unwrap();
-        assert_eq!((s.weak_pc, s.commands_only, s.smart_answers, s.model), (true, false, true, ModelChoice::Light));
-        assert!(s.download_gb > 6.0 / 1e9, "the light model is fetched");
+        assert!((s.download_gb - 5.0 / 1e9).abs() < 1e-12, "the recognition and its program only: {}", s.download_gb);
+        assert_eq!((s.model, s.smart.ready, s.smart.left_bytes), (ModelChoice::Light, false, 3), "the light model and its program");
+        let smart = VoiceSetArgs { smart_answers: Some(true), ..Default::default() };
+        assert_eq!(weak.set(smart.clone()).err().as_deref(), Some("not_downloaded"));
+        put(&weak, "llama-runtime");
+        put(&weak, "llm-light");
+        let s = weak.set(smart).unwrap();
+        assert_eq!((s.weak_pc, s.commands_only, s.smart_answers), (true, false, true));
         assert!(weak.settings().smart_answers);
         let other = tempfile::tempdir().unwrap();
         let (strong, _) = service(other.path(), hw(Some(8.0), 16.0));
@@ -2318,13 +2497,15 @@ mod tests {
         let (strong, _) = service(dir.path(), hw(Some(8.0), 16.0));
         let s = strong.set(VoiceSetArgs { mode: Some(VoiceMode::Commands), ..Default::default() }).unwrap();
         assert_eq!((s.mode, s.commands_only, s.weak_pc), (VoiceMode::Commands, true, false));
-        assert!((s.download_gb - 6.0 / 1e9).abs() < 1e-12, "no model to fetch: {}", s.download_gb);
+        assert!((s.download_gb - 5.0 / 1e9).abs() < 1e-12, "no model to fetch: {}", s.download_gb);
         assert_eq!(strong.settings().mode, Some(VoiceMode::Commands), "saved");
         // T54.2: the recognition of `commands` leaves after a minute unless it is kept.
         assert_eq!((strong.quiet_ms(), s.stt_keep_loaded), (COMMANDS_STT_UNLOAD_MS, false));
         let s = strong.set(VoiceSetArgs { stt_keep_loaded: Some(true), ..Default::default() }).unwrap();
         assert_eq!((strong.quiet_ms(), s.stt_keep_loaded), (u64::from(DEFAULT_UNLOAD_MIN) * 60_000, true));
         strong.set(VoiceSetArgs { stt_keep_loaded: Some(false), ..Default::default() }).unwrap();
+        put(&strong, "llama-runtime");
+        put(&strong, "llm-standard");
         let s = strong.set(VoiceSetArgs { mode: Some(VoiceMode::Ai), ..Default::default() }).unwrap();
         assert_eq!((s.mode, s.commands_only), (VoiceMode::Ai, false));
         assert_eq!(strong.quiet_ms(), u64::from(DEFAULT_UNLOAD_MIN) * 60_000, "in ai it leaves with the model");
@@ -2427,3 +2608,7 @@ mod tests {
         assert!(matches!(svc.status().state, VoiceState::Off | VoiceState::Error));
     }
 }
+
+#[cfg(test)]
+#[path = "smart_tests.rs"]
+mod smart_tests;
