@@ -92,7 +92,10 @@ export default function ChoiceOptions({
           );
         })}
       </div>
-      {showHint && <div className="choice-options-hint">{t("island.say_or_tap")}</div>}
+      {/* T79.1: "Download" is only pressed; nothing listens for the word. */}
+      {showHint && !valid.items.some((item) => item.key === "voice.download_plain") && (
+        <div className="choice-options-hint">{t("island.say_or_tap")}</div>
+      )}
     </div>
   );
 }

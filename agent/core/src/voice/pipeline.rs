@@ -64,6 +64,8 @@ pub mod msg {
     pub const COMMANDS_ONLY: &str = "On this PC Aisana understands commands only";
     /// T54.1: what needs the model (another variant, a question about the screen, a rewrite) in the mode `commands`.
     pub const SMART_ONLY: &str = "This works in Smart mode: switch it in Voice → Mode";
+    /// T79.1: a translation needs the model; the answer offers to download it.
+    pub const TRANSLATE_SMART: &str = "Translating needs smart answers";
     pub use crate::voice::calc::{DIV_ZERO, NOT_NUMBER};
     pub use crate::voice::textops::{NO_ANSWER, NO_CONTEXT, SELECT_FIRST, TOO_LONG};
 }
@@ -77,6 +79,7 @@ pub mod key {
     pub const WONT: &str = "voice.reply.wont";
     pub const COMMANDS_ONLY: &str = "voice.reply.commands_only";
     pub const SMART_ONLY: &str = "voice.reply.smart_only";
+    pub const TRANSLATE_SMART: &str = "voice.reply.translate_smart";
     /// T62.5: the translation of a dictation did not come in time.
     pub const NOT_TRANSLATED: &str = "voice.reply.not_translated";
     pub const GUESS: &str = "voice.confirm.guess";
@@ -275,6 +278,7 @@ pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
         msg::MIC_UNAVAILABLE => Some(key::MIC_UNAVAILABLE),
         msg::COMMANDS_ONLY => Some(key::COMMANDS_ONLY),
         msg::SMART_ONLY => Some(key::SMART_ONLY),
+        msg::TRANSLATE_SMART => Some(key::TRANSLATE_SMART),
         _ => None,
     }
 }
@@ -742,6 +746,8 @@ pub enum Effect {
     Settle(ToolCall),
     /// Send `Event::Tick` after this many milliseconds.
     ScheduleTick(u64),
+    /// T79.1: the settings window is shown at this tab.
+    OpenSettings(&'static str),
 }
 
 pub struct Env<'a> {
@@ -1881,6 +1887,8 @@ fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_
         Pick::Half => answer(ToolCall::Schedules(Talk::Answer(["утром", "вечером"][index].into()))),
         // T78.20: a press says so: "9:00" on a button is not the "9:00" that is said.
         Pick::Schedule(names) => answer(ToolCall::Schedules(Talk::Button(names[index].clone()))),
+        // "Download" opens the settings where it is downloaded; "Not now" only takes the question away.
+        Pick::Download => (State::idle(), if index == 0 { vec![Effect::OpenSettings("voice")] } else { Vec::new() }),
     };
     if state.phase == Phase::Listening {
         effects.insert(0, Effect::StopCapture);
@@ -2452,6 +2460,14 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                 None => finish_key(s, Phase::Failed(e), ReplyKey::with(key::NO_MODE, "name", &name)),
             }
         }
+        // T79.1: said as a question with buttons, so it is "done", as "which timer?" is.
+        (Phase::Executing, Event::Executed(Err(e))) if e == msg::TRANSLATE_SMART => {
+            let mut s = s;
+            if s.source == Some(Source::Pc) {
+                s.offer = Some(Offer::download(s.id.as_deref().unwrap_or_default()));
+            }
+            finish_key(s, Phase::Done(e), ReplyKey::plain(key::TRANSLATE_SMART))
+        }
         (Phase::Executing, Event::Executed(Err(e))) => {
             let key = failure_key(&e);
             finish_key(s, Phase::Failed(e), key)
@@ -2563,6 +2579,8 @@ pub trait Ports: Send + Sync + 'static {
     fn publish(&self, info: VoiceInfo);
     /// T76.6: the question with buttons is another one, or there is none now: the card of the Talk screen follows.
     fn offered(&self, _offer: Option<&Offer>) {}
+    /// T79.1: the settings window at a tab (default: nothing to show).
+    fn open_settings(&self, _target: &'static str) {}
 }
 
 struct Shared {
@@ -3026,6 +3044,7 @@ impl Driver {
             Effect::HoldChain => self.ports.chain_begin_for(ticket),
             Effect::StartCapture => self.ports.capture(true),
             Effect::StopCapture => self.ports.capture(false),
+            Effect::OpenSettings(target) => self.ports.open_settings(target),
             Effect::SpeechHeard => self.ports.speech_heard(),
             Effect::Remember(saved) => self.ports.remember(saved),
             Effect::Draft { id, text } => self.ports.draft(id, text),

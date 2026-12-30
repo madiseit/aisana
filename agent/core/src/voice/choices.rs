@@ -51,6 +51,8 @@ pub enum Pick {
     Schedule(Vec<String>),
     /// T78.1: "which timer?"; `names` as on the buttons, for the spoken answer.
     Timer { op: super::timers::TimerOp, ids: Vec<String>, names: Vec<String> },
+    /// T79.1: "Download" or "Not now" under what needs smart answers.
+    Download,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +86,12 @@ impl Offer {
     pub fn half(card: &str) -> Offer {
         let item = |key| Item { text: None, key: Some(key), note: None };
         Offer::new(card, vec![item("sched.half_morning"), item("sched.half_evening")], Pick::Half)
+    }
+
+    /// "Download" and "Not now".
+    pub fn download(card: &str) -> Offer {
+        let item = |key| Item { text: None, key: Some(key), note: None };
+        Offer::new(card, vec![item("voice.download_plain"), item("m68.offer_later")], Pick::Download)
     }
 
     /// Whether `index` of the question `ask` can still be chosen.

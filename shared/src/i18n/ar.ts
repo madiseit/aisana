@@ -1207,6 +1207,7 @@ export const ar: Dictionary = {
   "voice.reply.wont": "حسنًا، لن أفعل",
   "voice.reply.commands_only": "على هذا الحاسوب تفهم آيسانا الأوامر فقط",
   "voice.reply.smart_only": "هذا يعمل في الوضع الذكي: غيّره من الصوت ← الوضع",
+  "voice.reply.translate_smart": "الترجمة تحتاج إلى الردود الذكية",
   "voice.check.mic_too_quiet": "الميكروفون منخفض جدًا — ارفع مستواه في Windows",
   "voice.status.mic_silent": "الميكروفون لا يعطي إلا الصمت — تحقّق من أنه مشغّل ومسموح به في إعدادات الخصوصية في Windows",
   "voice.confirm.guess": "{what}؟",

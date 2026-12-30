@@ -1168,6 +1168,7 @@ export const en = {
   "voice.reply.wont": "Okay, I won't",
   "voice.reply.commands_only": "On this PC Aisana understands commands only",
   "voice.reply.smart_only": "This works in Smart mode: switch it in Voice → Mode",
+  "voice.reply.translate_smart": "Translating needs smart answers",
   "voice.check.mic_too_quiet": "Microphone is too quiet — raise its level in Windows",
   "voice.status.mic_silent": "The microphone gives silence — check that it is on and allowed in Windows privacy settings",
   "voice.confirm.guess": "{what}?",

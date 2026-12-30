@@ -398,6 +398,12 @@
         "op": "translate"
       },
       "patterns": [
+        "traduza",
+        "traduza isso",
+        "traduza o texto",
+        "traduza a seleção",
+        "traduza o texto selecionado",
+        "o que está escrito aqui",
         "traduza para {lang}",
         "traduza em {lang}",
         "traduzir para {lang}",

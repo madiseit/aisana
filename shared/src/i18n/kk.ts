@@ -1166,6 +1166,7 @@ export const kk: Dictionary = {
   "voice.reply.wont": "Жақсы, істемеймін",
   "voice.reply.commands_only": "Бұл компьютерде Aisana тек командаларды түсінеді",
   "voice.reply.smart_only": "Бұл ақылды режимде істейді: «Дауыс → Режим» бөлімінде ауыстыр",
+  "voice.reply.translate_smart": "Аудару үшін ақылды жауаптар керек",
   "voice.check.mic_too_quiet": "Микрофон тым ақырын — Windows-та оның деңгейін көтер",
   "voice.status.mic_silent": "Микрофон үнсіз — оның қосулы екенін және Windows құпиялылық баптауларында рұқсат етілгенін тексер",
   "voice.confirm.guess": "{what}?",

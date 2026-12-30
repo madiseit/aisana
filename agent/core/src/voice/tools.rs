@@ -947,9 +947,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 None | Some(Value::Null) => None,
                 Some(v) => Some(v.as_str().filter(|l| super::textops::LANGS.contains(l)).ok_or_else(|| reject("unknown language"))?.to_string()),
             };
-            if op == super::textops::Op::Translate && lang.is_none() {
-                return Err(reject("translate needs a language"));
-            }
+            // T79.1: a translation may come without a language: the selected text decides it (`textops::unnamed_target`).
             if op != super::textops::Op::Translate && lang.is_some() {
                 return Err(reject("only translate takes a language"));
             }
@@ -2020,7 +2018,8 @@ mod tests {
         assert!(matches!(ready_of(call("text_transform", json!({ "op": "reply" }))).call, ToolCall::TextTransform { op: Op::Reply, .. }));
         assert!(is_reject(call("text_transform", json!({ "op": "translate", "lang": "zh", "text": "a".repeat(501) }))));
         assert!(is_reject(call("text_transform", json!({ "op": "reply", "lang": "de" }))));
-        assert!(is_reject(call("text_transform", json!({ "op": "translate" }))), "translate needs a language");
+        // T79.1: no language named is a translation too.
+        assert_eq!(ready_of(call("text_transform", json!({ "op": "translate" }))).call, ToolCall::TextTransform { op: Op::Translate, lang: None, text: None });
         assert!(is_reject(call("text_transform", json!({ "op": "fix", "lang": "de" }))));
         assert!(is_reject(call("text_transform", json!({ "op": "translate", "lang": "xx" }))));
         assert!(is_reject(call("text_transform", json!({ "op": "delete" }))));

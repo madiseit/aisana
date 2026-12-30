@@ -28,6 +28,21 @@ fn ask_of(state: &State) -> String {
 }
 
 #[test]
+fn t791_a_translation_without_smart_answers_offers_to_download_them() {
+    let (table, ctx) = pc();
+    let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };
+    let (asked, effects) = typed(&env, "переведи выделенный текст");
+    assert!(matches!(effects.iter().find(|e| matches!(e, Effect::Execute(_))), Some(Effect::Execute(ToolCall::TextTransform { lang: None, .. }))), "{effects:?}");
+    let (answered, _) = step(&asked, Event::Executed(Err(msg::TRANSLATE_SMART.into())), 1, &env);
+    assert_eq!((answered.info().state, answered.info().reply_key), ("done", Some(key::TRANSLATE_SMART)));
+    let choices = answered.info().choices.expect("two buttons");
+    assert_eq!(choices.items.iter().map(|i| i.key.unwrap()).collect::<Vec<_>>(), ["voice.download_plain", "m68.offer_later"]);
+    assert_eq!(choose(&answered, &choices.ask, 0, &env).1, vec![Effect::OpenSettings("voice")]);
+    let (later, effects) = choose(&answered, &choices.ask, 1, &env);
+    assert_eq!((later.info().state, effects), ("idle", Vec::new()));
+}
+
+#[test]
 fn t766_which_program_has_buttons_and_one_opens_the_very_one() {
     let (table, ctx) = pc();
     let env = Env { table: &table, ctx: &ctx, confirm_ms: 8000, dictate: false };

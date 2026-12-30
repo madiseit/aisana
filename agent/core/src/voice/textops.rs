@@ -341,10 +341,88 @@ pub fn is_selection_reference(said: &str) -> bool {
     SELECTION_WORDS.contains(&said.as_str())
 }
 
+/// T79.1: the language a text is written in, as far as its letters and short words tell; `None` when they do not.
+pub fn text_language(text: &str) -> Option<&'static str> {
+    let low = text.to_lowercase();
+    let count = |f: fn(char) -> bool| low.chars().filter(|c| f(*c)).count();
+    let letters = count(char::is_alphabetic);
+    if letters == 0 {
+        return None;
+    }
+    let most = |n: usize| n * 2 > letters;
+    // Japanese mixes Han with its own kana: a few kana tell it from Chinese.
+    let kana = count(|c| ('\u{3040}'..='\u{30ff}').contains(&c));
+    let han = count(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    if kana > 0 && most(kana + han) {
+        return Some("ja");
+    }
+    if most(han) {
+        return Some("zh");
+    }
+    if most(count(|c| ('\u{0900}'..='\u{097f}').contains(&c))) {
+        return Some("hi");
+    }
+    if most(count(|c| ('\u{0600}'..='\u{06ff}').contains(&c))) {
+        return Some("ar");
+    }
+    if most(count(|c| ('\u{0400}'..='\u{04ff}').contains(&c))) {
+        let kazakh = low.chars().any(|c| "әғқңөұүһі".contains(c));
+        return Some(if kazakh { "kk" } else { "ru" });
+    }
+    const WORDS: [(&str, &str); 5] = [
+        ("en", "the and is are of to you it that this with for not"),
+        ("de", "der die und ist das nicht ich ein eine mit für zu den"),
+        ("es", "el los que es por una para con del las está pero"),
+        ("fr", "le les et est des une pour que pas dans vous je"),
+        ("pt", "o os que é não uma para com do da você em"),
+    ];
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).collect();
+    let score = |list: &str| words.iter().filter(|w| list.split(' ').any(|x| x == **w)).count();
+    let mut scored: Vec<(usize, &str)> = WORDS.iter().map(|(lang, list)| (score(list), *lang)).collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    (scored[0].0 > 0 && scored[0].0 > scored[1].0).then(|| scored[0].1)
+}
+
+/// T79.1: the language of a translation when none was named: that of the window, and for a text that is already in it
+/// the one translated into last, else English.
+pub fn unnamed_target(text: &str, ui_lang: &str, last: Option<&str>) -> String {
+    let ui = if LANGS.contains(&ui_lang) { ui_lang } else { "en" };
+    if text_language(text) != Some(ui) {
+        return ui.to_string();
+    }
+    last.filter(|l| *l != ui && LANGS.contains(l)).unwrap_or("en").to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::voice::clipboard::fakes::Fake;
+
+    #[test]
+    fn t791_the_language_of_a_text_without_a_named_one() {
+        for (text, lang) in [
+            ("Hello, how are you? This is the report.", Some("en")),
+            ("Привет, это отчёт за неделю", Some("ru")),
+            ("Сәлем, қалың қалай?", Some("kk")),
+            ("Der Bericht ist nicht fertig und das ist gut", Some("de")),
+            ("El informe no está listo, pero es para hoy", Some("es")),
+            ("Le rapport est prêt et vous pouvez le lire", Some("fr")),
+            ("O relatório não está pronto para você", Some("pt")),
+            ("这是本周的报告", Some("zh")),
+            ("これは今週の報告です", Some("ja")),
+            ("यह इस हफ़्ते की रिपोर्ट है", Some("hi")),
+            ("هذا تقرير الأسبوع", Some("ar")),
+            ("12 + 7 = 19", None),
+        ] {
+            assert_eq!(text_language(text), lang, "{text}");
+        }
+        // Another language than the window: into the window's.
+        assert_eq!(unnamed_target("This is the report", "ru", Some("kk")), "ru");
+        // Already in the window's: into the last chosen one, else English.
+        assert_eq!(unnamed_target("Это отчёт", "ru", Some("kk")), "kk");
+        assert_eq!(unnamed_target("Это отчёт", "ru", Some("ru")), "en");
+        assert_eq!(unnamed_target("Это отчёт", "ru", None), "en");
+    }
 
     #[test]
     fn words_that_point_at_the_selection_are_not_the_text() {

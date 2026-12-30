@@ -1159,6 +1159,7 @@ export const fr: Dictionary = {
   "voice.reply.wont": "D’accord, je ne le fais pas",
   "voice.reply.commands_only": "Sur ce PC, Aisana ne comprend que les commandes",
   "voice.reply.smart_only": "Ça marche en mode intelligent : change-le dans Voix → Mode",
+  "voice.reply.translate_smart": "Pour traduire, il faut les réponses intelligentes",
   "voice.check.mic_too_quiet": "Le micro est trop faible — monte son niveau dans Windows",
   "voice.status.mic_silent": "Le micro ne donne que du silence — vérifie qu’il est allumé et autorisé dans la confidentialité de Windows",
   "voice.confirm.guess": "{what} ?",

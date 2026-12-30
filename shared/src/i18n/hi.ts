@@ -1159,6 +1159,7 @@ export const hi: Dictionary = {
   "voice.reply.wont": "ठीक है, नहीं करूँगी",
   "voice.reply.commands_only": "इस PC पर आइसाना केवल कमांड समझती है",
   "voice.reply.smart_only": "यह स्मार्ट मोड में चलता है: आवाज़ → मोड में बदलो",
+  "voice.reply.translate_smart": "अनुवाद के लिए स्मार्ट जवाब चाहिए",
   "voice.check.mic_too_quiet": "माइक्रोफ़ोन बहुत धीमा है — Windows में इसका स्तर बढ़ाएँ",
   "voice.status.mic_silent": "माइक्रोफ़ोन से केवल सन्नाटा आ रहा है — जाँचें कि यह चालू है और Windows की गोपनीयता सेटिंग में अनुमति है",
   "voice.confirm.guess": "{what}?",
