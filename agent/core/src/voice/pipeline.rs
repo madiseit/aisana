@@ -1288,7 +1288,8 @@ fn hearing(mut s: State, ear: Ear) -> State {
 /// T73.4: whether a phrase said over an open folder may be a search there: what no fast command reads, and what the tables take
 /// for a search. Everything the tables know is done at once as before.
 fn may_search_folder(text: &str, env: &Env) -> bool {
-    if !env.ctx.folder_front || env.dictate || orders_to_type(text) {
+    // T78.1: "how long is left" is no command of the tables, yet it is about a running timer, not about a file.
+    if !env.ctx.folder_front || env.dictate || orders_to_type(text) || env.table.timer(text, &env.ctx.timers).is_some() {
         return false;
     }
     let search = |raw: &RawCall| raw.tool == "find_on_screen" || raw.tool == "web_search" && raw.args.get("site").and_then(|v| v.as_str()).is_none_or(|site| site == "web");
@@ -3312,6 +3313,15 @@ mod tests {
         let typed = |say: &str, env: &Env| step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, env);
         for say in ["сделай громче", "который час", "открой Telegram", "следующий трек", "поставь таймер на 5 минут"] {
             assert!(!typed(say, &env).1.iter().any(|e| matches!(e, Effect::AskWish(_))), "{say}");
+        }
+        // T78.1: over the same folder the words about a running timer are about the timer.
+        let tea = crate::voice::timers::Running { id: "t".into(), label: Some("чай".into()), total_sec: 20, ends_at: 20_000 };
+        for folder_front in [true, false] {
+            let timed = Context { folder_front, timers: vec![tea.clone()], ..pc("ru") };
+            let with_timer = Env { ctx: &timed, ..env };
+            for say in ["сколько осталось", "сколько осталось?", "сколько осталось до чая", "добавь минуту"] {
+                assert!(matches!(typed(say, &with_timer).1.iter().find(|e| matches!(e, Effect::Execute(_) | Effect::AskWish(_))), Some(Effect::Execute(ToolCall::Timers(_)))), "{say}, {folder_front}");
+            }
         }
         let (asked, effects) = typed("найди ключи", &env);
         assert_eq!(effects, [Effect::AskWish("найди ключи".into())]);

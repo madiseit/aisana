@@ -876,14 +876,16 @@ pub struct TextStarted {
 }
 
 /// T71.3s: a request typed in the Talk screen.
+/// `async`: what a request sets off runs inside this call, and the thread of the windows has a stack of 1 MB only (the
+/// same for `task_answer`, `voice_choose` and `voice_confirm`).
 #[tauri::command]
-pub fn voice_text(app: AppHandle, text: String) -> Result<TextStarted, String> {
+pub async fn voice_text(app: AppHandle, text: String) -> Result<TextStarted, String> {
     voice_host(&app)?.voice_text(&text).map(|id| TextStarted { id })
 }
 
 /// T73.6: the answer to a question of an agent, written in the card itself (PROTOCOL 11).
 #[tauri::command]
-pub fn task_answer(app: AppHandle, id: String, text: String, ask: Option<String>) -> Result<(), String> {
+pub async fn task_answer(app: AppHandle, id: String, text: String, ask: Option<String>) -> Result<(), String> {
     voice_host(&app)?.task_answer(&id, &text, ask.as_deref())
 }
 
@@ -901,7 +903,7 @@ pub fn voice_timer_change(app: AppHandle, id: String, op: String) -> Result<(), 
 
 /// T76.6: a button of a question; only its number goes back.
 #[tauri::command]
-pub fn voice_choose(app: AppHandle, id: String, ask: String, index: u32) -> Result<(), String> {
+pub async fn voice_choose(app: AppHandle, id: String, ask: String, index: u32) -> Result<(), String> {
     voice_host(&app)?.voice_choose(&id, &ask, index as usize);
     Ok(())
 }

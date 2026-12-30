@@ -1611,6 +1611,11 @@ impl Host {
                 }
             }
         });
+        // T78.10: a typed request and a guide need Esc also while voice control is off and no chord of its own is registered.
+        #[cfg(all(windows, not(test)))]
+        if let Err(e) = host.hotkeys() {
+            tracing::warn!("the thread of the hotkeys: {e}");
+        }
         host
     }
 
