@@ -4,13 +4,15 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
-## 0.98.1 — 2026-12-29
+## 0.98.1 — 2026-12-30
 
 ### Fixed
 - “Stop” always stops what runs: also while Aisana waits for your next words, and with other words beside it (“no, stop”). The other plain words of stop work in all 11 languages (“стой”, “остановись”, “хватит” and so on). “I will not stop” does not stop anything.
 - “Stop” (and “next”, “back”, “done”) typed while a step-by-step guide runs now reaches the guide; before, the window only answered that it was busy.
 - “Next” and “back” said without her name while a question waits move the player, and the question stays.
-- A repeating reminder said in the plural (“on Fridays at 6”) is a series. “In a month” or “in a year” is that date, never today.
+- A repeating reminder said in the plural (“on Fridays at 6”) is a series. A day of its own wins: “tomorrow at 9 ask about parking on Sundays” is once, tomorrow. “In a month at 9” or “in a year at 9” is that date, never today (an hour is needed).
+- “Don't stop” said the other way round (“stopp nicht”, “arrête pas”) no longer stops, and with no task running the words of stop pause the music as before.
+- If the file of your buttons, actions or settings is held by another program when Aisana starts, nothing is written over it: the window says so and shows them as soon as the file is free. A reminder or a list item added meanwhile is either saved or refused.
 - A button whose action was deleted no longer empties the deck: only what is broken is left out, and a copy of the file is kept next to it as “.broken”.
 - If a file with your data cannot be read (busy or damaged), it is not overwritten with an empty one: Aisana tries again, keeps a copy, and tells you once in the window with an “Open folder” button.
 - The deck's warnings about something deleted are shown in the language of the window.

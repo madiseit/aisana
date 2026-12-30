@@ -34,6 +34,11 @@ export interface AgentStatus {
   clients: { deviceId: Id; name: string; remote: string; connectedAt: number }[];
   usb: { enabled: boolean; adbFound: boolean; devices: { serial: string; reversed: boolean }[]; lastError?: string };
   configDir: string;
+  /**
+   * T77.8: `layout.json`, `actions.json`, `config.json` that another program held at the start and that have not been
+   * read since. They are not written; absent when every file has been read.
+   */
+  busyFiles?: string[];
 }
 /** A Start menu shortcut to a program (M12, DATA_MODEL.md 8.3). */
 export interface InstalledApp {

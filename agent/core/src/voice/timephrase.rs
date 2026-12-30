@@ -727,14 +727,64 @@ fn in_text(words: &[String], from: usize) -> bool {
     clause_before(words, from, &["что", "чтобы", "that"]).is_some_and(|c| (1..c).any(|k| PREPS.contains(&words[k - 1].as_str()) && clock_at(words, k).is_some()))
 }
 
-/// A series said in words: (how it repeats, the weekdays of a weekly one, the indices of its words).
+/// T77.9: how a series was said.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Said {
+    /// "каждый …", "every …", "ежедневно": a series wherever it stands.
+    Each,
+    /// "по будням", "on weekdays", "по утрам": a day of the phrase's own wins over it.
+    On,
+    /// "по субботам", "on Sundays", "по выходным" (T77.3): also part of the text when it follows it, away from the hour.
+    OnDays,
+}
+
+/// T77.9: the series a phrase asks for: (how it repeats, the weekdays of a weekly one, the indices of its words). Words
+/// that only describe what is to be done ("спросить про скидки по выходным") are no series.
 fn find_repeat(words: &[String]) -> Option<(Repeat, Option<String>, Vec<usize>)> {
-    for i in 0..words.len() {
+    let mut from = 0;
+    loop {
+        let (repeat, days, used, said) = repeat_from(words, from)?;
+        if said == Said::Each || of_the_schedule(words, &used, said) {
+            return Some((repeat, days, used));
+        }
+        from = used.last()? + 1;
+    }
+}
+
+/// A word of the request itself: it is neither a time nor the beginning of what is to be done.
+fn asking(word: &str) -> bool {
+    FILLERS.contains(&word) || matches!(word, "напомни" | "напомните" | "напомнить" | "напоминай" | "мне" | "remind" | "me" | "пожалуйста" | "please")
+}
+
+/// A day or a distance of its own: "завтра", "в пятницу", "5 декабря", "через час", "in two days".
+fn names_a_day(words: &[String]) -> bool {
+    const MONTHS: [&str; 23] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря", "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"];
+    let soon = |i: usize| words.get(i + 1).is_some_and(|w| matches!(w.as_str(), "a" | "an" | "half") || number(w).is_some()) && words[i + 1..].iter().take(4).any(|w| minutes_unit(w).is_some());
+    far_day(words).is_some() || words.iter().enumerate().any(|(i, w)| day_word(w) || matches!(w.as_str(), "tonight" | "через" | "числа") || MONTHS.contains(&w.as_str()) || w == "in" && soon(i))
+}
+
+/// Whether "по субботам" and the like say when, not what: in front of the text it does; after it only next to the hour
+/// (the plural days) and never when the phrase names a day of its own.
+fn of_the_schedule(words: &[String], used: &[usize], said: Said) -> bool {
+    let (Some(&start), Some(&last)) = (used.first(), used.last()) else { return false };
+    let rest: Vec<usize> = (0..words.len()).filter(|i| !used.contains(i)).collect();
+    let others: Vec<String> = rest.iter().map(|i| words[*i].clone()).collect();
+    let time: Vec<usize> = find(&others, None, true).map(|(_, at)| at.iter().map(|k| rest[*k]).collect()).unwrap_or_default();
+    let text = rest.iter().copied().find(|i| !time.contains(i) && !asking(&words[*i])).unwrap_or(words.len());
+    if start < text {
+        return !names_a_day(&others[..rest.iter().filter(|i| **i < text).count()]);
+    }
+    !names_a_day(&others) && (said == Said::On || start > 0 && time.contains(&(start - 1)) || time.contains(&(last + 1)))
+}
+
+/// The first series said in words from `from` on.
+fn repeat_from(words: &[String], from: usize) -> Option<(Repeat, Option<String>, Vec<usize>, Said)> {
+    for i in from..words.len() {
         let w = words[i].as_str();
         let next = words.get(i + 1).map(String::as_str);
         let after = words.get(i + 2).map(String::as_str);
         if habit_at(words, i).is_some() {
-            return Some((Repeat::Daily, None, vec![i, i + 1]));
+            return Some((Repeat::Daily, None, vec![i, i + 1], if w == "по" { Said::On } else { Said::Each }));
         }
         // T77.3: "по пятницам", "по понедельникам и средам", "по выходным", "on Fridays", "every weekend".
         let weekend = matches!((w, next), ("по", Some("выходным")) | ("on", Some("weekends")) | ("every", Some("weekend")));
@@ -746,15 +796,15 @@ fn find_repeat(words: &[String]) -> Option<(Repeat, Option<String>, Vec<usize>)>
         };
         if mask != 0 && !in_text(words, i) {
             let (repeat, days) = series_days(mask);
-            return Some((repeat, days, (i..end).collect()));
+            return Some((repeat, days, (i..end).collect(), if matches!(w, "по" | "on") { Said::OnDays } else { Said::Each }));
         }
         match (w, next) {
-            ("ежедневно" | "daily" | "everyday", _) => return Some((Repeat::Daily, None, vec![i])),
-            ("каждый" | "every", Some("день" | "day")) => return Some((Repeat::Daily, None, vec![i, i + 1])),
-            ("every", Some("weekday")) => return Some((Repeat::Weekdays, None, vec![i, i + 1])),
-            ("по", Some("будням")) | ("в", Some("будни")) | ("on", Some("weekdays")) => return Some((Repeat::Weekdays, None, vec![i, i + 1])),
-            ("по", Some("рабочим")) if after == Some("дням") => return Some((Repeat::Weekdays, None, vec![i, i + 1, i + 2])),
-            ("weekdays", _) => return Some((Repeat::Weekdays, None, vec![i])),
+            ("ежедневно" | "daily" | "everyday", _) => return Some((Repeat::Daily, None, vec![i], Said::Each)),
+            ("каждый" | "every", Some("день" | "day")) => return Some((Repeat::Daily, None, vec![i, i + 1], Said::Each)),
+            ("every", Some("weekday")) => return Some((Repeat::Weekdays, None, vec![i, i + 1], Said::Each)),
+            ("по", Some("будням")) | ("в", Some("будни")) | ("on", Some("weekdays")) => return Some((Repeat::Weekdays, None, vec![i, i + 1], Said::On)),
+            ("по", Some("рабочим")) if after == Some("дням") => return Some((Repeat::Weekdays, None, vec![i, i + 1, i + 2], Said::On)),
+            ("weekdays", _) => return Some((Repeat::Weekdays, None, vec![i], Said::Each)),
 
             _ => {}
         }

@@ -722,6 +722,8 @@ export const ar: Dictionary = {
   "issue.page_gone": "حُذفت صفحة هذا الزر: اختر غيرها",
   "issue.popup_gone": "حُذفت مجموعة هذا الزر: اختر غيرها",
   "files.unread": "تعذّرت القراءة بالكامل: {what}. حُفظت نسخة بجانب الملف.",
+  "files.busy_deck": "ملف الأزرار مستخدم من برنامج آخر. ستظهر الأزرار فور تحرره.",
+  "files.busy_settings": "ملف الإعدادات مستخدم من برنامج آخر. ستظهر الإعدادات فور تحرره.",
   "files.kind.config": "الإعدادات",
   "files.kind.actions": "الإجراءات",
   "files.kind.layout": "اللوحة",

@@ -694,6 +694,8 @@ export const de: Dictionary = {
   "issue.page_gone": "Die Seite dieser Taste wurde gelöscht: wähle eine andere",
   "issue.popup_gone": "Die Gruppe dieser Taste wurde gelöscht: wähle eine andere",
   "files.unread": "Nicht vollständig gelesen: {what}. Eine Kopie liegt daneben.",
+  "files.busy_deck": "Die Tastendatei wird gerade von einem anderen Programm verwendet. Die Tasten erscheinen, sobald sie frei ist.",
+  "files.busy_settings": "Die Einstellungsdatei wird gerade von einem anderen Programm verwendet. Die Einstellungen erscheinen, sobald sie frei ist.",
   "files.kind.config": "Einstellungen",
   "files.kind.actions": "Aktionen",
   "files.kind.layout": "Deck",

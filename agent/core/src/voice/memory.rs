@@ -118,6 +118,8 @@ impl Memory {
     pub fn add(&self, text: &str, now_ms: u64) -> Result<Fact, String> {
         let text = normalize(text)?;
         let mut g = self.inner.lock().unwrap();
+        // T77.8: a fact is saved or refused; a file that was busy is taken in first.
+        crate::userfile::rejoin(&self.path, &mut *g)?;
         if let Some(f) = g.facts.iter().find(|f| f.text.to_lowercase() == text.to_lowercase()) {
             return Ok(f.clone());
         }
@@ -126,7 +128,10 @@ impl Memory {
         }
         let fact = Fact { id: format!("{:016x}", rand::random::<u64>()), text, created_at: now_ms };
         g.facts.push(fact.clone());
-        self.save(&mut g)?;
+        if let Err(e) = self.save(&mut g) {
+            g.facts.retain(|f| f.id != fact.id);
+            return Err(e);
+        }
         Ok(fact)
     }
 

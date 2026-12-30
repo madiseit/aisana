@@ -142,6 +142,10 @@ pub struct AgentStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_name: Option<String>,
     pub config_dir: String,
+    /// T77.8: `layout.json`, `actions.json`, `config.json` that another program holds; nothing is written to them and the
+    /// window says so instead of showing the fallback.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub busy_files: Vec<String>,
 }
 
 /// Mirrors `PairingInfo` in shared/src/ipc.ts.
@@ -367,6 +371,8 @@ struct Inner {
     /// Ids of the sequences that are running now: a second press of the same key answers `Already running`.
     running: Mutex<std::collections::HashSet<String>>,
     layout: Mutex<LayoutFile>,
+    /// T77.8: files that another program held at the start and that have not been read since.
+    busy: Mutex<std::collections::BTreeSet<&'static str>>,
     store: Store,
     statuses: crate::statuses::Statuses,
     background: Mutex<Vec<JoinHandle<()>>>,
@@ -504,7 +510,7 @@ pub struct Agent {
 impl Agent {
     pub async fn start(opts: AgentOptions) -> Result<Agent, StartError> {
         let config_dir = crate::paths::config_dir(opts.config_dir.clone());
-        let Loaded { mut config, actions, layout, devices, issues } = config::load_or_init(&config_dir);
+        let Loaded { mut config, actions, layout, devices, issues, busy } = config::load_or_init(&config_dir);
         if let Some(b) = opts.bind_override.clone().or_else(|| test_copy_bind(std::env::var_os("AISANA_CONFIG_DIR"), std::env::var_os("AISANA_BIND"))) {
             config.bind = b;
         }
@@ -524,6 +530,7 @@ impl Agent {
                 actions: Mutex::new(actions),
                 running: Mutex::new(Default::default()),
                 layout: Mutex::new(layout),
+                busy: Mutex::new(busy.into_iter().collect()),
                 statuses: crate::statuses::Statuses::new(store.clone()),
                 ai: crate::ai::AiHub::new(store.clone()),
                 battery: crate::battery::Hub::new(store.clone()),
@@ -616,18 +623,7 @@ impl Agent {
         };
         agent.publish_status();
 
-        // One error notification per invalid file (DATA_MODEL.md 1): body = first problem.
-        let mut reported = std::collections::HashSet::new();
-        for (file, issue) in issues {
-            if reported.insert(file.clone()) {
-                agent.push_notification(NotifyReq {
-                    title: format!("{file} invalid"),
-                    body: Some(issue.message.chars().take(MAX_BODY_CHARS).collect()),
-                    level: Some(NotifLevel::Error),
-                    source: Some("aisana".to_string()),
-                });
-            }
-        }
+        agent.report_issues(issues);
 
         {
             let mut applied = agent.inner.applied.lock().unwrap();
@@ -705,7 +701,112 @@ impl Agent {
             Ok(handle) => *agent.inner.watcher.lock().unwrap() = Some(handle),
             Err(e) => tracing::warn!("cannot watch the config directory: {e}"),
         }
+        agent.wait_for_busy_files();
         Ok(agent)
+    }
+
+    /// One error notification per invalid file (DATA_MODEL.md 1): body = first problem.
+    fn report_issues(&self, issues: Vec<(String, ValidationIssue)>) {
+        let mut reported = std::collections::HashSet::new();
+        for (file, issue) in issues {
+            if reported.insert(file.clone()) {
+                self.invalid_file_notification(&file, &issue.message);
+            }
+        }
+    }
+
+    /// T77.8: whether `name` is held by another program and has not been read yet.
+    pub fn is_busy(&self, name: &str) -> bool {
+        self.inner.busy.lock().unwrap().contains(name)
+    }
+
+    /// What the autostart entry of Windows has to be; `None` while config.json has not been read.
+    pub fn autostart_wanted(&self) -> Option<bool> {
+        (!self.is_busy("config.json")).then(|| self.config().autostart)
+    }
+
+    pub fn has_busy_files(&self) -> bool {
+        !self.inner.busy.lock().unwrap().is_empty()
+    }
+
+    /// The answer to a save of a file that has not been read yet.
+    fn refuse_busy(&self, name: &str) -> Option<SaveResult> {
+        self.is_busy(name).then(|| {
+            SaveResult::Rejected(vec![ValidationIssue { code: Some("file_busy".into()), arg: Some(name.to_string()), path: String::new(), message: format!("{name} is held by another program; it is not written until it has been read") }])
+        })
+    }
+
+    /// T77.8: the files that were busy are tried every 2 s, for as long as it takes.
+    fn wait_for_busy_files(&self) {
+        if !self.has_busy_files() {
+            return;
+        }
+        let agent = self.clone();
+        let task = tokio::spawn(async move {
+            while agent.has_busy_files() {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                if agent.take_busy_files() {
+                    agent.restart_server().await;
+                }
+            }
+        });
+        self.inner.background.lock().unwrap().push(task);
+    }
+
+    /// Reads what can be read now of the busy files and applies it as an edit of the file is applied; windows and phones
+    /// get the real deck. Returns whether the server has to move to another address.
+    fn take_busy_files(&self) -> bool {
+        let dir = self.inner.config_dir.clone();
+        let free = |name: &str| self.is_busy(name) && crate::userfile::opens(&dir.join(name));
+        let done = |name: &'static str| {
+            if let Ok(text) = std::fs::read_to_string(dir.join(name)) {
+                self.inner.applied.lock().unwrap().insert(name, text.strip_prefix('\u{feff}').unwrap_or(&text).to_string());
+            }
+            self.inner.busy.lock().unwrap().remove(name);
+        };
+        let mut issues = Vec::new();
+        let mut moved = false;
+        if free("actions.json") {
+            if let Some(actions) = config::load_actions(&dir, &mut issues) {
+                *self.inner.actions.lock().unwrap() = actions;
+                done("actions.json");
+                self.restart_if_needed_changed();
+                self.refresh_ha();
+            }
+        }
+        if free("layout.json") {
+            if let Some(mut layout) = config::load_layout(&dir, &self.actions(), &mut issues) {
+                crate::icons::replace_missing_icons(&dir, &mut layout);
+                done("layout.json");
+                self.apply_layout(layout);
+            }
+        }
+        if free("config.json") {
+            if let Some(mut config) = config::load_config(&dir, &mut issues) {
+                let was = self.config();
+                if let Some(bind) = self.inner.opts.bind_override.clone().or_else(|| test_copy_bind(std::env::var_os("AISANA_CONFIG_DIR"), std::env::var_os("AISANA_BIND"))) {
+                    config.bind = bind;
+                }
+                if config.bind.parse::<IpAddr>().is_err() {
+                    config.bind = was.bind.clone();
+                }
+                moved = was.port != config.port || was.bind != config.bind;
+                let mcp = config.assist.as_ref().and_then(|a| a.mcp.as_ref()).is_some_and(|m| m.on);
+                *self.inner.config.lock().unwrap() = config;
+                done("config.json");
+                if self.inner.mcp.is_on() != mcp {
+                    self.inner.mcp.reset(mcp);
+                }
+                self.restart_collectors();
+                self.restart_usb();
+                self.refresh_ha();
+                let agent = self.clone();
+                self.inner.runtime.spawn(async move { agent.sync_lyrics().await });
+            }
+        }
+        self.report_issues(issues);
+        self.publish_status();
+        moved
     }
 
     /// M21: where `voice_*` messages of the phones arrive; `set_sink` connects the pipeline.
@@ -2832,9 +2933,8 @@ impl Agent {
 
     fn write_config(&self, mut config: ConfigFile) -> SaveResult {
         let rejected = |message: String| SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
-        // T77.6: a file that could not be opened is read and joined before it is written.
-        if let Err(e) = crate::userfile::rejoin(&self.inner.config_dir.join("config.json"), &mut config) {
-            return rejected(e);
+        if let Some(busy) = self.refuse_busy("config.json") {
+            return busy;
         }
         // T73.10: DPAPI failed: the old file and the old settings stay.
         if let Err(e) = crate::config::protect_secrets(&mut config) {
@@ -3463,6 +3563,10 @@ impl Agent {
 
     /// Called by the file watcher after the debounce: re-reads one file and applies it if valid.
     pub(crate) fn reload_file(&self, name: &'static str) {
+        // T77.8: the first read of a file that was busy is that of a start; only `wait_for_busy_files` does it.
+        if self.is_busy(name) {
+            return;
+        }
         let Ok(text) = std::fs::read_to_string(self.inner.config_dir.join(name)) else { return };
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_string();
         {
@@ -3495,7 +3599,6 @@ impl Agent {
                                 }
                             }
                             *self.inner.actions.lock().unwrap() = actions;
-                            crate::userfile::read_again(&self.inner.config_dir.join(name));
                         }
                     }
                 }
@@ -3508,7 +3611,6 @@ impl Agent {
                         // The file of the user stays as it is; the default icon stands in while a picture is missing.
                         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
                         self.apply_layout(layout);
-                        crate::userfile::read_again(&self.inner.config_dir.join(name));
                     }
                 },
             },
@@ -3531,8 +3633,8 @@ impl Agent {
 
     /// Validates the actions themselves (not button references), writes actions.json, updates memory.
     pub fn save_actions(&self, mut actions: ActionsFile) -> SaveResult {
-        if let Err(message) = crate::userfile::rejoin(&self.inner.config_dir.join("actions.json"), &mut actions) {
-            return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        if let Some(busy) = self.refuse_busy("actions.json") {
+            return busy;
         }
         let issues = crate::validate::refused_actions(&actions, &self.actions());
         if !issues.is_empty() {
@@ -3554,8 +3656,8 @@ impl Agent {
 
     /// Validates against the current actions, writes layout.json, updates memory and the layout section.
     pub fn save_layout(&self, mut layout: LayoutFile) -> SaveResult {
-        if let Err(message) = crate::userfile::rejoin(&self.inner.config_dir.join("layout.json"), &mut layout) {
-            return SaveResult::Rejected(vec![ValidationIssue { code: None, arg: None, path: String::new(), message }]);
+        if let Some(busy) = self.refuse_busy("layout.json") {
+            return busy;
         }
         crate::icons::replace_missing_icons(&self.inner.config_dir, &mut layout);
         let issues = crate::validate::errors(crate::validate::validate_layout(&layout, &self.actions()));
@@ -3597,6 +3699,10 @@ impl Agent {
 
     /// Adds a template's actions (existing ids are kept) and its page, then saves actions.json and layout.json.
     pub fn add_template(&self, template_id: &str) -> SaveResult {
+        // T77.8: both files or neither.
+        if let Some(busy) = self.refuse_busy("actions.json").or_else(|| self.refuse_busy("layout.json")) {
+            return busy;
+        }
         let (actions, layout) = match crate::templates::build(template_id, &self.layout(), &self.actions()) {
             Ok(built) => built,
             Err(issues) => return SaveResult::Rejected(issues),
@@ -3645,6 +3751,7 @@ impl Agent {
 
     pub fn status(&self) -> AgentStatus {
         AgentStatus {
+            busy_files: self.inner.busy.lock().unwrap().iter().map(|n| n.to_string()).collect(),
             version: crate::VERSION.to_string(),
             listening: self.inner.listening.lock().unwrap().clone(),
             listen_error: self.inner.listen_error.lock().unwrap().clone(),
@@ -3874,6 +3981,7 @@ fn blank_status(config_dir: &std::path::Path) -> AgentStatus {
         focus_app: None,
         user_name: None,
         config_dir: config_dir.display().to_string(),
+        busy_files: Vec::new(),
     }
 }
 

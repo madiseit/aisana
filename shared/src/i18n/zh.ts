@@ -694,6 +694,8 @@ export const zh: Dictionary = {
   "issue.page_gone": "此按键的页面已删除，请另选一个",
   "issue.popup_gone": "此按键的弹出组已删除，请另选一个",
   "files.unread": "未能完整读取：{what}。旁边已保存一份副本。",
+  "files.busy_deck": "按钮文件正被其他程序占用。文件释放后，按钮会立即显示。",
+  "files.busy_settings": "设置文件正被其他程序占用。文件释放后，设置会立即显示。",
   "files.kind.config": "设置",
   "files.kind.actions": "动作",
   "files.kind.layout": "控制台",
