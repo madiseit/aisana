@@ -707,3 +707,85 @@ fn t779_the_model_is_not_given_a_series_for_a_one_off_day() {
         assert!(forced(series), "{series}");
     }
 }
+
+/// T77.12: where the words stand decides. The phrases of the verdict on draft 3 of 0.98.1: said, and as the model's
+/// answer. "model": the rules leave it to the model, which is given the series. 2026-11-24 is a Tuesday, 12:00.
+const KEPT_SERIES: &[(&str, &str, &str, &str)] = &[
+    ("ru", "напомни собрать вещи на завтра по будням в 21", "model", "weekdays"),
+    ("ru", "напоминай собрать вещи на завтра по будням в 21:00", "model", "weekdays"),
+    ("ru", "напомни перевести бабушку через дорогу по будням в 8", "remind weekdays 08:00 «перевести бабушку через дорогу»", "weekdays"),
+    ("ru", "напомни пить таблетки до 5 декабря по утрам в 8", "remind daily 08:00 «пить таблетки до 5 декабря»", "daily"),
+    ("ru", "напомни с 1 декабря по будням в 9 пить витамины", "remind weekdays 09:00 «с 1 декабря пить витамины»", "weekdays"),
+    ("ru", "напомни готовить обед на завтра по будням в 20", "model", "weekdays"),
+    ("ru", "напомни отправить отчёт за сегодня по будням в 18", "model", "weekdays"),
+    ("ru", "напомни записать расходы за сегодня по вечерам в 21", "model", "daily"),
+    ("en", "remind me to pack lunch for tomorrow on weekdays at 9 pm", "model", "weekdays"),
+    ("en", "remind me to send the report for today on weekdays at 6 pm", "model", "weekdays"),
+];
+
+#[test]
+fn t7712_a_series_by_the_hour_stays_a_series() {
+    let ctx = super::tools::Context::default();
+    let mut wrong = Vec::new();
+    for (lang, phrase, expected, repeat) in KEPT_SERIES {
+        let table = Table::parse(super::host::table_text(lang)).unwrap();
+        let got = answer_at(&table, phrase, 12);
+        // A lead-in the table does not know ("напоминай") is the model's as well.
+        if got != *expected {
+            wrong.push(format!("{phrase} => {got}"));
+        }
+        let call = super::tools::RawCall { tool: "remind".into(), args: serde_json::json!({ "text": "x", "day": "tomorrow", "time": "09:00" }) };
+        let made = super::llm::adjust(call, phrase, &table, &ctx, lang).args;
+        if made.get("repeat").and_then(|r| r.as_str()) != Some(*repeat) {
+            wrong.push(format!("{phrase} => the model's answer: {made}"));
+        }
+    }
+    // Next to the hour a day of its own wins over a series away from it.
+    let table = Table::parse(super::host::table_text("ru")).unwrap();
+    let got = answer_at(&table, "напомни спросить про парковку по воскресеньям завтра в 9", 12);
+    if got != "remind tomorrow 09:00 «спросить про парковку по воскресеньям»" {
+        wrong.push(got);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// T77.12: request × day × series × place of the hour. Compared with 0.98.0 when written: only the rows named below
+/// differ, by rule 1 (a day of its own in front of the text) or rule 3 (a day next to the hour, the series away from it).
+/// S is the series, H the hour, T the text.
+#[test]
+fn t7712_every_place_of_the_day_the_series_and_the_hour() {
+    let languages: [(&str, &[&str], &str, &str, &str, &str); 2] = [
+        ("напомни", &["по будням", "по вечерам"], "в 21", "собрать вещи", "собрать вещи на завтра", "завтра"),
+        ("remind me to", &["on weekdays"], "at 9 pm", "pack lunch", "pack lunch for tomorrow", "tomorrow"),
+    ];
+    let mut wrong = Vec::new();
+    for (request, series, hour, plain, with_day, day) in languages {
+        for s in series {
+            for layout in ["S H T", "H S T", "T S H", "T H S", "H T S", "S T H"] {
+                for mode in ["none", "in the text", "after the request", "beside the hour"] {
+                    let text = if mode == "in the text" { with_day } else { plain };
+                    let h = if mode == "beside the hour" { format!("{day} {hour}") } else { hour.to_string() };
+                    let mut words = vec![request.to_string()];
+                    if mode == "after the request" {
+                        words.push(day.to_string());
+                    }
+                    words.extend(layout.split(' ').map(|p| match p { "S" => s.to_string(), "H" => h.clone(), _ => text.to_string() }));
+                    let phrase = words.join(" ");
+                    let one_off = match mode {
+                        // Rule 1.
+                        "after the request" => true,
+                        // Rule 1 or 3; in "T H S" both stand next to the hour: as 0.98.0.
+                        "beside the hour" => layout != "T H S",
+                        // Rule 3: "на завтра в 21" stands next to the hour.
+                        "in the text" => layout == "S T H",
+                        _ => false,
+                    };
+                    if super::timephrase::series_of(&phrase).is_none() != one_off {
+                        wrong.push(phrase);
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

@@ -882,9 +882,9 @@ fn in_text(words: &[String], from: usize) -> bool {
 enum Said {
     /// "каждый …", "every …", "ежедневно": a series wherever it stands.
     Each,
-    /// "по будням", "on weekdays", "по утрам": a day of the phrase's own wins over it.
+    /// "по будням", "on weekdays", "по утрам".
     On,
-    /// "по субботам", "on Sundays", "по выходным" (T77.3): also part of the text when it follows it, away from the hour.
+    /// "по субботам", "on Sundays", "по выходным" (T77.3): part of the text when it follows it, away from the hour.
     OnDays,
 }
 
@@ -908,26 +908,113 @@ fn asking(word: &str) -> bool {
 
 const MONTHS: [&str; 23] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря", "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"];
 
-/// A day or a distance of its own: "завтра", "в пятницу", "5 декабря", "через час", "in two days".
-fn names_a_day(words: &[String]) -> bool {
-    let soon = |i: usize| words.get(i + 1).is_some_and(|w| matches!(w.as_str(), "a" | "an" | "half") || number(w).is_some()) && words[i + 1..].iter().take(4).any(|w| minutes_unit(w).is_some());
-    far_day(words).is_some() || words.iter().enumerate().any(|(i, w)| day_word(w) || matches!(w.as_str(), "tonight" | "через" | "числа") || MONTHS.contains(&w.as_str()) || w == "in" && soon(i))
+/// "через час", "in half an hour": a delay in minutes or hours said at `at`, and the word after it. "через дорогу" is none.
+fn a_while(words: &[String], at: usize) -> Option<usize> {
+    if !matches!(words[at].as_str(), "через" | "in") {
+        return None;
+    }
+    if let Some((_, len)) = and_a_half(words, at) {
+        return Some(at + len);
+    }
+    let unit = |w: &String| minutes_unit(w).is_some() || matches!(w.as_str(), "полчаса" | "секунду" | "секунды" | "секунд" | "second" | "seconds");
+    let first = words.get(at + 1)?;
+    if matches!(first.as_str(), "час" | "минуту" | "полчаса" | "секунду") {
+        return Some(at + 2);
+    }
+    let amount = number(first).is_some() || matches!(first.as_str(), "a" | "an" | "half" | "пару" | "несколько" | "few" | "couple");
+    let end = words.iter().enumerate().skip(at + 1).take(4).find(|(_, w)| unit(w)).map(|(k, _)| k + 1)?;
+    amount.then_some(end)
 }
 
-/// Whether "по субботам" and the like say when, not what: in front of the text it does; after it only next to the hour
-/// (the plural days) and never when the phrase names a day of its own.
+/// The number of a day of a month: "5", "5-го", "пятого", "5th", "first".
+fn day_of_month(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_digit()) || number(word).is_some() || ["ого", "его", "first", "second", "third"].iter().any(|e| word.ends_with(e)) || word.len() > 3 && word.ends_with("th")
+}
+
+/// T77.12: where the phrase says a day or a distance of its own, as spans of words: "завтра", "в пятницу", "5 декабря",
+/// "через час", "in two days". "с 1 декабря", "до 5 декабря", "через дорогу" and a month without its number are none.
+/// The words of the series (`used`) are no day of their own.
+fn own_days(words: &[String], used: &[usize]) -> Vec<(usize, usize)> {
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    for i in 0..words.len() {
+        let w = words[i].as_str();
+        let numbered = |k: Option<usize>| k.and_then(|k| words.get(k)).is_some_and(|n| day_of_month(n));
+        let span = if used.contains(&i) {
+            None
+        } else if day_word(w) || w == "tonight" {
+            Some((i, i + 1))
+        } else if (MONTHS.contains(&w) || w == "числа") && numbered(i.checked_sub(1)) {
+            Some((i - 1, i + 1))
+        } else if MONTHS.contains(&w) && numbered(Some(i + 1)) {
+            Some((i, i + 2))
+        } else if let Some(end) = a_while(words, i) {
+            Some((i, end))
+        } else {
+            far_day(&words[i..]).filter(|(_, from, _)| *from == 0).map(|(_, _, to)| (i, i + to))
+        };
+        let Some((mut from, to)) = span else { continue };
+        while from > 0 && !used.contains(&(from - 1)) && matches!(words[from - 1].as_str(), "в" | "во" | "на" | "on" | "this" | "next" | "следующую" | "следующий" | "следующее" | "эту" | "этот") {
+            from -= 1;
+        }
+        // Where a series starts or ends is not the day of this reminder.
+        if from > 0 && matches!(words[from - 1].as_str(), "с" | "со" | "до" | "from" | "until" | "till" | "starting") {
+            continue;
+        }
+        found.push((from, to));
+    }
+    found
+}
+
+/// Where the hour is said, with its "в" or "at" and its part of the day.
+fn hours_said(words: &[String], used: &[usize], days: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    (0..words.len())
+        .filter(|i| !used.contains(i) && !days.iter().any(|(from, to)| (*from..*to).contains(i) && !day_word(&words[*i])))
+        .filter_map(|i| {
+            let said = clock_at(words, i)?;
+            let prep = i > 0 && PREPS.contains(&words[i - 1].as_str());
+            let of_a_date = words.get(said.to).is_some_and(|w| MONTHS.contains(&w.as_str()) || w == "числа");
+            (!of_a_date && (said.clear || said.pair || prep)).then(|| (said.before.map_or(if prep { i - 1 } else { i }, |(from, _)| from), said.to))
+        })
+        .collect()
+}
+
+/// Where the text of the reminder begins: the first word that neither asks nor says when.
+fn text_from(words: &[String], used: &[usize], days: &[(usize, usize)], hours: &[(usize, usize)]) -> usize {
+    let of_time = |i: usize| {
+        used.contains(&i)
+            || days.iter().chain(hours).any(|(from, to)| (*from..*to).contains(&i))
+            || part_word(words, i).is_some()
+            || habit_at(words, i).is_some()
+            || i > 0 && habit_at(words, i - 1).is_some()
+            || matches!(words[i].as_str(), "в" | "во" | "на" | "к" | "on" | "at" | "in" | "the" | "this" | "и" | "and" | "рано" | "пораньше" | "early")
+    };
+    (0..words.len()).find(|i| !asking(&words[*i]) && !of_time(*i)).unwrap_or(words.len())
+}
+
+/// T77.12: whether these words say when and not what. Where they stand decides, in this order:
+/// 1. a day of the phrase's own in front of the text: one reminder;
+/// 2. the series in front of the text or right next to the hour, and no day next to the hour: a series;
+/// 3. a day next to the hour and the series away from it: one reminder;
+/// 4. anything else as 0.98.0 did it: a series, but for "по субботам", "on Sundays", which it did not know as one.
 fn of_the_schedule(words: &[String], used: &[usize], said: Said) -> bool {
     let (Some(&start), Some(&last)) = (used.first(), used.last()) else { return false };
-    let rest: Vec<usize> = (0..words.len()).filter(|i| !used.contains(i)).collect();
-    let others: Vec<String> = rest.iter().map(|i| words[*i].clone()).collect();
-    let time: Vec<usize> = find(&others, None, true).map(|(_, at)| at.iter().map(|k| rest[*k]).collect()).unwrap_or_default();
-    let text = rest.iter().copied().find(|i| !time.contains(i) && !asking(&words[*i])).unwrap_or(words.len());
-    if start < text {
-        return !names_a_day(&others[..rest.iter().filter(|i| **i < text).count()]);
+    let days = own_days(words, used);
+    let hours = hours_said(words, used, &days);
+    let text = text_from(words, used, &days, &hours);
+    if days.iter().any(|(from, _)| *from < text) {
+        return false;
     }
-    !names_a_day(&others) && (said == Said::On || start > 0 && time.contains(&(start - 1)) || time.contains(&(last + 1)))
+    let beside = |from: usize, to: usize| hours.iter().any(|(a, b)| *b == from || *a == to);
+    let series_beside = beside(start, last + 1);
+    let day_beside = days.iter().any(|(from, to)| beside(*from, *to));
+    if (start < text || series_beside) && !day_beside {
+        return true;
+    }
+    if day_beside && !series_beside {
+        return false;
+    }
+    said != Said::OnDays
 }
-
 /// The first series said in words from `from` on.
 fn repeat_from(words: &[String], from: usize) -> Option<(Repeat, Option<String>, Vec<usize>, Said)> {
     for i in from..words.len() {
