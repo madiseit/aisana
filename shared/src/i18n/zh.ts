@@ -1220,6 +1220,8 @@ export const zh: Dictionary = {
   "sched.half_evening": "晚上",
   "sched.say_no_reminder": "没听清是早上还是晚上，所以没有设置提醒。",
   "sched.say_no_reminder_time": "没听清时间，提醒未设置。",
+  "sched.say_date": "没有这个日期。几月几号？",
+  "sched.say_no_reminder_date": "没听清日期，提醒未设置。",
   "voice.reply.not_found_screen": "屏幕上没有找到",
   "voice.reply.no_candidates": "没有其他匹配项",
   "voice.reply.cannot_read_window": "无法读取此窗口",

@@ -1220,6 +1220,8 @@ export const fr: Dictionary = {
   "sched.half_evening": "Du soir",
   "sched.say_no_reminder": "Je n'ai pas compris si c'est le matin ou le soir : aucun rappel n'a été créé.",
   "sched.say_no_reminder_time": "Je n’ai pas compris l’heure, aucun rappel n’a été créé.",
+  "sched.say_date": "Cette date n’existe pas. Quel jour et quel mois ?",
+  "sched.say_no_reminder_date": "Je n’ai pas compris la date, aucun rappel n’a été créé.",
   "voice.reply.not_found_screen": "Je ne l’ai pas trouvé à l’écran",
   "voice.reply.no_candidates": "Pas d’autre possibilité",
   "voice.reply.cannot_read_window": "Impossible de lire cette fenêtre",

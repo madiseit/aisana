@@ -1879,7 +1879,8 @@ fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_
         Pick::Timer { op, ids, .. } => answer(ToolCall::Timers(op.of(&ids[index]))),
         // The words the question of the reminder reads.
         Pick::Half => answer(ToolCall::Schedules(Talk::Answer(["утром", "вечером"][index].into()))),
-        Pick::Schedule(names) => answer(ToolCall::Schedules(Talk::Answer(names[index].clone()))),
+        // T78.20: a press says so: "9:00" on a button is not the "9:00" that is said.
+        Pick::Schedule(names) => answer(ToolCall::Schedules(Talk::Button(names[index].clone()))),
     };
     if state.phase == Phase::Listening {
         effects.insert(0, Effect::StopCapture);
@@ -3261,7 +3262,7 @@ mod tests {
         let offer = done.offer.clone().expect("buttons");
         assert_eq!(offer.choices.items.iter().filter_map(|i| i.text.clone()).collect::<Vec<_>>(), buttons);
         let (_, effects) = step(&done, Event::Choose { id: "2".into(), ask: offer.choices.ask, index: 1, said: "13:00".into() }, 2, &env);
-        assert!(effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(Talk::Answer(a))) if a == "13:00")), "{effects:?}");
+        assert!(effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(Talk::Button(a))) if a == "13:00")), "{effects:?}");
     }
 
     /// T75.6: a message to a chat is a message, and a question of the phone is a question - neither is a schedule.

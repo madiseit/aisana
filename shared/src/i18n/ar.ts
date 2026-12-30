@@ -1268,6 +1268,8 @@ export const ar: Dictionary = {
   "sched.half_evening": "مساءً",
   "sched.say_no_reminder": "لم أفهم إن كان صباحًا أم مساءً، لذلك لم أضبط التذكير.",
   "sched.say_no_reminder_time": "لم أفهم الوقت، لذلك لم أضبط أي تذكير.",
+  "sched.say_date": "لا يوجد تاريخ كهذا. أي يوم وأي شهر؟",
+  "sched.say_no_reminder_date": "لم أفهم التاريخ، لذلك لم أضبط أي تذكير.",
   "voice.reply.not_found_screen": "لم أجده على الشاشة",
   "voice.reply.no_candidates": "لا توجد خيارات أخرى",
   "voice.reply.cannot_read_window": "تعذّرت قراءة هذه النافذة",

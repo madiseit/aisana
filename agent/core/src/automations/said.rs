@@ -70,6 +70,11 @@ pub enum Talk {
     Model(String),
     /// The answer to the one question of the PC.
     Answer(String),
+    /// T78.20: a button of that question was pressed: the name on it. Not words: a button "9:00" is nine o'clock
+    /// whatever part of the day was said with the request.
+    Button(String),
+    /// T78.20: a reminder for a date that is not in the calendar: "What date?" is asked. `time`: the hour that was said.
+    Date { text: String, time: Option<(u32, u32)> },
     /// The "yes" to the card.
     Keep(Box<Draft>),
     List,
@@ -124,7 +129,9 @@ impl Tell {
 }
 
 /// The lines the PC answers with: a key that travels as text is one of these.
-pub const SAY_KEYS: [&str; 22] = [
+pub const SAY_KEYS: [&str; 24] = [
+    "sched.say_date",
+    "sched.say_no_reminder_date",
     "sched.say_half",
     "sched.say_no_reminder",
     "sched.say_no_reminder_time",

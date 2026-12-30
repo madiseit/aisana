@@ -89,6 +89,8 @@ pub mod quick;
 pub mod sites;
 pub mod appnames;
 pub mod timephrase;
+/// T78.20: the dates of the calendar in a reminder.
+mod datephrase;
 /// T78.1: the timers by voice.
 pub mod timers;
 #[cfg(test)]

@@ -1220,6 +1220,8 @@ export const hi: Dictionary = {
   "sched.half_evening": "शाम",
   "sched.say_no_reminder": "समझ नहीं आया कि सुबह या शाम, इसलिए रिमाइंडर नहीं लगाया।",
   "sched.say_no_reminder_time": "समय समझ नहीं आया, इसलिए रिमाइंडर नहीं लगाया।",
+  "sched.say_date": "ऐसी कोई तारीख नहीं है। कौन सा दिन और महीना?",
+  "sched.say_no_reminder_date": "तारीख समझ नहीं आई, इसलिए रिमाइंडर नहीं लगाया।",
   "voice.reply.not_found_screen": "स्क्रीन पर नहीं मिला",
   "voice.reply.no_candidates": "और कोई विकल्प नहीं",
   "voice.reply.cannot_read_window": "यह विंडो पढ़ी नहीं जा सकी",

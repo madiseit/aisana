@@ -219,7 +219,7 @@ fn t782_the_questions_of_the_schedules_have_buttons() {
             assert_eq!(choose(&asked, ask, index, &env), (asked.clone(), Vec::new()), "{key} {ask} {index}");
         }
         let (next, effects) = choose(&asked, &choices.ask, 0, &env);
-        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Answer(a)))] if a == "Outlook"), "{key}: {effects:?}");
+        assert!(matches!(effects.as_slice(), [Effect::Execute(ToolCall::Schedules(Talk::Button(a)))] if a == "Outlook"), "{key}: {effects:?}");
         assert!(next.offer.is_none(), "{key}");
         // One name, two alike, or too many to show: the words only.
         for names in [&["Outlook"][..], &["Outlook", "outlook"], &["1", "2", "3", "4", "5", "6"]] {

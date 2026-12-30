@@ -1220,6 +1220,8 @@ export const ja: Dictionary = {
   "sched.half_evening": "夜",
   "sched.say_no_reminder": "朝か夜か分からなかったので、リマインダーは設定していません。",
   "sched.say_no_reminder_time": "時刻が聞き取れなかったため、リマインダーは設定していません。",
+  "sched.say_date": "その日付はありません。何月何日ですか。",
+  "sched.say_no_reminder_date": "日付が聞き取れなかったため、リマインダーは設定していません。",
   "voice.reply.not_found_screen": "画面に見つかりません",
   "voice.reply.no_candidates": "ほかの候補はありません",
   "voice.reply.cannot_read_window": "このウィンドウを読み取れません",
