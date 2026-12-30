@@ -340,7 +340,7 @@ fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local
     let day_words: Vec<usize> = far.map_or_else(Vec::new, |(_, from, to)| (from..to).chain(day_beside(words, from, to).map_or(0..0, |(_, at)| at)).collect());
     let others: Vec<String> = words.iter().enumerate().filter(|(i, _)| !day_words.contains(i)).map(|(_, w)| w.clone()).collect();
     // "в пятницу в 9 отчёт": the number may be the hour or a count; the model reads it.
-    if question || soon || dated || says_hour(words) || says_time_otherwise(&others) {
+    if question || soon || dated || says_hour(words) || says_time_otherwise(&others) || not_its_day(words, far, &day_words) {
         return None;
     }
     let mut args = Map::new();
@@ -382,6 +382,36 @@ fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local
     }
     args.insert("askTime".into(), json!(true));
     Some((args, used))
+}
+
+/// The check of 0.99.0, p. 6 and 7: the day found is not the reminder's alone, or words of it would be left in the text:
+/// a second day, "следующую" or "next" in front of it, "за" or "for" in front of it (the day of what is to be done), or
+/// "на" after what is to be done. Such a phrase is the model's, as in 0.98.0. `far_words`: the words of the distance and
+/// of the day beside it.
+fn not_its_day(words: &[String], far: Option<(Span, usize, usize)>, far_words: &[usize]) -> bool {
+    let named = |i: &usize| {
+        let w = words[*i].as_str();
+        matches!(w, "завтра" | "послезавтра" | "tomorrow" | "сегодня" | "today") || weekday(w).is_some()
+    };
+    let in_text = |i: &usize| clause_before(words, *i, &["что", "чтобы", "про", "о", "об", "that", "about"]).is_some();
+    let days: Vec<usize> = (0..words.len()).filter(|i| !far_words.contains(i) && named(i) && !in_text(i)).collect();
+    if days.len() + usize::from(far.is_some()) > 1 || far.is_some_and(|(_, _, to)| far_day(&words[to..]).is_some()) {
+        return true;
+    }
+    // "в пятницу на следующей неделе", "Friday next week".
+    if words.windows(2).any(|w| (w[0].starts_with("следующ") || w[0] == "next") && matches!(w[1].as_str(), "неделе" | "неделю" | "week")) {
+        return true;
+    }
+    let Some(day) = far_words.iter().copied().min().or_else(|| days.first().copied()) else { return false };
+    let start = day - usize::from(day > 0 && matches!(words[day - 1].as_str(), "в" | "во" | "на" | "on"));
+    let other = start.checked_sub(1).map(|k| words[k].as_str()).is_some_and(|w| {
+        ["следующ", "будущ", "прошл", "ближайш"].iter().any(|s| w.starts_with(s))
+            || matches!(w, "next" | "last" | "this" | "эту" | "этот" | "этой" | "этом" | "за" | "for")
+            || w == "это" && words[day] == "воскресенье"
+    });
+    // "напомни на завтра купить хлеб" is the day of the reminder, "напомни купить билет на завтра" is the ticket's.
+    let of_the_thing = (start..=day).chain(start.checked_sub(1)).any(|p| words[p] == "на" && (0..p).any(|k| !glue(&words[k])));
+    other || of_the_thing
 }
 
 /// The hour a genitive ordinal names ("девятого" of "полдевятого", "четверть девятого").
@@ -460,6 +490,12 @@ pub(crate) fn far_span(phrase: &str) -> Option<bool> {
     let words: Vec<String> = phrase.split_whitespace().map(norm).collect();
     far_day(&words).map(|(span, ..)| !matches!(span, Span::Days(_)))
 }
+/// T78.17: the same of a text that is kept, for the answer to "at what time?".
+pub(crate) fn says_waking(text: &str) -> bool {
+    let words: Vec<String> = text.split_whitespace().map(norm).collect();
+    wakes(&words)
+}
+
 /// T76.3: what is to be done says that it is the morning: no question about a bare 5 or 6.
 fn wakes(words: &[String]) -> bool {
     (0..words.len()).any(|i| {
@@ -486,7 +522,7 @@ fn leading_part(word: &str) -> Option<&'static str> {
 
 /// T75.8: the hour after a part of the day said in front of it. "днём в 11" is eleven in the morning and "вечером в 12"
 /// is midnight, unlike the form that follows the hour.
-fn hour_after(hour: u32, part: &str) -> Option<u32> {
+pub(crate) fn hour_after(hour: u32, part: &str) -> Option<u32> {
     match (part, hour) {
         ("вечера", 12) => Some(0),
         _ => day_part(hour, part),
@@ -1311,6 +1347,18 @@ mod tests {
             ("напомни что у меня завтра", None),
             ("remind me what I have tomorrow", None),
             ("напомни сегодня через пару часов позвонить", None),
+            // The check of 0.99.0, p. 6: a second day or "next" is the model's, no half of it goes into the text.
+            ("напомни в понедельник и среду сходить в зал", None),
+            ("напомни завтра купить хлеб и послезавтра молоко", None),
+            ("напомни в следующую пятницу оплатить", None),
+            ("remind me next Friday to pay", None),
+            ("напомни в пятницу на следующей неделе оплатить", None),
+            // p. 7: the day is of the thing, not of the reminder.
+            ("напомни подготовить отчёт за сегодня", None),
+            ("remind me to buy a ticket for Friday", None),
+            ("напомни купить билет на пятницу", None),
+            ("напомни на завтра купить хлеб", ask("купить хлеб", "tomorrow")),
+            ("напомни в понедельник сказать что в среду встреча", ask("сказать что в среду встреча", "mon")),
         ] {
             assert_eq!(read(phrase), expected, "{phrase}");
         }

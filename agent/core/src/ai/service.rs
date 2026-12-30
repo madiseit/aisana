@@ -237,6 +237,10 @@ pub struct VoiceSettings {
     pub lighter_stt: bool,
     /// M49: "Smart answers" on a weak PC (off: commands only). Read only while `mode` is `None` (T54.1 migration).
     pub smart_answers: bool,
+    /// T78.17: the person paused the download of the smart answers: only their button goes on with it, after a
+    /// restart too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub smart_paused: bool,
     /// T54.1 (DATA_MODEL.md 12.2 "С 0.81.0"): `mode`: `ai` or `commands`, on any PC. `None`: chosen by the PC —
     /// `commands` on a weak PC without "Smart answers", `ai` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -381,6 +385,7 @@ impl Default for VoiceSettings {
             accurate_stt: false,
             lighter_stt: false,
             smart_answers: false,
+            smart_paused: false,
             mode: None,
             stt_keep_loaded: None,
             hotkey_hold: false,
@@ -613,6 +618,8 @@ struct Inner {
     screen_help: ScreenHelp,
     language: Arc<dyn Fn() -> String + Send + Sync>,
     state: Mutex<State>,
+    /// "Remove voice control" is running: a download that ends now turns nothing on.
+    removing: AtomicBool,
     /// The percent of a running download of the Screen help package, `IDLE` when none runs.
     vision_percent: AtomicU8,
 }
@@ -702,8 +709,9 @@ impl VoiceService {
                 emit: deps.emit,
                 screen_help: deps.screen_help,
                 language: deps.language,
-                vision_percent: AtomicU8::new(IDLE),
+                removing: AtomicBool::new(false),
                 state: Mutex::new(State { settings, download: None, smart: None, smart_error: None, last_error: None, hotkey_error: None }),
+                vision_percent: AtomicU8::new(IDLE),
             }),
             handle,
         };
@@ -1431,7 +1439,8 @@ impl VoiceService {
         if result.is_ok() {
             self.drop_other_models(&files);
             self.configure_supervisor();
-            if self.chosen_mode() == VoiceMode::Ai && !self.smart_ready() {
+            // T78.17: recognition of one more language or a voice never takes up a paused download.
+            if self.chosen_mode() == VoiceMode::Ai && !self.smart_ready() && !self.settings().smart_paused {
                 self.start_smart();
             }
         }
@@ -1472,7 +1481,9 @@ impl VoiceService {
                 st.smart_error = Some(message.clone());
             }
         }
-        if result.is_ok() && !stopped {
+        // T78.17: "Pause" pressed when everything was already there stops nothing: the files are checked, the smart
+        // answers are on as without it. `removing` is not a pause: `remove` took the task to wait for it.
+        if result.is_ok() && !self.inner.removing.load(Ordering::Relaxed) {
             // One model at a time, as after any change of the model.
             for e in self.inner.manifest.iter().filter(|e| e.kind == "llm" && !files.iter().any(|k| k.id == e.id)) {
                 let _ = std::fs::remove_file(target_of(&self.inner.root, e));
@@ -1488,6 +1499,7 @@ impl VoiceService {
             let mut st = self.inner.state.lock().unwrap();
             st.settings.mode = Some(VoiceMode::Ai);
             st.settings.smart_answers = true;
+            st.settings.smart_paused = false;
         }
         self.save_settings();
         self.configure_supervisor();
@@ -1692,8 +1704,18 @@ impl VoiceService {
 
     /// T78.14: the button of the smart answers: fetches only them; voice control goes on in commands meanwhile.
     pub fn smart_download(&self) -> VoiceStatus {
+        self.set_smart_paused(false);
         if self.smart_ready() {
             self.use_smart();
+        } else if !self.speech_any() {
+            // T78.17: nothing is downloaded at all ("Smart" chosen before the first turning on): recognition first.
+            {
+                let mut st = self.inner.state.lock().unwrap();
+                st.settings.mode = Some(VoiceMode::Ai);
+                st.settings.smart_answers = true;
+            }
+            self.save_settings();
+            return self.enable();
         } else {
             self.start_smart();
         }
@@ -1701,10 +1723,27 @@ impl VoiceService {
         self.status()
     }
 
+    fn set_smart_paused(&self, paused: bool) {
+        let changed = {
+            let mut st = self.inner.state.lock().unwrap();
+            std::mem::replace(&mut st.settings.smart_paused, paused) != paused
+        };
+        if changed {
+            self.save_settings();
+        }
+    }
+
     /// Stops that download; what was downloaded stays.
     pub fn smart_pause(&self) -> VoiceStatus {
-        if let Some(d) = self.inner.state.lock().unwrap().smart.as_ref() {
-            d.cancel.store(true, Ordering::Relaxed);
+        let coming = match self.inner.state.lock().unwrap().smart.as_ref() {
+            Some(d) => {
+                d.cancel.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        };
+        if coming {
+            self.set_smart_paused(true);
         }
         self.emit();
         self.status()
@@ -1712,6 +1751,8 @@ impl VoiceService {
 
     /// `Remove voice control`: stops the servers and erases everything in `ai\`.
     pub async fn remove(&self) -> VoiceStatus {
+        self.inner.removing.store(true, Ordering::Relaxed);
+        self.set_smart_paused(false);
         let joins = {
             let mut st = self.inner.state.lock().unwrap();
             st.last_error = None;
@@ -1737,6 +1778,7 @@ impl VoiceService {
             tokio::time::sleep(Duration::from_millis(200)).await; // the servers are still releasing their files
         }
         self.inner.supervisor.retry().await;
+        self.inner.removing.store(false, Ordering::Relaxed);
         self.emit();
         self.status()
     }

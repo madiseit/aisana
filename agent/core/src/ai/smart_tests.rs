@@ -272,6 +272,67 @@ async fn t7814_a_pause_keeps_what_was_downloaded_and_it_goes_on_from_there() {
     assert!(file == LLM && from as u64 == web.bodies[LLM].len() as u64 - left, "from where it stopped: {from}");
 }
 
+/// The check of 0.99.0, p. 3: "Pause" when all of it is already there turns the smart answers on for real.
+#[tokio::test]
+async fn t7817_a_pause_when_everything_is_there_stops_nothing() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    choose(dir.path(), "commands");
+    let svc = service(dir.path(), &web, strong());
+    put(&svc, &SPEECH);
+    put(&svc, &["llama-runtime", "llm-standard"]);
+    // As the download itself does it: every file is fetched and checked, the flag of the pause is set meanwhile.
+    let cancel = Arc::new(AtomicBool::new(true));
+    svc.inner.state.lock().unwrap().smart = Some(Download { cancel: cancel.clone(), progress: Progress { done: 0, total: 0, langs: Vec::new() }, join: None });
+    svc.clone().run_smart(cancel, None).await;
+    becomes_smart(&svc).await;
+    assert!(!svc.settings().smart_paused);
+}
+
+/// The check of 0.99.0, p. 4: a paused download goes on by its button only: not with another language, not after a
+/// restart.
+#[tokio::test]
+async fn t7817_a_paused_download_waits_for_its_button() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    let svc = service(dir.path(), &web, strong());
+    web.set(LLM, Way::Slow);
+    svc.enable();
+    until("the model is coming", || svc.status().smart.progress.is_some_and(|p| p.done > 1_000)).await;
+    svc.smart_pause();
+    until("the download has stopped", || svc.inner.state.lock().unwrap().smart.is_none()).await;
+    assert!(svc.settings().smart_paused);
+    let asked = web.files_asked().len();
+    drop(svc);
+
+    let svc = service(dir.path(), &web, strong());
+    svc.configure_supervisor();
+    web.set(LLM, Way::Full);
+    // What the download of one more language does: `run_download` to its end.
+    svc.clone().run_download(Arc::new(AtomicBool::new(false))).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(svc.inner.state.lock().unwrap().smart.is_none() && !svc.status().smart.ready, "still paused");
+    assert_eq!(web.files_asked().len(), asked);
+    commands_work(&svc);
+
+    svc.smart_download();
+    becomes_smart(&svc).await;
+    assert!(!svc.settings().smart_paused);
+}
+
+/// The check of 0.99.0, p. 8: "Download" under "Smart" with nothing on the disk brings recognition and then the model.
+#[tokio::test]
+async fn t7817_download_with_nothing_on_the_disk_brings_everything() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    choose(dir.path(), "commands");
+    let svc = service(dir.path(), &web, strong());
+    assert_eq!(svc.set(VoiceSetArgs { mode: Some(VoiceMode::Ai), ..Default::default() }).err().as_deref(), Some("not_downloaded"));
+    assert_eq!(svc.settings().mode, Some(VoiceMode::Commands), "the choice stays");
+    assert_eq!(svc.smart_download().state, VoiceState::Downloading);
+    // With nothing on the disk the mode says "ai" from the start: the files are waited for.
+    until("everything is there", || svc.status().smart.ready && svc.status().state == VoiceState::Ready).await;
+    becomes_smart(&svc).await;
+    assert_eq!(web.files_asked(), ["whisper.zip", STT, "llama.zip", LLM]);
+}
+
 #[tokio::test]
 async fn t7814_a_broken_network_keeps_voice_working() {
     let (dir, web) = (tempfile::tempdir().unwrap(), web().await);

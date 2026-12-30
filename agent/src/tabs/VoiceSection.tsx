@@ -53,6 +53,16 @@ const DEFAULT_STATUS: VoiceStatus = {
 };
 
 /** T54.1: the mode in force; an older agent without `mode` says it with `commandsOnly`. */
+/** `voice_set` refused "Smart" because its model is not here yet (PROTOCOL 11). */
+export function needsSmartDownload(error: unknown): boolean {
+  return String(error).includes("not_downloaded");
+}
+
+/** The status says that another program holds the chord of the voice (`VoiceStatus.error` carries it). */
+export function hotkeyTaken(status: Pick<VoiceStatus, "error">): boolean {
+  return /\bhotkey\b.*used by another program/i.test(status.error ?? "");
+}
+
 export function voiceMode(status: Pick<VoiceStatus, "mode" | "commandsOnly">): VoiceMode {
   return status.mode ?? (status.commandsOnly ? "commands" : "ai");
 }
@@ -103,6 +113,7 @@ export function unloadOptions(current: number): { value: string; label: string }
 export interface VoiceSectionProps {
   initialStatus?: VoiceStatus;
   initialSmartPaused?: boolean;
+  initialNeedsSmart?: boolean;
   initialModelTier?: VoiceModelTier;
   initialNotices?: boolean;
   initialContext?: boolean;
@@ -128,6 +139,7 @@ export interface VoiceSectionProps {
 export default function VoiceSection({
   initialStatus,
   initialSmartPaused = false,
+  initialNeedsSmart = false,
   initialModelTier,
   initialNotices = true,
   initialDuckMusic = true,
@@ -162,6 +174,8 @@ export default function VoiceSection({
   const [smartBusy, setSmartBusy] = useState(false);
   const [smartError, setSmartError] = useState<string | null>(null);
   const [smartPaused, setSmartPaused] = useState(initialSmartPaused);
+  /** T78.17: "Smart" was chosen before its download: said beside the choice, never as an error. */
+  const [needsSmart, setNeedsSmart] = useState(initialNeedsSmart);
   const [trainStatus, setTrainStatus] = useState<VoiceTrainStatus | null>(initialTrainStatus ?? null);
   const [trainOpen, setTrainOpen] = useState(initialTrainOpen);
   const [busy, setBusy] = useState(false);
@@ -274,6 +288,7 @@ export default function VoiceSection({
     setSmartBusy(true);
     setSmartError(null);
     setSmartPaused(false);
+    setNeedsSmart(false);
     try {
       const next = await invokeSmartDownload();
       setStatus(next);
@@ -352,11 +367,13 @@ export default function VoiceSection({
 
   async function setConfig(args: VoiceSetArgs) {
     setError(null);
+    if (args.mode) setNeedsSmart(false);
     try {
       const next = await call("voice_set", args);
       setStatus(next);
     } catch (e) {
-      setError(String(e));
+      if (needsSmartDownload(e)) setNeedsSmart(true);
+      else setError(String(e));
     }
   }
 
@@ -465,6 +482,13 @@ export default function VoiceSection({
                     onChange={(mode) => void setConfig({ mode })}
                   />
                 </Row>
+                {needsSmart && (
+                  <Row title={t("voice.smart_first")}>
+                    <Button disabled={smartBusy || busy} onClick={() => void handleSmartDownload()}>
+                      {t("voice.download_plain")}
+                    </Button>
+                  </Row>
+                )}
                 {voiceMode(status) === "commands" && !noWhisper && (
                   <Row id="section-voice-lighter-stt" title={t("voice.lighter_stt")} description={t("voice.lighter_stt_desc")}>
                     <Switch checked={status.lighterStt === true} onChange={(val) => void setConfig({ lighterStt: val })} />
@@ -774,7 +798,7 @@ export default function VoiceSection({
               </Row>
 
               {/* 6. Shortcut (opens editor modal via Change) */}
-              <Row id="section-voice-hotkey" title={t("voice.hotkey_short")}>
+              <Row id="section-voice-hotkey" title={t("voice.hotkey_short")} description={hotkeyTaken(status) ? t("voice.hotkey_taken") : undefined}>
                 <div className="voice-inline-controls">
                   <span className="voice-chord-value">{formatChord(status.hotkey).replace(/\+/g, " + ")}</span>
                   <button type="button" className="voice-text-btn" onClick={() => setHotkeyOpen(true)}>
@@ -1032,6 +1056,11 @@ export default function VoiceSection({
         >
           <div style={{ padding: "8px 0" }}>
             <ChordField compact keys={status.hotkey} onChange={(keys) => void setConfig({ hotkey: keys })} />
+            {hotkeyTaken(status) && (
+              <p className="muted" role="status" style={{ margin: "8px 0 0" }}>
+                {t("voice.hotkey_taken")}
+              </p>
+            )}
           </div>
         </Modal>
       )}

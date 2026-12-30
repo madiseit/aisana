@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setLanguage, type VoiceStatus } from "@aisana/shared";
-import VoiceSection from "../src/tabs/VoiceSection";
+import VoiceSection, { hotkeyTaken, needsSmartDownload } from "../src/tabs/VoiceSection";
 import VoiceCheckPanel from "../src/tabs/VoiceCheckPanel";
 import { resolveSmartState, smartBytesLabel, smartErrorFrom, smartProgressText } from "../src/tabs/voiceSmart";
 import { revealAnchor, searchRegistry } from "../src/ui/searchRegistry";
@@ -56,6 +56,26 @@ describe("T78.14b simple voice settings (§14.19) with real VoiceStatus.smart", 
     expect(resolveSmartState({ ...BASE, error, smart: { ready: false, leftBytes: 1_400_000_000, progress: half } }, "commands")).toBe("downloading");
     expect(resolveSmartState({ ...BASE, error, smart: { ready: false, leftBytes: 1_400_000_000 } }, "commands")).toBe("paused");
     expect(resolveSmartState({ ...BASE, error: "network timeout" }, "commands")).toBe("error");
+  });
+
+  it("T78.17: asks to download before Smart, and says a taken shortcut calmly under it", () => {
+    setLanguage("ru");
+    expect(needsSmartDownload("not_downloaded")).toBe(true);
+    expect(needsSmartDownload("network timeout")).toBe(false);
+    const off = renderToStaticMarkup(
+      <VoiceSection openAdvanced initialNeedsSmart initialStatus={{ ...BASE, state: "off", mode: "commands" }} />,
+    );
+    expect(off).toContain("Сначала скачай умные ответы");
+    expect(off).toContain(">Скачать<");
+    expect(off).not.toContain("not_downloaded");
+
+    const taken = { ...BASE, error: "The hotkey Ctrl+Alt+Space is used by another program" };
+    expect(hotkeyTaken(taken)).toBe(true);
+    expect(hotkeyTaken({ error: "network timeout" })).toBe(false);
+    const html = renderToStaticMarkup(<VoiceSection initialStatus={taken} />);
+    expect(html).toContain("Сочетание занято другой программой. Выбери другое.");
+    expect(html).not.toContain("used by another program");
+    expect(html).not.toContain("banner-error");
   });
 
   it("renders Essentials card with 6 rows, collapsed shortcut editor, and no duplicates in sections", () => {

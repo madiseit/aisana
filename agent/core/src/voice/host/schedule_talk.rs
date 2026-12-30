@@ -131,7 +131,9 @@ impl Voice {
         let Slot::Hour { text, when, part } = &asked.slot else { return Ok(Tell::NotOne) };
         let now = Local::now();
         match at_the_hour(when, answer, part.as_deref(), &now) {
-            Some(when) => self.set_reminder(text, &when, None, &now),
+            // The check of 0.99.0, p. 5: "в 5" answered is "morning or evening?", as said in the request (T76.3).
+            Some((when, true)) if !crate::voice::timephrase::says_waking(text) => Ok(self.ask_half(text.clone(), when, None)),
+            Some((when, _)) => self.set_reminder(text, &when, None, &now),
             None => Ok(self.again(asked)),
         }
     }
@@ -503,8 +505,9 @@ fn plain_clock(words: &[String]) -> Vec<String> {
 
 /// The reminder's day at the time the answer gives: "9:00", "в семь вечера", "at 8", "утром", "в обед", "девять
 /// тридцать", "в полдевятого". `part` is the part of the day said with the request. `None`: the answer is no time, has a
-/// number that is not read, or the time has passed.
-fn at_the_hour(day: &When, answer: &str, part: Option<&str>, now: &Local) -> Option<When> {
+/// number that is not read, or the time has passed. `true` with the time: a bare 5 or 6 of a day that is not today, which
+/// is asked about.
+fn at_the_hour(day: &When, answer: &str, part: Option<&str>, now: &Local) -> Option<(When, bool)> {
     const AROUND: &[&str] = &["в", "во", "на", "к", "с", "часов", "часа", "час", "ровно", "да", "давай", "тогда", "конечно", "лучше", "пожалуйста", "и", "минут", "минуты", "минуту", "около", "примерно", "где", "то", "можно", "рано", "после", "at", "in", "the", "please", "oclock", "and", "minutes", "around", "about", "by", "early"];
     const PARTS: &[&str] = &["утра", "утром", "ночи", "ночью", "дня", "днем", "вечера", "вечером", "обед", "обеда", "полдень", "полночь", "morning", "afternoon", "evening", "night", "tonight", "noon", "midnight", "am", "pm"];
     let lower = answer.to_lowercase().replace('ё', "е").replace("a.m", "am").replace("p.m", "pm").replace(['\'', '\u{2019}'], "");
@@ -525,6 +528,12 @@ fn at_the_hour(day: &When, answer: &str, part: Option<&str>, now: &Local) -> Opt
         }
     }
     let first = (0..words.len()).find(|i| number(&words[*i]) || words[*i] == "час" && words.get(i + 1).is_some_and(|w| w == "дня" || w == "ночи"));
+    // "06:00" and "6:00" said alone are clocks; "в 6:00" is "в 6" (T76.3).
+    let written = first.is_some_and(|at| words[at].starts_with('0') || at == 0 || !matches!(words[at - 1].as_str(), "в" | "во" | "к"));
+    // The check of 0.99.0, 2A-1: a time written with a colon or a dot says no part of the day ("вечером" and "9:30" is
+    // 21:30): only a zero in front of the hour ("03:30") and the button, which says its own time, are taken as written.
+    let zero = first.is_some_and(|at| words[at].starts_with('0'));
+    let button = HOURS.contains(&answer.trim());
     if let Some(at) = first {
         if at == 0 || !matches!(words[at - 1].as_str(), "в" | "во" | "к" | "на" | "at") {
             words.insert(at, "в".into());
@@ -536,8 +545,10 @@ fn at_the_hour(day: &When, answer: &str, part: Option<&str>, now: &Local) -> Opt
     if found.is_some_and(|clock| words[clock.to..].iter().any(|w| number(w))) {
         return None;
     }
+    let digital = found.is_some_and(|clock| clock.digital) && written;
+    let part_said = found.is_some_and(|clock| clock.part) || part.is_some() || has(PARTS) || has(&["рано", "early"]);
     let (mut hour, minute, told) = match found {
-        Some(clock) => (clock.hour, clock.minute, clock.part || clock.digital),
+        Some(clock) => (clock.hour, clock.minute, clock.part || button || zero),
         // A part of the day alone: the hour of its button.
         None if has(&["утром", "утра", "morning"]) => (9, 0, true),
         None if has(&["обед", "обеда", "днем", "afternoon"]) => (13, 0, true),
@@ -553,14 +564,27 @@ fn at_the_hour(day: &When, answer: &str, part: Option<&str>, now: &Local) -> Opt
     let passed = |hour: u32| date.is_some_and(|d| d * 1440 + i64::from(hour * 60 + minute) <= now.minutes());
     if !told {
         match part {
-            Some("вечера" | "pm" | "tonight" | "night" | "дня") if hour < 12 => hour += 12,
+            // As in the request said in one phrase: "днём в 11" is 11, "вечером в 12" is midnight, "утром в 12" is noon.
+            Some(part) if !(hour == 12 && matches!(part, "утра" | "am")) => hour = crate::voice::timephrase::hour_after(hour, part)?,
             Some(_) => {}
             // T75.9, T75.10: a bare 1..4 is the afternoon; a bare hour of today that has passed is the evening one.
             None if (1..=4).contains(&hour) || (5..=11).contains(&hour) && passed(hour) => hour += 12,
             None => {}
         }
     }
-    (!passed(hour)).then(|| moved(day, hour, minute))
+    // The midnight of an evening is the one after the named day, and so is "tomorrow night at 2".
+    let evening = part.is_some_and(|p| matches!(p, "вечера" | "ночи" | "night" | "tonight")) || has(&["вечера", "вечером", "ночи", "ночью", "night", "tonight", "midnight", "полночь"]);
+    if evening && hour == 0 || part == Some("tonight") && (1..=4).contains(&hour) {
+        let named = match day {
+            When::At(at) => at.minutes(),
+            When::Day { day, .. } => crate::assistant::resolve(&When::Day { day: *day, hour: 23, minute: 59 }, now).ok()?.minutes(),
+            When::InMinutes(_) => return None,
+        };
+        let at = (named.div_euclid(1440) + 1) * 1440 + i64::from(hour * 60 + minute);
+        return (at > now.minutes()).then(|| (When::At(Local::from_minutes(at)), false));
+    }
+    let bare = !part_said && !digital && minute == 0 && matches!(hour, 5 | 6) && date != Some(today);
+    (!passed(hour)).then(|| (moved(day, hour, minute), bare))
 }
 
 /// The outputs the words mean: a name of the list, any headphones, or the outputs that have a word of it.
@@ -635,7 +659,7 @@ mod tests {
     fn t7812_the_answer_to_at_what_time_keeps_its_minutes() {
         let now = Local::new(2026, 11, 24, 8, 0).unwrap();
         let day = When::Day { day: Day::Tomorrow, hour: 0, minute: 0 };
-        let read = |answer: &str| at_the_hour(&day, answer, None, &now).map(|w| match w {
+        let read = |answer: &str| at_the_hour(&day, answer, None, &now).map(|(w, _)| match w {
             When::Day { hour, minute, .. } => format!("{hour:02}:{minute:02}"),
             other => format!("{other:?}"),
         });
@@ -658,6 +682,71 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+    /// The check of 0.99.0, 2A-1: the part of the day said with the request and the afternoon of 1..4 hold for "9:30" too.
+    #[test]
+    fn t7817_a_time_with_a_colon_keeps_the_part_of_the_day() {
+        let now = Local::new(2026, 11, 24, 8, 0).unwrap();
+        let tomorrow = When::Day { day: Day::Tomorrow, hour: 0, minute: 0 };
+        let read = |answer: &str, part: Option<&str>| {
+            at_the_hour(&tomorrow, answer, part, &now).map(|(w, _)| match w {
+                When::Day { hour, minute, .. } => format!("{hour:02}:{minute:02}"),
+                When::At(at) => at.iso(),
+                other => format!("{other:?}"),
+            })
+        };
+        let mut wrong = Vec::new();
+        for (answer, part, time) in [
+            ("в 9:30", Some("вечера"), "21:30"), ("в 9.30", Some("вечера"), "21:30"), ("9:30", Some("вечера"), "21:30"), ("в 8:15", Some("вечера"), "20:15"),
+            ("at 9:30", Some("вечера"), "21:30"), ("at 8:45", Some("tonight"), "20:45"), ("в 2:30", Some("дня"), "14:30"), ("в 11", Some("дня"), "11:00"),
+            ("в 3:30", None, "15:30"), ("at 2:30", None, "14:30"), ("03:30", None, "03:30"), ("09:30", Some("вечера"), "09:30"),
+            ("19:00", Some("вечера"), "19:00"), ("21:30", Some("вечера"), "21:30"), ("9:00", Some("вечера"), "09:00"), ("в 12", Some("утра"), "12:00"),
+            // The midnight and the night hours after "tomorrow evening" are those after it.
+            ("в 12", Some("вечера"), "2026-11-26T00:00"), ("в 12", Some("ночи"), "2026-11-26T00:00"), ("в 12 ночи", None, "2026-11-26T00:00"), ("at 2", Some("tonight"), "2026-11-26T02:00"),
+        ] {
+            if read(answer, part).as_deref() != Some(time) {
+                wrong.push(format!("{answer} {part:?} => {:?}, not {time}", read(answer, part)));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The check of 0.99.0, p. 5: a bare 5 or 6 answered is asked about; a part of the day, a clock and "today" are not.
+    #[test]
+    fn t7817_a_bare_five_or_six_answered_is_asked_about() {
+        let now = Local::new(2026, 11, 24, 8, 0).unwrap();
+        let tomorrow = When::Day { day: Day::Tomorrow, hour: 0, minute: 0 };
+        let today = When::Day { day: Day::Today, hour: 0, minute: 0 };
+        let bare = |day: &When, answer: &str, part: Option<&str>| at_the_hour(day, answer, part, &now).map(|(_, bare)| bare);
+        for answer in ["в 5", "в 6", "5", "шесть", "в пять", "в 5 часов", "к шести", "at 6", "в 6:00"] {
+            assert_eq!(bare(&tomorrow, answer, None), Some(true), "{answer}");
+        }
+        for answer in ["в 5 утра", "в шесть вечера", "утром в 5", "с утра в 6", "рано в 5", "06:00", "6:00", "6am", "at 5 pm", "в 7", "в 5:30", "17:00"] {
+            assert_eq!(bare(&tomorrow, answer, None), Some(false), "{answer}");
+        }
+        assert_eq!(bare(&tomorrow, "в 5", Some("вечера")), Some(false), "the part was said with the request");
+        assert_eq!(bare(&today, "в 6", None), Some(false), "today it is the nearest one");
+    }
+
+    #[tokio::test]
+    async fn t7817_morning_or_evening_after_at_what_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = crate::agent::AgentOptions { config_dir: Some(dir.path().to_path_buf()), port_override: Some(0), bind_override: Some("127.0.0.1".into()), client_dist: None, runner: Arc::new(crate::actions::DryRunner), fixed_pair_code: None };
+        let voice = Voice { agent: Agent::start(opts).await.unwrap(), apps: Vec::new(), asked: Waiting::default(), lang: "ru".into() };
+        let day = When::Day { day: Day::Tomorrow, hour: 0, minute: 0 };
+        let times = || voice.agent.assistant().upcoming(20).iter().map(|r| r.at[11..].to_string()).collect::<Vec<_>>();
+
+        voice.tell(&Talk::Hour { text: "позвонить".into(), when: day.clone(), part: None }).unwrap();
+        assert_eq!(voice.tell(&Talk::Answer("в 5".into())).unwrap(), Tell::say("sched.say_half", &[("hour", "5")]));
+        assert!(reminder_waits(&voice.asked) && times().is_empty(), "nothing is set yet");
+        voice.tell(&Talk::Answer("вечером".into())).unwrap();
+        assert_eq!(times(), ["17:00"]);
+
+        // What is to be done says the morning: no question.
+        voice.tell(&Talk::Hour { text: "встать".into(), when: day, part: None }).unwrap();
+        voice.tell(&Talk::Answer("в 6".into())).unwrap();
+        assert!(times().contains(&"06:00".to_string()));
+    }
+
     /// T75.6: the owner said the whole phrase again instead of the time: it is read as that schedule.
     #[test]
     fn t756_the_answer_to_at_what_time_is_a_time_or_the_whole_phrase_again() {

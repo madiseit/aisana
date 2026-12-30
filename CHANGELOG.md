@@ -9,13 +9,14 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 ### Added
 - Timers by voice, from 5 seconds to 24 hours, with names: “set a tea timer for 5 minutes”, “how long is left?”, “add 5 minutes”, “cancel the tea timer”. A timer is kept through a restart and sleep, and shows on the island and on “Home”.
 - A step-by-step guide can be led by voice: “next”, “back”, “stop”. Another request is done beside it, and the guide comes back. Esc ends it.
-- A reminder with a day and no hour (“remind me on Friday to call”) asks “At what time?”: press 9:00, 13:00 or 19:00, or say it (“seven in the evening”, “half past eight”).
+- A reminder with a day and no hour (“remind me on Friday to call”) asks “At what time?”: press 9:00, 13:00 or 19:00, or say it (“seven in the evening”, “half past eight”). A bare 5 or 6 for another day is asked about (“in the morning or in the evening?”). Phrases with two days, “next Friday” or a day of the thing itself (“a ticket for Friday”) go to the smart answers, as before.
 - “Which one?” of the schedules has buttons.
 - A backup now keeps all your data: reminders, lists, schedules, alarms, timers and memory with the buttons and settings. Before it replaces them it asks and shows the numbers.
 
 ### Changed
 - The voice settings are simple: the main things on top, the rest folded; the search opens what it finds.
-- The smart answers are downloaded by a button, with “Pause” and “Continue”; the commands work meanwhile. Choosing the smart mode no longer starts a download of gigabytes by itself.
+- The smart answers are downloaded by a button, with “Pause” and “Continue”; the commands work meanwhile. Choosing the smart mode no longer starts a download of gigabytes by itself: it asks to download first. A paused download goes on only by its button, also after a restart.
+- A shortcut taken by another program is said calmly under “Shortcut”.
 
 ### Fixed
 - A repeating reminder is told by where its words stand. “On Fridays at 6” in front of the text or right next to the hour repeats, also when the text itself mentions “today” or “tomorrow”. A day of its own in front of the text (“tomorrow at 9 ask about parking on Sundays”), or next to the hour with the repeat away from it, makes it once.
