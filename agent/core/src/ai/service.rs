@@ -62,6 +62,10 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 pub struct SmartStatus {
     pub ready: bool,
     pub left_bytes: u64,
+    /// T78.20 p. 3: the button goes on with a download and does not begin one: it was paused, or a part of the model
+    /// or of its program is on the disk (all of it, when only the check is left).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
 }
@@ -1291,8 +1295,13 @@ impl VoiceService {
         let (accurate_stt, accurate_stt_ok) = if speech_commands { (self.stt_id() == "stt", true) } else { (self.stt_id() == "stt-accurate", self.accurate_ok()) };
         let smart_ready = self.smart_ready();
         let smart_left = self.smart_files().iter().map(|e| left_of(&self.inner.root, e)).sum();
+        let smart_begun = self.smart_files().iter().any(|e| {
+            let file = download_file(&self.inner.root, e);
+            !is_present(&self.inner.root, e) && (file.exists() || super::download::part_path(&file).exists())
+        });
         let speech_files = self.speech_files();
         let st = self.inner.state.lock().unwrap();
+        let smart_progress = st.smart.as_ref().filter(|d| !d.cancel.load(Ordering::Relaxed)).map(|d| d.progress.clone());
         let mut failure = None;
         let (state, progress, error) = if let Some(d) = &st.download {
             (VoiceState::Downloading, Some(d.progress.clone()), None)
@@ -1351,7 +1360,7 @@ impl VoiceService {
             phone_button: st.settings.phone_button,
             mic: st.settings.mic.clone(),
             mics: (self.inner.mics)(),
-            smart: SmartStatus { ready: smart_ready, left_bytes: smart_left, progress: st.smart.as_ref().filter(|d| !d.cancel.load(Ordering::Relaxed)).map(|d| d.progress.clone()) },
+            smart: SmartStatus { ready: smart_ready, left_bytes: smart_left, paused: !smart_ready && smart_progress.is_none() && (st.settings.smart_paused || smart_begun), progress: smart_progress },
             error: error.or_else(|| st.smart_error.clone()).or_else(|| st.hotkey_error.clone()),
         }
     }
@@ -1445,6 +1454,16 @@ impl VoiceService {
             }
         }
         self.emit();
+    }
+
+    /// T79.1: the bytes of the smart answers that are not on the disk yet.
+    pub fn smart_left_bytes(&self) -> u64 {
+        self.smart_files().iter().map(|e| left_of(&self.inner.root, e)).sum()
+    }
+
+    /// T78.19: whether the download of the smart answers runs now.
+    pub fn smart_coming(&self) -> bool {
+        self.inner.state.lock().unwrap().smart.as_ref().is_some_and(|d| !d.cancel.load(Ordering::Relaxed))
     }
 
     fn start_smart(&self) {

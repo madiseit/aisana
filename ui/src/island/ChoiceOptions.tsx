@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { t, type VoiceChoices } from "@aisana/shared";
-import { choiceLabel, isShortChoicePair, nextChoiceIndex, validChoices } from "./choiceModel";
+import { choiceLabel, choiceNote, isShortChoicePair, nextChoiceIndex, validChoices } from "./choiceModel";
 
 export interface ChoiceOptionsProps {
   /** Validated choices (`2..5` items); renders nothing when absent or out of range. */
@@ -74,7 +74,7 @@ export default function ChoiceOptions({
       <div className={`choice-options-group${shortPair ? " is-pair" : " is-list"}`} role="group">
         {valid.items.map((item, idx) => {
           const label = choiceLabel(item, lang);
-          const note = !shortPair && item.note ? item.note : undefined;
+          const note = !shortPair ? choiceNote(item) : undefined;
           return (
             <button
               key={`${valid.ask}-${idx}`}
@@ -92,7 +92,10 @@ export default function ChoiceOptions({
           );
         })}
       </div>
-      {showHint && <div className="choice-options-hint">{t("island.say_or_tap")}</div>}
+      {/* T79.1: "Download" is only pressed; nothing listens for the word. */}
+      {showHint && !valid.items.some((item) => item.key === "voice.download_plain") && (
+        <div className="choice-options-hint">{t("island.say_or_tap")}</div>
+      )}
     </div>
   );
 }

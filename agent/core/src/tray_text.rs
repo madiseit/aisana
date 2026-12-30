@@ -15,6 +15,10 @@ pub enum TrayKey {
     Quit,
     /// T32.1: the tooltip of the icon while the wake word is on.
     WakeListening,
+    /// T78.16: the windows are gone and Aisana did not start itself anew.
+    WindowsClosed,
+    /// T78.16: the second line when RivaTuner runs.
+    WindowsRivaTuner,
 }
 
 /// `[Open settings, Pair a device, Quit]` and the text of the update item (`{v}` is the version) for each language.
@@ -41,6 +45,32 @@ pub fn tray_text(lang: &str, key: TrayKey) -> &'static str {
         TrayKey::OpenSettings => w[0],
         TrayKey::PairDevice => w[1],
         TrayKey::Quit => w[2],
+        TrayKey::WindowsClosed => match lang {
+            "ru" => "Окна Aisana закрылись",
+            "kk" => "Aisana терезелері жабылып қалды",
+            "es" => "Las ventanas de Aisana se han cerrado",
+            "zh" => "Aisana 的窗口关闭了",
+            "ja" => "Aisana のウィンドウが閉じました",
+            "hi" => "Aisana की विंडो बंद हो गईं",
+            "ar" => "أُغلقت نوافذ Aisana",
+            "fr" => "Les fenêtres d’Aisana se sont fermées",
+            "pt" => "As janelas da Aisana fecharam",
+            "de" => "Die Fenster von Aisana wurden geschlossen",
+            _ => "Aisana’s windows have closed",
+        },
+        TrayKey::WindowsRivaTuner => match lang {
+            "ru" => "Похоже, мешает RivaTuner",
+            "kk" => "RivaTuner кедергі келтіретін сияқты",
+            "es" => "Parece que RivaTuner interfiere",
+            "zh" => "看起来是 RivaTuner 造成的",
+            "ja" => "RivaTuner が原因のようです",
+            "hi" => "लगता है RivaTuner दखल दे रहा है",
+            "ar" => "يبدو أن RivaTuner يتسبب في ذلك",
+            "fr" => "RivaTuner semble gêner",
+            "pt" => "Parece que o RivaTuner está atrapalhando",
+            "de" => "Anscheinend stört RivaTuner",
+            _ => "RivaTuner seems to be in the way",
+        },
         TrayKey::WakeListening => match lang {
             "ru" => "Aisana — микрофон слушает слово «Aisana»",
             "kk" => "Aisana — микрофон «Aisana» сөзін тыңдап тұр",

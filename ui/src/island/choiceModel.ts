@@ -1,4 +1,4 @@
-import { tVoice, type VoiceChoiceItem, type VoiceChoices } from "@aisana/shared";
+import { gbNumber, tVoice, type VoiceChoiceItem, type VoiceChoices } from "@aisana/shared";
 
 /** Valid PC-local choices (2..5 items); `null` when absent or outside the PROTOCOL §11 bounds. */
 export function validChoices(choices: VoiceChoices | null | undefined): VoiceChoices | null {
@@ -9,10 +9,21 @@ export function validChoices(choices: VoiceChoices | null | undefined): VoiceCho
 
 /** Display label of one choice option: i18n key when provided, else raw text verbatim. */
 export function choiceLabel(item: VoiceChoiceItem, lang?: string): string {
+  // T79.1: "Download" says how much: its note is the bytes to fetch.
+  const bytes = item.key === "voice.download_plain" ? Number(item.note) : 0;
+  if (bytes > 0) {
+    const size = tVoice("size.gb", { n: gbNumber(bytes) }, undefined, lang) ?? "";
+    return tVoice("voice.smart_download_btn", { size }, undefined, lang) ?? "";
+  }
   if (item.key) {
     return tVoice(item.key, undefined, item.text, lang) ?? item.text ?? "";
   }
   return item.text ?? "";
+}
+
+/** The note shown beside a label; that of "Download" is its size, already part of the label. */
+export function choiceNote(item: VoiceChoiceItem): string | undefined {
+  return item.key === "voice.download_plain" ? undefined : item.note?.trim() ? item.note : undefined;
 }
 
 /** True for short two-option pairs with no program note (e.g. "Morning" / "Evening"). */
@@ -20,7 +31,7 @@ export function isShortChoicePair(choices: VoiceChoices | null | undefined, lang
   const valid = validChoices(choices);
   if (!valid || valid.items.length !== 2) return false;
   return valid.items.every((item) => {
-    if (item.note && item.note.trim().length > 0) return false;
+    if (choiceNote(item)) return false;
     const label = choiceLabel(item, lang).trim();
     return label.length > 0 && label.length <= 18 && !label.includes("\n");
   });

@@ -64,6 +64,11 @@ pub mod msg {
     pub const COMMANDS_ONLY: &str = "On this PC Aisana understands commands only";
     /// T54.1: what needs the model (another variant, a question about the screen, a rewrite) in the mode `commands`.
     pub const SMART_ONLY: &str = "This works in Smart mode: switch it in Voice → Mode";
+    /// T79.1: a translation needs the model; the answer offers to download it.
+    pub const TRANSLATE_SMART: &str = "Translating needs smart answers";
+    /// T79.1 p. 4: the text is in the language asked for; after a `|` come the codes of the languages offered.
+    pub const TRANSLATE_WHICH: &str = "Into which language should I translate?";
+    pub const SMART_COMING: &str = "The smart answers are still downloading";
     pub use crate::voice::calc::{DIV_ZERO, NOT_NUMBER};
     pub use crate::voice::textops::{NO_ANSWER, NO_CONTEXT, SELECT_FIRST, TOO_LONG};
 }
@@ -77,6 +82,9 @@ pub mod key {
     pub const WONT: &str = "voice.reply.wont";
     pub const COMMANDS_ONLY: &str = "voice.reply.commands_only";
     pub const SMART_ONLY: &str = "voice.reply.smart_only";
+    pub const TRANSLATE_SMART: &str = "voice.reply.translate_smart";
+    pub const TRANSLATE_WHICH: &str = "voice.reply.translate_which";
+    pub const SMART_COMING: &str = "voice.reply.smart_coming";
     /// T62.5: the translation of a dictation did not come in time.
     pub const NOT_TRANSLATED: &str = "voice.reply.not_translated";
     pub const GUESS: &str = "voice.confirm.guess";
@@ -275,6 +283,9 @@ pub(crate) fn executor_key(text: &str) -> Option<&'static str> {
         msg::MIC_UNAVAILABLE => Some(key::MIC_UNAVAILABLE),
         msg::COMMANDS_ONLY => Some(key::COMMANDS_ONLY),
         msg::SMART_ONLY => Some(key::SMART_ONLY),
+        msg::TRANSLATE_SMART => Some(key::TRANSLATE_SMART),
+        _ if text.starts_with(msg::TRANSLATE_WHICH) => Some(key::TRANSLATE_WHICH),
+        msg::SMART_COMING => Some(key::SMART_COMING),
         _ => None,
     }
 }
@@ -742,6 +753,10 @@ pub enum Effect {
     Settle(ToolCall),
     /// Send `Event::Tick` after this many milliseconds.
     ScheduleTick(u64),
+    /// T79.1: the settings window is shown at this tab.
+    OpenSettings(&'static str),
+    /// T79.1: the download of the smart answers begins.
+    DownloadSmart,
 }
 
 pub struct Env<'a> {
@@ -1066,6 +1081,15 @@ fn timer_answer(s: &State, text: &str, env: &Env) -> Option<ToolCall> {
     let said = rest.as_deref().unwrap_or(text);
     let index = super::timers::ordinal(said).filter(|i| *i < ids.len()).or_else(|| names.iter().position(|n| super::timers::same_name(n, said)))?;
     Some(ToolCall::Timers(op.of(&ids[index])))
+}
+
+/// T79.1 p. 4: the name of a language, said or typed as the answer to "into which language?".
+fn language_answer(s: &State, text: &str, env: &Env) -> Option<ToolCall> {
+    let offer = s.offer.as_ref().filter(|o| std::time::Instant::now() < o.until)?;
+    let Pick::Language { text: source, .. } = &offer.pick else { return None };
+    let rest = super::namecheck::strip(text, env.table.wake_forms());
+    let code = super::textops::spoken_language(rest.as_deref().unwrap_or(text))?;
+    Some(ToolCall::TextTransform { op: super::textops::Op::Translate, lang: Some(code.to_string()), text: source.clone() })
 }
 
 /// `proceed`, with buttons when the question is which of several programs.
@@ -1879,7 +1903,11 @@ fn choose(state: &State, id: String, ask: &str, index: usize, said: String, now_
         Pick::Timer { op, ids, .. } => answer(ToolCall::Timers(op.of(&ids[index]))),
         // The words the question of the reminder reads.
         Pick::Half => answer(ToolCall::Schedules(Talk::Answer(["утром", "вечером"][index].into()))),
-        Pick::Schedule(names) => answer(ToolCall::Schedules(Talk::Answer(names[index].clone()))),
+        // T78.20: a press says so: "9:00" on a button is not the "9:00" that is said.
+        Pick::Schedule(names) => answer(ToolCall::Schedules(Talk::Button(names[index].clone()))),
+        // "Download" begins the download at once and shows where it goes on; "Not now" only takes the question away.
+        Pick::Download => (State::idle(), if index == 0 { vec![Effect::DownloadSmart, Effect::OpenSettings("voice")] } else { Vec::new() }),
+        Pick::Language { codes, text } => answer(ToolCall::TextTransform { op: super::textops::Op::Translate, lang: Some(codes[index].clone()), text: text.clone() }),
     };
     if state.phase == Phase::Listening {
         effects.insert(0, Effect::StopCapture);
@@ -1953,8 +1981,8 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
         (Phase::Idle | Phase::Done(_) | Phase::Failed(_), Event::Typed { id, text }) => {
             // T76.10: the note of a question lasts one request: only buttons that are still there make it.
             let after_question = state.offer.is_some();
-            // T78.1: "which timer?" is kept only here, so the typed answer needs it.
-            let offer = state.offer.clone().filter(|o| matches!(o.pick, Pick::Timer { .. }));
+            // T78.1, T79.1: "which timer?" and "into which language?" are kept only here, so the typed answer needs it.
+            let offer = state.offer.clone().filter(|o| matches!(o.pick, Pick::Timer { .. } | Pick::Language { .. }));
             let typed = State { phase: Phase::Transcribing, id: Some(id), source: Some(Source::Pc), offer, after_question, ..State::idle() };
             advance(&typed, Event::Transcript(Ok(text)), now_ms, env)
         }
@@ -2101,6 +2129,11 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             }
             // T78.1: the answer to "which timer?".
             if let Some(call) = (!env.dictate).then(|| timer_answer(&s, &text, env)).flatten() {
+                s.offer = None;
+                return executing(s, &Validated { call, confirm: false, summary: "Answer".into(), key: None, args: Default::default() });
+            }
+            // T79.1 p. 4: the answer to "into which language?".
+            if let Some(call) = (!env.dictate).then(|| language_answer(&s, &text, env)).flatten() {
                 s.offer = None;
                 return executing(s, &Validated { call, confirm: false, summary: "Answer".into(), key: None, args: Default::default() });
             }
@@ -2272,7 +2305,7 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             let why = if why != msg::COMMANDS_ONLY {
                 why
             } else if s.heard.as_deref().is_some_and(is_a_sentence) {
-                msg::SMART_ONLY
+                if env.ctx.smart_coming { msg::SMART_COMING } else { msg::SMART_ONLY }
             } else {
                 msg::DIDNT_GET
             };
@@ -2451,6 +2484,27 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
                 None => finish_key(s, Phase::Failed(e), ReplyKey::with(key::NO_MODE, "name", &name)),
             }
         }
+        // T79.1: said as a question with buttons, so it is "done", as "which timer?" is.
+        (Phase::Executing, Event::Executed(Err(e))) if e == msg::TRANSLATE_SMART => {
+            let mut s = s;
+            if s.source == Some(Source::Pc) {
+                s.offer = Some(Offer::download(s.id.as_deref().unwrap_or_default(), env.ctx.smart_left));
+            }
+            finish_key(s, Phase::Done(e), ReplyKey::plain(key::TRANSLATE_SMART))
+        }
+        // T79.1 p. 4: nothing is given back unchanged: the other languages are offered, as buttons or said.
+        (Phase::Executing, Event::Executed(Err(e))) if e.starts_with(msg::TRANSLATE_WHICH) => {
+            let mut s = s;
+            if s.source == Some(Source::Pc) {
+                let codes: Vec<String> = e.split_once('|').map(|(_, c)| c.split(',').map(str::to_string).collect()).unwrap_or_default();
+                let text = match &s.doing {
+                    Some(ToolCall::TextTransform { op: super::textops::Op::Translate, text, .. }) => text.clone(),
+                    _ => None,
+                };
+                s.offer = Offer::languages(s.id.as_deref().unwrap_or_default(), &codes, text);
+            }
+            finish_key(s, Phase::Done(msg::TRANSLATE_WHICH.to_string()), ReplyKey::plain(key::TRANSLATE_WHICH))
+        }
         (Phase::Executing, Event::Executed(Err(e))) => {
             let key = failure_key(&e);
             finish_key(s, Phase::Failed(e), key)
@@ -2562,6 +2616,10 @@ pub trait Ports: Send + Sync + 'static {
     fn publish(&self, info: VoiceInfo);
     /// T76.6: the question with buttons is another one, or there is none now: the card of the Talk screen follows.
     fn offered(&self, _offer: Option<&Offer>) {}
+    /// T79.1: the settings window at a tab (default: nothing to show).
+    fn open_settings(&self, _target: &'static str) {}
+    /// T79.1: the download of the smart answers begins (default: there are none to fetch).
+    fn download_smart(&self) {}
 }
 
 struct Shared {
@@ -3025,6 +3083,8 @@ impl Driver {
             Effect::HoldChain => self.ports.chain_begin_for(ticket),
             Effect::StartCapture => self.ports.capture(true),
             Effect::StopCapture => self.ports.capture(false),
+            Effect::OpenSettings(target) => self.ports.open_settings(target),
+            Effect::DownloadSmart => self.ports.download_smart(),
             Effect::SpeechHeard => self.ports.speech_heard(),
             Effect::Remember(saved) => self.ports.remember(saved),
             Effect::Draft { id, text } => self.ports.draft(id, text),
@@ -3261,7 +3321,7 @@ mod tests {
         let offer = done.offer.clone().expect("buttons");
         assert_eq!(offer.choices.items.iter().filter_map(|i| i.text.clone()).collect::<Vec<_>>(), buttons);
         let (_, effects) = step(&done, Event::Choose { id: "2".into(), ask: offer.choices.ask, index: 1, said: "13:00".into() }, 2, &env);
-        assert!(effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(Talk::Answer(a))) if a == "13:00")), "{effects:?}");
+        assert!(effects.iter().any(|e| matches!(e, Effect::Execute(ToolCall::Schedules(Talk::Button(a))) if a == "13:00")), "{effects:?}");
     }
 
     /// T75.6: a message to a chat is a message, and a question of the phone is a question - neither is a schedule.

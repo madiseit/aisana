@@ -80,6 +80,8 @@ export const SEARCH_REGISTRY: SearchEntry[] = [
   { id: "voice-hotkey", page: "voice", anchor: "voice-hotkey", titleKey: "voice.hotkey_short", keywords: ["hotkey", "shortcut", "горячая клавиша", "сочетание клавиш"] },
   { id: "voice-dictation", page: "voice", anchor: "voice-dictation", titleKey: "dict.title" },
   { id: "voice-memory", page: "voice", anchor: "voice-memory", titleKey: "mem.title" },
+  { id: "voice-follow", page: "voice", anchor: "voice-follow", titleKey: "m43.follow_title", keywords: ["follow up", "continuation", "продолжение"] },
+  { id: "island-bar-pos", page: "voice", anchor: "island-bar-pos", titleKey: "m29.island_bar_pos", keywords: ["island", "bar", "остров", "полоса"] },
   { id: "integrations-mail", page: "integrations", anchor: "integrations-mail", titleKey: "integ.item_mail_name" },
   { id: "integrations-weather", page: "integrations", anchor: "integrations-weather", titleKey: "weather.title" },
   { id: "integrations-lyrics", page: "integrations", anchor: "integrations-lyrics", titleKey: "integ.item_lyrics_name", keywords: ["lyrics", "lrclib", "music"] },

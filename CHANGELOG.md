@@ -4,6 +4,19 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 
 ## Unreleased
 
+### Fixed
+- A reminder with a date (“on December 5 at 9 am”, “5 декабря”, “05.12”, “5 желтоқсанда”) is set for that date, the next year’s when it has passed. A date that does not exist is asked about. A date the rules do not read is never turned into “tomorrow”.
+- “9:00” said or typed to “At what time?” keeps the part of the day of the request (“tomorrow evening” → 21:00). The button “9:00” still means 9:00.
+- A download of the smart answers that was begun says “Continue” also after a restart (without a size when only the check is left), and a PC with the light model no longer says it before anything is downloaded.
+- With a screen scale of 125 % or 150 %, a press at a point of the picture of a window lands where it should also in programs that do not know the scale.
+- “Translate the selected text” with no language named translates it: into the language of Aisana, and a text already in it into the language chosen last, else English. Without the smart answers it says they are needed and offers “Download”.
+- When the windows of Aisana close for the second time and it does not start itself anew, a notification of Windows says so; pressing it starts Aisana again. With RivaTuner running it names it (see Troubleshooting in the README).
+- “At what time?” for today offers only the hours that are still to come.
+- The name of an ended timer is said after an answer, a recording or a dictation, and two timers one after another.
+- A download of the smart answers that stops for lack of disk space says so; a question asked while they download says they are still downloading.
+- The row “Answer aloud” follows a change of the voice; in “Commands only” what the PC has is still shown; the search of the settings finds “Wait for a follow-up” and “Bar position”.
+- A timers file kept busy by another program no longer holds up the island.
+
 ## 0.99.0 — 2026-12-30
 
 ### Added

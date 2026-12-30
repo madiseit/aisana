@@ -318,7 +318,10 @@ pub fn run() {
             commands::notes_keep_audio_set,
         ])
         .setup(|app| {
-            let minimized = std::env::args().any(|a| a == "--minimized");
+            // T78.16: a press on "the windows have closed" asks for the window also in a copy started minimized.
+            let asked_for_window = std::env::var_os(tray::OPEN_WINDOW).is_some();
+            std::env::remove_var(tray::OPEN_WINDOW);
+            let minimized = std::env::args().any(|a| a == "--minimized") && !asked_for_window;
             let first_run = !aisana_core::paths::config_dir(None).join("config.json").exists();
 
             // The bundled web client; without it the server still runs and `/` answers "client not bundled".

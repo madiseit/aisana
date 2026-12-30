@@ -26,6 +26,11 @@ export function smartErrorFrom(err: string | null | undefined): string | null {
   return err;
 }
 
+/** T78.19: a download that stopped because the disk is full (Windows says 112 or 39 in its own language). */
+export function isNoSpace(err: string | null | undefined): boolean {
+  return /os error (112|39)\b|not enough space|no space left/i.test(err ?? "");
+}
+
 /**
  * Resolves the single visual state of the "Smart answers" row in Essentials (DESIGN §14.19)
  * using the real `VoiceStatus.smart` field from `shared/src/ipc.ts` (T78.14a).
@@ -42,18 +47,15 @@ export function resolveSmartState(
   if (smart.progress && smart.progress.total > 0 && !smart.ready && !localPaused) {
     return "downloading";
   }
-  if (status.weakPc) {
-    if (smart.ready) return mode === "ai" ? "weak_ready_on" : "weak_ready_off";
-    return "weak_none";
-  }
   if (smart.ready) {
+    if (status.weakPc) return mode === "ai" ? "weak_ready_on" : "weak_ready_off";
     return mode === "ai" ? "ready_on" : "ready_off";
   }
-  if (localPaused) return "paused";
+  // T78.20: the PC says whether the button continues, also after a restart. The size says nothing: the light model is
+  // smaller than the default one before anything of it is on the disk.
+  if (localPaused || smart.paused) return "paused";
+  if (status.weakPc) return "weak_none";
   if (smart.progress && smart.progress.done > 0 && smart.progress.done < smart.progress.total) {
-    return "paused";
-  }
-  if (!smart.ready && !smart.progress && smart.leftBytes > 0 && smart.leftBytes < DEFAULT_SMART_BYTES) {
     return "paused";
   }
   return "none";

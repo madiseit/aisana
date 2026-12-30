@@ -391,6 +391,12 @@
         "op": "translate"
       },
       "patterns": [
+        "traduis",
+        "traduis ça",
+        "traduis le texte",
+        "traduis la sélection",
+        "traduis le texte sélectionné",
+        "qu'est ce qui est écrit ici",
         "traduis en {lang}",
         "traduire en {lang}",
         "traduis vers le {lang}",

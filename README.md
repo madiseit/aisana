@@ -174,6 +174,7 @@ npm run release:apk      # client\android\app\build\outputs\apk\release\app-rele
 - **`adb unauthorized`.** Unlock the phone and accept the USB debugging prompt; if it does not appear, replug the cable or revoke USB debugging authorizations in Developer options.
 - **Port 9247 is busy.** Another program uses it. Change the port in **Settings** and press **Restart now**, or press **Retry** on the Status tab after closing the other program.
 - **The phone does not find the PC after the PC slept.** Aisana reconnects by itself within about 30 seconds; if the PC hibernates instead of sleeping, network and USB links are down until it wakes. Prefer sleep over hibernation.
+- **Aisana’s windows close by themselves.** An overlay that puts itself into other programs can crash the part of Windows (WebView2) that draws them; RivaTuner Statistics Server is one. In RivaTuner press **Add**, pick `msedgewebview2.exe` (it is under `C:\Program Files (x86)\Microsoft\EdgeWebView\Application\<version>`), and set **Application detection level** to **None**.
 
 ## Weather
 

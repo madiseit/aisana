@@ -5,6 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
+use super::datephrase::{self, Mention};
 use super::matcher::{number_words, Intent};
 use crate::assistant::{Local, Repeat};
 
@@ -184,6 +185,8 @@ enum Span {
     Mid(u32),
     /// "через несколько лет", "in a few weeks": how far is not read.
     Unread,
+    /// T78.20: a date of the calendar, as the number of its day.
+    Date(i64),
 }
 
 /// T78.15: "через полтора часа", "in an hour and a half", "через полтора дня": the minutes of one and a half of a minute
@@ -299,6 +302,7 @@ fn span_day(span: Span, now: &Local) -> Option<i64> {
             (1..=now.day).rev().find_map(|day| Local::new(year, month, day, 0, 0)).map(|at| at.minutes().div_euclid(1440))
         }
         Span::Mid(n) if n < 12 => span_day(Span::Months(n), now).map(|date| date + 15),
+        Span::Date(date) => Some(date),
         _ => None,
     }
 }
@@ -334,10 +338,10 @@ fn without_hour(words: &[String], far: Option<(Span, usize, usize)>, now: &Local
         _ => false,
     };
     let soon = words.iter().enumerate().any(|(i, w)| matches!(w.as_str(), "через" | "in") && words[i + 1..].iter().take(3).any(|w| minutes_unit(w).is_some()));
-    // A date of the calendar is not read here: the day of the week beside it would be another day.
-    let dated = words.iter().any(|w| MONTHS.contains(&w.as_str()) || w == "числа");
     // The words of the distance and of the day beside it say no hour ("через 2 дня").
     let day_words: Vec<usize> = far.map_or_else(Vec::new, |(_, from, to)| (from..to).chain(day_beside(words, from, to).map_or(0..0, |(_, at)| at)).collect());
+    // A date of the calendar that was not read: the day of the week beside it would be another day.
+    let dated = words.iter().enumerate().any(|(i, w)| !day_words.contains(&i) && (MONTHS.contains(&w.as_str()) || w == "числа"));
     let others: Vec<String> = words.iter().enumerate().filter(|(i, _)| !day_words.contains(i)).map(|(_, w)| w.clone()).collect();
     // "в пятницу в 9 отчёт": the number may be the hour or a count; the model reads it.
     if question || soon || dated || says_hour(words) || says_time_otherwise(&others) || not_its_day(words, far, &day_words) {
@@ -1169,8 +1173,11 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
     let raw: Vec<&str> = phrase.split_whitespace().collect();
     let words: Vec<String> = raw.iter().map(|w| norm(w)).collect();
     // The first lead-in (the longest of those at the same place).
-    let (at, len) = (0..words.len().min(MAX_LEAD_AT + 1))
-        .find_map(|p| leads.iter().filter(|l| !l.is_empty() && words.len() >= p + l.len() && words[p..p + l.len()] == l[..]).map(|l| (p, l.len())).max_by_key(|(_, n)| *n))?;
+    let Some((at, len)) = (0..words.len().min(MAX_LEAD_AT + 1))
+        .find_map(|p| leads.iter().filter(|l| !l.is_empty() && words.len() >= p + l.len() && words[p..p + l.len()] == l[..]).map(|l| (p, l.len())).max_by_key(|(_, n)| *n))
+    else {
+        return kazakh_dated(&raw, &words, now);
+    };
     let keep: Vec<usize> = (0..words.len()).filter(|i| *i < at || *i >= at + len).collect();
     let rest: Vec<String> = keep.iter().map(|i| words[*i].clone()).collect();
     // "every day", "on weekdays", "every Monday": a series. Its words are cut first, the time is looked for in the others.
@@ -1194,6 +1201,40 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
         far = far.filter(|_| !text_of_it);
     }
     let habit = habit.filter(|_| series.is_some()).map(|(part, _)| part);
+    // T78.20 p. 1: a date of the calendar. A series keeps what it did with one; a date of a deadline, a holiday or a
+    // subject is a word of the text.
+    let mentions = if series.is_none() { datephrase::dates(&rest_free) } else { Vec::new() };
+    let own: Vec<Mention> = mentions.iter().filter(|m| !datephrase::of_the_text(&rest_free, m.from) && !in_text(&rest_free, m.from)).copied().collect();
+    let unread = series.is_none() && datephrase::unread_date(&rest_free, &mentions);
+    let dated = own.first().copied();
+    if let Some(m) = dated {
+        // Two dates, another day or a distance beside one, a yearly reminder: not for the rules.
+        let other_day = (0..rest_free.len()).any(|i| !(m.from..m.to).contains(&i) && day_word(&rest_free[i]) && !in_text(&rest_free, i));
+        let yearly = rest_free.iter().any(|w| matches!(w.as_str(), "каждый" | "каждое" | "каждую" | "каждого" | "every" | "ежегодно" | "ежемесячно" | "yearly" | "monthly" | "annually"));
+        if own.len() > 1 || other_day || yearly || far.is_some() || (0..rest_free.len()).any(|i| a_while(&rest_free, i).is_some()) {
+            return None;
+        }
+        let Some(date) = datephrase::day_of(&m, now) else {
+            // There is no such date ("31 февраля"): the date is asked for, the hour that was said is kept.
+            seen[m.from..m.to].fill("_".to_string());
+            let (mut used, time) = match find(&seen, None, false) {
+                Some((Found::At { hour, minute, .. }, used)) => (used, Some(format!("{hour:02}:{minute:02}"))),
+                Some(_) => return None,
+                None => (Vec::new(), None),
+            };
+            used.extend(m.from..m.to);
+            let used: Vec<usize> = used.iter().map(|i| outside[*i]).collect();
+            let mut args = Map::new();
+            args.insert("text".into(), Value::String(text_without(&raw, &keep, &used)?));
+            args.insert("noDate".into(), json!(true));
+            if let Some(time) = time {
+                args.insert("time".into(), json!(time));
+            }
+            return Some(Intent { tool: "remind".into(), args });
+        };
+        far = Some((Span::Date(date), m.from, m.to));
+        seen[m.from..m.to].fill("послезавтра".to_string());
+    }
     // T77.3: further than a reminder can be kept, or not read: never set for today instead. It is given a date that the
     // keeper refuses, so the answer says that it cannot be set that far.
     if let Some((_, from, to)) = far.filter(|(span, ..)| series.is_none() && span_day(*span, now).is_none()) {
@@ -1219,6 +1260,10 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
         args.insert("text".into(), Value::String(text_without(&raw, &keep, &used)?));
         return Some(Intent { tool: "remind".into(), args });
     };
+    // A date that was spoken of and not read is never replaced with "today" or "tomorrow".
+    if unread && matches!(found, Found::At { day: None, .. }) {
+        return None;
+    }
     let beside = far.and_then(|(_, from, to)| day_beside(&rest_free, from, to));
     let far_date = match (far, &found) {
         (Some((span, from, to)), Found::At { day: Some(day), .. }) if *day == "later" || beside.is_some() => {
@@ -1263,7 +1308,16 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
             }
             // T76.3: a day further than the names of the tool go is written as its date.
             if let Some(date) = far_date {
-                let date = date + i64::from(after_day);
+                let (mut date, mut hour) = (date + i64::from(after_day), hour);
+                // T78.20: a date that is today with an hour that has passed: the evening one, else the next year's.
+                let passed = |date: i64, hour: u32| date * 1440 + i64::from(hour * 60 + minute) <= now.minutes();
+                if let Some(m) = dated.filter(|_| passed(date, hour)) {
+                    if nearest && !passed(date, hour + 12) {
+                        hour += 12;
+                    } else if m.year.is_none() {
+                        date = datephrase::day_of(&Mention { year: Some(now.year + 1), ..m }, now).map_or(date, |next| next + i64::from(after_day));
+                    }
+                }
                 args.insert("at".into(), json!(Local::from_minutes(date * 1440 + i64::from(hour * 60 + minute)).iso()));
                 return Some(Intent { tool: "remind".into(), args });
             }
@@ -1282,6 +1336,95 @@ pub fn remind_intent(phrase: &str, leads: &[Vec<String>], now: &Local) -> Option
             };
             args.insert("day".into(), json!(day));
             args.insert("time".into(), json!(format!("{hour:02}:{minute:02}")));
+        }
+    }
+    Some(Intent { tool: "remind".into(), args })
+}
+
+/// T78.20 p. 1: a Kazakh reminder says its lead-in last ("5 желтоқсанда сағат 9-да анамды құттықтауды еске сал").
+/// Only a phrase with a date of the calendar is read here; the rest goes on as before.
+fn kazakh_dated(raw: &[&str], words: &[String], now: &Local) -> Option<Intent> {
+    const LEADS: [[&str; 2]; 4] = [["еске", "сал"], ["есіме", "сал"], ["еске", "салшы"], ["есіме", "салшы"]];
+    const ENDS: [&str; 8] = ["-да", "-де", "-та", "-те", "-ға", "-ге", "-қа", "-ке"];
+    let end = words.len().checked_sub(2)?;
+    if !LEADS.iter().any(|l| words[end..] == l[..]) {
+        return None;
+    }
+    let rest = &words[..end];
+    let mentions = datephrase::dates(rest);
+    let [m] = mentions.as_slice() else { return None };
+    // Another day, a distance or a repeat is not read here.
+    if rest.iter().any(|w| matches!(w.as_str(), "ертең" | "бүгін" | "бүрсігүні" | "кейін" | "соң" | "әр" | "сайын" | "күнде")) {
+        return None;
+    }
+    let part = |w: &str| match w {
+        "таңғы" | "таңертең" | "таңертеңгі" => Some("am"),
+        "түскі" => Some("дня"),
+        "кешкі" | "кешке" => Some("вечера"),
+        _ => None,
+    };
+    let mut used: Vec<usize> = (m.from..m.to).collect();
+    let mut time = None;
+    for i in (0..rest.len()).filter(|i| !(m.from..m.to).contains(i)) {
+        let word = rest[i].as_str();
+        let cased = ENDS.iter().find_map(|e| word.strip_suffix(e));
+        let number_word = cased.unwrap_or(word);
+        let (h, min) = number_word.split_once([':', '.']).map_or((number_word, None), |(h, m)| (h, Some(m)));
+        if !(digits(h) && h.len() <= 2 && min.is_none_or(|m| digits(m) && m.len() == 2)) {
+            continue;
+        }
+        let named = i > 0 && (rest[i - 1] == "сағат" || part(&rest[i - 1]).is_some());
+        // A bare number is a word of the text ("5 нан сатып ал").
+        if !(named || cased.is_some() || min.is_some()) {
+            continue;
+        }
+        if time.is_some() {
+            return None;
+        }
+        let mut hour: u32 = h.parse().ok()?;
+        let mut said_part = None;
+        used.push(i);
+        let mut k = i;
+        while k > 0 && (rest[k - 1] == "сағат" || part(&rest[k - 1]).is_some()) {
+            k -= 1;
+            said_part = said_part.or_else(|| part(&rest[k]));
+            used.push(k);
+        }
+        hour = match said_part {
+            Some(p) => hour_after(hour, p)?,
+            None if (1..=4).contains(&hour) && min.is_none() => hour + 12,
+            None => hour,
+        };
+        time = Some(clock(hour, min.map_or(Some(0), |m| m.parse().ok())?)?);
+    }
+    // A word of a time that was not read: the model's.
+    if (0..rest.len()).any(|i| !used.contains(&i) && (rest[i] == "сағат" || part(&rest[i]).is_some() || matches!(rest[i].as_str(), "түсте" | "түнде" | "түнгі"))) {
+        return None;
+    }
+    let mut args = Map::new();
+    let text: Vec<&str> = raw[..end].iter().enumerate().filter(|(i, _)| !used.contains(i)).map(|(_, w)| *w).collect();
+    let text = text.join(" ").trim_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | '-' | ' ' | '!')).to_string();
+    if text.is_empty() || text.chars().count() > crate::assistant::MAX_TEXT {
+        return None;
+    }
+    args.insert("text".into(), Value::String(text));
+    let Some(mut date) = datephrase::day_of(m, now) else {
+        args.insert("noDate".into(), json!(true));
+        if let Some((hour, minute)) = time {
+            args.insert("time".into(), json!(format!("{hour:02}:{minute:02}")));
+        }
+        return Some(Intent { tool: "remind".into(), args });
+    };
+    match time {
+        Some((hour, minute)) => {
+            if m.year.is_none() && date * 1440 + i64::from(hour * 60 + minute) <= now.minutes() {
+                date = datephrase::day_of(&Mention { year: Some(now.year + 1), ..*m }, now).unwrap_or(date);
+            }
+            args.insert("at".into(), json!(Local::from_minutes(date * 1440 + i64::from(hour * 60 + minute)).iso()));
+        }
+        None => {
+            args.insert("at".into(), json!(Local::from_minutes(date * 1440).iso()));
+            args.insert("askTime".into(), json!(true));
         }
     }
     Some(Intent { tool: "remind".into(), args })
@@ -1341,7 +1484,8 @@ mod tests {
             // No day of the reminder: as before, these are left to the model.
             ("напомни купить хлеб", None),
             ("напомни сказать что завтра встреча", None),
-            ("напомни 5 декабря поздравить", None),
+            // T78.20: a date of the calendar; it has passed this year (today is 24 November, so 5 December has not).
+            ("напомни 5 декабря поздравить", ask("поздравить", "2026-12-05T00:00")),
             ("напоминай по пятницам поливать цветы", None),
             ("напомни завтра", None),
             ("напомни что у меня завтра", None),
@@ -1362,6 +1506,67 @@ mod tests {
         ] {
             assert_eq!(read(phrase), expected, "{phrase}");
         }
+    }
+
+    /// T78.20 p. 1: a day and a month, in digits and in words, give that date; a passed one is the next year's; one
+    /// that does not exist is asked about; a date that is not read is never turned into "tomorrow".
+    #[test]
+    fn t7820_a_date_of_the_calendar() {
+        let leads = leads();
+        let read = |phrase: &str| {
+            remind_intent(phrase, &leads, &evening()).map(|i| {
+                let get = |k: &str| i.args.get(k).and_then(|v| v.as_str()).map(String::from).unwrap_or_default();
+                let flag = |k: &str| if i.args.get(k).and_then(|v| v.as_bool()) == Some(true) { format!(" {k}") } else { String::new() };
+                let when = [get("day"), get("at"), get("time"), get("part")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                format!("{when}{}{}{} «{}»", flag("askTime"), flag("noDate"), flag("half"), get("text")).trim_start().to_string()
+            })
+        };
+        // Today is Tuesday 2026-11-24, 21:00.
+        let mut wrong = Vec::new();
+        for (phrase, expected) in [
+            ("напомни 5 декабря в 9 утра поздравить маму", Some("2026-12-05T09:00 «поздравить маму»")),
+            ("напомни пятого декабря в 9 утра поздравить маму", Some("2026-12-05T09:00 «поздравить маму»")),
+            ("напомни в 9 утра 5 декабря поздравить маму", Some("2026-12-05T09:00 «поздравить маму»")),
+            ("напомни поздравить маму 5 декабря в 9 утра", Some("2026-12-05T09:00 «поздравить маму»")),
+            ("напомни 5 декабря поздравить маму", Some("2026-12-05T00:00 askTime «поздравить маму»")),
+            ("напомни на 5 декабря купить билет", Some("2026-12-05T00:00 askTime «купить билет»")),
+            ("напомни двадцать пятого декабря вечером позвонить", Some("2026-12-25T00:00 вечера askTime «позвонить»")),
+            ("напомни 5 января в 10 позвонить", Some("2027-01-05T10:00 «позвонить»")),
+            ("напомни 24 ноября в 10 позвонить", Some("2026-11-24T22:00 «позвонить»")),
+            ("напомни 24 ноября в 8 утра позвонить", Some("2027-11-24T08:00 «позвонить»")),
+            ("напомни 5 декабря 2027 года в 9 позвонить", Some("2027-12-05T09:00 «позвонить»")),
+            ("напомни 05.12 в 9:30 позвонить", Some("2026-12-05T09:30 «позвонить»")),
+            ("напомни 5 декабря в 6 позвонить", Some("2026-12-05T06:00 half «позвонить»")),
+            ("remind me on December 5 at 9 am to call mom", Some("2026-12-05T09:00 «call mom»")),
+            ("remind me on the fifth of December at 9 am to call mom", Some("2026-12-05T09:00 «call mom»")),
+            ("remind me 5 December to call mom", Some("2026-12-05T00:00 askTime «call mom»")),
+            ("напомни 31 февраля в 9 поздравить", Some("09:00 noDate «поздравить»")),
+            ("напомни 31 апреля поздравить", Some("noDate «поздравить»")),
+            ("напомни 5 декабря в 9 узнать расписание по будням", Some("2026-12-05T09:00 «узнать расписание по будням»")),
+            // A deadline, a holiday or a subject is a word of the text: the hour alone is the next one.
+            ("напомни в 9 поздравить маму с 8 марта", Some("tomorrow 09:00 «поздравить маму с 8 марта»")),
+            ("напомни в 9 сдать отчёт до 5 декабря", Some("tomorrow 09:00 «сдать отчёт до 5 декабря»")),
+            ("напомни в 9 сказать что 5 декабря собрание", Some("tomorrow 09:00 «сказать что 5 декабря собрание»")),
+            // Not read by the rules: never "tomorrow".
+            ("напомни в декабре в 9 поздравить", None),
+            ("напомни 5 числа в 9 поздравить", None),
+            ("напомни 5 декабря и 7 декабря в 9 поздравить", None),
+            ("напомни завтра 5 декабря в 9 поздравить", None),
+            ("напомни каждое 5 декабря в 9 поздравить", None),
+            ("напомни купить билет на 5 декабря", None),
+            // Kazakh: the lead-in comes last.
+            ("5 желтоқсанда сағат 9-да анамды құттықтауды еске сал", Some("2026-12-05T09:00 «анамды құттықтауды»")),
+            ("желтоқсанның бесінде кешкі 7-де анамды құттықтауды есіме сал", Some("2026-12-05T19:00 «анамды құттықтауды»")),
+            ("бесінші желтоқсанда анамды құттықтауды еске сал", Some("2026-12-05T00:00 askTime «анамды құттықтауды»")),
+            ("31 ақпанда анамды құттықтауды еске сал", Some("noDate «анамды құттықтауды»")),
+            ("5 желтоқсанда түнде анамды құттықтауды еске сал", None),
+            ("анамды құттықтауды еске сал", None),
+        ] {
+            if read(phrase).as_deref() != expected {
+                wrong.push(format!("{phrase} => {:?}, not {expected:?}", read(phrase)));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// T78.15: "one and a half" of a week is ten days (the half rounds down), of a minute, an hour or a day it is a delay.

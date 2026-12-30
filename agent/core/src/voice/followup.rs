@@ -31,11 +31,21 @@ pub struct Answer {
 #[derive(Debug, Default)]
 pub struct Memory {
     slot: Option<(Answer, Instant)>,
+    /// T79.1: the language translated into last; unlike the answer it does not get old.
+    translated_to: Option<String>,
 }
 
 impl Memory {
     pub fn set(&mut self, answer: Answer, now: Instant) {
         self.slot = Some((answer, now));
+    }
+
+    pub fn translated_into(&mut self, lang: &str) {
+        self.translated_to = Some(lang.to_string());
+    }
+
+    pub fn last_translation(&self) -> Option<&str> {
+        self.translated_to.as_deref()
     }
 
     pub fn clear(&mut self) {

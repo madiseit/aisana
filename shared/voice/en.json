@@ -469,6 +469,14 @@
         "op": "translate"
       },
       "patterns": [
+        "translate",
+        "translate this",
+        "translate it",
+        "translate the text",
+        "translate this text",
+        "translate the selection",
+        "translate the selected text",
+        "what does this say",
         "translate to {lang}",
         "translate into {lang}",
         "translate this to {lang}",

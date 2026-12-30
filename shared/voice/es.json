@@ -500,6 +500,12 @@
         "op": "translate"
       },
       "patterns": [
+        "traduce",
+        "traduce esto",
+        "traduce el texto",
+        "traduce la selección",
+        "traduce el texto seleccionado",
+        "qué pone aquí",
         "traduce al {lang}",
         "traduce a {lang}",
         "traducir a {lang}",

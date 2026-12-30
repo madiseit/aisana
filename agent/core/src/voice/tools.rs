@@ -132,6 +132,10 @@ pub struct Context {
     pub lists: Vec<String>,
     /// T44.2: the last request that was done: what "save this as a button" means.
     pub last_done: Option<super::savebutton::Saved>,
+    /// T78.19: the smart answers are being downloaded now: what needs them says so.
+    pub smart_coming: bool,
+    /// T79.1: the bytes of the smart answers still to be downloaded: the button that fetches them says so.
+    pub smart_left: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -947,9 +951,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 None | Some(Value::Null) => None,
                 Some(v) => Some(v.as_str().filter(|l| super::textops::LANGS.contains(l)).ok_or_else(|| reject("unknown language"))?.to_string()),
             };
-            if op == super::textops::Op::Translate && lang.is_none() {
-                return Err(reject("translate needs a language"));
-            }
+            // T79.1: a translation may come without a language: the selected text decides it (`textops::unnamed_target`).
             if op != super::textops::Op::Translate && lang.is_some() {
                 return Err(reject("only translate takes a language"));
             }
@@ -957,7 +959,7 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
         }
         "remind" => {
             use crate::assistant::{Day, Local, When};
-            only(args, &["text", "inMinutes", "day", "time", "at", "repeat", "half", "askTime", "part"])?;
+            only(args, &["text", "inMinutes", "day", "time", "at", "repeat", "half", "askTime", "part", "noDate"])?;
             let what = text(args, "text", crate::assistant::MAX_TEXT)?.to_string();
             let clock = |s: &str| -> Option<(u32, u32)> {
                 let (h, m) = s.trim().split_once(':')?;
@@ -980,6 +982,11 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                     (_, None) if args.get("day").is_none() => {}
                     _ => return Err(reject("only a weekly reminder takes a day")),
                 }
+            }
+            // T78.20: set by the time parser only: a date that is not in the calendar. "What date?" is asked.
+            if args.get("noDate").and_then(Value::as_bool) == Some(true) {
+                let time = args.get("time").and_then(Value::as_str).and_then(clock);
+                return Ok(ready(ToolCall::Schedules(crate::automations::said::Talk::Date { text: what, time }), false, "Set a reminder"));
             }
             // T78.12: set by the time parser only: a day and no hour. "At what time?" is asked before anything is set.
             if args.get("askTime").and_then(Value::as_bool) == Some(true) {
@@ -1571,6 +1578,8 @@ mod tests {
             memory: vec![],
         weather_place: None,
         chat_waits: false, pick_waits: false, timers: vec![],
+        smart_coming: false,
+        smart_left: 0,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,
@@ -2015,7 +2024,8 @@ mod tests {
         assert!(matches!(ready_of(call("text_transform", json!({ "op": "reply" }))).call, ToolCall::TextTransform { op: Op::Reply, .. }));
         assert!(is_reject(call("text_transform", json!({ "op": "translate", "lang": "zh", "text": "a".repeat(501) }))));
         assert!(is_reject(call("text_transform", json!({ "op": "reply", "lang": "de" }))));
-        assert!(is_reject(call("text_transform", json!({ "op": "translate" }))), "translate needs a language");
+        // T79.1: no language named is a translation too.
+        assert_eq!(ready_of(call("text_transform", json!({ "op": "translate" }))).call, ToolCall::TextTransform { op: Op::Translate, lang: None, text: None });
         assert!(is_reject(call("text_transform", json!({ "op": "fix", "lang": "de" }))));
         assert!(is_reject(call("text_transform", json!({ "op": "translate", "lang": "xx" }))));
         assert!(is_reject(call("text_transform", json!({ "op": "delete" }))));

@@ -59,6 +59,7 @@ pub mod statuses;
 pub mod templates;
 pub mod tray_panel;
 pub mod first_run;
+pub mod toast;
 pub mod tray_text;
 pub mod twitch;
 pub mod updates;

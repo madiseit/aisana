@@ -102,6 +102,8 @@ pub fn quit(app: &AppHandle) {
 /// start over and over.
 const RECOVER_AGAIN: Duration = Duration::from_secs(300);
 const RECOVERED: &str = "AISANA_RECOVERED";
+/// T78.16: set by a press on the notification: the new run shows its window even when started minimized.
+pub const OPEN_WINDOW: &str = "AISANA_OPEN_WINDOW";
 /// When the tray appeared, which is when the app was ready.
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -112,16 +114,42 @@ fn may_recover(recovered_before: bool, up: Duration) -> bool {
 
 /// T35.S: the browser process of WebView2 died, the app starts itself anew (once, see `may_recover`).
 pub fn recover(app: &AppHandle) {
-    static RUNNING: AtomicBool = AtomicBool::new(false);
     let up = STARTED.get().map_or(Duration::ZERO, Instant::elapsed);
     if !may_recover(std::env::var_os(RECOVERED).is_some(), up) {
-        tracing::error!("webview: the browser process died again; restart Aisana by hand");
-        return;
-    }
-    if RUNNING.swap(true, Ordering::SeqCst) {
+        tracing::error!("webview: the browser process died again; Aisana is not started anew by itself");
+        tell_windows_closed(app);
         return;
     }
     tracing::warn!("webview: the browser process died, Aisana starts anew");
+    start_anew(app);
+}
+
+/// T78.16: once for a run, a notification of Windows says the windows are gone; a press starts Aisana anew and opens them.
+fn tell_windows_closed(app: &AppHandle) {
+    static TOLD: AtomicBool = AtomicBool::new(false);
+    if TOLD.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (lang, app) = (current_language(app), app.clone());
+    // Not on the thread of the event: looking through the programs takes a moment.
+    std::thread::spawn(move || {
+        let line = aisana_core::toast::rivatuner_running().then(|| tray_text(lang, TrayKey::WindowsRivaTuner));
+        let pressed = app.clone();
+        let shown = aisana_core::toast::show(&app.config().identifier, tray_text(lang, TrayKey::WindowsClosed), line, move || {
+            std::env::set_var(OPEN_WINDOW, "1");
+            start_anew(&pressed);
+        });
+        if let Err(e) = shown {
+            tracing::warn!("webview: the notification was not shown: {e}");
+        }
+    });
+}
+
+fn start_anew(app: &AppHandle) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     // The new process inherits it.
     std::env::set_var(RECOVERED, "1");
     let app = app.clone();

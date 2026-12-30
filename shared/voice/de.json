@@ -387,6 +387,12 @@
         "op": "translate"
       },
       "patterns": [
+        "übersetze",
+        "übersetze das",
+        "übersetze den text",
+        "übersetze die auswahl",
+        "übersetze den markierten text",
+        "was steht hier",
         "übersetze auf {lang}",
         "übersetze in {lang}",
         "übersetzen nach {lang}",

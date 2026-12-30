@@ -90,6 +90,48 @@ pub fn accept_answer(answer: &str) -> Option<String> {
     (!reply.is_empty()).then_some(reply)
 }
 
+/// What is put into a bitmap before a window draws into it, to see where it did not draw (BGRA, alpha aside).
+const UNDRAWN: [u8; 3] = [255, 0, 255];
+
+/// T78.20 p. 4: the size a window draws itself at, from the scale it knows and the scale of its monitor (dots per inch).
+/// A program that knows nothing of the scale draws small and Windows stretches it on the screen; one that knows only
+/// the scale of the main monitor draws large or small on another. The same size when the two agree or are not told.
+fn own_size(w: u32, h: u32, window_dpi: u32, monitor_dpi: u32) -> (u32, u32) {
+    if window_dpi == 0 || monitor_dpi == 0 || window_dpi == monitor_dpi {
+        return (w, h);
+    }
+    let scale = |v: u32| ((u64::from(v) * u64::from(window_dpi) + u64::from(monitor_dpi) / 2) / u64::from(monitor_dpi)).clamp(1, 16_384) as u32;
+    (scale(w), scale(h))
+}
+
+/// The picture of a window at its size on the screen (`w` × `h`), out of a bitmap of `bw` × `bh` the window drew itself
+/// into, so that a point of the picture is the same point of the screen. `own`: the size the window draws at, when the
+/// scales differ. Whether it did draw so is seen from the bitmap: nothing beyond the smaller of the two sizes.
+fn as_on_screen(px: Vec<u8>, (bw, bh): (u32, u32), own: (u32, u32), (w, h): (u32, u32)) -> Vec<u8> {
+    let small = (own.0.min(w), own.1.min(h));
+    let beyond = (0..bh).any(|y| {
+        let from = if y < small.1 { small.0 } else { 0 };
+        (from..bw).any(|x| {
+            let at = ((y * bw + x) * 4) as usize;
+            let dot = &px[at..at + 3];
+            dot != UNDRAWN && dot != [0, 0, 0]
+        })
+    });
+    let drawn = if beyond { (own.0.max(w), own.1.max(h)) } else { small };
+    let mut cut = if drawn == (bw, bh) {
+        px
+    } else {
+        let row = drawn.0 as usize * 4;
+        (0..drawn.1 as usize).flat_map(|y| px[y * bw as usize * 4..][..row].iter().copied()).collect()
+    };
+    for dot in cut.as_chunks_mut::<4>().0 {
+        if dot[..3] == UNDRAWN {
+            dot[..3].fill(0);
+        }
+    }
+    downscale(&cut, drawn.0, drawn.1, w, h)
+}
+
 /// The active window as BGRA pixels with its size. The picture goes nowhere but the caller.
 #[cfg(windows)]
 pub fn capture_active_window() -> Result<(Vec<u8>, u32, u32), String> {
@@ -153,12 +195,13 @@ pub fn capture_active_window_at() -> Result<Picture, String> {
 #[cfg(windows)]
 fn capture_active_window_as() -> Result<(Picture, bool, u64), String> {
     use std::ffi::c_void;
-    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Foundation::{COLORREF, RECT};
     use windows::Win32::Graphics::Gdi::{
-        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO,
-        BITMAPINFOHEADER, DIB_RGB_COLORS, HGDIOBJ, SRCCOPY,
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC, DeleteObject, FillRect, GetDC, GetDIBits, MonitorFromWindow, ReleaseDC,
+        SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HGDIOBJ, MONITOR_DEFAULTTONEAREST, SRCCOPY,
     };
     use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
 
     const PW_RENDERFULLCONTENT: u32 = 2;
@@ -174,27 +217,44 @@ fn capture_active_window_as() -> Result<(Picture, bool, u64), String> {
         if !(8..=16_384).contains(&w) || !(8..=16_384).contains(&h) {
             return Err("No window to look at".into());
         }
+        // T78.20 p. 4: the rectangle above is in pixels of the screen; the window may draw itself at another size.
+        let mut monitor_dpi = (0, 0);
+        let _ = GetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut monitor_dpi.0, &mut monitor_dpi.1);
+        let own = own_size(w as u32, h as u32, GetDpiForWindow(hwnd), monitor_dpi.0);
+        let scaled = own != (w as u32, h as u32);
+        let (bw, bh) = ((w as u32).max(own.0) as i32, (h as u32).max(own.1) as i32);
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
-        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let bmp = CreateCompatibleBitmap(screen, bw, bh);
         let old = SelectObject(mem, HGDIOBJ(bmp.0));
+        if scaled {
+            let brush = CreateSolidBrush(COLORREF(0x00FF_00FF));
+            FillRect(mem, &RECT { left: 0, top: 0, right: bw, bottom: bh }, brush);
+            let _ = DeleteObject(HGDIOBJ(brush.0));
+        }
         let printed = PrintWindow(hwnd, mem, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
         if !printed {
             // The window refuses to draw itself into a bitmap: copy what is on the screen there.
             let _ = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY);
         }
         let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: bw, biHeight: -bh, biPlanes: 1, biBitCount: 32, ..Default::default() },
             ..Default::default()
         };
-        let mut px = vec![0u8; w as usize * h as usize * 4];
-        let rows = GetDIBits(mem, bmp, 0, h as u32, Some(px.as_mut_ptr() as *mut c_void), &mut info, DIB_RGB_COLORS);
+        let mut px = vec![0u8; bw as usize * bh as usize * 4];
+        let rows = GetDIBits(mem, bmp, 0, bh as u32, Some(px.as_mut_ptr() as *mut c_void), &mut info, DIB_RGB_COLORS);
         SelectObject(mem, old);
         let _ = DeleteObject(HGDIOBJ(bmp.0));
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
         if rows == 0 {
             return Err("The screen could not be read".into());
+        }
+        if !printed {
+            // A copy of the screen is the rectangle of the screen as it is.
+            px = (0..h as usize).flat_map(|y| px[y * bw as usize * 4..][..w as usize * 4].iter().copied()).collect();
+        } else if scaled {
+            px = as_on_screen(px, (bw as u32, bh as u32), own, (w as u32, h as u32));
         }
         for p in px.as_chunks_mut::<4>().0 {
             p[3] = 255; // GDI leaves the alpha at 0
@@ -258,6 +318,57 @@ pub fn capture_data_url() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T78.20 p. 4: a point the model names in the picture is pressed where the thing is on the screen, at 100, 125 and
+    /// 150 %, on a second monitor with another scale, and for a window that did draw at the size of the screen.
+    #[test]
+    fn t7820_a_point_of_the_picture_is_the_point_of_the_screen() {
+        const BUTTON: [u8; 4] = [10, 200, 10, 255];
+        const PAGE: [u8; 4] = [240, 240, 240, 255];
+        // The window on the screen: 1000 x 800 pixels, on a monitor to the left of the main one.
+        let (left, top, w, h) = (-1920i32, 100i32, 1000u32, 800u32);
+        // Its button, as a part of the window: from 60 to 68 % across and from 70 to 75 % down.
+        let button = |size: (u32, u32)| (size.0 * 60 / 100, size.1 * 70 / 100, size.0 * 68 / 100, size.1 * 75 / 100);
+        for (window_dpi, monitor_dpi, stretched_itself) in [
+            (96, 96, false),
+            (96, 120, false),
+            (96, 144, false),
+            (96, 120, true),
+            // A program that knows only the 125 or 150 % of the main monitor, on a second one at 100 %.
+            (120, 96, false),
+            (144, 96, false),
+            // One that knows the scale of every monitor.
+            (144, 144, false),
+        ] {
+            let case = format!("{window_dpi} on {monitor_dpi}, {stretched_itself}");
+            let own = own_size(w, h, window_dpi, monitor_dpi);
+            let (bw, bh) = (w.max(own.0), h.max(own.1));
+            // What the window draws into the bitmap: its page with the button, at its own size.
+            let drawn = if stretched_itself { (w, h) } else { own };
+            let mut px: Vec<u8> = (0..bw * bh).flat_map(|_| [UNDRAWN[0], UNDRAWN[1], UNDRAWN[2], 0]).collect();
+            let (x0, y0, x1, y1) = button(drawn);
+            for y in 0..drawn.1 {
+                for x in 0..drawn.0 {
+                    let dot = if (x0..x1).contains(&x) && (y0..y1).contains(&y) { BUTTON } else { PAGE };
+                    px[((y * bw + x) * 4) as usize..][..4].copy_from_slice(&dot);
+                }
+            }
+            let picture = if own == (w, h) { px } else { as_on_screen(px, (bw, bh), own, (w, h)) };
+            assert_eq!(picture.len(), (w * h * 4) as usize, "{case}");
+            // The model sees the picture scaled down and names the middle of what it sees as the button.
+            let (tw, th) = target_size(w * 2, h * 2);
+            let small = downscale(&picture, w, h, tw, th);
+            let green: Vec<(u32, u32)> = (0..th).flat_map(|y| (0..tw).map(move |x| (x, y))).filter(|(x, y)| small[((y * tw + x) * 4) as usize..][..4] == BUTTON).collect();
+            let middle = |of: fn(&(u32, u32)) -> u32| (green.iter().map(of).min().unwrap() + green.iter().map(of).max().unwrap()) / 2;
+            let (x, y) = (middle(|p| p.0), middle(|p| p.1));
+            let point = (left + (x * w / tw) as i32, top + (y * h / th) as i32);
+            let (bx0, by0, bx1, by1) = button((w, h));
+            assert!((left + bx0 as i32..left + bx1 as i32).contains(&point.0) && (top + by0 as i32..top + by1 as i32).contains(&point.1), "{case}: {point:?}");
+            assert!(picture.chunks(4).all(|d| d[..3] != UNDRAWN), "{case}: nothing of the filling is left");
+        }
+        assert_eq!(own_size(1000, 800, 0, 120), (1000, 800), "not told");
+        assert_eq!(own_size(1920, 1080, 96, 120), (1536, 864));
+    }
 
     #[test]
     fn the_long_side_is_cut_to_1280_and_small_windows_stay() {

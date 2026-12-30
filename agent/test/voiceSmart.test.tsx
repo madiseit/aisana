@@ -54,8 +54,22 @@ describe("T78.14b simple voice settings (§14.19) with real VoiceStatus.smart", 
     const half = { done: 1_200_000_000, total: 2_600_000_000 };
     expect(resolveSmartState({ ...BASE, error }, "commands")).toBe("none");
     expect(resolveSmartState({ ...BASE, error, smart: { ready: false, leftBytes: 1_400_000_000, progress: half } }, "commands")).toBe("downloading");
-    expect(resolveSmartState({ ...BASE, error, smart: { ready: false, leftBytes: 1_400_000_000 } }, "commands")).toBe("paused");
+    expect(resolveSmartState({ ...BASE, error, smart: { ready: false, leftBytes: 1_400_000_000, paused: true } }, "commands")).toBe("paused");
     expect(resolveSmartState({ ...BASE, error: "network timeout" }, "commands")).toBe("error");
+  });
+
+  it("T78.20: says Continue when the PC says the download is begun, also after a restart", () => {
+    setLanguage("ru");
+    const smart = (leftBytes: number, paused?: boolean): VoiceStatus => ({ ...BASE, mode: "commands", smart: { ready: false, leftBytes, paused } });
+    // The light model is smaller than the default one: the size alone says nothing.
+    expect(resolveSmartState(smart(1_320_000_000), "commands")).toBe("none");
+    expect(resolveSmartState(smart(1_320_000_000, true), "commands")).toBe("paused");
+    expect(resolveSmartState({ ...smart(2_600_000_000, true), weakPc: true }, "commands")).toBe("paused");
+    expect(renderToStaticMarkup(<VoiceSection initialStatus={smart(2_700_000_000, true)} />)).toContain("Продолжить · 2,7 ГБ");
+    // Everything is downloaded and only the check is left: no size.
+    const all = renderToStaticMarkup(<VoiceSection initialStatus={smart(0, true)} />);
+    expect(all).toContain(">Продолжить<");
+    expect(all).not.toContain("Скачать · ");
   });
 
   it("T78.17: asks to download before Smart, and says a taken shortcut calmly under it", () => {

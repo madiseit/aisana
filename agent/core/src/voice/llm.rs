@@ -740,6 +740,8 @@ mod tests {
             memory: vec![],
         weather_place: None,
         chat_waits: false, pick_waits: false, timers: vec![],
+        smart_coming: false,
+        smart_left: 0,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

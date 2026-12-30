@@ -318,6 +318,30 @@ async fn t7817_a_paused_download_waits_for_its_button() {
     assert!(!svc.settings().smart_paused);
 }
 
+/// T78.20 p. 3: after a restart the status still says that the button goes on; before anything it does not.
+#[tokio::test]
+async fn t7820_a_begun_download_says_so_after_a_restart() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    choose(dir.path(), "commands");
+    let svc = service(dir.path(), &web, strong());
+    put(&svc, &SPEECH);
+    assert!(!svc.status().smart.paused, "nothing is begun");
+    web.set(LLM, Way::Slow);
+    svc.smart_download();
+    until("the model is coming", || svc.status().smart.progress.is_some_and(|p| p.done > 1_000)).await;
+    assert!(!svc.status().smart.paused, "it runs");
+    svc.smart_pause();
+    until("the download has stopped", || svc.inner.state.lock().unwrap().smart.is_none()).await;
+    assert!(svc.status().smart.paused);
+    drop(svc);
+
+    let svc = service(dir.path(), &web, strong());
+    assert!(svc.status().smart.paused, "paused stays paused");
+    // Without the flag (the program was closed in the middle) the part on the disk says the same.
+    svc.set_smart_paused(false);
+    assert!(svc.status().smart.paused);
+}
+
 /// The check of 0.99.0, p. 8: "Download" under "Smart" with nothing on the disk brings recognition and then the model.
 #[tokio::test]
 async fn t7817_download_with_nothing_on_the_disk_brings_everything() {

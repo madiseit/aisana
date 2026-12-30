@@ -1684,6 +1684,41 @@ mod tests {
         assert_eq!((i.tool.as_str(), i.args["op"].as_str(), i.args["lang"].as_str()), ("text_transform", Some("translate"), Some("de")));
     }
 
+    /// T79.1: "translate the selected text" names no language, in every language; sleep and units stay what they were.
+    #[test]
+    fn t791_a_translation_without_a_language() {
+        macro_rules! table {
+            ($lang:literal) => {
+                Table::parse(include_str!(concat!("../../../../shared/voice/", $lang, ".json"))).unwrap()
+            };
+        }
+        let cases: [(Table, &[&str]); 11] = [
+            (table!("ru"), &["переведи", "переведи это", "переведи выделенное", "переведи выделенный текст", "переведи в выделенный текст", "что тут написано"]),
+            (table!("en"), &["translate", "translate the selected text"]),
+            (table!("kk"), &["аудар", "белгіленген мәтінді аудар"]),
+            (table!("de"), &["übersetze den markierten text"]),
+            (table!("es"), &["traduce el texto seleccionado"]),
+            (table!("fr"), &["traduis le texte sélectionné"]),
+            (table!("pt"), &["traduza o texto selecionado"]),
+            (table!("zh"), &["翻译选中的文字"]),
+            (table!("ja"), &["選択したテキストを翻訳して"]),
+            (table!("hi"), &["चुने हुए पाठ का अनुवाद करो"]),
+            (table!("ar"), &["ترجم النص المحدد"]),
+        ];
+        for (table, phrases) in &cases {
+            for say in *phrases {
+                let i = hit(table, say);
+                assert_eq!((i.tool.as_str(), i.args["op"].as_str(), i.args.get("lang").and_then(|v| v.as_str())), ("text_transform", Some("translate"), None), "{say}");
+            }
+        }
+        let ru = &cases[0].0;
+        for say in ["переведи в сон", "переведи в спящий режим"] {
+            assert_ne!(hit(ru, say).tool, "text_transform", "{say}");
+        }
+        assert_eq!(hit(ru, "переведи 5 км в мили").tool, "convert");
+        assert_eq!(hit(ru, "переведи на казахский").args["lang"].as_str(), Some("kk"));
+    }
+
     #[test]
     fn lyrics_window_phrases_hide_and_show_in_en_and_ru() {
         let ru = Table::parse(include_str!("../../../../shared/voice/ru.json")).unwrap();

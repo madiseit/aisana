@@ -885,6 +885,23 @@ async fn screen_ask(sup: &crate::ai::supervisor::Supervisor, lang: &str, questio
 struct Transformed {
     reply: String,
     source: String,
+    /// The language translated into, also when none was named (T79.1).
+    target: Option<String>,
+}
+
+/// How long the name of a timer waits for Aisana to be free; after that the notification alone says it.
+const TIMER_WAITS: Duration = Duration::from_secs(120);
+
+/// Waits until `busy` is over; `false` when it did not end within `most`.
+fn wait_while(busy: impl Fn() -> bool, most: Duration) -> bool {
+    let began = Instant::now();
+    while busy() {
+        if began.elapsed() >= most {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    true
 }
 
 /// Where the text of an operation comes from.
@@ -897,15 +914,27 @@ enum TextSource<'a> {
 
 /// `text_transform` (13.2): the text is taken, rewritten by the model and pasted back (or shown).
 #[cfg(windows)]
-async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, lang: &str, op: super::textops::Op, target_lang: Option<&str>, source: TextSource<'_>, temperature: f64, gate: TypingGate) -> Result<Transformed, String> {
+async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, lang: &str, op: super::textops::Op, target_lang: Option<&str>, last: Option<&str>, source: TextSource<'_>, temperature: f64, gate: TypingGate) -> Result<Transformed, String> {
     use super::clipboard::SystemClipboard;
     use super::textops;
+    // T79.1: a translation with no language named is decided by the text itself; `last` was chosen before.
+    let chosen = |text: &str| match (op, target_lang) {
+        (textops::Op::Translate, None) => Some(textops::unnamed_target(text, lang, last)),
+        _ => target_lang.map(str::to_string),
+    };
     // A text that was said (T26.2) or continued (T26.3): no capture, the answer is only shown.
     if let TextSource::Given(text) = source {
         let grabbed = textops::source_text(text).ok_or_else(|| textops::SELECT_FIRST.to_string())?;
-        let body = textops::request_body_at(op, target_lang, lang, &grabbed.text, temperature);
+        let target = chosen(&grabbed.text);
+        if let Some(codes) = textops::ask_instead(op, &grabbed.text, target.as_deref(), None, lang, last) {
+            return Err(which_language(&codes));
+        }
+        let body = textops::request_body_at(op, target.as_deref(), lang, &grabbed.text, temperature);
         let answer = super::assist::chat_text(sup, &body, textops::TRANSFORM_TIMEOUT).await;
-        return Ok(Transformed { reply: textops::finish_shown(answer.as_deref())?, source: grabbed.text });
+        if let Some(codes) = textops::ask_instead(op, &grabbed.text, target.as_deref(), answer.as_deref(), lang, last) {
+            return Err(which_language(&codes));
+        }
+        return Ok(Transformed { reply: textops::finish_shown(answer.as_deref())?, source: grabbed.text, target });
     }
     // T29.1: from where the user was when the request began. UI Automation first: the clipboard stays untouched when the
     // program gives its selection that way.
@@ -926,9 +955,23 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
         }
     };
     mic::log_line(&format!("transform {}: selection chars={} by={}", op.name(), grabbed.text.chars().count(), if grabbed.previous.is_some() { "copy" } else { "uia" }));
-    let body = textops::request_body_at(op, target_lang, lang, &grabbed.text, temperature);
+    let target = chosen(&grabbed.text);
+    // T79.1 p. 4: asked before the model is called, and again after it: a text that came back as it was is not pasted.
+    let asked = |answer: Option<&str>| {
+        textops::ask_instead(op, &grabbed.text, target.as_deref(), answer, lang, last).map(|codes| {
+            super::clipboard::give_back(&SystemClipboard, &grabbed);
+            which_language(&codes)
+        })
+    };
+    if let Some(why) = asked(None) {
+        return Err(why);
+    }
+    let body = textops::request_body_at(op, target.as_deref(), lang, &grabbed.text, temperature);
     let answer = super::assist::chat_text(sup, &body, textops::TRANSFORM_TIMEOUT).await;
     mic::log_line(&format!("transform {}: model answer chars={:?}", op.name(), answer.as_ref().map(|a| a.chars().count())));
+    if let Some(why) = asked(answer.as_deref()) {
+        return Err(why);
+    }
     let source = grabbed.text.clone();
     let memory = focus.clone();
     let reply = tokio::task::spawn_blocking(move || {
@@ -965,12 +1008,17 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
     })
     .await
     .map_err(|e| format!("The action did not finish: {e}"))??;
-    Ok(Transformed { reply, source })
+    Ok(Transformed { reply, source, target })
 }
 
 #[cfg(not(windows))]
-async fn transform_text(_: &crate::ai::supervisor::Supervisor, _: &FocusMemory, _: &str, _: super::textops::Op, _: Option<&str>, _: TextSource<'_>, _: f64, _: TypingGate) -> Result<Transformed, String> {
+async fn transform_text(_: &crate::ai::supervisor::Supervisor, _: &FocusMemory, _: &str, _: super::textops::Op, _: Option<&str>, _: Option<&str>, _: TextSource<'_>, _: f64, _: TypingGate) -> Result<Transformed, String> {
     Err("unsupported platform".into())
+}
+
+/// T79.1 p. 4: the question "into which language?" with the languages of its buttons.
+fn which_language(codes: &[&str]) -> String {
+    format!("{}|{}", super::pipeline::msg::TRANSLATE_WHICH, codes.join(","))
 }
 
 /// The temperature of "another variant": different words, same meaning.
@@ -981,13 +1029,16 @@ type Answers = Arc<Mutex<super::followup::Memory>>;
 /// A shown answer becomes the context of the next phrase; an answer that replaced the selection ends it.
 fn remember(answers: &Answers, op: super::textops::Op, target: Option<&str>, ui_lang: &str, done: &Transformed) {
     let mut memory = answers.lock().unwrap();
+    if let Some(named) = target.filter(|_| op == super::textops::Op::Translate) {
+        memory.translated_into(named);
+    }
     if done.reply.is_empty() || done.reply == super::pipeline::msg::COPIED_PASTE || super::textops::decode_card(&done.reply).is_some() {
         memory.clear();
     } else {
         let answer = super::followup::Answer {
             tool: "text_transform",
             op,
-            lang: target.map(str::to_string),
+            lang: done.target.clone(),
             source_text: done.source.clone(),
             result: done.reply.clone(),
             ui_lang: ui_lang.to_string(),
@@ -1005,12 +1056,21 @@ async fn run_transform(
     op: super::textops::Op,
     target: Option<&str>,
     said: Option<&str>,
+    chosen_before: Option<String>,
     gate: TypingGate,
 ) -> Result<String, String> {
-    let carried = if said.is_none() { answers.lock().unwrap().fresh(Instant::now()).and_then(|a| super::followup::continued_text(a, op)) } else { None };
+    // "Translate the selected text" names no language: it means the selection, not the answer shown.
+    let unnamed = op == super::textops::Op::Translate && target.is_none();
+    let carried = if said.is_none() && !unnamed { answers.lock().unwrap().fresh(Instant::now()).and_then(|a| super::followup::continued_text(a, op)) } else { None };
     let given = said.map(str::to_string).or(carried);
     let source = given.as_deref().map_or(TextSource::Selection, TextSource::Given);
-    let done = transform_text(sup, focus, lang, op, target, source, 0.2, gate).await?;
+    let last = answers.lock().unwrap().last_translation().map(str::to_string).or(chosen_before);
+    let done = transform_text(sup, focus, lang, op, target, last.as_deref(), source, 0.2, gate).await.inspect_err(|why| {
+        // The answer to "into which language?" is about the selection: an answer shown before must not be taken for it.
+        if given.is_none() && why.starts_with(super::pipeline::msg::TRANSLATE_WHICH) {
+            answers.lock().unwrap().clear();
+        }
+    })?;
     remember(answers, op, target, lang, &done);
     Ok(done.reply)
 }
@@ -1093,13 +1153,13 @@ async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemo
             Ok(String::new())
         }
         Kind::Again => {
-            let done = transform_text(sup, focus, &answer.ui_lang, answer.op, answer.lang.as_deref(), TextSource::Given(&answer.source_text), VARIANT_TEMPERATURE, gate).await?;
+            let done = transform_text(sup, focus, &answer.ui_lang, answer.op, answer.lang.as_deref(), None, TextSource::Given(&answer.source_text), VARIANT_TEMPERATURE, gate).await?;
             remember(answers, answer.op, answer.lang.as_deref(), &answer.ui_lang, &done);
             Ok(done.reply)
         }
         Kind::Lang(code) => {
             let from = super::followup::continued_text(&answer, textops::Op::Translate).unwrap_or_else(|| answer.result.clone());
-            let done = transform_text(sup, focus, &answer.ui_lang, textops::Op::Translate, Some(code), TextSource::Given(&from), 0.2, gate).await?;
+            let done = transform_text(sup, focus, &answer.ui_lang, textops::Op::Translate, Some(code), None, TextSource::Given(&from), 0.2, gate).await?;
             remember(answers, textops::Op::Translate, Some(code), &answer.ui_lang, &done);
             Ok(done.reply)
         }
@@ -1192,6 +1252,8 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         guide_running: false,
         guide_recording: false,
         chat_waits: false, pick_waits: false, timers: Vec::new(),
+        smart_coming: false,
+        smart_left: 0,
         schedule_waits: false,
         reminder_asks: false,
         folder_front: false,
@@ -3168,7 +3230,7 @@ impl Inner {
     }
 
     /// The notification of a timer that ended, and its name aloud when the answers are spoken.
-    fn timer_over(&self, timer: &super::timers::Timer) {
+    fn timer_over(self: &Arc<Self>, timer: &super::timers::Timer) {
         let body = timer.label.clone().unwrap_or_else(|| if timer.total_sec % 60 == 0 { format!("{} min", timer.total_sec / 60) } else { super::timers::clock(timer.total_sec) });
         self.agent.push_notification(crate::proto::NotifyReq { title: "Timer".into(), body: Some(body), level: Some(crate::model::NotifLevel::Info), source: Some("voice".into()) });
         let lang = self.speech_language();
@@ -3177,11 +3239,28 @@ impl Inner {
             return;
         }
         let (text, style) = (self.say_of("voice.reply.timer_done", &[("name", &timer.name())]), self.service.speech_style());
+        let inner = self.clone();
         std::thread::spawn(move || {
+            // T78.19: one timer after another, and never over an answer, a recording or a dictation.
+            static TURN: Mutex<()> = Mutex::new(());
+            let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+            if !wait_while(|| inner.busy_for_a_timer(), TIMER_WAITS) {
+                return;
+            }
             if let Err(e) = super::speak::answer(&text, &lang, style) {
                 tracing::warn!("saying that a timer ended: {e}");
             }
+            std::thread::sleep(Duration::from_millis(500));
+            wait_while(super::speak::is_speaking, TIMER_WAITS);
         });
+    }
+
+    /// Whether something is being said, heard, recorded or done: a timer's name waits for it.
+    fn busy_for_a_timer(&self) -> bool {
+        super::speak::is_speaking()
+            || self.agent.notes().status().active
+            || self.agent.show_recording()
+            || !matches!(self.driver().state().phase, super::pipeline::Phase::Idle | super::pipeline::Phase::Done(_) | super::pipeline::Phase::Failed(_))
     }
 
     fn drop_hushed(&self) {
@@ -3601,6 +3680,16 @@ impl Inner {
 }
 
 impl Ports for Inner {
+    fn open_settings(&self, target: &'static str) {
+        if let Some(open) = self.settings.get() {
+            open(target);
+        }
+    }
+
+    fn download_smart(&self) {
+        self.service.smart_download();
+    }
+
     fn offered(&self, offer: Option<&super::choices::Offer>) {
         self.tasks.choices(offer.map(|o| (o.card.as_str(), &o.choices)));
         let Some(offer) = offer else { return };
@@ -3637,6 +3726,8 @@ impl Ports for Inner {
         ctx.speech_interrupted = self.interrupted.load(Ordering::SeqCst);
         ctx.lyrics_open = self.agent.lyrics_open();
         ctx.show_recording = self.agent.show_recording();
+        ctx.smart_coming = self.service.smart_coming();
+        ctx.smart_left = self.service.smart_left_bytes();
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();
         (self.table(lang), ctx)
@@ -4028,10 +4119,17 @@ impl Ports for Inner {
             let summary = tool_action(&call).map_or_else(|_| super::intent_eval::label(&call), |(_, text)| text);
             agent.show_note_call(&call, &summary);
         }
+        let coming = self.service.smart_coming();
         Box::pin(async move {
             // T54.1: in the mode `commands` what needs the model says so and starts nothing (no model, no screen pack).
             if smart.is_none() && sup.commands_only() && needs_model(&call) {
-                return Err(super::pipeline::msg::SMART_ONLY.to_string());
+                let translate = matches!(call, ToolCall::TextTransform { op: super::textops::Op::Translate, .. });
+                let why = match translate {
+                    _ if coming => super::pipeline::msg::SMART_COMING,
+                    true => super::pipeline::msg::TRANSLATE_SMART,
+                    false => super::pipeline::msg::SMART_ONLY,
+                };
+                return Err(why.to_string());
             }
             let reply = answer_language(driver.state().heard.as_deref(), &speech, &lang).to_string();
             // T73.20: a command of a phrase of several goes on only while its one consent holds; the keys it presses are
@@ -4499,7 +4597,7 @@ impl Ports for Inner {
                     return answer;
                 }
                 ToolCall::TextTransform { op, lang: target, text } => {
-                    return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), typing_gate(command)).await;
+                    return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), agent.voice_translate_to(), typing_gate(command)).await;
                 }
                 ToolCall::ReplyAction { kind } => {
                     return reply_action(&sup, &focus, &answers, kind, service.speech_style(), typing_gate(command)).await;
