@@ -10,6 +10,7 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - A download of the smart answers that was begun says “Continue” also after a restart (without a size when only the check is left), and a PC with the light model no longer says it before anything is downloaded.
 - With a screen scale of 125 % or 150 %, a press at a point of the picture of a window lands where it should also in programs that do not know the scale.
 - “Translate the selected text” with no language named translates it: into the language of Aisana, and a text already in it into the language chosen last, else English. Without the smart answers it says they are needed and offers “Download”.
+- When the windows of Aisana close for the second time and it does not start itself anew, a notification of Windows says so; pressing it starts Aisana again. With RivaTuner running it names it (see Troubleshooting in the README).
 
 ## 0.99.0 — 2026-12-30
 
