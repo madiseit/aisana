@@ -19,6 +19,8 @@ pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub struct Turn {
     pub user: bool,
     pub text: String,
+    /// A picture of the window that goes with it: a PNG in base64.
+    pub picture: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +41,10 @@ pub trait Hands: Send + Sync {
     fn act<'a>(&'a mut self, call: Call) -> Fut<'a, Result<Value, Fail>>;
     /// The person stopped it.
     fn stopped(&self) -> bool;
+    /// The picture the last step took, once.
+    fn picture(&mut self) -> Option<Arc<str>> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -76,6 +82,9 @@ pub struct Report {
     pub first_action: Option<Duration>,
 }
 
+/// Most pictures of the window one task takes.
+const MAX_PICTURES: usize = 3;
+
 /// A failure the loop does not try to get around.
 fn final_word(word: &str) -> bool {
     matches!(word, "stopped" | "denied" | "show_only" | "locked" | "paused")
@@ -100,8 +109,10 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
         first.push('\n');
     }
     first.push_str(&format!("Request: {request}\n{window}"));
-    let mut turns = vec![Turn { user: true, text: first }];
+    let mut turns = vec![Turn { user: true, text: first, picture: None }];
     let mut idle = 0;
+    // The snapshot id of the last picture: points are on it.
+    let (mut shot, mut pictures) = (String::new(), 0);
     loop {
         if hands.stopped() {
             report.end = End::Cancelled;
@@ -117,6 +128,7 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
         let mut notes: Vec<String> = Vec::new();
         let mut done_now = 0;
         let mut broken = false;
+        let mut picture: Option<Arc<str>> = None;
         'stream: loop {
             let more = tokio::select! {
                 more = coming.recv() => more,
@@ -156,13 +168,31 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
                     Step::Open(name) => Call::OpenApp(name),
                     Step::Wait(ms) => Call::Wait(ms),
                     Step::Ask(question) => Call::AskUser(question),
+                    Step::Look if pictures < MAX_PICTURES => Call::Screenshot,
+                    Step::Look => {
+                        notes.push("No more pictures in this task.".into());
+                        broken = true;
+                        break 'stream;
+                    }
+                    Step::Point { x, y } => Call::ClickXy { snapshot: shot.clone(), x, y },
                 };
+                let looks = call == Call::Screenshot;
                 match hands.act(call).await {
                     Ok(reply) => {
                         done_now += 1;
                         report.first_action.get_or_insert_with(|| began.elapsed());
                         if let Some(said) = reply.get("answer").and_then(Value::as_str) {
                             notes.push(format!("The user answered: {said}"));
+                        }
+                        // The model has not seen the picture yet: the steps after it are not done.
+                        if looks {
+                            pictures += 1;
+                            shot = reply.get("snapshot").and_then(Value::as_str).unwrap_or_default().to_string();
+                            picture = hands.picture();
+                            let size = |side| reply.get(side).and_then(Value::as_u64).unwrap_or_default();
+                            notes.push(format!("The picture of the window is attached, {}x{}.", size("width"), size("height")));
+                            broken = true;
+                            break 'stream;
                         }
                     }
                     Err(Fail(word, why)) => {
@@ -194,13 +224,19 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
                 }
             }
         };
-        turns.push(Turn { user: false, text: plan.text().to_string() });
+        turns.push(Turn { user: false, text: plan.text().to_string(), picture: None });
         // Done: nothing was left to check.
         if let Some((true, say)) = &said {
             if done_now == 0 {
                 report.end = End::Done(say.clone());
                 break;
             }
+        }
+        // Reading the window would end the picture, and no point of it could be pressed: the picture goes alone.
+        if picture.is_some() {
+            idle = 0;
+            turns.push(Turn { user: true, text: notes.join("\n"), picture });
+            continue;
         }
         let (window, changed) = match hands.act(Call::ReadWindow).await {
             Ok(read) => listing.take(&read),
@@ -212,7 +248,7 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, request: &str, be
         };
         idle = if changed { 0 } else { idle + 1 };
         notes.push(window);
-        turns.push(Turn { user: true, text: notes.join("\n") });
+        turns.push(Turn { user: true, text: notes.join("\n"), picture: None });
     }
     report
 }

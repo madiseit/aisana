@@ -115,7 +115,11 @@ impl ClaudeCode {
         }
         let talk = slot.as_mut().ok_or(ModelError::Failed("Claude Code is not running".into()))?;
         let words = if talk.heard == 0 { turns.iter().map(|t| if t.user { t.text.clone() } else { format!("You answered: {}", t.text) }).collect::<Vec<_>>().join("\n") } else { said.last().copied().unwrap_or_default().to_string() };
-        let message = json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": words }] } });
+        let mut content = vec![json!({ "type": "text", "text": words })];
+        if let Some(png) = turns.iter().rev().find(|t| t.user).and_then(|t| t.picture.as_deref()) {
+            content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": png } }));
+        }
+        let message = json!({ "type": "user", "message": { "role": "user", "content": content } });
         talk.stdin.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| ModelError::Failed(e.to_string()))?;
         talk.stdin.flush().await.map_err(|e| ModelError::Failed(e.to_string()))?;
         // Until the end of this answer the process counts as out of step.

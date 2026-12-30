@@ -241,7 +241,11 @@ impl ChatGpt {
             .iter()
             .map(|t| {
                 let (role, kind) = if t.user { ("user", "input_text") } else { ("assistant", "output_text") };
-                json!({ "role": role, "content": [{ "type": kind, "text": t.text }] })
+                let mut content = vec![json!({ "type": kind, "text": t.text })];
+                if let Some(png) = &t.picture {
+                    content.push(json!({ "type": "input_image", "image_url": format!("data:image/png;base64,{png}") }));
+                }
+                json!({ "role": role, "content": content })
             })
             .collect();
         let mut body = json!({ "model": self.model, "instructions": super::plan::INSTRUCTION, "input": input, "store": false, "stream": true });
@@ -364,7 +368,7 @@ mod tests {
 
     #[test]
     fn the_request_gives_no_tools_and_keeps_nothing() {
-        let body = ChatGpt::new().body(&[Turn { user: true, text: "a".into() }, Turn { user: false, text: "b".into() }], true, true);
+        let body = ChatGpt::new().body(&[Turn { user: true, text: "a".into(), picture: None }, Turn { user: false, text: "b".into(), picture: None }], true, true);
         assert!(body.get("tools").is_none());
         assert_eq!((&body["store"], &body["stream"], &body["reasoning"]["effort"]), (&json!(false), &json!(true), &json!("medium")));
         assert_eq!(body["input"][1]["content"][0]["type"], "output_text");

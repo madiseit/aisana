@@ -1,6 +1,6 @@
 //! T80.0 (D-67), a working sample: a big model from the user's own plan writes a plan of steps and Aisana does them with
 //! its own tools and gates. Only with `AISANA_SMART=1`. What the model cannot do: run anything, read a file, press
-//! without the gates. What leaves the PC: the request, the elements of the active window (no password values, nothing of a
+//! without the gates. What leaves the PC: the request, the elements of the active window, and its picture when the model asks for one (no password values, nothing of a
 //! protected program), the last phrases and how the task before ended. None of it is written to a log.
 
 pub mod chatgpt;
@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -158,7 +159,7 @@ impl Smart {
             desk.screen.back_to(front).await;
         }
         let before = self.memory.lock().unwrap().before();
-        let mut screen = Screen { hub: hub.clone(), own, view: AgentView::default() };
+        let mut screen = Screen { hub: hub.clone(), own, view: AgentView::default(), picture: None };
         let report = loop {
             let report = run::run(model.clone(), &mut screen, request, &before, Limits::default()).await;
             let first = report.first_action.map_or_else(|| "-".to_string(), |d| format!("{}", d.as_millis()));
@@ -198,6 +199,8 @@ struct Screen {
     hub: Arc<Hub>,
     own: Own,
     view: AgentView,
+    /// The picture of the last `look`, until the loop takes it.
+    picture: Option<Arc<str>>,
 }
 
 async fn over(mut over: watch::Receiver<bool>) {
@@ -238,13 +241,20 @@ impl Hands for Screen {
             }
             done.map(|reply| match reply {
                 Reply::Data(data) => data,
-                Reply::Picture { about, .. } => about,
+                Reply::Picture { png, about } => {
+                    self.picture = Some(base64::engine::general_purpose::STANDARD.encode(png).into());
+                    about
+                }
             })
         })
     }
 
     fn stopped(&self) -> bool {
         *self.own.over.borrow() || self.own.desk.screen.stop_said()
+    }
+
+    fn picture(&mut self) -> Option<Arc<str>> {
+        self.picture.take()
     }
 }
 

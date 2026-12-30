@@ -64,7 +64,11 @@ impl Hands for Played {
                 self.fail = None;
                 return Err(Fail(word, "no".into()));
             }
+            let looks = call == Call::Screenshot;
             self.done.push(call);
+            if looks {
+                return Ok(json!({ "snapshot": "p1", "width": 800, "height": 600 }));
+            }
             self.at += 1;
             Ok(json!({ "ok": true }))
         })
@@ -72,6 +76,10 @@ impl Hands for Played {
 
     fn stopped(&self) -> bool {
         self.stop_after.is_some_and(|n| self.done.len() >= n)
+    }
+
+    fn picture(&mut self) -> Option<Arc<str>> {
+        (self.done.last() == Some(&Call::Screenshot)).then(|| "png".into())
     }
 }
 
@@ -83,6 +91,25 @@ fn a_phrase_about_the_window_goes_whole_to_the_big_model() {
     for no in ["напиши привет", "добавь молоко в список покупок", "открой блокнот", "поставь таймер на минуту"] {
         assert!(!screen_task(no), "{no}");
     }
+}
+
+#[tokio::test]
+async fn a_picture_goes_with_the_next_turn_and_its_points_are_pressed() {
+    let model = Scripted::new(&[
+        r#"{"steps":[{"do":"look"},{"do":"click","id":1}],"done":false,"say":""}"#,
+        r#"{"steps":[{"do":"point","x":10,"y":20}],"done":false,"say":""}"#,
+        r#"{"steps":[],"done":true,"say":"Готово."}"#,
+    ]);
+    let mut screen = Played { screens: vec![vec!["Open"], vec!["Open", "Saved"]], ..Default::default() };
+    let report = run::run(model.clone(), &mut screen, "нажми на картинку", "", Limits::default()).await;
+    assert_eq!(report.end, End::Done("Готово.".into()));
+    // The click after the look is dropped: the model had not seen the picture.
+    assert_eq!(screen.done, vec![Call::Screenshot, Call::ClickXy { snapshot: "p1".into(), x: 10, y: 20 }]);
+    let told = model.told.lock().unwrap();
+    let second = told[1].last().unwrap();
+    assert_eq!(second.picture.as_deref(), Some("png"));
+    // No new reading between the look and the point: it would end the picture.
+    assert_eq!(second.text, "The picture of the window is attached, 800x600.");
 }
 
 #[tokio::test]

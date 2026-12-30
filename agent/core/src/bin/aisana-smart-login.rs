@@ -33,7 +33,7 @@ async fn main() {
     for attempt in 1..=2 {
         let (out, mut coming) = tokio::sync::mpsc::unbounded_channel();
         let began = Instant::now();
-        let turns = vec![Turn { user: true, text: "Request: what is 2+2?\nThe window cannot be read.".into() }];
+        let turns = vec![Turn { user: true, text: "Request: what is 2+2?\nThe window cannot be read.".into(), picture: None }];
         let answer = tokio::spawn(model.clone().ask(turns, out));
         let (mut text, mut first) = (String::new(), None);
         while let Some(piece) = coming.recv().await {
