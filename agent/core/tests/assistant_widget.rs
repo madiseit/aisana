@@ -73,3 +73,15 @@ fn the_phone_state_drops_voice_and_face_only_while_off() {
         }
     }
 }
+
+/// T77.14: the names the window writes for the wallpapers of Glass (`agent/src/wallpapers.ts`) are taken and read back.
+#[test]
+fn t7714_the_stored_wallpapers_are_taken() {
+    for name in ["aurora", "sunset", "ocean", "graphite", "album"] {
+        let mut l = layout(json!([{ "id": "main", "name": "Main", "items": [] }]));
+        l.display.wallpaper = Some(name.into());
+        assert!(validate_layout(&l, &default_actions()).is_empty(), "{name}");
+        let read: LayoutFile = serde_json::from_value(serde_json::to_value(&l).unwrap()).unwrap();
+        assert_eq!(read.display.wallpaper.as_deref(), Some(name));
+    }
+}

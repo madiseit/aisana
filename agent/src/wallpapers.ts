@@ -4,6 +4,17 @@ import type { WallpaperId } from "@aisana/shared";
 import { normalizeGlassWallpaper, setWallpaperData, WALLPAPER_FILES, type GradientWallpaper } from "@aisana/ui";
 import { call } from "./ipc";
 
+/** What the window calls a wallpaper. */
+export type ShownWallpaper = GradientWallpaper | "album";
+
+// T77.14: the file, the phone and earlier versions know the pictures by their old names (`keep_wallpaper` in
+// src-tauri/src/lib.rs reads them back). The window writes those.
+const STORED: Record<ShownWallpaper, WallpaperId> = { interior: "aurora", morning: "sunset", water: "ocean", linen: "graphite", album: "album" };
+
+export const storedWallpaper = (shown: ShownWallpaper): WallpaperId => STORED[shown];
+
+export const shownWallpaper = (stored: WallpaperId | undefined): ShownWallpaper => (stored === "album" ? "album" : normalizeGlassWallpaper(stored ?? "interior"));
+
 /** Hands the files that are on this PC to the previews; whether both of this wallpaper are there. */
 async function load(id: GradientWallpaper): Promise<boolean> {
   const files = [WALLPAPER_FILES[id].portrait, WALLPAPER_FILES[id].landscape];

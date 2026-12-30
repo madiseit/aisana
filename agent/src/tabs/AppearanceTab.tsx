@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { resolveFaceGlow, t, tn, type DisplaySettings, type FaceGlow, type LayoutFile, type ValidationIssue, type WallpaperId, type WindowTheme } from "@aisana/shared";
 import { RingFace } from "@aisana/ui";
 import { call } from "../ipc";
-import { ensureWallpaper } from "../wallpapers";
+import { ensureWallpaper, shownWallpaper, storedWallpaper, type ShownWallpaper } from "../wallpapers";
 import { saveLayoutKeepingLanguage } from "../language";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
@@ -35,7 +35,7 @@ export default function AppearanceTab() {
   const [custom, setCustom] = useState(false);
   const [removePrompt, setRemovePrompt] = useState<number | null>(null);
   const [wallpaperNote, setWallpaperNote] = useState<string | null>(null);
-  const wanted = useRef<WallpaperId | null>(null);
+  const wanted = useRef<ShownWallpaper | null>(null);
 
   useEffect(() => {
     call("count_lowres_icons").then(setLowres, () => {});
@@ -76,14 +76,14 @@ export default function AppearanceTab() {
   if (!display) return <p>{t("common.loading")}</p>;
 
   // T74.1: chosen only once its picture is on the PC; without a network the current one stays.
-  const chooseWallpaper = async (wallpaper: WallpaperId) => {
+  const chooseWallpaper = async (wallpaper: ShownWallpaper) => {
     wanted.current = wallpaper;
     setWallpaperNote(null);
     const ready = await ensureWallpaper(wallpaper, () => setWallpaperNote(t("look.wallpaper_loading")));
     // A later choice wins.
     if (wanted.current !== wallpaper) return;
     setWallpaperNote(ready ? null : t("look.wallpaper_offline"));
-    if (ready) set({ wallpaper });
+    if (ready) set({ wallpaper: storedWallpaper(wallpaper) });
   };
 
   const set = (patch: Partial<DisplaySettings>) => {
@@ -239,7 +239,7 @@ export default function AppearanceTab() {
             <div style={{ padding: "12px 0" }}>
               <RadioGroup
                 aria-label={t("look.wallpaper")}
-                value={display.wallpaper ?? "interior"}
+                value={shownWallpaper(display.wallpaper)}
                 options={WALLPAPERS.map((w) => ({ value: w, label: t(`wallpaper.${w}`) }))}
                 onChange={(w) => void chooseWallpaper(w)}
               />
