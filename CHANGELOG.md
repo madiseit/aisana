@@ -16,6 +16,7 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - A button whose action was deleted no longer empties the deck: only what is broken is left out, and a copy of the file is kept next to it as “.broken”.
 - If a file with your data cannot be read (busy or damaged), it is not overwritten with an empty one: Aisana tries again, keeps a copy, and tells you once in the window with an “Open folder” button.
 - The deck's warnings about something deleted are shown in the language of the window.
+- The gear of the small tray panel opens the settings window again; before, the window stayed blank and Aisana stopped responding.
 
 ## 0.98.0 — 2026-12-29
 
