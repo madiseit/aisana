@@ -720,6 +720,11 @@ impl Agent {
         self.inner.busy.lock().unwrap().contains(name)
     }
 
+    /// What the autostart entry of Windows has to be; `None` while config.json has not been read.
+    pub fn autostart_wanted(&self) -> Option<bool> {
+        (!self.is_busy("config.json")).then(|| self.config().autostart)
+    }
+
     pub fn has_busy_files(&self) -> bool {
         !self.inner.busy.lock().unwrap().is_empty()
     }

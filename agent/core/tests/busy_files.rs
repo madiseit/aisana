@@ -142,6 +142,23 @@ async fn t778_busy_settings_keep_the_name_and_the_key() {
     agent.shutdown().await;
 }
 
+/// The autostart entry of Windows follows the settings only once they have been read: the fallback says "off", and
+/// following it would remove the entry of the user.
+#[tokio::test(flavor = "multi_thread")]
+async fn t778_busy_settings_say_nothing_about_autostart() {
+    let dir = folder();
+    let path = dir.path().join("config.json");
+    let mut config = json_of(&path);
+    config["autostart"] = true.into();
+    fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+    let held = hold(&path);
+    let agent = start(dir.path()).await;
+    assert_eq!(agent.autostart_wanted(), None, "the fallback must not be followed");
+    drop(held);
+    until("the settings are read", || agent.autostart_wanted() == Some(true)).await;
+    agent.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn t778_busy_actions_are_not_replaced() {
     let dir = folder();
