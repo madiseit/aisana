@@ -2176,6 +2176,16 @@ impl Host {
     }
 
     /// T78.1 (`voice_timers_get`): the timers, the one that ends first at the top.
+    /// T78.9: the alarms and timers of a restored backup (`None`: they stay as they are).
+    pub fn restore_clocks(&self, alarms: Option<Vec<super::extra::Alarm>>, timers: Option<Vec<super::timers::Timer>>) {
+        if let Some(alarms) = alarms {
+            self.inner.alarms.replace(alarms);
+        }
+        if let Some(timers) = timers {
+            self.inner.timers.replace(timers);
+        }
+    }
+
     pub fn timers(&self) -> Vec<super::timers::View> {
         self.inner.timers.views()
     }

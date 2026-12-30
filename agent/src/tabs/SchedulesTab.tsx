@@ -594,6 +594,14 @@ export default function SchedulesTab({
         </span>
       );
     }
+    if (item.check) {
+      return (
+        <span className="sched-meta">
+          <span className="talk-status-dot" aria-hidden="true" />
+          <span>{t("sched.check_restored")}</span>
+        </span>
+      );
+    }
     if (item.trigger.type === "calendar" && !initialCalendarConnected) {
       return (
         <span className="sched-meta">

@@ -85,11 +85,13 @@ export interface MailAccountStatus { accountId: Id; reason?: MailReason; step?: 
 /** T31.4: a secret of the backup that this PC does not have; `name` is the mailbox, the address or the button. */
 export interface BackupSecret { kind: "obs" | "mail" | "ha" | "twitch" | "youtube" | "webhook"; name?: string; }
 export interface BackupChanges { added: string[]; removed: string[]; changed: string[]; }
+/** T78.9: what `backup_apply` replaces as a whole: how many are in the backup and how many there are now. `off`: schedules of another PC, restored switched off. */
+export interface BackupData { kind: "reminders" | "lists" | "schedules" | "alarms" | "timers" | "memory"; count: number; now: number; off?: true; }
 /** `digest` names the checked file; `runs` are the programs and addresses new in the backup. */
 export interface BackupPreview {
   digest: string; made: string; deckaVersion: string;
   actions: BackupChanges; pages: BackupChanges; modes: BackupChanges; guides: BackupChanges;
-  settings: string[]; runs: string[]; secrets: BackupSecret[];
+  settings: string[]; runs: string[]; secrets: BackupSecret[]; data: BackupData[];
 }
 export interface BackupRestored { safetyCopy: string; secrets: BackupSecret[]; voiceError?: string; }
 

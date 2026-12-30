@@ -120,6 +120,9 @@ pub struct Automation {
     /// The keys that have fired: each moment fires once, also when another one fired after it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub handled: Vec<String>,
+    /// T78.9: it came with a backup of another PC and nobody has looked at it here: off until it is saved or switched on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check: bool,
 }
 
 impl Automation {
@@ -146,6 +149,9 @@ impl Automation {
         }
         if !known {
             v["unsupported"] = true.into();
+        }
+        if self.check {
+            v["check"] = true.into();
         }
         v
     }
@@ -270,6 +276,22 @@ struct Kept {
     unread: bool,
 }
 
+/// The schedules of a file and the records of it that could not be read; `None`: not a file of this version.
+pub(crate) fn records(bytes: &[u8]) -> Option<(Vec<Automation>, Vec<Value>)> {
+    let file: Value = serde_json::from_slice(bytes).ok()?;
+    let (mut items, mut foreign) = (Vec::new(), Vec::new());
+    for raw in Some(&file).filter(|f| f["version"] == 1)?["items"].as_array()? {
+        match serde_json::from_value::<Automation>(raw.clone()) {
+            Ok(mut item) if items.len() < MAX_ITEMS => {
+                item.on &= item.parsed().is_some();
+                items.push(item);
+            }
+            _ => foreign.push(raw.clone()),
+        }
+    }
+    Some((items, foreign))
+}
+
 fn read_file(dir: &Path) -> Kept {
     let mut kept = Kept::default();
     let path = dir.join(FILE);
@@ -281,19 +303,8 @@ fn read_file(dir: &Path) -> Kept {
             return kept;
         }
     };
-    let file: Option<Value> = serde_json::from_slice(&bytes).ok();
-    match file.as_ref().filter(|f| f["version"] == 1).and_then(|f| f["items"].as_array()) {
-        Some(items) => {
-            for raw in items {
-                match serde_json::from_value::<Automation>(raw.clone()) {
-                    Ok(mut item) if kept.items.len() < MAX_ITEMS => {
-                        item.on &= item.parsed().is_some();
-                        kept.items.push(item);
-                    }
-                    _ => kept.foreign.push(raw.clone()),
-                }
-            }
-        }
+    match records(&bytes) {
+        Some((items, foreign)) => (kept.items, kept.foreign) = (items, foreign),
         // Not a file of this version: it is kept beside, and only then written over.
         None => {
             crate::userfile::keep_broken_copy(&path);
@@ -389,6 +400,7 @@ impl Automations {
                 }
                 item.name = draft.name.trim().to_string();
                 item.on = draft.on;
+                item.check = false;
                 item.trigger = trigger;
                 item.steps = steps;
                 item.id.clone()
@@ -398,7 +410,7 @@ impl Automations {
                     return Err("There are too many schedules".into());
                 }
                 let id = new_id();
-                kept.items.push(Automation { id: id.clone(), name: draft.name.trim().to_string(), on: draft.on, created_at: clock.to_string(), trigger, steps, last: None, armed: now, handled: Vec::new() });
+                kept.items.push(Automation { id: id.clone(), name: draft.name.trim().to_string(), on: draft.on, created_at: clock.to_string(), trigger, steps, last: None, armed: now, handled: Vec::new(), check: false });
                 id
             }
         };
@@ -421,9 +433,23 @@ impl Automations {
             item.armed = now;
         }
         item.on = on;
+        item.check &= !on;
         if let Err(e) = self.save(&kept) {
             kept.items = before;
             return Err(format!("Not saved: {e}"));
+        }
+        drop(kept);
+        self.touched();
+        Ok(())
+    }
+
+    /// T78.9: a restored backup takes the place of every schedule.
+    pub(crate) fn replace(&self, items: Vec<Automation>, foreign: Vec<Value>) -> Result<(), String> {
+        let mut kept = self.kept();
+        let before = (std::mem::replace(&mut kept.items, items), std::mem::replace(&mut kept.foreign, foreign));
+        if let Err(e) = self.save(&kept) {
+            (kept.items, kept.foreign) = before;
+            return Err(e);
         }
         drop(kept);
         self.touched();

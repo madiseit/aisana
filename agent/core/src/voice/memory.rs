@@ -171,6 +171,14 @@ impl Memory {
         self.save(&mut g)
     }
 
+    /// T78.9: a restored backup takes the place of every fact.
+    pub fn replace(&self, facts: Vec<Fact>) -> Result<(), String> {
+        let mut g = self.inner.lock().unwrap();
+        crate::userfile::read_again(&self.path);
+        let before = std::mem::replace(&mut g.facts, facts);
+        self.save(&mut g).inspect_err(|_| g.facts = before)
+    }
+
     pub fn remove_id(&self, id: &str) -> bool {
         let mut g = self.inner.lock().unwrap();
         let before = g.facts.len();

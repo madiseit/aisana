@@ -1132,6 +1132,9 @@ pub async fn backup_apply(app: AppHandle, path: String, digest: String) -> Resul
             voice_error = host.set_dictation_settings(settings).err().or(voice_error);
         }
     }
+    if let Some(host) = app.try_state::<aisana_core::voice::host::Host>() {
+        host.restore_clocks(applied.alarms, applied.timers);
+    }
     Ok(BackupRestored { safety_copy: applied.safety_copy.display().to_string(), secrets: applied.secrets, voice_error })
 }
 
