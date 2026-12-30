@@ -75,6 +75,16 @@ impl Hands for Played {
     }
 }
 
+#[test]
+fn a_phrase_about_the_window_goes_whole_to_the_big_model() {
+    for yes in ["напиши в поле новый пункт слово хлеб и нажми добавить", "добавь в этот список хлеб", "Type hello and press Send"] {
+        assert!(screen_task(yes), "{yes}");
+    }
+    for no in ["напиши привет", "добавь молоко в список покупок", "открой блокнот", "поставь таймер на минуту"] {
+        assert!(!screen_task(no), "{no}");
+    }
+}
+
 #[tokio::test]
 async fn steps_are_done_and_the_result_is_checked_by_the_changes() {
     let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false,"say":""}"#, r#"{"steps":[],"done":true,"say":"Открыто."}"#]);

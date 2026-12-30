@@ -4053,9 +4053,15 @@ impl Ports for Inner {
             }
             // T80.0: a question and a task on the screen are the big model's, whole.
             if let Some(smart) = smart {
+                // A command of its own only: one of several stays with the rule that took it.
+                let heard = driver.state().heard.clone().unwrap_or_default();
+                let whole = !consent.is_some_and(|c| c.in_phrase()) && crate::smart::screen_task(&heard);
                 let request = match &call {
                     ToolCall::Ask { question } => Some(question.clone()),
                     ToolCall::ScreenTask { goal: Some(goal), .. } => Some(goal.clone()),
+                    // Dictated words are not an order: their text is the phrase itself.
+                    ToolCall::TypeText { text } if whole && *text != heard => Some(heard),
+                    ToolCall::ListAdd { .. } if whole => Some(heard),
                     _ => None,
                 };
                 if let Some(request) = request {

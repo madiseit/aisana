@@ -31,6 +31,17 @@ pub fn on() -> bool {
     std::env::var("AISANA_SMART").is_ok_and(|v| v.trim() == "1")
 }
 
+/// A phrase a simple rule takes that is in truth a task on the screen: "write bread into the field and press Add"
+/// would else be typed word for word, "add bread to this list" would make a list called "this".
+pub fn screen_task(heard: &str) -> bool {
+    const SIGNS: [&str; 16] = [
+        " и нажми", " и кликни", " и щёлкни", " и щелкни", " в поле ", " в открытом окне", " в этом окне", " в этот список",
+        " в этом списке", " and click ", " and press ", " into the field", " into the box", " in this window", " to this list", " in this list",
+    ];
+    let said = format!(" {} ", heard.to_lowercase());
+    SIGNS.iter().any(|sign| said.contains(sign))
+}
+
 /// How a task ended, for the island: a key of `voice.reply.*`, its arguments and the English words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Said {
