@@ -650,6 +650,7 @@ async function shootOnce(name, [size, query, click]) {
     const waiting = new Map();
     const pending = new Set();
     const reqUrls = new Map();
+    const pageErrors = [];
     const iconErrors = [];
     const isIconUrl = (u) => typeof u === "string" && /\/(?:icons|phosphor)\/[^?#]+\.svg(?:[?#]|$)/.test(u);
     let heard = Date.now();
@@ -673,7 +674,11 @@ async function shootOnce(name, [size, query, click]) {
         heard = Date.now();
       } else if (m.id && waiting.has(m.id)) waiting.get(m.id)(m);
       else if (m.method === "Runtime.consoleAPICalled" && process.env.DEBUG_SHOTS) console.log("console:", m.params.args.map((a) => a.value ?? a.description).join(" "));
-      else if (m.method === "Runtime.exceptionThrown") console.error("page error:", m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+      else if (m.method === "Runtime.exceptionThrown") {
+        const desc = m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text;
+        pageErrors.push(desc);
+        console.error("page error:", desc);
+      }
     });
     const send = (method, params = {}) => new Promise((resolve, reject) => {
       const mid = ++id;
@@ -697,13 +702,17 @@ async function shootOnce(name, [size, query, click]) {
     }
     await send("Page.navigate", { url: `${base}?${query}` });
     let drawn = false;
-    for (let w = 0; w < 150 && !drawn; w++) {
+    for (let w = 0; w < 300 && !drawn; w++) {
+      if (pageErrors.length > 0 && w >= 20) break;
       const r = await send("Runtime.evaluate", { expression: "document.getElementById('root')?.childElementCount ?? 0", returnByValue: true }).catch(() => null);
       drawn = (r?.result?.value ?? 0) > 0;
       if (!drawn) await sleep(100);
     }
     // A blank page must never become a baseline.
-    if (!drawn) throw new Error("the page stayed empty for 15 s");
+    if (!drawn) {
+      const detail = pageErrors.length ? ` (errors: ${pageErrors.join("; ")})` : ` (pending: ${pending.size})`;
+      throw new Error(`the page stayed empty for 30 s${detail}`);
+    }
     await sleep(query.includes("theme=glass") ? 2200 : 1500);
     if (stable) {
       await loaded();
@@ -765,6 +774,15 @@ async function shootOnce(name, [size, query, click]) {
     }
     if (stable) {
       await loaded();
+      // GlassLayer creates its blurred canvas asynchronously via canvas.toBlob(), which is invisible to Network.* and rAF.
+      for (let i = 0; i < 200; i++) {
+        const ready = (await send("Runtime.evaluate", {
+          expression: "[...document.querySelectorAll('.wallpaper')].every((w) => w.dataset.status !== 'pending')",
+          returnByValue: true,
+        })).result?.value;
+        if (ready) break;
+        await sleep(50);
+      }
       await send("Runtime.evaluate", { expression: SETTLE });
       await sleep(400);
     }
@@ -827,7 +845,16 @@ async function runStable() {
       for (let name = queue.shift(); name; name = queue.shift()) {
         try {
           if (compare) {
-            const failure = await checkOne(name, SHOTS[name]);
+            let failure;
+            try {
+              failure = await checkOne(name, SHOTS[name]);
+            } catch (firstErr) {
+              // Retry once ONLY on a transient cold-start blank page with no JS errors (never retry diffs or real errors).
+              if (/the page stayed empty.*\(pending:/.test(firstErr.message)) {
+                console.warn(`${name}: retrying once after transient empty-page stall`);
+                failure = await checkOne(name, SHOTS[name]);
+              } else throw firstErr;
+            }
             if (failure) failures.push(failure);
           } else await shoot(name, SHOTS[name]);
         } catch (e) {
