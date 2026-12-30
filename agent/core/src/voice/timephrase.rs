@@ -187,20 +187,22 @@ enum Span {
 }
 
 /// T78.15: "через полтора часа", "in an hour and a half", "через полтора дня": the minutes of one and a half of a minute
-/// (the half rounds down), an hour or a day said at `at`, and how many words it takes with "через" or "in".
+/// (two: a reminder never comes early), an hour or a day said at `at`, and how many words it takes with "через" or "in".
 fn and_a_half(words: &[String], at: usize) -> Option<(u32, usize)> {
     if !matches!(words.get(at)?.as_str(), "через" | "in") {
         return None;
     }
     let word = |k: usize| words.get(at + k).map(String::as_str);
     let minutes = |unit: &str| match unit {
-        "минуты" | "минуту" | "minute" | "minutes" => Some(1),
+        "минуты" | "минуту" | "minute" | "minutes" => Some(2),
         "часа" | "час" | "hour" | "hours" => Some(90),
         "дня" | "день" | "day" | "days" => Some(36 * 60),
         _ => None,
     };
     match (word(1)?, word(2), word(3), word(4), word(5)) {
         ("полтора" | "полторы", Some(unit), ..) => minutes(unit).map(|m| (m, 3)),
+        // "через час с половиной".
+        (unit @ ("минуту" | "час" | "день"), Some("с"), Some("половиной"), ..) => minutes(unit).map(|m| (m, 4)),
         ("a" | "an", Some(unit), Some("and"), Some("a"), Some("half")) | ("one", Some("and"), Some("a"), Some("half"), Some(unit)) => minutes(unit).map(|m| (m, 6)),
         _ => None,
     }
@@ -682,7 +684,12 @@ fn find(words: &[String], habit: Option<&'static str>, series: bool) -> Option<(
                 };
                 (len > 0).then_some((if half { 30 } else { 60 }, len))
             }
-            (Some(n), Some(unit), _) => number(n).zip(minutes_unit(unit)).map(|(n, u)| (n * u, 2)),
+            (Some(n), Some(unit), _) => number(n).zip(minutes_unit(unit)).map(|(n, u)| match (at(3), at(4), at(5)) {
+                // T78.15: "через 2 часа с половиной", "in 2 hours and a half": the half of the unit, rounded up.
+                (Some("с"), Some("половиной"), _) => (n * u + u.div_ceil(2), 4),
+                (Some("and"), Some("a"), Some("half")) => (n * u + u.div_ceil(2), 5),
+                _ => (n * u, 2),
+            }),
             _ => None,
         };
         if let Some((minutes, len)) = found.filter(|(m, _)| (1..=525_600).contains(m)) {
@@ -1166,6 +1173,7 @@ mod tests {
     }
 
     /// T78.15: "one and a half" of a week is ten days (the half rounds down), of a minute, an hour or a day it is a delay.
+    /// A delay never ends early: a minute and a half is two minutes.
     #[test]
     fn t7815_one_and_a_half() {
         let read = |phrase: &str| {
@@ -1180,10 +1188,17 @@ mod tests {
             ("напомни через полторы недели в 9 позвонить", Some("2026-12-04T09:00 «позвонить»")),
             ("remind me in a week and a half to call", Some("ask 2026-12-04T00:00 «call»")),
             ("remind me in one and a half weeks at 9 to call", Some("2026-12-04T09:00 «call»")),
-            ("напомни через полторы минуты выключить плиту", Some("+1 «выключить плиту»")),
+            ("напомни через полторы минуты выключить плиту", Some("+2 «выключить плиту»")),
+            ("напомни через минуту с половиной выключить плиту", Some("+2 «выключить плиту»")),
+            ("напомни через час с половиной выключить плиту", Some("+90 «выключить плиту»")),
+            ("напомни через 2 часа с половиной выключить плиту", Some("+150 «выключить плиту»")),
+            ("напомни через 5 минут с половиной выключить плиту", Some("+6 «выключить плиту»")),
+            ("напомни через день с половиной позвонить", Some("+2160 «позвонить»")),
             ("напомни через полтора часа выключить плиту", Some("+90 «выключить плиту»")),
             ("напомни через полтора дня позвонить", Some("+2160 «позвонить»")),
-            ("remind me in a minute and a half to stretch", Some("+1 «stretch»")),
+            ("remind me in a minute and a half to stretch", Some("+2 «stretch»")),
+            ("remind me in one and a half minutes to stretch", Some("+2 «stretch»")),
+            ("remind me in 2 hours and a half to stretch", Some("+150 «stretch»")),
             ("remind me in an hour and a half to stretch", Some("+90 «stretch»")),
             ("remind me in one and a half hours to stretch", Some("+90 «stretch»")),
             ("remind me in a day and a half to call", Some("+2160 «call»")),

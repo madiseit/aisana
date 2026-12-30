@@ -130,6 +130,22 @@ fn t781_the_other_languages() {
     check("ar", &[""], &[("كم بقي", "left"), ("ألغ المؤقت", "cancel"), ("أضف 5 دقائق", "add:300")]);
 }
 
+/// T78.15: a minute and a half is ninety seconds in every language, not a minute with a name.
+#[test]
+fn t7815_a_minute_and_a_half_is_ninety_seconds() {
+    check("ru", &[], &[("поставь таймер на полторы минуты", "set:90"), ("таймер на минуту с половиной", "set:90"), ("таймер на чай полторы минуты", "set:90:чай")]);
+    check("en", &[], &[("set a timer for a minute and a half", "set:90"), ("set a timer for one and a half minutes", "set:90")]);
+    check("de", &[], &[("timer auf anderthalb minuten", "set:90"), ("timer auf eineinhalb minuten", "set:90")]);
+    check("es", &[], &[("temporizador de un minuto y medio", "set:90")]);
+    check("fr", &[], &[("minuteur d'une minute et demie", "set:90")]);
+    check("pt", &[], &[("temporizador de um minuto e meio", "set:90")]);
+    check("kk", &[], &[("бір жарым минутқа таймер қой", "set:90")]);
+    check("hi", &[], &[("डेढ़ मिनट का टाइमर", "set:90")]);
+    check("ja", &[], &[("1分半のタイマー", "set:90")]);
+    check("zh", &[], &[("一分半钟的计时器", "set:90")]);
+    check("ar", &[], &[("مؤقت دقيقة ونصف", "set:90")]);
+}
+
 #[test]
 fn t781_two_timers_with_similar_names_are_told_apart() {
     let timers = running(&["чай", "чайник"]);
