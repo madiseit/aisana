@@ -41,7 +41,7 @@ const DEFAULT_STATUS: VoiceStatus = {
   unloadAfterMin: 10,
   speak: false,
   speechPercent: 105, phoneButton: true,
-  mics: [],
+  smart: { ready: false, leftBytes: 0 }, mics: [],
 };
 
 /** T54.1: the mode in force; an older agent without `mode` says it with `commandsOnly`. */

@@ -16,7 +16,7 @@ const readyVoice: VoiceStatus = {
   speak: false,
   speechPercent: 105,
   phoneButton: true,
-  mics: ["USB Mic"],
+  smart: { ready: false, leftBytes: 0 }, mics: ["USB Mic"],
 };
 
 describe("T47.2b Voice Training UI", () => {

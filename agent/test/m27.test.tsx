@@ -64,7 +64,7 @@ describe("M27 Settings UI (T27.2b)", () => {
           unloadAfterMin: 10,
           speak: false,
           speechPercent: 105, phoneButton: true,
-          mics: [],
+          smart: { ready: false, leftBytes: 0 }, mics: [],
         }}
       />,
     );
@@ -86,7 +86,7 @@ describe("M27 Settings UI (T27.2b)", () => {
           unloadAfterMin: 10,
           speak: false,
           speechPercent: 105, phoneButton: true,
-          mics: [],
+          smart: { ready: false, leftBytes: 0 }, mics: [],
         }}
       />,
     );

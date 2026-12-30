@@ -25,7 +25,7 @@ describe("T71.3b TalkTab TaskCard feed", () => {
     speak: true,
     speechPercent: 105,
     phoneButton: true,
-    mics: [],
+    smart: { ready: false, leftBytes: 0 }, mics: [],
     suggestLight: false,
     lightStt: false,
     suggestLightStt: false,

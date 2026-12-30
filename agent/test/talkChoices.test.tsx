@@ -26,7 +26,7 @@ describe("T76.7 TalkTab waiting choices", () => {
     speak: true,
     speechPercent: 105,
     phoneButton: true,
-    mics: [],
+    smart: { ready: false, leftBytes: 0 }, mics: [],
     suggestLight: false,
     lightStt: false,
     suggestLightStt: false,

@@ -18,7 +18,7 @@ const voice: VoiceStatus = {
   speak: false,
   speechPercent: 105,
   phoneButton: true,
-  mics: [],
+  smart: { ready: false, leftBytes: 0 }, mics: [],
 };
 const downloading: VoiceStatus = { ...voice, state: "downloading", progress: { done: 1.0e9, total: 4.1e9 } };
 const wizard = (step: number, status: VoiceStatus) => renderToString(createElement(FirstRun, { onClose: () => {}, startStep: step, initialVoiceStatus: status }));
