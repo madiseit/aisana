@@ -199,7 +199,7 @@ pub fn understood(v: &Validated) -> ConfirmInfo {
                 Topic::NextReminder => "voice.did.reminder",
             })
         }
-        ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } | ToolCall::DictationTranslate { .. } => plain("voice.did.text"),
+        ToolCall::TextTransform { .. } | ToolCall::ReplyAction { .. } | ToolCall::DictationTranslate { .. } | ToolCall::TextPanel => plain("voice.did.text"),
         ToolCall::Show(_) => plain("voice.did.button"),
         ToolCall::Quick(q) => {
             use crate::voice::quick::Quick;

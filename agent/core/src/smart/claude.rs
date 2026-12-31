@@ -52,12 +52,12 @@ fn status(out: &[u8]) -> Option<bool> {
     serde_json::from_slice::<Value>(out).ok()?.get("loggedIn")?.as_bool()
 }
 
-fn arguments(model: &str, effort: &str) -> Vec<String> {
+fn arguments(model: &str, effort: &str, system: &str) -> Vec<String> {
     let fixed = [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         // No tool, no MCP server, nothing of the user's customizations, nothing written to its history.
         "--tools", "", "--strict-mcp-config", "--safe-mode", "--disable-slash-commands", "--no-session-persistence",
-        "--effort", effort, "--model", model, "--system-prompt", super::plan::INSTRUCTION,
+        "--effort", effort, "--model", model, "--system-prompt", system,
     ];
     fixed.iter().map(|s| s.to_string()).collect()
 }
@@ -70,11 +70,11 @@ struct Talk {
     heard: usize,
 }
 
-fn start(exe: &PathBuf, model: &str, effort: &str) -> Result<Talk, ModelError> {
+fn start(exe: &PathBuf, model: &str, effort: &str, system: &str) -> Result<Talk, ModelError> {
     let work = std::env::temp_dir().join("aisana-smart");
     let _ = std::fs::create_dir_all(&work);
     let mut cmd = Command::new(exe);
-    cmd.args(arguments(model, effort)).current_dir(&work).env_remove("CLAUDECODE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    cmd.args(arguments(model, effort, system)).current_dir(&work).env_remove("CLAUDECODE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     let mut child = cmd.spawn().map_err(|e| ModelError::Failed(format!("Claude Code did not start: {e}")))?;
@@ -127,19 +127,25 @@ pub struct ClaudeCode {
     exe: PathBuf,
     model: String,
     effort: &'static str,
+    system: String,
     talk: tokio::sync::Mutex<Option<Talk>>,
 }
 
 impl ClaudeCode {
     pub fn new(exe: PathBuf, model: String, effort: &'static str) -> Arc<ClaudeCode> {
-        Arc::new(ClaudeCode { exe, model, effort, talk: Default::default() })
+        Arc::new(ClaudeCode { exe, model, effort, system: super::plan::INSTRUCTION.into(), talk: Default::default() })
+    }
+
+    /// One with instructions of its own instead of those of a plan.
+    pub fn with_system(exe: PathBuf, model: String, effort: &'static str, system: &str) -> Arc<ClaudeCode> {
+        Arc::new(ClaudeCode { exe, model, effort, system: system.into(), talk: Default::default() })
     }
 
     /// The process is started before the window is read.
     pub async fn warm(&self) {
         let mut talk = self.talk.lock().await;
         if talk.is_none() {
-            *talk = start(&self.exe, &self.model, self.effort).ok();
+            *talk = start(&self.exe, &self.model, self.effort, &self.system).ok();
         }
     }
 
@@ -149,7 +155,7 @@ impl ClaudeCode {
         // A new conversation, or an answer that was cut off: the process begins anew and is told everything.
         let fresh = slot.as_ref().is_none_or(|t| t.heard + 1 != said.len() && t.heard != 0);
         if fresh {
-            *slot = Some(start(&self.exe, &self.model, self.effort)?);
+            *slot = Some(start(&self.exe, &self.model, self.effort, &self.system)?);
         }
         let talk = slot.as_mut().ok_or(ModelError::Failed("Claude Code is not running".into()))?;
         let words = if talk.heard == 0 { turns.iter().map(|t| if t.user { t.text.clone() } else { format!("You answered: {}", t.text) }).collect::<Vec<_>>().join("\n") } else { said.last().copied().unwrap_or_default().to_string() };
@@ -202,7 +208,7 @@ mod tests {
 
     #[test]
     fn it_gets_no_tool_and_keeps_no_history() {
-        let args = arguments("sonnet", "low");
+        let args = arguments("sonnet", "low", "s");
         let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
         assert_eq!(after("--tools"), Some(""));
         assert_eq!((after("--model"), after("--effort")), (Some("sonnet"), Some("low")));

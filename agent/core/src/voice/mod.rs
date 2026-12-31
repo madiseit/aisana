@@ -48,6 +48,7 @@ pub mod pipeline;
 pub mod plainclean;
 pub mod screen;
 pub mod textops;
+pub mod texttool;
 pub mod wake;
 pub mod wake_engine;
 pub mod wake_host;

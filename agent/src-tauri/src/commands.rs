@@ -966,6 +966,44 @@ pub async fn smart_sign_out(app: AppHandle) -> Result<aisana_core::smart::SmartM
     voice_host(&app)?.smart_sign_out().await
 }
 
+/// T79.3 (PROTOCOL.md 11): the "Text" window of the island; a change is the event `aisana://text_tool`.
+#[tauri::command]
+pub fn text_tool_get(app: AppHandle) -> Result<Option<aisana_core::voice::texttool::TextTool>, String> {
+    Ok(voice_host(&app)?.text_tool_get())
+}
+
+#[tauri::command]
+pub async fn text_tool_open(app: AppHandle) -> Result<aisana_core::voice::texttool::TextTool, String> {
+    Ok(voice_host(&app)?.text_tool_open().await)
+}
+
+#[tauri::command]
+pub async fn text_tool_run(app: AppHandle, id: String, action: aisana_core::voice::texttool::Action, lang: Option<String>, source: Option<String>) -> Result<(), String> {
+    voice_host(&app)?.text_tool_run(&id, action, lang, source)
+}
+
+#[tauri::command]
+pub fn text_tool_stop(app: AppHandle, id: String) -> Result<(), String> {
+    voice_host(&app)?.text_tool_stop(&id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn text_tool_close(app: AppHandle, id: String) -> Result<(), String> {
+    voice_host(&app)?.text_tool_close(&id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn text_tool_copy(app: AppHandle, id: String) -> Result<(), String> {
+    voice_host(&app)?.text_tool_copy(&id).await
+}
+
+#[tauri::command]
+pub async fn text_tool_replace(app: AppHandle, id: String) -> Result<&'static str, String> {
+    voice_host(&app)?.text_tool_replace(&id).await
+}
+
 /// T72.6: "Only show" and the list "Do not touch"; a change is the event `assist_changed`.
 #[tauri::command]
 pub fn assist_get(app: AppHandle) -> Result<aisana_core::voice::screentask::AssistInfo, String> {

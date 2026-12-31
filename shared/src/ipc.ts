@@ -138,6 +138,18 @@ export interface SmartMode {
   effort: "low" | "medium" | "high";
 }
 
+/** T79.3 (PROTOCOL.md 11): the "Text" window of the island, also the event `aisana://text_tool` (`null`: closed). */
+export interface TextTool {
+  id: string;
+  source: string;
+  action?: "translate" | "fix" | "shorter" | "politer" | "explain";
+  lang?: string;
+  state: "empty" | "working" | "result" | "error" | "no_smart";
+  result?: string;
+  errorKey?: string;
+  canReplace: boolean;
+}
+
 /** T73.1: the MCP server "aisana-screen" (PROTOCOL.md 11); also the event `mcp_changed`. `failed`: the last attempt got 401 or 403. */
 export interface McpInfo {
   on: boolean;
@@ -456,6 +468,13 @@ export interface IpcCommands {
   voice_listen_stop(args: { id: string }): void;               // T72.7: `draft` ends now and gives its words; `send` is given up
   assist_get(): AssistInfo;                                   // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
   assist_set(args: { showOnly?: boolean; blockedApps?: string[] }): void; // blockedApps: <= 50 names of exe, each <= 64, no path; else `invalid_args`
+  text_tool_get(): TextTool | null;                             // T79.3 (PROTOCOL 11); then the event `aisana://text_tool`
+  text_tool_open(): TextTool;                                   // over the selection; nothing selected: `empty`
+  text_tool_run(args: { id: string; action: NonNullable<TextTool["action"]>; lang?: string; source?: string }): void; // source <= 6000, lang only for translate
+  text_tool_stop(args: { id: string }): void;
+  text_tool_close(args: { id: string }): void;
+  text_tool_copy(args: { id: string }): void;
+  text_tool_replace(args: { id: string }): "replaced" | "copied";
   task_refine(args: { id: string; text: string }): void;        // T80: 1..500 characters, taken like words said about the task; `not_running`
   smart_get(): SmartMode;                                       // T80 (PROTOCOL 11); then the event `aisana://smart` (SmartMode)
   smart_set(args: { use?: SmartMode["use"]; model?: string; effort?: SmartMode["effort"] }): SmartMode; // `consent_required`, `not_ready`, `invalid_args`

@@ -1021,6 +1021,83 @@ fn which_language(codes: &[&str]) -> String {
     format!("{}|{}", super::pipeline::msg::TRANSLATE_WHICH, codes.join(","))
 }
 
+/// T79.3: who answers the "Text" window: the big model when the smart mode is on, else the model of this PC.
+struct TextEngine {
+    smart: Arc<crate::smart::Smart>,
+    sup: crate::ai::supervisor::Supervisor,
+    ui_lang: String,
+}
+
+impl super::texttool::Engine for TextEngine {
+    fn ask(&self, op: super::textops::Op, target: Option<String>, text: String, temperature: f64) -> super::pipeline::BoxFut<Result<String, super::texttool::Why>> {
+        use super::texttool::Why;
+        let (smart, sup, ui_lang) = (self.smart.clone(), self.sup.clone(), self.ui_lang.clone());
+        Box::pin(async move {
+            if smart.on() {
+                let system = super::textops::instruction(op, target.as_deref(), &ui_lang);
+                return smart.answer(&system, &text).await.map_err(Why::Failed);
+            }
+            if sup.commands_only() {
+                return Err(Why::NoSmart);
+            }
+            let body = super::textops::request_body_at(op, target.as_deref(), &ui_lang, &text, temperature);
+            super::assist::chat_text(&sup, &body, super::textops::TRANSFORM_TIMEOUT).await.ok_or(Why::Failed("voice.reply.didnt_get"))
+        })
+    }
+}
+
+/// The selection to open the "Text" window over, and where it is.
+#[cfg(windows)]
+fn selection_under(focus: &FocusMemory, gate: TypingGate) -> (Result<String, &'static str>, super::texttool::From) {
+    use super::clipboard::SystemClipboard;
+    let before = focus.remembered();
+    let taken = target::take_selection(focus, before.as_ref(), &SystemClipboard, &GatedKeys(gate.as_ref()), &std::thread::sleep);
+    let editable = before.as_ref().is_some_and(|spot| spot.edit != target::Edit::No);
+    (super::texttool::selection(taken, &SystemClipboard), super::texttool::From { spot: before, editable })
+}
+
+/// The window of Aisana took the keyboard for the text: the one it came from is brought back.
+#[cfg(windows)]
+fn back_from_own(focus: &FocusMemory, spot: &target::Spot) {
+    let front = target::Desk::window(focus);
+    if front.is_some_and(|w| super::winops::window_identity(w as u64).pid == std::process::id()) {
+        target::Desk::activate(focus, spot.window);
+    }
+}
+
+#[cfg(windows)]
+fn replace_text(focus: &FocusMemory, text: &str, from: &super::texttool::From, can_replace: bool) -> Result<&'static str, String> {
+    use super::clipboard::SystemClipboard;
+    if let Some(spot) = from.spot.as_ref().filter(|_| can_replace) {
+        back_from_own(focus, spot);
+        if target::route_replace(Some(spot), focus.current().as_ref()) == Route::Field {
+            let gate = typing_gate(None);
+            if super::textops::replace_selection(&SystemClipboard, &GatedKeys(gate.as_ref()), text, None, &super::uia::focused_text, &std::thread::sleep)? == super::textops::Replaced::Yes {
+                return Ok("replaced");
+            }
+            return Ok("copied");
+        }
+    }
+    copy_to_clipboard(text).map(|()| "copied")
+}
+
+#[cfg(not(windows))]
+fn selection_under(_: &FocusMemory, _: TypingGate) -> (Result<String, &'static str>, super::texttool::From) {
+    (Err("voice.reply.select_text"), Default::default())
+}
+#[cfg(not(windows))]
+fn back_from_own(_: &FocusMemory, _: &target::Spot) {}
+#[cfg(not(windows))]
+fn replace_text(_: &FocusMemory, text: &str, _: &super::texttool::From, _: bool) -> Result<&'static str, String> {
+    copy_to_clipboard(text).map(|()| "copied")
+}
+
+/// Opens the "Text" window over the selection of the program in front, which is left as it was.
+async fn open_text_panel(texts: &super::texttool::Panel, focus: FocusMemory, gate: TypingGate) -> super::texttool::TextTool {
+    let (taken, from) = tokio::task::spawn_blocking(move || selection_under(&focus, gate)).await.unwrap_or_else(|_| (Err("voice.reply.select_text"), Default::default()));
+    texts.open(taken, from)
+}
+
 /// The temperature of "another variant": different words, same meaning.
 const VARIANT_TEMPERATURE: f64 = 0.8;
 
@@ -1481,6 +1558,8 @@ struct Inner {
     schedule_asked: schedule_talk::Waiting,
     /// T80: the smart mode; off until the user switches it on.
     smart: Arc<crate::smart::Smart>,
+    /// T79.3: the "Text" window of the island.
+    texts: Arc<super::texttool::Panel>,
     /// T30.4: the focus timer of a work mode.
     focus_timer: Arc<super::modes::FocusTimer>,
     /// T29.6: shows the settings window on a catalog key; the application gives it.
@@ -1594,6 +1673,7 @@ impl Host {
             heavy: Arc::default(),
             schedule_asked: Arc::default(),
             smart,
+            texts: Default::default(),
             focus_timer: Arc::default(),
             settings: OnceLock::new(),
             wake,
@@ -2525,6 +2605,55 @@ impl Host {
         self.inner.smart.refine(id, text, |paused| driver.control_of(text, paused))
     }
 
+    /// `text_tool_get` (PROTOCOL.md 11).
+    pub fn text_tool_get(&self) -> Option<super::texttool::TextTool> {
+        self.inner.texts.watch();
+        self.inner.texts.get()
+    }
+
+    /// The event `aisana://text_tool`; `None`: the window is closed.
+    pub fn on_text_tool(&self, notify: Arc<dyn Fn(Option<super::texttool::TextTool>) + Send + Sync>) {
+        self.inner.texts.on_change(notify);
+    }
+
+    /// `text_tool_open`: over the selection of the program in front, which is left as it was.
+    pub async fn text_tool_open(&self) -> super::texttool::TextTool {
+        self.inner.focus.remember();
+        open_text_panel(&self.inner.texts, self.inner.focus.clone(), typing_gate(None)).await
+    }
+
+    /// `text_tool_run`.
+    pub fn text_tool_run(&self, id: &str, action: super::texttool::Action, lang: Option<String>, source: Option<String>) -> Result<(), String> {
+        self.inner.run_text_tool(id, action, lang, source)
+    }
+
+    pub fn text_tool_stop(&self, id: &str) {
+        self.inner.texts.stop(id);
+    }
+
+    /// `text_tool_close`: the focus goes back to where the text came from when the window of Aisana had it.
+    pub fn text_tool_close(&self, id: &str) {
+        let spot = self.inner.texts.get().filter(|t| t.id == id).and_then(|_| self.inner.texts.spot(id));
+        self.inner.texts.close(id);
+        if let Some(spot) = spot {
+            let focus = self.inner.focus.clone();
+            self.inner.handle.spawn_blocking(move || back_from_own(&focus, &spot));
+        }
+    }
+
+    /// `text_tool_copy`: the result of the memory of the agent, never a text the window sends.
+    pub async fn text_tool_copy(&self, id: &str) -> Result<(), String> {
+        let Some((result, _, _)) = self.inner.texts.result(id) else { return Ok(()) };
+        tokio::task::spawn_blocking(move || copy_to_clipboard(&result)).await.map_err(|e| format!("The action did not finish: {e}"))?
+    }
+
+    /// `text_tool_replace`: over the selection only while the same field of the same window is in front.
+    pub async fn text_tool_replace(&self, id: &str) -> Result<&'static str, String> {
+        let Some((result, from, can_replace)) = self.inner.texts.result(id) else { return Err("invalid_args".into()) };
+        let focus = self.inner.focus.clone();
+        tokio::task::spawn_blocking(move || replace_text(&focus, &result, &from, can_replace)).await.map_err(|e| format!("The action did not finish: {e}"))?
+    }
+
     /// T72.6: both switches of the screen helper; before the helper starts, what the config says.
     pub fn assist_get(&self) -> super::screentask::AssistInfo {
         match self.inner.screen.get() {
@@ -3122,6 +3251,15 @@ impl Inner {
         }
     }
 
+    fn run_text_tool(&self, id: &str, action: super::texttool::Action, lang: Option<String>, source: Option<String>) -> Result<(), String> {
+        let ui_lang = self.language().to_string();
+        let last = self.answers.lock().unwrap().last_translation().map(str::to_string).or_else(|| self.agent.voice_translate_to());
+        let engine = Arc::new(TextEngine { smart: self.smart.clone(), sup: self.service.supervisor().clone(), ui_lang: ui_lang.clone() });
+        if let Some(named) = &lang {
+            self.answers.lock().unwrap().translated_into(named);
+        }
+        self.texts.run(&self.handle, engine, id, action, lang, source, &ui_lang, last.as_deref())
+    }
     fn language(&self) -> &'static str {
         crate::tray_text::agent_language(self.agent.layout().display.language.as_deref())
     }
@@ -4227,6 +4365,8 @@ impl Ports for Inner {
         // M72: what `open_app` of a task may choose from.
         let apps: Vec<(String, String)> = self.installed.lock().unwrap().iter().map(|a| (a.name.clone(), a.voice_target().to_string())).collect();
         let focus = self.focus.clone();
+        // T79.3: what the "Text" window needs.
+        let (texts, text_smart) = (self.texts.clone(), self.smart.clone());
         let download = self.download.clone();
         let (current_page, settings) = (self.current_page.clone(), self.settings.get().cloned());
         let heavy = self.heavy.clone();
@@ -4726,7 +4866,31 @@ impl Ports for Inner {
                     }
                     return answer;
                 }
+                ToolCall::TextPanel => {
+                    open_text_panel(&texts, focus, typing_gate(command)).await;
+                    return Ok(String::new());
+                }
                 ToolCall::TextTransform { op, lang: target, text } => {
+                    // T79.3: what cannot be replaced in place (a page of a browser, a PDF) is answered in the "Text"
+                    // window, when a window shows it.
+                    let action = match op {
+                        super::textops::Op::Translate => Some(super::texttool::Action::Translate),
+                        super::textops::Op::Explain => Some(super::texttool::Action::Explain),
+                        _ => None,
+                    };
+                    let page = text.is_none() && texts.watched() && focus.remembered().is_some_and(|spot| spot.edit == super::target::Edit::No);
+                    if let Some(action) = action.filter(|_| page) {
+                        let tool = open_text_panel(&texts, focus, typing_gate(command)).await;
+                        if !tool.source.is_empty() {
+                            let last = answers.lock().unwrap().last_translation().map(str::to_string).or_else(|| agent.voice_translate_to());
+                            if let Some(named) = target {
+                                answers.lock().unwrap().translated_into(named);
+                            }
+                            let engine = Arc::new(TextEngine { smart: text_smart, sup: sup.clone(), ui_lang: lang.to_string() });
+                            texts.run(&handle, engine, &tool.id, action, target.clone(), None, lang, last.as_deref())?;
+                        }
+                        return Ok(String::new());
+                    }
                     return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), agent.voice_translate_to(), typing_gate(command)).await;
                 }
                 ToolCall::ReplyAction { kind } => {

@@ -285,7 +285,8 @@ impl ChatGpt {
         }
     }
 
-    fn body(&self, turns: &[Turn], with_effort: bool, with_format: bool) -> Value {
+    /// `system`: instructions of its own instead of those of a plan; its answer is plain text.
+    fn body(&self, turns: &[Turn], system: Option<&str>, with_effort: bool, with_format: bool) -> Value {
         let input: Vec<Value> = turns
             .iter()
             .map(|t| {
@@ -298,17 +299,23 @@ impl ChatGpt {
             })
             .collect();
         let (model, effort) = self.choice.lock().unwrap().clone();
-        let mut body = json!({ "model": model, "instructions": super::plan::INSTRUCTION, "input": input, "store": false, "stream": true });
+        let instructions = system.unwrap_or(super::plan::INSTRUCTION);
+        let mut body = json!({ "model": model, "instructions": instructions, "input": input, "store": false, "stream": true });
         if with_effort {
             body["reasoning"] = json!({ "effort": effort.word() });
         }
-        if with_format {
+        if with_format && system.is_none() {
             body["text"] = json!({ "format": { "type": "json_object" } });
         }
         body
     }
 
-    async fn stream(&self, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Result<(), ModelError> {
+    /// One question with instructions of its own (the "Text" window).
+    pub async fn plain(&self, system: &str, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Result<(), ModelError> {
+        self.stream(turns, Some(system), out).await
+    }
+
+    async fn stream(&self, turns: Vec<Turn>, system: Option<&str>, out: mpsc::UnboundedSender<String>) -> Result<(), ModelError> {
         let mut renewed = false;
         let mut response = loop {
             let token = self.access().await?;
@@ -319,7 +326,7 @@ impl ChatGpt {
                 .bearer_auth(token)
                 .header("Content-Type", "application/json")
                 .timeout(Duration::from_secs(120))
-                .body(self.body(&turns, !no_effort, !no_format).to_string())
+                .body(self.body(&turns, system, !no_effort, !no_format).to_string())
                 .send()
                 .await
                 .map_err(not_sent)?;
@@ -394,7 +401,7 @@ impl Model for ChatGpt {
     }
 
     fn ask(self: Arc<Self>, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
-        Box::pin(async move { self.stream(turns, out).await })
+        Box::pin(async move { self.stream(turns, None, out).await })
     }
 }
 
@@ -439,7 +446,7 @@ mod tests {
 
     #[test]
     fn the_request_gives_no_tools_and_keeps_nothing() {
-        let body = ChatGpt::new("Aisana-test-none").body(&[Turn { user: true, text: "a".into(), picture: None }, Turn { user: false, text: "b".into(), picture: None }], true, true);
+        let body = ChatGpt::new("Aisana-test-none").body(&[Turn { user: true, text: "a".into(), picture: None }, Turn { user: false, text: "b".into(), picture: None }], None, true, true);
         assert!(body.get("tools").is_none());
         assert_eq!((&body["store"], &body["stream"], &body["reasoning"]["effort"]), (&json!(false), &json!(true), &json!("medium")));
         assert_eq!(body["input"][1]["content"][0]["type"], "output_text");

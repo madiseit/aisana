@@ -1751,6 +1751,23 @@ mod tests {
                 Table::parse(include_str!(concat!("../../../../shared/voice/", $lang, ".json"))).unwrap()
             };
         }
+        // T79.3: the "Text" window is asked for by name; it does not become "open the program ...".
+        let windows: [(Table, &str); 11] = [
+            (table!("ru"), "открой работу с текстом"),
+            (table!("en"), "open text work"),
+            (table!("kk"), "мәтінмен жұмысты аш"),
+            (table!("de"), "öffne die textarbeit"),
+            (table!("es"), "abre el trabajo con texto"),
+            (table!("fr"), "ouvre le travail sur le texte"),
+            (table!("pt"), "abre o trabalho com texto"),
+            (table!("zh"), "打开文本处理"),
+            (table!("ja"), "テキストの作業を開いて"),
+            (table!("hi"), "टेक्स्ट का काम खोलो"),
+            (table!("ar"), "افتح العمل على النص"),
+        ];
+        for (table, say) in &windows {
+            assert_eq!(hit(table, say).tool, "text_panel", "{say}");
+        }
         let cases: [(Table, &[&str]); 11] = [
             (table!("ru"), &["переведи", "переведи это", "переведи выделенное", "переведи выделенный текст", "переведи в выделенный текст", "что тут написано"]),
             (table!("en"), &["translate", "translate the selected text"]),

@@ -488,6 +488,53 @@ impl Smart {
         Some(claude::ClaudeCode::new(self.claude.clone()?, model_of(SmartUse::Claude, config), effort))
     }
 
+    /// One question with instructions of its own to the chosen provider, for the "Text" window; the words of a failure
+    /// are a key of `voice.reply.*`.
+    pub async fn answer(&self, system: &str, text: &str) -> Result<String, &'static str> {
+        let config = (self.settings)();
+        let provider = config.active();
+        let (out, mut coming) = tokio::sync::mpsc::unbounded_channel();
+        let turns = vec![run::Turn { user: true, text: text.into(), picture: None }];
+        let asked = async {
+            match provider {
+                SmartUse::Off => Err(ModelError::SignIn),
+                SmartUse::Chatgpt => self.chatgpt_for(&config).plain(system, turns, out).await,
+                SmartUse::Claude => {
+                    let effort = config.effort.unwrap_or(SmartEffort::Medium).word();
+                    let exe = self.claude.clone().ok_or(ModelError::SignIn)?;
+                    claude::ClaudeCode::with_system(exe, model_of(provider, &config), effort, system).ask(turns, out).await
+                }
+            }
+        };
+        let gathered = async {
+            let mut all = String::new();
+            while let Some(piece) = coming.recv().await {
+                all.push_str(&piece);
+            }
+            all
+        };
+        let both = async { tokio::join!(asked, gathered) };
+        let (done, all) = tokio::time::timeout(Duration::from_secs(90), both).await.map_err(|_| "voice.reply.smart_failed")?;
+        let end = match done {
+            Ok(()) => End::Done(String::new()),
+            Err(why) => End::Model(why),
+        };
+        self.learn(provider, &end);
+        match &end {
+            End::Model(why) => {
+                self.note(&format!("text: {why:?}"));
+                // The window has a key and no arguments to it.
+                Err(match ending(&end, "").0.key {
+                    "voice.reply.smart_limit_until" => "voice.reply.smart_limit",
+                    "voice.reply.smart_sign_again" if provider == SmartUse::Chatgpt => "voice.reply.smart_sign_in",
+                    "voice.reply.smart_sign_again" => "voice.reply.smart_failed",
+                    key => key,
+                })
+            }
+            _ => Ok(all),
+        }
+    }
+
     /// The model of one task, its connection or process already on the way. Only the chosen provider: another one is
     /// never taken instead of it.
     fn model(&self, config: &SmartConfig) -> Option<Arc<dyn Model>> {

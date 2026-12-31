@@ -249,6 +249,7 @@ mod table {
         T::TypeText { .. } => T::TypeText { text: s() }, "type_text", Types, TYPING;
         T::PasteText { .. } => T::PasteText { text: s() }, "paste_text", Types, TYPING;
         T::DictationTranslate { .. } => T::DictationTranslate { to: None }, "dictation_translate", Nothing, "";
+        T::TextPanel => T::TextPanel, "text_panel", Keys, "Ctrl+C behind typing_gate";
         T::Show(..) => T::Show(ShowOp::Start), "show_me_once", Nothing, "";
         T::MediaPlay => T::MediaPlay, "media_play", GlobalKey, GO;
         T::AddButton { .. } => T::AddButton { catalog_id: s(), page_id: s() }, "add_button", Nothing, "";

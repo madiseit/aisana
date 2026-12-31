@@ -32,7 +32,7 @@ pub const TOOLS: &[&str] = &[
 
 /// T43.1: commands that only the phrase tables make: the model is not offered them, `validate` takes them all the same.
 // M52 (12.5b): the third wave is of the tables too - the window of the model has no room for nine more tools.
-pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord", "dictation_translate", "show", "automation_add"];
+pub const TABLE_TOOLS: &[&str] = &["app_play", "youtube_play", "save_button", "desktop", "info", "audio_device", "app_volume", "radio", "alarm", "stopwatch", "convert", "random", "discord", "dictation_translate", "show", "automation_add", "text_panel"];
 
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_QUERY: usize = 300;
@@ -263,6 +263,8 @@ pub enum ToolCall {
     PasteText { text: String },
     /// T62.5: "translate my dictation into ..." and "stop translating" (`None`).
     DictationTranslate { to: Option<String> },
+    /// T79.3: the "Text" window of the island over the selection.
+    TextPanel,
     /// M63: "show me once".
     Show(ShowOp),
     /// `media {op: "play"}` (T29.2): start what is paused.
@@ -1366,6 +1368,10 @@ fn run(tool: &str, args: &serde_json::Map<String, Value>, ctx: &Context) -> Resu
                 _ => Quick::Talk(Talk::parse(v).ok_or_else(bad)?),
             };
             ready(ToolCall::Quick(q), false, format!("{tool}: {v}"))
+        }
+        "text_panel" => {
+            only(args, &[])?;
+            ready(ToolCall::TextPanel, false, "text_panel".to_string())
         }
         "dictation_translate" => {
             only(args, &["to"])?;

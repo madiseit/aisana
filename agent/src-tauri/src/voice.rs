@@ -121,6 +121,11 @@ pub fn setup(app: &AppHandle, agent: &Agent) {
     host.on_smart_changed(std::sync::Arc::new(move |mode| {
         let _ = tauri::Emitter::emit(&window, "aisana://smart", mode);
     }));
+    // T79.3: the "Text" window of the island.
+    let window = app.clone();
+    host.on_text_tool(std::sync::Arc::new(move |tool| {
+        let _ = tauri::Emitter::emit(&window, "aisana://text_tool", tool);
+    }));
     // T78.1: the windows are told the timers when they change.
     let window = app.clone();
     host.on_timers(move |list| {
