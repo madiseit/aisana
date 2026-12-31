@@ -409,6 +409,13 @@ impl Model for ChatGpt {
 mod tests {
     use super::*;
 
+    /// Without the internet the name of the server does not resolve; a name that never does stands for it.
+    #[tokio::test]
+    async fn t801_a_request_that_does_not_reach_the_server_says_there_is_no_network() {
+        let error = client().get("https://no-such-host.invalid/").send().await.unwrap_err();
+        assert!(matches!(not_sent(error), ModelError::Offline));
+    }
+
     #[test]
     fn the_challenge_is_the_one_of_rfc_7636() {
         assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");

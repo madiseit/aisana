@@ -15,6 +15,10 @@ test("flat snake_case parameters become camelCase keys", () => {
   assert.deepEqual(rustParams("app: AppHandle, keep_loaded: Option<bool>, hotkey: Option<Vec<String>>"), ["hotkey", "keepLoaded"]);
 });
 
+test("a raw name is the key without r#, as Tauri reads it", () => {
+  assert.deepEqual(rustParams("app: AppHandle, r#use: Option<SmartUse>, model: Option<String>"), ["model", "use"]);
+});
+
 test("every command the window calls is registered", () => {
   assert.deepEqual(calledCommands('invoke<Foo[]>("voice_teach", a); call("get_layout")'), ["voice_teach", "get_layout"]);
   assert.deepEqual(unregistered(), []);

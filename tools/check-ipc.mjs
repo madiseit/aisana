@@ -52,7 +52,7 @@ export function rustParams(list) {
   return out
     .map((p) => p.trim())
     .filter((p) => p && !injected.test(p))
-    .map((p) => camel(p.split(":")[0].trim().replace(/^mut\s+/, "")))
+    .map((p) => camel(p.split(":")[0].trim().replace(/^mut\s+/, "").replace(/^r#/, ""))) // Tauri drops `r#` of a raw name too
     .sort();
 }
 
