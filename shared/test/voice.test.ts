@@ -72,6 +72,8 @@ const VALID_TOOLS = new Set([
   "dictation_translate",
   // T63.1: "show me once", tables only.
   "show",
+  // T79.3: the "Text" window of the island, tables only.
+  "text_panel",
 ]);
 
 /** The commands of M52 under tools of M50: their test phrases may be templates (T52.2 asks for three phrases only). */

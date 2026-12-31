@@ -1751,22 +1751,21 @@ mod tests {
                 Table::parse(include_str!(concat!("../../../../shared/voice/", $lang, ".json"))).unwrap()
             };
         }
-        // T79.3: the "Text" window is asked for by name; it does not become "open the program ...".
-        let windows: [(Table, &str); 11] = [
-            (table!("ru"), "открой работу с текстом"),
-            (table!("en"), "open text work"),
-            (table!("kk"), "мәтінмен жұмысты аш"),
-            (table!("de"), "öffne die textarbeit"),
-            (table!("es"), "abre el trabajo con texto"),
-            (table!("fr"), "ouvre le travail sur le texte"),
-            (table!("pt"), "abre o trabalho com texto"),
-            (table!("zh"), "打开文本处理"),
-            (table!("ja"), "テキストの作業を開いて"),
-            (table!("hi"), "टेक्स्ट का काम खोलो"),
-            (table!("ar"), "افتح العمل على النص"),
-        ];
-        for (table, say) in &windows {
-            assert_eq!(hit(table, say).tool, "text_panel", "{say}");
+        // T79.3: every phrase of the "Text" window of every table is its own, not the lyrics or "open the program ...".
+        for raw in [
+            include_str!("../../../../shared/voice/ru.json"), include_str!("../../../../shared/voice/en.json"), include_str!("../../../../shared/voice/kk.json"),
+            include_str!("../../../../shared/voice/de.json"), include_str!("../../../../shared/voice/es.json"), include_str!("../../../../shared/voice/fr.json"),
+            include_str!("../../../../shared/voice/pt.json"), include_str!("../../../../shared/voice/zh.json"), include_str!("../../../../shared/voice/ja.json"),
+            include_str!("../../../../shared/voice/hi.json"), include_str!("../../../../shared/voice/ar.json"),
+        ] {
+            let table = Table::parse(raw).unwrap();
+            let json: Value = serde_json::from_str(raw).unwrap();
+            let rows = json["intents"].as_array().unwrap().iter().filter(|row| row["tool"] == "text_panel");
+            let patterns: Vec<&str> = rows.flat_map(|row| row["patterns"].as_array().unwrap().iter().filter_map(Value::as_str)).collect();
+            assert!(patterns.len() >= 2, "{}", json["lang"]);
+            for say in patterns {
+                assert_eq!(hit(&table, say).tool, "text_panel", "{say}");
+            }
         }
         let cases: [(Table, &[&str]); 11] = [
             (table!("ru"), &["переведи", "переведи это", "переведи выделенное", "переведи выделенный текст", "переведи в выделенный текст", "что тут написано"]),
