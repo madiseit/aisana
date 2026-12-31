@@ -1327,6 +1327,8 @@ export const pt: Dictionary = {
   "voice.reply.task_shown": "Aqui é onde clicar",
   "voice.reply.task_started": "Estou fazendo",
   "voice.reply.smart_done": "Pronto",
+  "voice.reply.smart_check": "Feito, confere.",
+  "voice.reply.smart_offer": "Não entendi. O modo inteligente atende pedidos assim: ative-o em “Assistente”.",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "Não consegui terminar e parei.",
   "voice.reply.smart_paused": "Esperei demais e parei.",

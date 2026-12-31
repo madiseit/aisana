@@ -384,10 +384,10 @@ impl Hub {
 
     /// The smart mode works with the screen like an agent that already has the "yes": the request was the person's. It gets
     /// the same card, questions, "Stop" and Esc pressed twice; `None` while an agent has the screen.
-    pub(crate) fn own_begin(&self, name: &str) -> Option<Own> {
+    pub(crate) fn own_begin(&self, card: &str, request: &str) -> Option<Own> {
         let desk = self.desk()?;
         let limits = *self.limits.lock().unwrap();
-        let card = format!("{:016x}", rand::random::<u64>());
+        let card = card.to_string();
         let (over, ended) = watch::channel(false);
         {
             let mut st = self.state.lock().unwrap();
@@ -396,7 +396,8 @@ impl Hub {
             }
             st.consent = Some(Consent { session: OWN_SESSION.into(), card: card.clone(), granted: true, used: 0, last: Instant::now(), question: None, over });
         }
-        desk.tasks.agent_begin(&card, name);
+        // The card of the request becomes the card of the task: one task, one card.
+        desk.tasks.smart_begin(&card, request);
         self.watch(card.clone(), desk.clone(), limits.idle);
         let person = Box::new(Asker { hub: self.me.clone(), desk: desk.clone(), card: card.clone() });
         Some(Own { card, desk, over: ended, person })

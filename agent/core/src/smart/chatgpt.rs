@@ -14,14 +14,15 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
 use super::run::{Fut, Model, ModelError, Turn};
+use crate::model::SmartEffort;
 
 const AUTHORIZE: &str = "https://auth.openai.com/api/accounts/authorize";
 const TOKEN: &str = "https://auth.openai.com/api/accounts/oauth/token";
 const API: &str = "https://api.openai.com/v1";
-const RECORD: &str = "Aisana-ChatGPT";
+/// The record of the Credential Manager that keeps the sign-in; a test uses a name of its own.
+pub const RECORD: &str = "Aisana-ChatGPT";
 const SCOPE: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const USE_SCOPE: &str = "chatgpt.tokens.use.direct";
-const EFFORT: &str = "medium";
 
 /// The model of the plan the owner asked for (D-67).
 pub const DEFAULT_MODEL: &str = "gpt-6.2-sol";
@@ -33,17 +34,17 @@ pub struct Record {
     pub host_id: String,
 }
 
-pub fn stored() -> Option<Record> {
-    serde_json::from_str(&super::vault::read(RECORD)?).ok()
+pub fn stored(name: &str) -> Option<Record> {
+    serde_json::from_str(&super::vault::read(name)?).ok()
 }
 
-fn keep(record: &Record) -> Result<(), String> {
-    super::vault::write(RECORD, &serde_json::to_string(record).map_err(|e| e.to_string())?)
+fn keep(name: &str, record: &Record) -> Result<(), String> {
+    super::vault::write(name, &serde_json::to_string(record).map_err(|e| e.to_string())?)
 }
 
 /// Forgets the sign-in on this PC.
-pub fn sign_out() {
-    super::vault::delete(RECORD);
+pub fn sign_out(name: &str) {
+    super::vault::delete(name);
 }
 
 fn url_safe(bytes: &[u8]) -> String {
@@ -117,7 +118,7 @@ fn refusal(status: u16, retry_after: Option<u64>, words: String) -> ModelError {
             let field = |name: &str| body.pointer(&format!("/error/{name}")).or_else(|| body.get(name)).and_then(Value::as_u64);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
             let seconds = field("resets_in_seconds").or_else(|| field("resets_at").map(|at| at.saturating_sub(now))).or(retry_after);
-            ModelError::Limit(seconds.filter(|s| *s > 0).map(super::clock_in))
+            ModelError::Limit(seconds.filter(|s| *s > 0).map(|s| super::reset_at(now + s)))
         }
         400..=499 => ModelError::Refused(words),
         _ => ModelError::Failed(words),
@@ -178,9 +179,9 @@ async fn wait_for_browser(listener: TcpListener, state: &str) -> Result<Callback
 }
 
 /// The whole sign-in: the browser is opened, the person signs in there, the record is kept.
-pub async fn sign_in(open: impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
+pub async fn sign_in(name: &str, open: impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
     let http = client();
-    let before = stored();
+    let before = stored(name);
     let host_id = before.as_ref().map_or_else(new_host_id, |r| r.host_id.clone());
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
     let redirect = format!("http://127.0.0.1:{}/auth/callback", listener.local_addr().map_err(|e| e.to_string())?.port());
@@ -212,12 +213,14 @@ pub async fn sign_in(open: impl Fn(&str) -> Result<(), String>) -> Result<(), St
         return Err(format!("the account did not give the permission to use the plan (granted: {})", tokens.scope.unwrap_or_default()));
     }
     let refresh_token = tokens.refresh_token.ok_or("the sign-in gave no refresh token")?;
-    keep(&Record { client_id: issued, refresh_token, host_id })
+    keep(name, &Record { client_id: issued, refresh_token, host_id })
 }
 
 pub struct ChatGpt {
     http: reqwest::Client,
-    model: String,
+    record: String,
+    /// The model and the effort of the settings.
+    choice: Mutex<(String, SmartEffort)>,
     /// The access token and its end. The lock is held over a refresh: the refresh tokens rotate.
     access: tokio::sync::Mutex<Option<(String, Instant)>>,
     /// What the server did not take, left out from then on.
@@ -225,9 +228,24 @@ pub struct ChatGpt {
 }
 
 impl ChatGpt {
-    pub fn new() -> Arc<ChatGpt> {
-        let model = std::env::var("AISANA_SMART_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
-        Arc::new(ChatGpt { http: client(), model, access: Default::default(), plain: Mutex::new((false, false)) })
+    pub fn new(record: &str) -> Arc<ChatGpt> {
+        let choice = Mutex::new((DEFAULT_MODEL.into(), SmartEffort::Medium));
+        Arc::new(ChatGpt { http: client(), record: record.into(), choice, access: Default::default(), plain: Mutex::new((false, false)) })
+    }
+
+    /// The model and the effort of the settings, for the requests from now on.
+    pub fn choose(&self, model: &str, effort: SmartEffort) {
+        let mut choice = self.choice.lock().unwrap();
+        if *choice != (model.to_string(), effort) {
+            *choice = (model.into(), effort);
+            // What one model did not take another may.
+            *self.plain.lock().unwrap() = (false, false);
+        }
+    }
+
+    /// Forgets the access token: the sign-in changed.
+    pub async fn forget(&self) {
+        *self.access.lock().await = None;
     }
 
     async fn access(&self) -> Result<String, ModelError> {
@@ -237,10 +255,10 @@ impl ChatGpt {
                 return Ok(token.clone());
             }
         }
-        let record = stored().ok_or(ModelError::SignIn)?;
+        let record = stored(&self.record).ok_or(ModelError::SignIn)?;
         let tokens = token(&self.http, &[("grant_type", "refresh_token"), ("client_id", &record.client_id), ("refresh_token", &record.refresh_token), ("resource", API)]).await?;
         if let Some(refresh_token) = tokens.refresh_token {
-            keep(&Record { refresh_token, ..record }).map_err(ModelError::Failed)?;
+            keep(&self.record, &Record { refresh_token, ..record }).map_err(ModelError::Failed)?;
         }
         let end = Instant::now() + Duration::from_secs(tokens.expires_in.unwrap_or(3600).saturating_sub(60));
         *access = Some((tokens.access_token.clone(), end));
@@ -279,9 +297,10 @@ impl ChatGpt {
                 json!({ "role": role, "content": content })
             })
             .collect();
-        let mut body = json!({ "model": self.model, "instructions": super::plan::INSTRUCTION, "input": input, "store": false, "stream": true });
+        let (model, effort) = self.choice.lock().unwrap().clone();
+        let mut body = json!({ "model": model, "instructions": super::plan::INSTRUCTION, "input": input, "store": false, "stream": true });
         if with_effort {
-            body["reasoning"] = json!({ "effort": EFFORT });
+            body["reasoning"] = json!({ "effort": effort.word() });
         }
         if with_format {
             body["text"] = json!({ "format": { "type": "json_object" } });
@@ -412,7 +431,7 @@ mod tests {
         assert_eq!(refusal(400, None, words(400, r#"{"error":"invalid_grant"}"#)), ModelError::SignIn);
         assert_eq!(refusal(429, None, words(429, "{}")), ModelError::Limit(None));
         for (retry, body) in [(Some(600), "{}"), (None, r#"{"error":{"resets_in_seconds":600}}"#)] {
-            assert!(matches!(refusal(429, retry, words(429, body)), ModelError::Limit(Some(t)) if t.contains(':')), "{body}");
+            assert!(matches!(refusal(429, retry, words(429, body)), ModelError::Limit(Some(r)) if r.said.contains(':') && r.at.is_some()), "{body}");
         }
         assert!(matches!(refusal(403, None, words(403, "no")), ModelError::Refused(_)));
         assert!(matches!(refusal(500, None, words(500, "no")), ModelError::Failed(_)));
@@ -420,7 +439,7 @@ mod tests {
 
     #[test]
     fn the_request_gives_no_tools_and_keeps_nothing() {
-        let body = ChatGpt::new().body(&[Turn { user: true, text: "a".into(), picture: None }, Turn { user: false, text: "b".into(), picture: None }], true, true);
+        let body = ChatGpt::new("Aisana-test-none").body(&[Turn { user: true, text: "a".into(), picture: None }, Turn { user: false, text: "b".into(), picture: None }], true, true);
         assert!(body.get("tools").is_none());
         assert_eq!((&body["store"], &body["stream"], &body["reasoning"]["effort"]), (&json!(false), &json!(true), &json!("medium")));
         assert_eq!(body["input"][1]["content"][0]["type"], "output_text");

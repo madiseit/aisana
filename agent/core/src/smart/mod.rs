@@ -1,5 +1,5 @@
-//! T80.0 (D-67), a working sample: a big model from the user's own plan writes a plan of steps and Aisana does them with
-//! its own tools and gates. Only with `AISANA_SMART=1`. What the model cannot do: run anything, read a file, press
+//! T80 (D-67): a big model from the user's own plan writes a plan of steps and Aisana does them with its own tools and
+//! gates. Only when the user switched the mode on and gave the consent (`config.assist.smart`). What the model cannot do: run anything, read a file, press
 //! without the gates. What leaves the PC: the request, the elements of the active window, and its picture when the model asks for one (no password values, nothing of a
 //! protected program), the last phrases and how the task before ended. None of it is written to a log.
 
@@ -16,12 +16,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::watch;
 
 use crate::mcp::{Hub, Own};
+use crate::model::{SmartConfig, SmartEffort, SmartUse};
 use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
-use run::{Control, End, Fut, Hands, Limits, Model, ModelError};
+use run::{Control, End, Fut, Hands, Limits, Model, ModelError, Reset};
 
 /// Phrases of before that go with a request.
 const PHRASES: usize = 3;
@@ -29,9 +31,11 @@ const PHRASES: usize = 3;
 const QUIET: Duration = Duration::from_millis(300);
 /// T80.2: a connection that was opened ahead is closed after this long without a task.
 const CLOSE_AFTER: Duration = Duration::from_secs(300);
+/// The model Claude Code is asked for when the settings name none of its own.
+const CLAUDE_MODEL: &str = "sonnet";
 
-pub fn on() -> bool {
-    std::env::var("AISANA_SMART").is_ok_and(|v| v.trim() == "1")
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// The wall clock `seconds` from now, as said to the person: "14:05", or with the date for another day.
@@ -44,6 +48,51 @@ fn clock_in(seconds: u64) -> String {
     } else {
         format!("{:02}.{:02} {time}", then.day, then.month)
     }
+}
+
+/// The moment `at` (seconds from 1970) a used up plan works again.
+fn reset_at(at: u64) -> Reset {
+    Reset { said: clock_in(at.saturating_sub(unix_seconds())), at: Some(at) }
+}
+
+/// The model of the settings when it is one of this provider, else the provider's own.
+fn model_of(provider: SmartUse, config: &SmartConfig) -> String {
+    let claude = |m: &str| m.starts_with("claude") || ["sonnet", "opus", "haiku", "fable"].contains(&m);
+    let own = config.model.as_deref().filter(|m| claude(m) == (provider == SmartUse::Claude));
+    own.map_or_else(|| if provider == SmartUse::Claude { CLAUDE_MODEL } else { chatgpt::DEFAULT_MODEL }.into(), str::to_string)
+}
+
+/// A name of a model: it goes to a request and to the arguments of a program.
+pub fn model_name_ok(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && !name.starts_with('-') && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// `smart_get` and the event `aisana://smart` (PROTOCOL.md 11): no token, name or address of the account.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartMode {
+    #[serde(rename = "use")]
+    pub provider: SmartUse,
+    pub consent: bool,
+    /// `signed_out`, `signing_in`, `ready`, `sign_again` or `refused`.
+    pub chatgpt: &'static str,
+    /// `missing`, `sign_in` or `ready`.
+    pub claude: &'static str,
+    /// Milliseconds from 1970, while the plan is used up and the server told until when.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_until: Option<u64>,
+    pub model: String,
+    pub effort: SmartEffort,
+}
+
+/// What the last answers and checks said about the providers.
+#[derive(Debug, Default)]
+struct Health {
+    refused: bool,
+    sign_again: bool,
+    /// What `claude auth status` said last; `None`: not asked yet.
+    claude_signed: Option<bool>,
+    limit_until: Option<u64>,
 }
 
 /// A phrase a simple rule takes that is in truth a task on the screen: "write bread into the field and press Add"
@@ -64,36 +113,6 @@ pub enum Word {
     Resume,
     Stop,
     Change,
-}
-
-/// What a phrase says to a task that runs: "wait", "go on", "stop", or new words about it ("no, another one", "now by
-/// price"). `None`: it is not about the task.
-pub fn control(said: &str, paused: bool) -> Option<Word> {
-    const STOP: [&str; 12] = ["стоп", "стой", "хватит", "остановись", "отмена", "отмени", "отменить", "stop", "cancel", "abort", "тоқта", "тоқтат"];
-    const PAUSE: [&str; 12] = ["подожди", "подожди ка", "подожди секунду", "погоди", "постой", "минутку", "секунду", "wait", "wait a moment", "hold on", "one moment", "күте тұр"];
-    const RESUME: [&str; 22] = [
-        "продолжай", "продолжи", "продолжить", "дальше", "давай дальше", "давай", "поехали", "continue", "go on", "carry on", "resume", "жалғастыр", "әрі қарай",
-        // The word each language of the interface is told to say.
-        "weiter", "mach weiter", "continúa", "continua", "استمر", "जारी रखो", "続けて", "继续", "continuer",
-    ];
-    // With more words after them, these change the task.
-    const BEGINS: [&str; 11] = ["нет", "не", "а теперь", "теперь", "лучше", "вместо", "no", "not", "now", "instead", "енді"];
-    // These do so alone too.
-    const ALONE: [&str; 5] = ["другое", "другой", "другую", "другие", "another"];
-    let low = said.to_lowercase();
-    let phrase = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
-    let begins = |word: &str| phrase.strip_prefix(word).is_some_and(|rest| rest.starts_with(' '));
-    if STOP.contains(&phrase.as_str()) {
-        Some(Word::Stop)
-    } else if PAUSE.contains(&phrase.as_str()) {
-        Some(Word::Pause)
-    } else if paused && RESUME.contains(&phrase.as_str()) {
-        Some(Word::Resume)
-    } else if BEGINS.iter().any(|w| begins(w)) || ALONE.iter().any(|w| phrase == *w || begins(w)) {
-        Some(Word::Change)
-    } else {
-        None
-    }
 }
 
 /// How a task ended, for the island: a key of `voice.reply.*`, its arguments and the English words.
@@ -118,6 +137,7 @@ fn ending(end: &End, model: &str) -> (Said, &'static str) {
     match end {
         End::Done(say) if say.is_empty() => (said("voice.reply.smart_done", "Done"), "done"),
         End::Done(say) => (said_with("voice.reply.smart_say", "text", say, say.clone()), "done"),
+        End::Seen => (said("voice.reply.smart_check", "I did it, please check."), "done"),
         End::Failed(say) | End::GaveUp(say) if !say.is_empty() => (said_with("voice.reply.smart_partial", "text", say, format!("Not finished. {say}")), "error"),
         End::Failed(_) | End::GaveUp(_) => (said("voice.reply.smart_gave_up", "I could not finish it. I stopped."), "error"),
         End::Cancelled => (said("voice.reply.cancelled", "Cancelled"), "cancelled"),
@@ -126,7 +146,7 @@ fn ending(end: &End, model: &str) -> (Said, &'static str) {
         End::Blocked(_) => (said("voice.reply.smart_blocked", "I cannot go on here without you."), "error"),
         End::Model(ModelError::Offline) => (said("voice.reply.smart_offline", "No internet: the smart mode cannot answer."), "error"),
         End::Model(ModelError::Limit(None)) => (said("voice.reply.smart_limit", "The limit of your plan is used up."), "error"),
-        End::Model(ModelError::Limit(Some(time))) => (said_with("voice.reply.smart_limit_until", "time", time, format!("The limit of your plan is used up until {time}.")), "error"),
+        End::Model(ModelError::Limit(Some(Reset { said: time, .. }))) => (said_with("voice.reply.smart_limit_until", "time", time, format!("The limit of your plan is used up until {time}.")), "error"),
         End::Model(ModelError::SignIn) => (said_with("voice.reply.smart_sign_again", "name", name, format!("Sign in to {name} again.")), "error"),
         End::Model(_) => (said("voice.reply.smart_failed", "The smart mode did not answer."), "error"),
     }
@@ -187,6 +207,8 @@ fn redact(words: &str) -> String {
 pub struct Running {
     control: Arc<Control>,
     stop: AtomicBool,
+    /// The card of the task, once it has one.
+    card: Mutex<String>,
 }
 
 /// Frees the place of the running task when it is over, however it ends.
@@ -204,43 +226,183 @@ impl Drop for Ticket {
     }
 }
 
+/// Reads `config.assist.smart` as it is now.
+pub type Settings = Box<dyn Fn() -> SmartConfig + Send + Sync>;
+type Notify = Arc<dyn Fn(SmartMode) + Send + Sync>;
+
 pub struct Smart {
+    settings: Settings,
+    /// The record of the Credential Manager with the sign-in of ChatGPT.
+    record: String,
     chatgpt: Arc<chatgpt::ChatGpt>,
     claude: Option<PathBuf>,
-    /// ChatGPT refused this account: the second way is taken until a restart.
-    refused: AtomicBool,
+    health: Mutex<Health>,
+    /// The sign-in that waits for the browser.
+    signing: Mutex<Option<tokio::task::AbortHandle>>,
+    notify: Mutex<Option<Notify>>,
     memory: Mutex<Memory>,
     log: PathBuf,
+    /// The offer to switch the mode on was said once; the mark is a file of its own.
+    offered: AtomicBool,
+    offer_mark: PathBuf,
     running: Mutex<Option<Arc<Running>>>,
     /// A Claude Code started ahead, and when it was last wanted.
     spare: Mutex<Option<(Arc<claude::ClaudeCode>, Instant)>>,
 }
 
 impl Smart {
-    /// `None` unless the sample is switched on.
-    pub fn from_env(config_dir: &Path) -> Option<Arc<Smart>> {
-        on().then(|| Smart::with(claude::find(), config_dir))
+    pub fn new(config_dir: &Path, settings: Settings) -> Arc<Smart> {
+        Smart::with(claude::find(), config_dir, chatgpt::RECORD, settings)
     }
 
-    fn with(claude: Option<PathBuf>, config_dir: &Path) -> Arc<Smart> {
+    fn with(claude: Option<PathBuf>, config_dir: &Path, record: &str, settings: Settings) -> Arc<Smart> {
         Arc::new(Smart {
-            chatgpt: chatgpt::ChatGpt::new(),
+            settings,
+            record: record.into(),
+            chatgpt: chatgpt::ChatGpt::new(record),
             claude,
-            refused: AtomicBool::new(false),
+            health: Default::default(),
+            signing: Default::default(),
+            notify: Default::default(),
             memory: Default::default(),
             log: config_dir.join("logs").join("smart.log"),
+            offered: AtomicBool::new(config_dir.join("smart-offered").is_file()),
+            offer_mark: config_dir.join("smart-offered"),
             running: Default::default(),
             spare: Default::default(),
         })
     }
 
-    fn use_chatgpt(&self) -> bool {
-        !self.refused.load(Ordering::SeqCst) && chatgpt::stored().is_some()
+    /// The event `aisana://smart`.
+    pub fn on_change(&self, notify: Arc<dyn Fn(SmartMode) + Send + Sync>) {
+        *self.notify.lock().unwrap() = Some(notify);
     }
 
-    /// There is a model to ask.
-    pub fn ready(&self) -> bool {
-        self.use_chatgpt() || self.claude.is_some()
+    pub fn changed(&self) {
+        let notify = self.notify.lock().unwrap().clone();
+        if let Some(notify) = notify {
+            notify(self.mode());
+        }
+    }
+
+    /// Switched on with the consent: a task on the screen goes to the big model.
+    pub fn on(&self) -> bool {
+        (self.settings)().active() != SmartUse::Off
+    }
+
+    fn chatgpt_state(&self) -> &'static str {
+        let health = self.health.lock().unwrap();
+        if self.signing.lock().unwrap().is_some() {
+            "signing_in"
+        } else if chatgpt::stored(&self.record).is_none() {
+            "signed_out"
+        } else if health.refused {
+            "refused"
+        } else if health.sign_again {
+            "sign_again"
+        } else {
+            "ready"
+        }
+    }
+
+    fn claude_state(&self) -> &'static str {
+        match (&self.claude, self.health.lock().unwrap().claude_signed) {
+            (None, _) => "missing",
+            (Some(_), Some(false)) => "sign_in",
+            _ => "ready",
+        }
+    }
+
+    /// Whether this provider can be chosen now.
+    pub fn provider_ready(&self, provider: SmartUse) -> bool {
+        match provider {
+            SmartUse::Off => true,
+            SmartUse::Chatgpt => self.chatgpt_state() == "ready",
+            SmartUse::Claude => self.claude_state() == "ready",
+        }
+    }
+
+    pub fn mode(&self) -> SmartMode {
+        let config = (self.settings)();
+        let now = unix_seconds() * 1000;
+        SmartMode {
+            provider: config.active(),
+            consent: config.consented(),
+            chatgpt: self.chatgpt_state(),
+            claude: self.claude_state(),
+            limit_until: self.health.lock().unwrap().limit_until.filter(|until| *until > now),
+            model: model_of(config.provider, &config),
+            effort: config.effort.unwrap_or(SmartEffort::Medium),
+        }
+    }
+
+    /// Asks Claude Code whether the user is signed in to it. No request of the plan is made.
+    pub async fn check_claude(&self) {
+        let Some(exe) = self.claude.clone() else { return };
+        if let Some(signed) = claude::signed_in(&exe).await {
+            self.health.lock().unwrap().claude_signed = Some(signed);
+        }
+    }
+
+    /// Opens the browser for "Sign in with ChatGPT"; one at a time, it gives up after ten minutes.
+    pub fn sign_in(self: &Arc<Self>, handle: &tokio::runtime::Handle, open: Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>) {
+        {
+            let mut signing = self.signing.lock().unwrap();
+            if signing.is_some() {
+                return;
+            }
+            let me = self.clone();
+            let task = handle.spawn(async move {
+                match chatgpt::sign_in(&me.record, open).await {
+                    Ok(()) => {
+                        me.chatgpt.forget().await;
+                        let mut health = me.health.lock().unwrap();
+                        (health.refused, health.sign_again, health.limit_until) = (false, false, None);
+                    }
+                    Err(why) => me.note(&format!("the sign-in did not work: {why}")),
+                }
+                *me.signing.lock().unwrap() = None;
+                me.changed();
+            });
+            *signing = Some(task.abort_handle());
+        }
+        self.changed();
+    }
+
+    pub fn sign_in_cancel(&self) {
+        if let Some(task) = self.signing.lock().unwrap().take() {
+            task.abort();
+        }
+        self.changed();
+    }
+
+    /// Deletes the sign-in of ChatGPT on this PC.
+    pub async fn sign_out(&self) {
+        if let Some(task) = self.signing.lock().unwrap().take() {
+            task.abort();
+        }
+        chatgpt::sign_out(&self.record);
+        self.chatgpt.forget().await;
+        let mut health = self.health.lock().unwrap();
+        (health.refused, health.sign_again, health.limit_until) = (false, false, None);
+    }
+
+    /// The settings changed: a process started for the old ones is ended.
+    pub fn settings_changed(&self) {
+        *self.spare.lock().unwrap() = None;
+        self.changed();
+    }
+
+    /// T80.3: the offer was never said, and the mode was never switched on.
+    pub fn offer_due(&self) -> bool {
+        !self.offered.load(Ordering::SeqCst) && !(self.settings)().consented()
+    }
+
+    pub fn offered(&self) {
+        self.offered.store(true, Ordering::SeqCst);
+        if let Err(e) = std::fs::write(&self.offer_mark, []) {
+            tracing::warn!("smart: the offer cannot be marked as said: {e}");
+        }
     }
 
     /// The place of a task; `None` while one runs.
@@ -270,20 +432,32 @@ impl Smart {
         }
     }
 
+    /// `task_refine`: the words of the field on the card, taken like words said about the task.
+    pub fn refine(&self, card: &str, text: &str, word: impl FnOnce(bool) -> Word) -> Result<(), String> {
+        let running = self.running.lock().unwrap().clone().filter(|r| *r.card.lock().unwrap() == card).ok_or("not_running")?;
+        let word = word(running.control.paused());
+        self.steer(word, text);
+        Ok(())
+    }
+
     /// T80.2: the name was heard or a conversation is open: the connection is made before the request is known.
     pub fn warm_ahead(self: &Arc<Self>, handle: &tokio::runtime::Handle) {
-        if self.use_chatgpt() {
-            let model = self.chatgpt.clone();
-            handle.spawn(async move { model.warm().await });
-            return;
+        let config = (self.settings)();
+        match config.active() {
+            SmartUse::Off => return,
+            SmartUse::Chatgpt => {
+                let model = self.chatgpt_for(&config);
+                handle.spawn(async move { model.warm().await });
+                return;
+            }
+            SmartUse::Claude => {}
         }
-        let Some(exe) = self.claude.clone() else { return };
+        let Some(model) = self.claude_for(&config) else { return };
         let mut spare = self.spare.lock().unwrap();
         if let Some(kept) = spare.as_mut() {
             kept.1 = Instant::now();
             return;
         }
-        let model = claude::ClaudeCode::new(exe);
         *spare = Some((model.clone(), Instant::now()));
         drop(spare);
         handle.spawn(async move { model.warm().await });
@@ -304,22 +478,38 @@ impl Smart {
         });
     }
 
-    /// The model of one task, its connection or process already on the way.
-    fn model(&self) -> Option<Arc<dyn Model>> {
-        if self.use_chatgpt() {
-            let model = self.chatgpt.clone();
-            let warm = model.clone();
-            tokio::spawn(async move { warm.warm().await });
-            return Some(model);
+    fn chatgpt_for(&self, config: &SmartConfig) -> Arc<chatgpt::ChatGpt> {
+        self.chatgpt.choose(&model_of(SmartUse::Chatgpt, config), config.effort.unwrap_or(SmartEffort::Medium));
+        self.chatgpt.clone()
+    }
+
+    fn claude_for(&self, config: &SmartConfig) -> Option<Arc<claude::ClaudeCode>> {
+        let effort = config.effort.unwrap_or(SmartEffort::Medium).word();
+        Some(claude::ClaudeCode::new(self.claude.clone()?, model_of(SmartUse::Claude, config), effort))
+    }
+
+    /// The model of one task, its connection or process already on the way. Only the chosen provider: another one is
+    /// never taken instead of it.
+    fn model(&self, config: &SmartConfig) -> Option<Arc<dyn Model>> {
+        match config.active() {
+            SmartUse::Off => None,
+            SmartUse::Chatgpt => {
+                let model = self.chatgpt_for(config);
+                let warm = model.clone();
+                tokio::spawn(async move { warm.warm().await });
+                Some(model)
+            }
+            SmartUse::Claude => {
+                let kept = self.spare.lock().unwrap().take();
+                let model = match kept {
+                    Some((model, _)) => model,
+                    None => self.claude_for(config)?,
+                };
+                let warm = model.clone();
+                tokio::spawn(async move { warm.warm().await });
+                Some(model)
+            }
         }
-        let kept = self.spare.lock().unwrap().take();
-        let model = match kept {
-            Some((model, _)) => model,
-            None => claude::ClaudeCode::new(self.claude.clone()?),
-        };
-        let warm = model.clone();
-        tokio::spawn(async move { warm.warm().await });
-        Some(model)
     }
 
     fn note(&self, line: &str) {
@@ -328,58 +518,73 @@ impl Smart {
         tracing::info!("smart: {line}");
         let _ = std::fs::create_dir_all(self.log.parent().unwrap_or(Path::new(".")));
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&self.log) {
-            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let _ = writeln!(file, "{secs} {line}");
+            let _ = writeln!(file, "{} {line}", unix_seconds());
         }
     }
 
-    /// One request from its first reading to its end. `front`: the window that was in front when the phrase began.
-    /// `tell`: words for the island while the task goes on.
-    pub async fn task(&self, ticket: Ticket, request: &str, hub: Arc<Hub>, front: Option<u64>, tell: Box<dyn Fn(Said) + Send + Sync>) -> Said {
-        let Some(mut model) = self.model() else {
-            return said("voice.reply.smart_sign_in", "Sign in to ChatGPT first.");
+    /// What an answer of the provider says about it from now on.
+    fn learn(&self, provider: SmartUse, end: &End) {
+        {
+            let mut health = self.health.lock().unwrap();
+            match end {
+                End::Model(ModelError::SignIn) if provider == SmartUse::Chatgpt => health.sign_again = true,
+                End::Model(ModelError::SignIn) => health.claude_signed = Some(false),
+                End::Model(ModelError::Refused(_)) if provider == SmartUse::Chatgpt => health.refused = true,
+                End::Model(ModelError::Limit(reset)) => health.limit_until = reset.as_ref().and_then(|r| r.at).map(|at| at * 1000),
+                End::Model(_) => {}
+                // An answer came: whatever stood in the way is gone.
+                _ => (health.sign_again, health.refused, health.limit_until) = (false, false, None),
+            }
+        }
+        self.changed();
+    }
+
+    /// One request from its first reading to its end, on the card `card`: its words and its state (`done`, `failed` or
+    /// `cancelled`). `front`: the window that was in front when the phrase began. `tell`: words for the island while the
+    /// task goes on.
+    pub async fn task(&self, ticket: Ticket, card: &str, request: &str, hub: Arc<Hub>, front: Option<u64>, tell: Box<dyn Fn(Said) + Send + Sync>) -> (Said, &'static str) {
+        let config = (self.settings)();
+        let provider = config.active();
+        let Some(model) = self.model(&config) else {
+            let words = if provider == SmartUse::Claude {
+                said_with("voice.reply.smart_sign_again", "name", "Claude Code", "Sign in to Claude Code again.".into())
+            } else {
+                said("voice.reply.smart_sign_in", "Sign in to ChatGPT first.")
+            };
+            return (words, "failed");
         };
         // The screen is held for the whole task: "stop" reaches it, and nothing else works with it meanwhile.
-        let Some(desk) = hub.desk() else { return said("voice.reply.task_not_ready", "The screen help is not ready") };
-        let Some(_claim) = desk.screen.claim_for_agent() else { return said("voice.reply.task_busy", "A task is already running") };
-        let Some(own) = hub.own_begin(model.name()) else { return said("voice.reply.task_busy", "A task is already running") };
+        let busy = || (said("voice.reply.task_busy", "A task is already running"), "failed");
+        let Some(desk) = hub.desk() else { return (said("voice.reply.task_not_ready", "The screen help is not ready"), "failed") };
+        let Some(_claim) = desk.screen.claim_for_agent() else { return busy() };
+        let Some(own) = hub.own_begin(card, request) else { return busy() };
+        *ticket.running.card.lock().unwrap() = own.card.clone();
         if let Some(front) = front {
             desk.screen.back_to(front).await;
         }
         let before = self.memory.lock().unwrap().before();
         let mut screen = Screen { hub: hub.clone(), own, view: AgentView::default(), picture: None, running: ticket.running.clone(), tell };
-        let report = loop {
-            let report = run::run(model.clone(), &mut screen, ticket.running.control.clone(), request, &before, Limits::default()).await;
-            let first = report.first_action.map_or_else(|| "-".to_string(), |d| format!("{}", d.as_millis()));
-            self.note(&format!("{}: {} steps, {} plans, first action {first} ms, end {}", model.name(), report.steps, report.plans, match &report.end {
-                End::Done(_) => "done",
-                End::Failed(_) => "cannot",
-                End::GaveUp(_) => "gave up",
-                End::Cancelled => "cancelled",
-                End::Blocked(word) => word,
-                End::Model(_) => "model failed",
-            }));
-            match &report.end {
-                End::Model(ModelError::Refused(words)) if model.name() == "ChatGPT" => {
-                    // The exact words, for the report (D-67).
-                    self.note(&format!("ChatGPT refused: {words}"));
-                    self.refused.store(true, Ordering::SeqCst);
-                    match self.model().filter(|_| report.steps == 0) {
-                        Some(second) => model = second,
-                        None => break report,
-                    }
-                }
-                End::Model(why) => {
-                    self.note(&format!("{} failed: {why:?}", model.name()));
-                    break report;
-                }
-                _ => break report,
-            }
-        };
+        let report = run::run(model.clone(), &mut screen, ticket.running.control.clone(), request, &before, Limits::default()).await;
+        let first = report.first_action.map_or_else(|| "-".to_string(), |d| format!("{}", d.as_millis()));
+        self.note(&format!("{}: {} steps, {} plans, first action {first} ms, end {}", model.name(), report.steps, report.plans, match &report.end {
+            End::Done(_) => "done",
+            End::Seen => "done, seen on a picture",
+            End::Failed(_) => "cannot",
+            End::GaveUp(_) => "gave up",
+            End::Cancelled => "cancelled",
+            End::Blocked(word) => word,
+            End::Model(_) => "model failed",
+        }));
+        // The exact words of a failure, for the report (D-67).
+        if let End::Model(why) = &report.end {
+            self.note(&format!("{} failed: {why:?}", model.name()));
+        }
+        self.learn(provider, &report.end);
         let (words, state) = ending(&report.end, model.name());
+        let state = if state == "error" { "failed" } else { state };
         hub.own_end(&screen.own.card, state);
         self.memory.lock().unwrap().add(request, &words.text);
-        words
+        (words, state)
     }
 }
 

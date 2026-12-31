@@ -1364,6 +1364,8 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.task_shown": "Вот куда нажать",
   "voice.reply.task_started": "Делаю",
   "voice.reply.smart_done": "Готово",
+  "voice.reply.smart_check": "Сделала, проверь.",
+  "voice.reply.smart_offer": "Не поняла. С такими просьбами поможет умный режим: его можно включить в разделе «Помощник».",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "Не получилось довести до конца, остановилась.",
   "voice.reply.smart_paused": "Ждала слишком долго и остановилась.",

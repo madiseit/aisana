@@ -1721,6 +1721,20 @@ impl Agent {
         }
     }
 
+    /// T80: `config.assist.smart`; absent = off.
+    pub fn smart_config(&self) -> crate::model::SmartConfig {
+        self.config().assist.and_then(|a| a.smart).unwrap_or_default()
+    }
+
+    pub fn save_smart_config(&self, smart: crate::model::SmartConfig) -> Result<(), String> {
+        let mut config = self.config();
+        config.assist.get_or_insert_with(Default::default).smart = Some(smart);
+        match self.write_config(config) {
+            SaveResult::Saved => Ok(()),
+            SaveResult::Rejected(issues) => Err(issues.first().map(|i| i.message.clone()).unwrap_or_default()),
+        }
+    }
+
     pub fn mcp(&self) -> &Arc<crate::mcp::Hub> {
         &self.inner.mcp
     }
@@ -2995,10 +3009,12 @@ impl Agent {
         config.ha = before.ha.clone();
         // The link of the calendar is written by `calendar_set` only.
         config.calendar = before.calendar.clone();
-        // T73.1: the MCP server is written by `mcp_set` and `mcp_reset` only.
+        // T73.1: the MCP server is written by `mcp_set` and `mcp_reset` only; T80: the smart mode by `smart_*` only.
         let mcp = before.assist.as_ref().and_then(|a| a.mcp.clone());
-        if mcp.is_some() || config.assist.is_some() {
-            config.assist.get_or_insert_with(Default::default).mcp = mcp;
+        let smart = before.assist.as_ref().and_then(|a| a.smart.clone());
+        if mcp.is_some() || smart.is_some() || config.assist.is_some() {
+            let assist = config.assist.get_or_insert_with(Default::default);
+            (assist.mcp, assist.smart) = (mcp, smart);
         }
         // The favourites of the tray panel are written by `tray_favorites_set` only.
         config.tray = before.tray.clone();

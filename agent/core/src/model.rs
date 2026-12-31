@@ -840,6 +840,64 @@ pub struct AssistConfig {
     /// T73.1: the MCP server; absent = off. Written by `mcp_set` and `mcp_reset` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<McpConfig>,
+    /// T80: the smart mode; absent = off. Written by the `smart_*` commands only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<SmartConfig>,
+}
+
+/// The number of the text of the consent: it grows when the text changes in meaning, and the consent is asked again.
+pub const SMART_CONSENT: u32 = 1;
+
+/// Who the smart mode asks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SmartUse {
+    #[default]
+    Off,
+    Chatgpt,
+    Claude,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SmartEffort {
+    Low,
+    Medium,
+    High,
+}
+
+impl SmartEffort {
+    pub fn word(self) -> &'static str {
+        match self {
+            SmartEffort::Low => "low",
+            SmartEffort::Medium => "medium",
+            SmartEffort::High => "high",
+        }
+    }
+}
+
+/// `config.assist.smart` (DATA_MODEL.md).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SmartConfig {
+    #[serde(default, rename = "use")]
+    pub provider: SmartUse,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<SmartEffort>,
+}
+
+impl SmartConfig {
+    pub fn consented(&self) -> bool {
+        self.consent == Some(SMART_CONSENT)
+    }
+
+    /// The provider that may be asked: only with the consent.
+    pub fn active(&self) -> SmartUse {
+        if self.consented() { self.provider } else { SmartUse::Off }
+    }
 }
 
 /// `config.assist.mcp` (T73.1).

@@ -36,6 +36,24 @@ pub enum Match {
     None,
 }
 
+/// T80.4: the words of one language about a smart task that runs.
+#[derive(Deserialize, Default)]
+struct RawTaskWords {
+    #[serde(default)]
+    stop: Vec<String>,
+    #[serde(default)]
+    wait: Vec<String>,
+    /// These count only while the task is on pause.
+    #[serde(default)]
+    go_on: Vec<String>,
+    /// With more words after them these change the task.
+    #[serde(default)]
+    change: Vec<String>,
+    /// These change it alone too.
+    #[serde(default)]
+    another: Vec<String>,
+}
+
 #[derive(Deserialize)]
 struct RawTable {
     lang: String,
@@ -92,6 +110,9 @@ struct RawTable {
     /// read as before.
     #[serde(default)]
     task_only: Vec<String>,
+    /// T80.4: words about a smart task that runs.
+    #[serde(default)]
+    task_words: RawTaskWords,
     /// T78.1: the words of the timers.
     #[serde(default)]
     timers: super::timers::RawWords,
@@ -177,6 +198,15 @@ struct Compiled {
     weight: usize,
 }
 
+#[derive(Debug, Clone, Default)]
+struct TaskWords {
+    stop: Vec<Vec<String>>,
+    wait: Vec<Vec<String>>,
+    go_on: Vec<Vec<String>>,
+    change: Vec<Vec<String>>,
+    another: Vec<Vec<String>>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Table {
     pub lang: String,
@@ -207,6 +237,7 @@ pub struct Table {
     negations: Vec<Vec<String>>,
     task_only: Vec<Vec<String>>,
     timers: super::timers::Words,
+    task_words: TaskWords,
     negated_orders: Vec<Vec<String>>,
     microphone_words: Vec<Vec<String>>,
     seek_words: Vec<Vec<String>>,
@@ -724,6 +755,27 @@ impl Table {
         self.timers.parse(rest.as_deref().unwrap_or(phrase), running)
     }
 
+    /// T80.4: what a phrase says to a smart task that runs: "wait", "go on", "stop", or new words about it ("no, another
+    /// one", "now by price"). `None`: it is not about the task.
+    pub fn task_word(&self, said: &str, paused: bool) -> Option<crate::smart::Word> {
+        use crate::smart::Word;
+        let phrase = tokens(said);
+        let is = |list: &[Vec<String>]| list.contains(&phrase);
+        let begins = |list: &[Vec<String>]| list.iter().any(|w| phrase.len() > w.len() && phrase.starts_with(w));
+        let words = &self.task_words;
+        if is(&words.stop) {
+            Some(Word::Stop)
+        } else if is(&words.wait) {
+            Some(Word::Pause)
+        } else if paused && is(&words.go_on) {
+            Some(Word::Resume)
+        } else if begins(&words.change) || begins(&words.another) || is(&words.another) {
+            Some(Word::Change)
+        } else {
+            None
+        }
+    }
+
     pub fn wake_forms(&self) -> &[String] {
         &self.wake_forms
     }
@@ -854,6 +906,13 @@ impl Table {
             negations: words(raw.negations),
             task_only: words(raw.task_only),
             timers: super::timers::Words::new(raw.timers),
+            task_words: TaskWords {
+                stop: words(raw.task_words.stop),
+                wait: words(raw.task_words.wait),
+                go_on: words(raw.task_words.go_on),
+                change: words(raw.task_words.change),
+                another: words(raw.task_words.another),
+            },
             negated_orders: words(raw.negated_orders),
             microphone_words: words(raw.microphone_words),
             seek_words: words(raw.seek_words),

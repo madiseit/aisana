@@ -11,7 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 
-use super::run::{Fut, Model, ModelError, Turn};
+use super::run::{Fut, Model, ModelError, Reset, Turn};
 
 /// The installed Claude Code: `AISANA_CLAUDE`, the native install, else the one the VS Code extension brings.
 pub fn find() -> Option<PathBuf> {
@@ -37,12 +37,27 @@ pub fn find() -> Option<PathBuf> {
     found.pop().map(|f| f.1)
 }
 
-fn arguments(model: &str) -> Vec<String> {
+/// Whether the user is signed in to their Claude Code (`claude auth status`); `None` when it does not say. Only that
+/// one field is read: the answer also names the account.
+pub async fn signed_in(exe: &PathBuf) -> Option<bool> {
+    let mut cmd = Command::new(exe);
+    cmd.args(["auth", "status"]).env_remove("CLAUDECODE").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let out = tokio::time::timeout(Duration::from_secs(10), cmd.output()).await.ok()?.ok()?;
+    status(&out.stdout)
+}
+
+fn status(out: &[u8]) -> Option<bool> {
+    serde_json::from_slice::<Value>(out).ok()?.get("loggedIn")?.as_bool()
+}
+
+fn arguments(model: &str, effort: &str) -> Vec<String> {
     let fixed = [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         // No tool, no MCP server, nothing of the user's customizations, nothing written to its history.
         "--tools", "", "--strict-mcp-config", "--safe-mode", "--disable-slash-commands", "--no-session-persistence",
-        "--effort", "medium", "--model", model, "--system-prompt", super::plan::INSTRUCTION,
+        "--effort", effort, "--model", model, "--system-prompt", super::plan::INSTRUCTION,
     ];
     fixed.iter().map(|s| s.to_string()).collect()
 }
@@ -55,11 +70,11 @@ struct Talk {
     heard: usize,
 }
 
-fn start(exe: &PathBuf, model: &str) -> Result<Talk, ModelError> {
+fn start(exe: &PathBuf, model: &str, effort: &str) -> Result<Talk, ModelError> {
     let work = std::env::temp_dir().join("aisana-smart");
     let _ = std::fs::create_dir_all(&work);
     let mut cmd = Command::new(exe);
-    cmd.args(arguments(model)).current_dir(&work).env_remove("CLAUDECODE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    cmd.args(arguments(model, effort)).current_dir(&work).env_remove("CLAUDECODE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     let mut child = cmd.spawn().map_err(|e| ModelError::Failed(format!("Claude Code did not start: {e}")))?;
@@ -91,13 +106,11 @@ fn reason(words: &str) -> ModelError {
     let has = |signs: &[&str]| signs.iter().any(|s| low.contains(s));
     if has(&["usage limit", "hit your limit", "limit reached", "rate limit", "session limit", "weekly limit"]) {
         // "... limit reached|1735689600", or "... resets 3pm (Asia/Almaty)".
-        let at = words.rsplit_once('|').and_then(|(_, t)| t.trim().parse::<u64>().ok()).map(|at| {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            super::clock_in(at.saturating_sub(now))
-        });
+        let at = words.rsplit_once('|').and_then(|(_, t)| t.trim().parse::<u64>().ok()).map(super::reset_at);
         let said = || {
             let after = &words[low.find("resets ")? + "resets ".len()..];
-            Some(after.split(['(', '·', '.', '\n']).next()?.trim().to_string()).filter(|t| !t.is_empty())
+            let said = after.split(['(', '·', '.', '\n']).next()?.trim().to_string();
+            (!said.is_empty()).then_some(Reset { said, at: None })
         };
         // Only where the small letters are as long as the words is the place in them the same.
         ModelError::Limit(at.or_else(|| (low.len() == words.len()).then(said).flatten()))
@@ -113,20 +126,20 @@ fn reason(words: &str) -> ModelError {
 pub struct ClaudeCode {
     exe: PathBuf,
     model: String,
+    effort: &'static str,
     talk: tokio::sync::Mutex<Option<Talk>>,
 }
 
 impl ClaudeCode {
-    pub fn new(exe: PathBuf) -> Arc<ClaudeCode> {
-        let model = std::env::var("AISANA_SMART_CLAUDE_MODEL").unwrap_or_else(|_| "sonnet".into());
-        Arc::new(ClaudeCode { exe, model, talk: Default::default() })
+    pub fn new(exe: PathBuf, model: String, effort: &'static str) -> Arc<ClaudeCode> {
+        Arc::new(ClaudeCode { exe, model, effort, talk: Default::default() })
     }
 
     /// The process is started before the window is read.
     pub async fn warm(&self) {
         let mut talk = self.talk.lock().await;
         if talk.is_none() {
-            *talk = start(&self.exe, &self.model).ok();
+            *talk = start(&self.exe, &self.model, self.effort).ok();
         }
     }
 
@@ -136,7 +149,7 @@ impl ClaudeCode {
         // A new conversation, or an answer that was cut off: the process begins anew and is told everything.
         let fresh = slot.as_ref().is_none_or(|t| t.heard + 1 != said.len() && t.heard != 0);
         if fresh {
-            *slot = Some(start(&self.exe, &self.model)?);
+            *slot = Some(start(&self.exe, &self.model, self.effort)?);
         }
         let talk = slot.as_mut().ok_or(ModelError::Failed("Claude Code is not running".into()))?;
         let words = if talk.heard == 0 { turns.iter().map(|t| if t.user { t.text.clone() } else { format!("You answered: {}", t.text) }).collect::<Vec<_>>().join("\n") } else { said.last().copied().unwrap_or_default().to_string() };
@@ -189,9 +202,10 @@ mod tests {
 
     #[test]
     fn it_gets_no_tool_and_keeps_no_history() {
-        let args = arguments("sonnet");
+        let args = arguments("sonnet", "low");
         let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
         assert_eq!(after("--tools"), Some(""));
+        assert_eq!((after("--model"), after("--effort")), (Some("sonnet"), Some("low")));
         for flag in ["--strict-mcp-config", "--safe-mode", "--no-session-persistence"] {
             assert!(args.iter().any(|a| a == flag), "{flag}");
         }
@@ -199,11 +213,18 @@ mod tests {
 
     #[test]
     fn the_reasons_the_person_is_told() {
-        assert!(matches!(reason("Claude AI usage limit reached|4102444800"), ModelError::Limit(Some(t)) if t.contains(':')));
-        assert_eq!(reason("You've hit your limit · resets 3pm (Asia/Almaty)"), ModelError::Limit(Some("3pm".into())));
+        assert!(matches!(reason("Claude AI usage limit reached|4102444800"), ModelError::Limit(Some(r)) if r.said.contains(':') && r.at == Some(4102444800)));
+        assert_eq!(reason("You've hit your limit · resets 3pm (Asia/Almaty)"), ModelError::Limit(Some(Reset { said: "3pm".into(), at: None })));
         assert_eq!(reason("Invalid API key · Please run /login"), ModelError::SignIn);
         assert_eq!(reason("API Error: Connection error."), ModelError::Offline);
         assert_eq!(reason("something else"), ModelError::Failed("something else".into()));
+    }
+
+    #[test]
+    fn only_the_sign_in_is_read_of_its_status() {
+        assert_eq!(status(br#"{"loggedIn":true,"email":"someone@example.com"}"#), Some(true));
+        assert_eq!(status(br#"{"loggedIn":false}"#), Some(false));
+        assert_eq!(status(b"Not logged in"), None);
     }
 
     #[test]

@@ -1336,6 +1336,8 @@ export const en = {
   "voice.reply.task_shown": "Here is what to press",
   "voice.reply.task_started": "Working on it",
   "voice.reply.smart_done": "Done",
+  "voice.reply.smart_check": "I did it, please check.",
+  "voice.reply.smart_offer": "I didn’t get that. The smart mode takes requests like this: switch it on in “Assistant”.",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "I could not finish it, so I stopped.",
   "voice.reply.smart_paused": "I waited too long, so I stopped.",

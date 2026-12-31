@@ -929,6 +929,43 @@ pub fn task_stop(app: AppHandle, id: String) -> Result<(), String> {
     voice_host(&app)?.task_stop(&id)
 }
 
+/// T80 (PROTOCOL.md 11): the field "say more" of a smart task.
+#[tauri::command]
+pub fn task_refine(app: AppHandle, id: String, text: String) -> Result<(), String> {
+    voice_host(&app)?.task_refine(&id, &text)
+}
+
+/// T80 (PROTOCOL.md 11): the smart mode; a change is the event `aisana://smart`.
+#[tauri::command]
+pub async fn smart_get(app: AppHandle) -> Result<aisana_core::smart::SmartMode, String> {
+    Ok(voice_host(&app)?.smart_get().await)
+}
+
+#[tauri::command]
+pub async fn smart_set(app: AppHandle, r#use: Option<aisana_core::model::SmartUse>, model: Option<String>, effort: Option<aisana_core::model::SmartEffort>) -> Result<aisana_core::smart::SmartMode, String> {
+    voice_host(&app)?.smart_set(r#use, model, effort).await
+}
+
+#[tauri::command]
+pub fn smart_consent(app: AppHandle, yes: bool) -> Result<aisana_core::smart::SmartMode, String> {
+    voice_host(&app)?.smart_consent(yes)
+}
+
+#[tauri::command]
+pub async fn smart_sign_in(app: AppHandle) -> Result<aisana_core::smart::SmartMode, String> {
+    Ok(voice_host(&app)?.smart_sign_in())
+}
+
+#[tauri::command]
+pub async fn smart_sign_in_cancel(app: AppHandle) -> Result<aisana_core::smart::SmartMode, String> {
+    Ok(voice_host(&app)?.smart_sign_in_cancel())
+}
+
+#[tauri::command]
+pub async fn smart_sign_out(app: AppHandle) -> Result<aisana_core::smart::SmartMode, String> {
+    voice_host(&app)?.smart_sign_out().await
+}
+
 /// T72.6: "Only show" and the list "Do not touch"; a change is the event `assist_changed`.
 #[tauri::command]
 pub fn assist_get(app: AppHandle) -> Result<aisana_core::voice::screentask::AssistInfo, String> {

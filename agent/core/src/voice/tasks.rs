@@ -73,6 +73,9 @@ pub struct TaskCard {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub choices: Option<super::choices::Choices>,
     pub steps: Vec<Step>,
+    /// T80: a task of the smart mode; its steps come as the plan does, with no total.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub smart: bool,
     pub started_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<u64>,
@@ -95,6 +98,8 @@ struct Inner {
     /// T78.10: what runs for it is a guide or a recording, which waits while other requests come and go.
     guide: bool,
     typed: bool,
+    /// T80: a task of the smart mode writes the steps of the card itself.
+    own_steps: bool,
 }
 
 #[derive(Default)]
@@ -104,10 +109,10 @@ struct Cards {
 }
 
 impl Cards {
-    /// The oldest card goes when there are too many; the one of an agent that works stays (T73.1).
+    /// The oldest card goes when there are too many; the one of an agent or of the smart mode that works stays (T73.1).
     fn trim(&mut self) {
         if self.list.len() > MAX_CARDS {
-            let at = self.list.iter().position(|i| i.card.as_ref().is_none_or(|c| c.source != "agent" || c.ended_at.is_some())).unwrap_or(0);
+            let at = self.list.iter().position(|i| i.card.as_ref().is_none_or(|c| c.source != "agent" && !c.smart || c.ended_at.is_some())).unwrap_or(0);
             self.list.remove(at);
         }
     }
@@ -263,6 +268,50 @@ impl Tasks {
         self.tell(Some(card));
     }
 
+    /// T80: the card of the request `id` (a new one when it has none) becomes the card of a task of the smart mode. From
+    /// now on its steps, questions and end are those of the task, not of the pipeline.
+    pub fn smart_begin(&self, id: &str, request: &str) {
+        let card = {
+            let mut cards = self.cards.lock().unwrap();
+            let at = match cards.list.iter().position(|i| i.card.as_ref().is_some_and(|c| c.id == id)) {
+                Some(at) => at,
+                None => {
+                    cards.list.push(Inner { card: Some(TaskCard::new(id, "voice")), ..Inner::default() });
+                    cards.list.len() - 1
+                }
+            };
+            let inner = &mut cards.list[at];
+            (inner.held, inner.own_steps) = (true, true);
+            if let Some(c) = inner.card.as_mut() {
+                (c.smart, c.state, c.ended_at, c.confirm) = (true, "working", None, None);
+                c.heard = cut(request);
+                c.steps.clear();
+            }
+            let card = inner.card.clone();
+            cards.trim();
+            card
+        };
+        self.tell(card);
+    }
+
+    /// The task of the smart mode is over: how it ended and in which words.
+    pub fn smart_end(&self, id: &str, state: &'static str, reply: &str, key: &'static str, args: BTreeMap<String, String>) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(i) = cards.list.iter_mut().find(|i| i.card.as_ref().is_some_and(|c| c.id == id && c.smart)) else { return };
+            i.held = false;
+            if let Some(c) = i.card.as_mut() {
+                (c.state, c.confirm, c.ended_at) = (state, None, c.ended_at.or_else(|| Some(now_ms())));
+                (c.reply, c.reply_key, c.reply_args) = (Some(reply.to_string()), Some(key), args);
+                for s in c.steps.iter_mut().filter(|s| s.state == "running") {
+                    s.state = if state == "done" { "done" } else { "skipped" };
+                }
+            }
+            i.card.clone()
+        };
+        self.tell(changed);
+    }
+
     fn agent_card(&self, id: &str, change: impl FnOnce(&mut TaskCard)) {
         let changed = {
             let mut cards = self.cards.lock().unwrap();
@@ -411,6 +460,7 @@ impl TaskCard {
             confirm: None,
             choices: None,
             steps: Vec::new(),
+            smart: false,
             started_at: now_ms(),
             ended_at: None,
         }
@@ -438,6 +488,10 @@ impl Inner {
         if typed {
             card.source = "text";
         }
+        // T80: the card of a task of the smart mode is the task's until it ends.
+        if self.own_steps {
+            return;
+        }
         card.reply = info.reply.clone();
         card.reply_key = info.reply_key;
         card.reply_args = info.reply_args.clone();
@@ -456,7 +510,7 @@ impl Inner {
             "done" if info.reply_key == Some("voice.reply.task_paused") => "paused",
             "done" => "done",
             // A failure that only says "did not get it" is not a failure of the work.
-            "error" if matches!(info.reply_key, Some("voice.reply.didnt_get" | "voice.reply.didnt_catch" | "voice.reply.no_speech")) => "not_understood",
+            "error" if matches!(info.reply_key, Some("voice.reply.didnt_get" | "voice.reply.smart_offer" | "voice.reply.didnt_catch" | "voice.reply.no_speech")) => "not_understood",
             "error" => "failed",
             "idle" => "cancelled",
             _ => "working",
@@ -486,6 +540,9 @@ impl Inner {
 
     /// The steps of the card: the chain, then the screen task. One step alone is no list.
     fn refresh(&mut self) {
+        if self.own_steps {
+            return;
+        }
         let mut steps: Vec<Step> = self.chain_done.clone();
         if let Some(r) = &self.running {
             steps.push(step_of(r, "running"));

@@ -744,6 +744,7 @@ mod tests {
         smart_left: 0,
         smart: false,
         smart_task: None,
+        smart_offer: false,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

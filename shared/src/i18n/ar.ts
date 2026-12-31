@@ -1379,6 +1379,8 @@ export const ar: Dictionary = {
   "voice.reply.task_shown": "هنا موضع الضغط",
   "voice.reply.task_started": "أعمل على ذلك",
   "voice.reply.smart_done": "تم",
+  "voice.reply.smart_check": "تم، تحقّق من فضلك.",
+  "voice.reply.smart_offer": "لم أفهم. الوضع الذكي ينفّذ مثل هذه الطلبات: يمكنك تشغيله من الإعدادات.",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "لم أستطع إكماله فتوقفت.",
   "voice.reply.smart_paused": "انتظرت طويلًا فتوقفت.",

@@ -102,7 +102,7 @@ impl Recent {
 pub fn outcome_of(failed: bool, key: Option<&str>) -> Outcome {
     match (failed, key) {
         (true, _) => Outcome::Failed,
-        (_, Some("voice.reply.didnt_catch" | "voice.reply.didnt_get")) => Outcome::NotUnderstood,
+        (_, Some("voice.reply.didnt_catch" | "voice.reply.didnt_get" | "voice.reply.smart_offer")) => Outcome::NotUnderstood,
         (_, Some("voice.reply.cancelled" | "voice.reply.wont")) => Outcome::Cancelled,
         (_, Some("voice.reply.say_otherwise")) => Outcome::ConfirmedNo,
         _ => Outcome::Done,

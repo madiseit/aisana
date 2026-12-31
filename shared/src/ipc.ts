@@ -126,6 +126,18 @@ export interface AssistInfo {
   protectedApps: { exe: string; name: string }[];
 }
 
+/** T80 (PROTOCOL.md 11): the smart mode, also the event `aisana://smart`; no token, name or address of the account. */
+export interface SmartMode {
+  use: "off" | "chatgpt" | "claude";
+  consent: boolean;
+  chatgpt: "signed_out" | "signing_in" | "ready" | "sign_again" | "refused";
+  claude: "missing" | "sign_in" | "ready";
+  /** Milliseconds from 1970, while the plan is used up and the server told until when. */
+  limitUntil?: number;
+  model: string;
+  effort: "low" | "medium" | "high";
+}
+
 /** T73.1: the MCP server "aisana-screen" (PROTOCOL.md 11); also the event `mcp_changed`. `failed`: the last attempt got 401 or 403. */
 export interface McpInfo {
   on: boolean;
@@ -176,6 +188,8 @@ export interface TaskCard {
   /** T76.6 / T76.7: 2..5 button choices for PC-local windows only (never sent to phone). */
   choices?: VoiceChoices;
   steps: { label?: string; key?: string; args?: Record<string, string>; state: "pending" | "running" | "done" | "failed" | "skipped" }[];
+  /** T80: a task of the smart mode. Its steps come as the plan does, with no total; eply holds how it ended. */
+  smart?: boolean;
   startedAt: number;
   endedAt?: number;
 }
@@ -442,6 +456,13 @@ export interface IpcCommands {
   voice_listen_stop(args: { id: string }): void;               // T72.7: `draft` ends now and gives its words; `send` is given up
   assist_get(): AssistInfo;                                   // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
   assist_set(args: { showOnly?: boolean; blockedApps?: string[] }): void; // blockedApps: <= 50 names of exe, each <= 64, no path; else `invalid_args`
+  task_refine(args: { id: string; text: string }): void;        // T80: 1..500 characters, taken like words said about the task; `not_running`
+  smart_get(): SmartMode;                                       // T80 (PROTOCOL 11); then the event `aisana://smart` (SmartMode)
+  smart_set(args: { use?: SmartMode["use"]; model?: string; effort?: SmartMode["effort"] }): SmartMode; // `consent_required`, `not_ready`, `invalid_args`
+  smart_consent(args: { yes: boolean }): SmartMode;             // false takes it back and switches the mode off
+  smart_sign_in(): SmartMode;                                   // ChatGPT only: the browser opens, ten minutes
+  smart_sign_in_cancel(): SmartMode;
+  smart_sign_out(): SmartMode;                                  // deletes the sign-in of ChatGPT on this PC
   mcp_info(): McpInfo;                                         // T73.1 (PROTOCOL 11); then the event `mcp_changed` (McpInfo)
   mcp_set(args: { on: boolean }): void;                        // the first "on" makes the token; "off" closes the session
   mcp_command(args: { agent: "claude" | "codex" | "antigravity" }): McpCommand; // an error until the server was switched on once

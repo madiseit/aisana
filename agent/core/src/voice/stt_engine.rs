@@ -49,10 +49,10 @@ pub fn complete_model(path: &Path, published: u64) -> std::io::Result<()> {
     std::io::Write::write_all(&mut file, &suffix)
 }
 
-/// T80.0, only with `AISANA_SMART=1`: the folder of GigaAM v4 (MIT, `AISANA_GIGAAM`), which hears Russian and English. Kazakh
+/// T80.6, a sample: the folder of GigaAM v4 (MIT) named by `AISANA_GIGAAM`, which hears Russian and English. Kazakh
 /// stays on `stt-kkru`: that one hears first, and only what has no Kazakh letter is heard again.
 pub fn gigaam_dir() -> Option<PathBuf> {
-    let dir = crate::smart::on().then(|| std::env::var_os("AISANA_GIGAAM").map(PathBuf::from)).flatten()?;
+    let dir = std::env::var_os("AISANA_GIGAAM").map(PathBuf::from)?;
     dir.join("encoder.int8.onnx").is_file().then_some(dir)
 }
 

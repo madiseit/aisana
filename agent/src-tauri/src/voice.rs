@@ -116,6 +116,11 @@ pub fn setup(app: &AppHandle, agent: &Agent) {
     host.on_voice_draft(std::sync::Arc::new(move |draft| {
         let _ = tauri::Emitter::emit(&window, "voice_draft", draft);
     }));
+    // T80: the settings row of the smart mode follows it.
+    let window = app.clone();
+    host.on_smart_changed(std::sync::Arc::new(move |mode| {
+        let _ = tauri::Emitter::emit(&window, "aisana://smart", mode);
+    }));
     // T78.1: the windows are told the timers when they change.
     let window = app.clone();
     host.on_timers(move |list| {

@@ -140,6 +140,8 @@ pub struct Context {
     pub smart: bool,
     /// T80.4: a smart task runs; `true` while it is on pause.
     pub smart_task: Option<bool>,
+    /// T80.3: a phrase that is not understood may still say once that the smart mode would take it.
+    pub smart_offer: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1587,6 +1589,7 @@ mod tests {
         smart_left: 0,
         smart: false,
         smart_task: None,
+        smart_offer: false,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

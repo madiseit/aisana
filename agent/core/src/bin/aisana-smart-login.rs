@@ -9,12 +9,12 @@ use aisana_core::smart::run::{Model, Turn};
 #[tokio::main]
 async fn main() {
     if std::env::args().nth(1).as_deref() == Some("out") {
-        chatgpt::sign_out();
+        chatgpt::sign_out(chatgpt::RECORD);
         println!("Signed out on this PC.");
         return;
     }
-    if chatgpt::stored().is_none() || std::env::args().nth(1).as_deref() == Some("again") {
-        let signed = chatgpt::sign_in(|url| {
+    if chatgpt::stored(chatgpt::RECORD).is_none() || std::env::args().nth(1).as_deref() == Some("again") {
+        let signed = chatgpt::sign_in(chatgpt::RECORD, |url| {
             println!("The browser opens. If it does not, open this page:\n{url}\n");
             aisana_core::actions::process::open_url(url)
         })
@@ -25,7 +25,7 @@ async fn main() {
         }
         println!("Signed in.");
     }
-    let model = chatgpt::ChatGpt::new();
+    let model = chatgpt::ChatGpt::new(chatgpt::RECORD);
     match model.models().await {
         Ok(list) => println!("Models of the plan: {}", list.join(", ")),
         Err(why) => println!("The list of models did not come: {why:?}"),

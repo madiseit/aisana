@@ -33,9 +33,16 @@ pub enum ModelError {
     /// Nothing reaches the server.
     Offline,
     /// The plan of the user is used up, until the time when it is known.
-    Limit(Option<String>),
+    Limit(Option<Reset>),
     /// The sign-in is over.
     SignIn,
+}
+
+/// When the plan of the user works again: in words, and in seconds from 1970 when the server told it in numbers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reset {
+    pub said: String,
+    pub at: Option<u64>,
 }
 
 /// The big model of one task. `turns` is the whole conversation; the answer goes to `out` as it comes.
@@ -121,6 +128,8 @@ impl Default for Limits {
 pub enum End {
     /// The window shows the request fulfilled, or a question is answered.
     Done(String),
+    /// Done, as the model saw on a picture of the window: no words of it can prove that.
+    Seen,
     /// The model says it cannot be done, and why.
     Failed(String),
     /// The limits of T80.1; the words say what was done and what was not.
@@ -382,8 +391,12 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Cont
                 // checked by words.
                 let answered = !*work && report.steps == 0;
                 let proven = !seen.is_empty() && seen.iter().all(|quote| listing.shows(quote));
-                if answered || saw_picture || proven {
+                if answered || proven {
                     report.end = End::Done(say.clone());
+                    return report;
+                }
+                if saw_picture {
+                    report.end = End::Seen;
                     return report;
                 }
                 notes.push(match seen.iter().find(|quote| !listing.shows(quote)) {

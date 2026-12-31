@@ -126,6 +126,11 @@ struct Plan {
 // ---- Export ------------------------------------------------------------------------------------------------------
 
 /// The settings without a secret in them; the `...Set` flags say which ones there were.
+/// The smart mode off, its model and effort kept.
+fn without_consent(smart: crate::model::SmartConfig) -> crate::model::SmartConfig {
+    crate::model::SmartConfig { provider: Default::default(), consent: None, ..smart }
+}
+
 fn export_config(config: &ConfigFile) -> ConfigFile {
     let mut c = config.clone();
     c.api_token = String::new();
@@ -160,6 +165,8 @@ fn export_config(config: &ConfigFile) -> ConfigFile {
     // T73.1: the MCP server is a door of this PC.
     if let Some(assist) = c.assist.as_mut() {
         assist.mcp = None;
+        // T80: of the smart mode only the model and the effort travel: the consent is given on each PC.
+        assist.smart = assist.smart.take().map(without_consent).filter(|s| s.model.is_some() || s.effort.is_some());
     }
     // T32.2: the link of the calendar is a secret as a whole.
     c.calendar = None;
@@ -325,7 +332,7 @@ fn read(bytes: &[u8]) -> Result<Backup, String> {
 // ---- Merge -------------------------------------------------------------------------------------------------------
 
 /// The settings of the backup with what must stay from this PC, and the secrets that have to be entered again.
-fn merge_config(current: &ConfigFile, backup: ConfigFile) -> (ConfigFile, Vec<MissingSecret>) {
+pub(crate) fn merge_config(current: &ConfigFile, backup: ConfigFile) -> (ConfigFile, Vec<MissingSecret>) {
     let mut missing = Vec::new();
     let mut need = |wanted: bool, have: bool, kind: &'static str, name: Option<String>| {
         if wanted && !have {
@@ -343,8 +350,11 @@ fn merge_config(current: &ConfigFile, backup: ConfigFile) -> (ConfigFile, Vec<Mi
     c.usb.adb_path = current.usb.adb_path.clone();
     // T73.1: a file neither opens the MCP server nor changes its token.
     let mcp = current.assist.as_ref().and_then(|a| a.mcp.clone());
-    if mcp.is_some() || c.assist.is_some() {
-        c.assist.get_or_insert_with(Default::default).mcp = mcp;
+    // T80: after a restore the smart mode is off and has no consent.
+    let smart = c.assist.as_mut().and_then(|a| a.smart.take()).or_else(|| current.assist.as_ref().and_then(|a| a.smart.clone())).map(without_consent);
+    if mcp.is_some() || smart.is_some() || c.assist.is_some() {
+        let assist = c.assist.get_or_insert_with(Default::default);
+        (assist.mcp, assist.smart) = (mcp, smart);
     }
 
     match c.ai.as_mut() {

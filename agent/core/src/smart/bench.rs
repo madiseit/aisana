@@ -383,7 +383,7 @@ async fn twenty_requests_without_a_screen() {
         if !only.is_empty() && !only.contains(&number) {
             continue;
         }
-        let model = claude::ClaudeCode::new(exe.clone());
+        let model = claude::ClaudeCode::new(exe.clone(), "sonnet".into(), "medium");
         // In the program the process is started as the name is heard, before the request is known.
         model.clone().warm().await;
         tokio::time::sleep(Duration::from_secs(2)).await;

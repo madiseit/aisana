@@ -34,6 +34,7 @@ pub const WAKE_REJECTED: &str = "wake_rejected";
 pub mod msg {
     pub const DIDNT_CATCH: &str = "Didn't catch that";
     pub const DIDNT_GET: &str = "Didn't get that — try again";
+    pub const SMART_OFFER: &str = "Didn't get that. The smart mode takes such requests: switch it on in Assistant.";
     /// T28.2: why the model or the recognition does not work (the texts of `m28.err_*_short`).
     pub const FAIL_VRAM: &str = "Not enough GPU memory for the model";
     pub const FAIL_RAM: &str = "Not enough RAM for the model";
@@ -78,6 +79,7 @@ pub mod msg {
 pub mod key {
     pub const DIDNT_CATCH: &str = "voice.reply.didnt_catch";
     pub const DIDNT_GET: &str = "voice.reply.didnt_get";
+    pub const SMART_OFFER: &str = "voice.reply.smart_offer";
     pub const CANCELLED: &str = "voice.reply.cancelled";
     pub const SAY_OTHERWISE: &str = "voice.reply.say_otherwise";
     pub const WONT: &str = "voice.reply.wont";
@@ -1369,7 +1371,7 @@ fn about_the_task(text: &str, env: &Env) -> Option<(Word, String)> {
     let paused = env.ctx.smart_task.filter(|_| !env.dictate && !env.ctx.guide_recording)?;
     let rest = super::namecheck::strip(text, env.table.wake_forms());
     let said = rest.as_deref().unwrap_or(text);
-    let word = crate::smart::control(said, paused)?;
+    let word = env.table.task_word(said, paused)?;
     let taken = match word {
         // "Now louder" is a command of its own.
         Word::Change => !matches!(env.table.matches(said), Match::Hit(_)),
@@ -2671,6 +2673,8 @@ pub trait Ports: Send + Sync + 'static {
     fn download_smart(&self) {}
     /// T80.4: a word about the smart task (default: there is none).
     fn steer(&self, _word: Word, _said: &str) {}
+    /// T80.3: the offer to switch the smart mode on was said.
+    fn smart_offered(&self) {}
 }
 
 struct Shared {
@@ -2976,6 +2980,11 @@ impl Driver {
         self.shared.lock().unwrap().signal = Some(super::startsound::Cleaner::new(16_000));
     }
 
+    /// T80.4: the word typed words about a running task are (`task_refine`); words the table does not know change it.
+    pub fn control_of(&self, text: &str, paused: bool) -> Word {
+        self.ports.env().0.task_word(text, paused).unwrap_or(Word::Change)
+    }
+
     /// Feeds one event; effects run in the background and answer with further events.
     pub fn handle_event(&self, event: Event) {
         if matches!(event, Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
@@ -3051,6 +3060,11 @@ impl Driver {
             let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || chat_key(key.key)))
                 || matches!(event, Event::GiveUp) && shows_another(&sh.state) && sh.state.reply_key.as_ref().is_some_and(|k| chat_key(k.key));
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
+            // T80.3: the first phrase that is not understood while the smart mode is off says once that it would help.
+            if env.ctx.smart_offer && matches!(next.phase, Phase::Failed(_)) && !matches!(sh.state.phase, Phase::Failed(_)) && next.reply_key.as_ref().is_some_and(|k| k.key == key::DIDNT_GET) {
+                (next.phase, next.reply_key) = (Phase::Failed(msg::SMART_OFFER.into()), Some(ReplyKey::plain(key::SMART_OFFER)));
+                self.ports.smart_offered();
+            }
             if goodbye && (asked || next.phase == Phase::Idle) {
                 self.ports.dismissed(held_asks);
             }

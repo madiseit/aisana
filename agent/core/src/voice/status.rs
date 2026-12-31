@@ -421,6 +421,8 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.task_nothing",
     "voice.reply.task_started",
     "voice.reply.smart_done",
+    "voice.reply.smart_check",
+    "voice.reply.smart_offer",
     "voice.reply.smart_say",
     "voice.reply.smart_gave_up",
     "voice.reply.smart_paused",

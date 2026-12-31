@@ -1256,6 +1256,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         smart_left: 0,
         smart: false,
         smart_task: None,
+        smart_offer: false,
         schedule_waits: false,
         reminder_asks: false,
         folder_front: false,
@@ -1478,8 +1479,8 @@ struct Inner {
     heavy: Arc<Mutex<Option<HeavyList>>>,
     /// T75.3: the question about a schedule that waits for its answer.
     schedule_asked: schedule_talk::Waiting,
-    /// T80.0: only with `AISANA_SMART=1`.
-    smart: Option<Arc<crate::smart::Smart>>,
+    /// T80: the smart mode; off until the user switches it on.
+    smart: Arc<crate::smart::Smart>,
     /// T30.4: the focus timer of a work mode.
     focus_timer: Arc<super::modes::FocusTimer>,
     /// T29.6: shows the settings window on a catalog key; the application gives it.
@@ -1520,6 +1521,10 @@ impl Host {
         if !cfg!(test) {
             super::piper_host::set_current(Some(piper.clone()));
         }
+        let smart = {
+            let agent = agent.clone();
+            crate::smart::Smart::new(&config_dir, Box::new(move || agent.smart_config()))
+        };
         let wake = Wake::new(handle.clone(), WakeDeps { config_dir: config_dir.clone(), root, manifest, downloader, exe, only_one: Some(super::wake_host::ONE_LISTENER) });
         let inner = Arc::new(Inner {
             handle: handle.clone(),
@@ -1588,7 +1593,7 @@ impl Host {
             current_page: Arc::default(),
             heavy: Arc::default(),
             schedule_asked: Arc::default(),
-            smart: crate::smart::Smart::from_env(&config_dir),
+            smart,
             focus_timer: Arc::default(),
             settings: OnceLock::new(),
             wake,
@@ -2195,6 +2200,8 @@ impl Host {
 
     /// T71.3s: the cards of the Talk screen, the newest first; `notify` is told of every change of one.
     pub fn tasks_recent(&self) -> Vec<super::tasks::TaskCard> {
+        // T80.2: the "Talk" screen is being opened: the connection to the big model is made ahead (nothing when off).
+        self.inner.smart.warm_ahead(&self.inner.handle);
         self.inner.tasks.recent()
     }
 
@@ -2429,6 +2436,93 @@ impl Host {
             });
             self.inner.agent.mcp().attach(crate::mcp::Desk { screen: run, tasks: self.inner.tasks.clone(), programs });
         }
+    }
+
+    /// `smart_get` (PROTOCOL.md 11): also asks Claude Code whether the user is signed in.
+    pub async fn smart_get(&self) -> crate::smart::SmartMode {
+        self.inner.smart.check_claude().await;
+        self.inner.smart.mode()
+    }
+
+    /// `smart_set`: a provider only with the consent, and only one that is ready.
+    pub async fn smart_set(&self, provider: Option<crate::model::SmartUse>, model: Option<String>, effort: Option<crate::model::SmartEffort>) -> Result<crate::smart::SmartMode, String> {
+        use crate::model::SmartUse;
+        let smart = &self.inner.smart;
+        let mut config = self.inner.agent.smart_config();
+        if let Some(provider) = provider {
+            if provider != SmartUse::Off {
+                if !config.consented() {
+                    return Err("consent_required".into());
+                }
+                if provider == SmartUse::Claude {
+                    smart.check_claude().await;
+                }
+                if !smart.provider_ready(provider) {
+                    return Err("not_ready".into());
+                }
+            }
+            config.provider = provider;
+        }
+        if let Some(model) = model {
+            if !crate::smart::model_name_ok(&model) {
+                return Err("invalid_args".into());
+            }
+            config.model = Some(model);
+        }
+        config.effort = effort.or(config.effort);
+        self.inner.agent.save_smart_config(config)?;
+        smart.settings_changed();
+        Ok(smart.mode())
+    }
+
+    /// `smart_consent`: taking it back also switches the mode off.
+    pub fn smart_consent(&self, yes: bool) -> Result<crate::smart::SmartMode, String> {
+        let mut config = self.inner.agent.smart_config();
+        config.consent = yes.then_some(crate::model::SMART_CONSENT);
+        if !yes {
+            config.provider = Default::default();
+        }
+        self.inner.agent.save_smart_config(config)?;
+        self.inner.smart.settings_changed();
+        Ok(self.inner.smart.mode())
+    }
+
+    /// `smart_sign_in`: the browser is opened, the event tells how it ended.
+    pub fn smart_sign_in(&self) -> crate::smart::SmartMode {
+        self.inner.smart.sign_in(&self.inner.handle, Box::new(crate::actions::process::open_url));
+        self.inner.smart.mode()
+    }
+
+    pub fn smart_sign_in_cancel(&self) -> crate::smart::SmartMode {
+        self.inner.smart.sign_in_cancel();
+        self.inner.smart.mode()
+    }
+
+    /// `smart_sign_out`: the sign-in of ChatGPT is deleted; a mode that used it is switched off.
+    pub async fn smart_sign_out(&self) -> Result<crate::smart::SmartMode, String> {
+        self.inner.smart.sign_out().await;
+        let mut config = self.inner.agent.smart_config();
+        if config.provider == crate::model::SmartUse::Chatgpt {
+            config.provider = Default::default();
+            self.inner.agent.save_smart_config(config)?;
+        }
+        self.inner.smart.settings_changed();
+        Ok(self.inner.smart.mode())
+    }
+
+    /// The event `aisana://smart`.
+    pub fn on_smart_changed(&self, notify: Arc<dyn Fn(crate::smart::SmartMode) + Send + Sync>) {
+        self.inner.smart.on_change(notify);
+    }
+
+    /// `task_refine`: the field "say more" of a smart task, taken like the same words said aloud.
+    pub fn task_refine(&self, id: &str, text: &str) -> Result<(), String> {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 500 {
+            return Err("invalid_args".into());
+        }
+        let driver = self.inner.driver();
+        self.inner.smart.refine(id, text, |paused| driver.control_of(text, paused))
     }
 
     /// T72.6: both switches of the screen helper; before the helper starts, what the config says.
@@ -2842,6 +2936,7 @@ fn start_smart(smart: Arc<crate::smart::Smart>, request: String, question: bool,
     };
     let card = driver.state().id.unwrap_or_else(|| format!("{:016x}", rand::random::<u64>()));
     let front = super::winops::remembered_front().map(|f| f.0);
+    // Held from here: the end of the request itself must not end the card.
     tasks.hold(&card, true);
     let teller = driver.clone();
     // Words for the island while the task goes on: that it waits for the person.
@@ -2851,12 +2946,13 @@ fn start_smart(smart: Arc<crate::smart::Smart>, request: String, question: bool,
     });
     handle.spawn(async move {
         let began = Instant::now();
-        let said = smart.task(ticket, &request, hub, front, tell).await;
+        let (said, state) = smart.task(ticket, &card, &request, hub, front, tell).await;
         // One that ends at once would come before the end of its own request.
         tokio::time::sleep(Duration::from_millis(300).saturating_sub(began.elapsed())).await;
         tasks.hold(&card, false);
-        let key = ReplyKey { key: said.key, args: said.args.into_iter().collect() };
-        driver.handle_event(Event::Announce { id: card, text: said.text, key, offer: None });
+        let key = ReplyKey { key: said.key, args: said.args.clone().into_iter().collect() };
+        driver.handle_event(Event::Announce { id: card.clone(), text: said.text.clone(), key, offer: None });
+        tasks.smart_end(&card, state, &said.text, said.key, said.args);
     });
     Ok(super::status::encode(&answer("voice.reply.task_started", None, "Working on it")))
 }
@@ -3707,10 +3803,12 @@ impl Ports for Inner {
         self.service.smart_download();
     }
 
+    fn smart_offered(&self) {
+        self.smart.offered();
+    }
+
     fn steer(&self, word: crate::smart::Word, said: &str) {
-        if let Some(smart) = &self.smart {
-            smart.steer(word, said);
-        }
+        self.smart.steer(word, said);
     }
 
     fn offered(&self, offer: Option<&super::choices::Offer>) {
@@ -3751,8 +3849,9 @@ impl Ports for Inner {
         ctx.show_recording = self.agent.show_recording();
         ctx.smart_coming = self.service.smart_coming();
         ctx.smart_left = self.service.smart_left_bytes();
-        ctx.smart = self.smart.as_ref().is_some_and(|s| s.ready());
-        ctx.smart_task = self.smart.as_ref().and_then(|s| s.running());
+        ctx.smart = self.smart.on();
+        ctx.smart_task = self.smart.running();
+        ctx.smart_offer = self.smart.offer_due();
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();
         (self.table(lang), ctx)
@@ -4052,7 +4151,7 @@ impl Ports for Inner {
 
     fn ask_llm(&self, text: String, mut ctx: Context) -> BoxFut<Option<(RawCall, Option<String>)>> {
         // T80.0: what the tables do not know goes to the big model whole, instead of the model of this PC.
-        if self.smart.as_ref().is_some_and(|s| s.ready()) {
+        if self.smart.on() {
             let goal: String = text.chars().take(300).collect();
             return Box::pin(async move { Some((RawCall { tool: "screen_task".into(), args: serde_json::json!({ "goal": goal }) }, None)) });
         }
@@ -4074,7 +4173,7 @@ impl Ports for Inner {
 
     fn ask_wish(&self, text: String) -> BoxFut<Option<super::screensearch::Wish>> {
         // T80.3: the big model reads the phrase whole; no search is guessed by the model of this PC.
-        if self.smart.as_ref().is_some_and(|s| s.ready()) {
+        if self.smart.on() {
             return Box::pin(async { Some(super::screensearch::Wish::Other) });
         }
         let sup = self.service.supervisor().clone();
@@ -4138,7 +4237,7 @@ impl Ports for Inner {
         }
         let focus_timer = self.focus_timer.clone();
         let driver = self.driver().clone();
-        let smart = self.smart.clone().filter(|s| s.ready());
+        let smart = Some(self.smart.clone()).filter(|s| s.on());
         // T70.9: the answers without a key are written here, in the language of the phrase.
         let speech = self.speech_language();
         // T62.5: only the insertion of a dictation reports the missed translation.
@@ -5011,9 +5110,7 @@ impl Ports for Inner {
         // T29.1: where the user is as the request begins: text is read from and typed into this place.
         if info.state == "listening" && !was_listening {
             // T80.2: the connection to the big model is made while the phrase is still being said.
-            if let Some(smart) = &self.smart {
-                smart.warm_ahead(&self.handle);
-            }
+            self.smart.warm_ahead(&self.handle);
             self.focus.remember();
             // T29.8: a new request ends the answer that is being read.
             self.interrupted.store(super::speak::is_speaking(), Ordering::SeqCst);

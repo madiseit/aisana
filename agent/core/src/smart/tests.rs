@@ -310,7 +310,7 @@ impl Hands for Desktop {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the real model of the user's plan"]
 async fn live_claude_writes_in_a_played_notepad() {
-    let model = claude::ClaudeCode::new(claude::find().expect("Claude Code"));
+    let model = claude::ClaudeCode::new(claude::find().expect("Claude Code"), "sonnet".into(), "medium");
     let mut screen = Desktop { done: Vec::new() };
     let began = std::time::Instant::now();
     let report = run_of(model, &mut screen, "открой блокнот и напиши там: привет, мир", "").await;
@@ -334,6 +334,7 @@ fn every_end_has_its_words() {
     let of = |end: End| ending(&end, "Claude");
     assert_eq!(of(End::Done("Hi".into())).0, Said { key: "voice.reply.smart_say", args: [("text".to_string(), "Hi".to_string())].into(), text: "Hi".into() });
     assert_eq!(of(End::Done(String::new())).0.key, "voice.reply.smart_done");
+    assert_eq!(of(End::Seen).0.key, "voice.reply.smart_check");
     assert_eq!(of(End::Cancelled).1, "cancelled");
     assert_eq!(of(End::GaveUp(String::new())).0.key, "voice.reply.smart_gave_up");
     for end in [End::GaveUp("half".into()), End::Failed("half".into())] {
@@ -343,7 +344,7 @@ fn every_end_has_its_words() {
     for (why, key) in [
         (ModelError::Offline, "voice.reply.smart_offline"),
         (ModelError::Limit(None), "voice.reply.smart_limit"),
-        (ModelError::Limit(Some("14:05".into())), "voice.reply.smart_limit_until"),
+        (ModelError::Limit(Some(Reset { said: "14:05".into(), at: None })), "voice.reply.smart_limit_until"),
         (ModelError::SignIn, "voice.reply.smart_sign_again"),
         (ModelError::Failed("x".into()), "voice.reply.smart_failed"),
     ] {
@@ -352,31 +353,95 @@ fn every_end_has_its_words() {
     assert_eq!(of(End::Model(ModelError::SignIn)).0.args["name"], "Claude Code");
 }
 
+/// Nobody to ask: no Claude Code, and a sign-in record that does not exist.
+fn nobody(dir: &std::path::Path, config: crate::model::SmartConfig) -> Arc<Smart> {
+    Smart::with(None, dir, &format!("Aisana-test-{}", rand::random::<u32>()), Box::new(move || config.clone()))
+}
+
+fn table(json: &str) -> crate::voice::matcher::Table {
+    crate::voice::matcher::Table::parse(json).unwrap()
+}
+
 #[test]
 fn words_about_the_task_that_runs() {
-    for (said, word) in [
-        ("Стоп.", Word::Stop),
-        ("Подожди!", Word::Pause),
-        ("hold on", Word::Pause),
-        ("Нет, другое.", Word::Change),
-        ("другой", Word::Change),
-        ("теперь по цене", Word::Change),
-        ("not that one, the second", Word::Change),
+    let ru = table(include_str!("../../../../shared/voice/ru.json"));
+    let en = table(include_str!("../../../../shared/voice/en.json"));
+    for (words, said, word) in [
+        (&ru, "Стоп.", Word::Stop),
+        (&ru, "Подожди!", Word::Pause),
+        (&en, "hold on", Word::Pause),
+        (&ru, "Нет, другое.", Word::Change),
+        (&ru, "другой", Word::Change),
+        (&ru, "теперь по цене", Word::Change),
+        (&en, "not that one, the second", Word::Change),
     ] {
-        assert_eq!(control(said, false), Some(word), "{said}");
+        assert_eq!(words.task_word(said, false), Some(word), "{said}");
     }
-    assert_eq!(control("продолжай", true), Some(Word::Resume));
-    assert_eq!(control("go on", true), Some(Word::Resume));
+    assert_eq!(ru.task_word("продолжай", true), Some(Word::Resume));
+    assert_eq!(en.task_word("go on", true), Some(Word::Resume));
     // Without a pause "go on" says nothing, and a bare "no" answers a question that was asked.
     for (said, paused) in [("продолжай", false), ("нет", false), ("открой блокнот", false), ("да", true)] {
-        assert_eq!(control(said, paused), None, "{said}");
+        assert_eq!(ru.task_word(said, paused), None, "{said}");
     }
+}
+
+#[test]
+fn every_language_has_the_four_words() {
+    // "wait", "go on", "stop", "no, another one".
+    for (json, wait, go_on, stop, other) in [
+        (include_str!("../../../../shared/voice/ru.json"), "подожди", "продолжай", "стоп", "нет, другое"),
+        (include_str!("../../../../shared/voice/en.json"), "wait", "go on", "stop", "no, another one"),
+        (include_str!("../../../../shared/voice/kk.json"), "күте тұр", "жалғастыр", "тоқта", "жоқ, басқасын"),
+        (include_str!("../../../../shared/voice/de.json"), "warte", "mach weiter", "stopp", "nein, etwas anderes"),
+        (include_str!("../../../../shared/voice/es.json"), "espera", "continúa", "para", "no, otra cosa"),
+        (include_str!("../../../../shared/voice/fr.json"), "attends", "continue", "arrête", "non, autre chose"),
+        (include_str!("../../../../shared/voice/pt.json"), "espera", "continua", "pare", "não, outra coisa"),
+        (include_str!("../../../../shared/voice/ar.json"), "انتظر", "استمر", "توقف", "لا، شيء آخر"),
+        (include_str!("../../../../shared/voice/hi.json"), "ठहरो", "जारी रखो", "रुको", "नहीं, कुछ और"),
+        (include_str!("../../../../shared/voice/ja.json"), "待って", "続けて", "ストップ", "いや、別のにして"),
+        (include_str!("../../../../shared/voice/zh.json"), "等一下", "继续", "停", "不是，换一个"),
+    ] {
+        let words = table(json);
+        assert_eq!(words.task_word(wait, false), Some(Word::Pause), "{wait}");
+        assert_eq!(words.task_word(go_on, true), Some(Word::Resume), "{go_on}");
+        assert_eq!(words.task_word(go_on, false), None, "{go_on}");
+        assert_eq!(words.task_word(stop, false), Some(Word::Stop), "{stop}");
+        assert_eq!(words.task_word(other, false), Some(Word::Change), "{other}");
+    }
+}
+
+#[test]
+fn a_provider_is_asked_only_with_the_consent_and_no_other_instead() {
+    use crate::model::{SmartConfig, SmartUse, SMART_CONSENT};
+    let dir = tempfile::tempdir().unwrap();
+    let chosen = |provider, consent| nobody(dir.path(), SmartConfig { provider, consent, ..Default::default() });
+    assert!(!chosen(SmartUse::Off, Some(SMART_CONSENT)).on());
+    assert!(!chosen(SmartUse::Chatgpt, None).on());
+    assert!(!chosen(SmartUse::Chatgpt, Some(SMART_CONSENT + 1)).on());
+    let claude = chosen(SmartUse::Claude, Some(SMART_CONSENT));
+    assert!(claude.on());
+    let mode = claude.mode();
+    assert_eq!((mode.provider, mode.consent, mode.chatgpt, mode.claude, mode.model.as_str()), (SmartUse::Claude, true, "signed_out", "missing", "sonnet"));
+    assert!(!claude.provider_ready(SmartUse::Claude) && !claude.provider_ready(SmartUse::Chatgpt) && claude.provider_ready(SmartUse::Off));
+}
+
+#[test]
+fn the_model_of_the_settings_goes_to_its_own_provider_only() {
+    use crate::model::{SmartConfig, SmartUse};
+    let of = |model: &str| SmartConfig { model: Some(model.into()), ..Default::default() };
+    assert_eq!(model_of(SmartUse::Chatgpt, &Default::default()), chatgpt::DEFAULT_MODEL);
+    assert_eq!(model_of(SmartUse::Claude, &Default::default()), "sonnet");
+    assert_eq!(model_of(SmartUse::Claude, &of("opus")), "opus");
+    assert_eq!(model_of(SmartUse::Chatgpt, &of("opus")), chatgpt::DEFAULT_MODEL);
+    assert_eq!(model_of(SmartUse::Claude, &of("gpt-6.2-sol")), "sonnet");
+    assert!(model_name_ok("claude-sonnet-5-6") && model_name_ok("gpt-6.2-sol"));
+    assert!(!model_name_ok("") && !model_name_ok("--x") && !model_name_ok("a b") && !model_name_ok(&"a".repeat(65)));
 }
 
 #[test]
 fn one_task_at_a_time_and_words_reach_it() {
     let dir = tempfile::tempdir().unwrap();
-    let smart = Smart::with(None, dir.path());
+    let smart = nobody(dir.path(), Default::default());
     assert_eq!(smart.running(), None);
     smart.steer(Word::Stop, "");
     let ticket = smart.begin().unwrap();
@@ -401,7 +466,7 @@ const TOKEN: &str = "rt_4f9Kq2LmZ8xWc7Vb1Nh6Ty3Rj5Gd0Sa.not-a-real-token";
 #[test]
 fn what_is_logged_holds_no_token() {
     let dir = tempfile::tempdir().unwrap();
-    let smart = Smart::with(None, dir.path());
+    let smart = nobody(dir.path(), Default::default());
     smart.note(&format!("ChatGPT failed: 401 {{\"token\":\"{TOKEN}\"}} subscription_sharing_user_not_eligible"));
     let log = std::fs::read_to_string(dir.path().join("logs").join("smart.log")).unwrap();
     assert!(!log.contains("4f9Kq2"), "{log}");
@@ -436,4 +501,42 @@ async fn the_backup_holds_neither_the_token_nor_the_log() {
         assert!(!name.starts_with("logs/") && !name.ends_with(".log"), "{name}");
         assert!(!String::from_utf8_lossy(&data).contains("4f9Kq2"), "{name}");
     }
+}
+
+/// DATA_MODEL: the section is written by the `smart_*` commands only; a backup carries the model and the effort, and
+/// after a restore the mode is off and without consent.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_are_kept_and_the_consent_never_travels() {
+    use crate::model::{SmartConfig, SmartEffort, SmartUse, SMART_CONSENT};
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::config::default_config();
+    config.collectors.focus = Some(crate::model::SwitchConfig { enabled: false });
+    config.collectors.media = Some(crate::model::SwitchConfig { enabled: false });
+    crate::config::save_json_atomic(&dir.path().join("config.json"), &config).unwrap();
+    let agent = crate::agent::Agent::start(crate::agent::AgentOptions {
+        bind_override: Some("127.0.0.1".to_string()),
+        config_dir: Some(dir.path().to_path_buf()),
+        client_dist: None,
+        port_override: Some(0),
+        runner: Arc::new(crate::actions::DryRunner),
+        fixed_pair_code: None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(agent.smart_config(), SmartConfig::default());
+    let chosen = SmartConfig { provider: SmartUse::Claude, consent: Some(SMART_CONSENT), model: Some("opus".into()), effort: Some(SmartEffort::Low) };
+    agent.save_smart_config(chosen.clone()).unwrap();
+    // The window saves the other settings without knowing this section.
+    let mut other = agent.config();
+    other.assist = None;
+    assert!(matches!(agent.save_config(other), crate::agent::SaveResult::Saved));
+    assert_eq!(agent.smart_config(), chosen);
+
+    let file = crate::backup::export(&agent).unwrap();
+    let entries = crate::zipfile::read(&file, crate::backup::MAX_BYTES).unwrap();
+    let saved = entries.iter().find(|e| e.0 == "config.json").map(|e| String::from_utf8_lossy(&e.1).into_owned()).unwrap();
+    let saved: crate::model::ConfigFile = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved.assist.and_then(|a| a.smart), Some(SmartConfig { model: Some("opus".into()), effort: Some(SmartEffort::Low), ..Default::default() }));
+    let (restored, _) = crate::backup::merge_config(&agent.config(), agent.config());
+    assert_eq!(restored.assist.and_then(|a| a.smart), Some(SmartConfig { model: Some("opus".into()), effort: Some(SmartEffort::Low), ..Default::default() }));
 }
