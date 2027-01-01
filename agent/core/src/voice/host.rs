@@ -912,9 +912,19 @@ enum TextSource<'a> {
     Given(&'a str),
 }
 
+/// The rewritten text: of the model of this PC; where there is none ("only commands") and the smart mode is on, of
+/// its big model, as the consent says.
+async fn rewritten(sup: &crate::ai::supervisor::Supervisor, smart: &crate::smart::Smart, op: super::textops::Op, target: Option<&str>, lang: &str, text: &str, temperature: f64) -> Option<String> {
+    if smart.on() && sup.commands_only() {
+        return smart.answer(&super::textops::instruction(op, target, lang), text).await.ok();
+    }
+    let body = super::textops::request_body_at(op, target, lang, text, temperature);
+    super::assist::chat_text(sup, &body, super::textops::TRANSFORM_TIMEOUT).await
+}
+
 /// `text_transform` (13.2): the text is taken, rewritten by the model and pasted back (or shown).
 #[cfg(windows)]
-async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, lang: &str, op: super::textops::Op, target_lang: Option<&str>, last: Option<&str>, source: TextSource<'_>, temperature: f64, gate: TypingGate) -> Result<Transformed, String> {
+async fn transform_text(sup: &crate::ai::supervisor::Supervisor, smart: &crate::smart::Smart, focus: &FocusMemory, lang: &str, op: super::textops::Op, target_lang: Option<&str>, last: Option<&str>, source: TextSource<'_>, temperature: f64, gate: TypingGate) -> Result<Transformed, String> {
     use super::clipboard::SystemClipboard;
     use super::textops;
     // T79.1: a translation with no language named is decided by the text itself; `last` was chosen before.
@@ -929,8 +939,7 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
         if let Some(codes) = textops::ask_instead(op, &grabbed.text, target.as_deref(), None, lang, last) {
             return Err(which_language(&codes));
         }
-        let body = textops::request_body_at(op, target.as_deref(), lang, &grabbed.text, temperature);
-        let answer = super::assist::chat_text(sup, &body, textops::TRANSFORM_TIMEOUT).await;
+        let answer = rewritten(sup, smart, op, target.as_deref(), lang, &grabbed.text, temperature).await;
         if let Some(codes) = textops::ask_instead(op, &grabbed.text, target.as_deref(), answer.as_deref(), lang, last) {
             return Err(which_language(&codes));
         }
@@ -966,8 +975,7 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
     if let Some(why) = asked(None) {
         return Err(why);
     }
-    let body = textops::request_body_at(op, target.as_deref(), lang, &grabbed.text, temperature);
-    let answer = super::assist::chat_text(sup, &body, textops::TRANSFORM_TIMEOUT).await;
+    let answer = rewritten(sup, smart, op, target.as_deref(), lang, &grabbed.text, temperature).await;
     mic::log_line(&format!("transform {}: model answer chars={:?}", op.name(), answer.as_ref().map(|a| a.chars().count())));
     if let Some(why) = asked(answer.as_deref()) {
         return Err(why);
@@ -1012,7 +1020,7 @@ async fn transform_text(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMe
 }
 
 #[cfg(not(windows))]
-async fn transform_text(_: &crate::ai::supervisor::Supervisor, _: &FocusMemory, _: &str, _: super::textops::Op, _: Option<&str>, _: Option<&str>, _: TextSource<'_>, _: f64, _: TypingGate) -> Result<Transformed, String> {
+async fn transform_text(_: &crate::ai::supervisor::Supervisor, _: &crate::smart::Smart, _: &FocusMemory, _: &str, _: super::textops::Op, _: Option<&str>, _: Option<&str>, _: TextSource<'_>, _: f64, _: TypingGate) -> Result<Transformed, String> {
     Err("unsupported platform".into())
 }
 
@@ -1127,6 +1135,7 @@ fn remember(answers: &Answers, op: super::textops::Op, target: Option<&str>, ui_
 /// `text_transform` of a call: a rewrite right after an answer continues that answer (T26.3).
 async fn run_transform(
     sup: &crate::ai::supervisor::Supervisor,
+    smart: &crate::smart::Smart,
     focus: &FocusMemory,
     answers: &Answers,
     lang: &str,
@@ -1142,7 +1151,7 @@ async fn run_transform(
     let given = said.map(str::to_string).or(carried);
     let source = given.as_deref().map_or(TextSource::Selection, TextSource::Given);
     let last = answers.lock().unwrap().last_translation().map(str::to_string).or(chosen_before);
-    let done = transform_text(sup, focus, lang, op, target, last.as_deref(), source, 0.2, gate).await.inspect_err(|why| {
+    let done = transform_text(sup, smart, focus, lang, op, target, last.as_deref(), source, 0.2, gate).await.inspect_err(|why| {
         // The answer to "into which language?" is about the selection: an answer shown before must not be taken for it.
         if given.is_none() && why.starts_with(super::pipeline::msg::TRANSLATE_WHICH) {
             answers.lock().unwrap().clear();
@@ -1207,7 +1216,7 @@ pub fn needs_model(call: &ToolCall) -> bool {
     matches!(call, ToolCall::Ask { .. } | ToolCall::ScreenAsk { .. } | ToolCall::TextTransform { .. } | ToolCall::ReplyAction { kind: Kind::Again | Kind::Lang(_) } | ToolCall::DictationTranslate { to: Some(_) } | ToolCall::ScreenTask { goal: Some(_), .. })
 }
 
-async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemory, answers: &Answers, kind: &super::followup::Kind, style: super::speak::Style, gate: TypingGate) -> Result<String, String> {
+async fn reply_action(sup: &crate::ai::supervisor::Supervisor, smart: &crate::smart::Smart, focus: &FocusMemory, answers: &Answers, kind: &super::followup::Kind, style: super::speak::Style, gate: TypingGate) -> Result<String, String> {
     use super::followup::Kind;
     use super::textops;
     let Some(answer) = answers.lock().unwrap().fresh(Instant::now()).cloned() else {
@@ -1230,13 +1239,13 @@ async fn reply_action(sup: &crate::ai::supervisor::Supervisor, focus: &FocusMemo
             Ok(String::new())
         }
         Kind::Again => {
-            let done = transform_text(sup, focus, &answer.ui_lang, answer.op, answer.lang.as_deref(), None, TextSource::Given(&answer.source_text), VARIANT_TEMPERATURE, gate).await?;
+            let done = transform_text(sup, smart, focus, &answer.ui_lang, answer.op, answer.lang.as_deref(), None, TextSource::Given(&answer.source_text), VARIANT_TEMPERATURE, gate).await?;
             remember(answers, answer.op, answer.lang.as_deref(), &answer.ui_lang, &done);
             Ok(done.reply)
         }
         Kind::Lang(code) => {
             let from = super::followup::continued_text(&answer, textops::Op::Translate).unwrap_or_else(|| answer.result.clone());
-            let done = transform_text(sup, focus, &answer.ui_lang, textops::Op::Translate, Some(code), None, TextSource::Given(&from), 0.2, gate).await?;
+            let done = transform_text(sup, smart, focus, &answer.ui_lang, textops::Op::Translate, Some(code), None, TextSource::Given(&from), 0.2, gate).await?;
             remember(answers, textops::Op::Translate, Some(code), &answer.ui_lang, &done);
             Ok(done.reply)
         }
@@ -2064,7 +2073,7 @@ impl Host {
         self.inner.handle.spawn(async move {
             let sup = inner.service.supervisor().clone();
             let command = inner.screen.get().map(|screen| (screen.clone(), screen.consent(screen.ticket(false))));
-            match reply_action(&sup, &inner.focus, &inner.answers, &kind, inner.service.speech_style(), typing_gate(command)).await {
+            match reply_action(&sup, &inner.smart, &inner.focus, &inner.answers, &kind, inner.service.speech_style(), typing_gate(command)).await {
                 Ok(text) if !text.is_empty() => inner.plate(&text, true, 20),
                 Ok(_) => {}
                 Err(e) => inner.plate(&e, false, 5),
@@ -4891,10 +4900,10 @@ impl Ports for Inner {
                         }
                         return Ok(String::new());
                     }
-                    return run_transform(&sup, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), agent.voice_translate_to(), typing_gate(command)).await;
+                    return run_transform(&sup, &text_smart, &focus, &answers, lang, *op, target.as_deref(), text.as_deref(), agent.voice_translate_to(), typing_gate(command)).await;
                 }
                 ToolCall::ReplyAction { kind } => {
-                    return reply_action(&sup, &focus, &answers, kind, service.speech_style(), typing_gate(command)).await;
+                    return reply_action(&sup, &text_smart, &focus, &answers, kind, service.speech_style(), typing_gate(command)).await;
                 }
                 ToolCall::PasteText { text } => {
                     *dictate.lock().unwrap() = None;
