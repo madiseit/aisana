@@ -637,13 +637,25 @@ mod win {
         super::is_window_of(&exe_path(pid).unwrap_or_default(), &title, app_id, program, name)
     }
 
+    /// An app of the Store (the Calculator) lives in the frame of Windows: the exe of its window is the frame's, so it is
+    /// told by its id or by its title.
+    fn framed_window(program: &str, name: &str) -> Option<isize> {
+        super::desktop_windows()
+            .into_iter()
+            .find(|w| {
+                let frame = w.exe.is_empty() || w.exe.to_ascii_lowercase().ends_with("applicationframehost.exe");
+                super::is_window_of(&w.exe, &w.title.to_lowercase(), w.aumid.as_deref().unwrap_or(""), program, if frame { name } else { "" })
+            })
+            .map(|w| w.handle)
+    }
+
     /// Brings the first window of `program` to the front (restoring it when minimised).
     pub fn switch_app(program: &str, name: &str) -> Result<(), String> {
-        let Some(hwnd) = windows_of(program).into_iter().next() else {
+        let Some(handle) = windows_of(program).into_iter().next().map(|h| h.0 as isize).or_else(|| framed_window(program, name)) else {
             return Err(format!("{name} is not running"));
         };
         // T73.15: the one way to the front (`front`): it comes forward just after a request, else its button blinks.
-        if crate::voice::front::bring(hwnd.0 as isize, &|| true) { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
+        if crate::voice::front::bring(handle, &|| true) { Ok(()) } else { Err(format!("Windows did not let Aisana switch to {name}")) }
     }
 
     /// The title of the window with this handle; empty when it is gone.

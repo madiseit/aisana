@@ -3010,7 +3010,17 @@ pub(super) fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::
         if super::winops::switch_app(&program, &name).is_ok() {
             return Ok(());
         }
-        runner.run("voice", &action)
+        runner.run("voice", &action)?;
+        // A program started from behind may open behind the window in front (the Calculator did): its window is waited
+        // for and brought forward.
+        let began = std::time::Instant::now();
+        while began.elapsed() < std::time::Duration::from_secs(3) && gate().is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if super::winops::switch_app(&program, &name).is_ok() {
+                break;
+            }
+        }
+        Ok(())
     })
 }
 
