@@ -1195,6 +1195,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.commands_only": "На этом ПК Aisana понимает только команды",
   "voice.reply.smart_only": "Это работает в умном режиме: переключи в «Голос → Режим»",
   "voice.reply.translate_smart": "Для перевода нужны умные ответы",
+  "voice.reply.translate_which": "На какой язык перевести?",
   "voice.reply.smart_coming": "Умные ответы ещё скачиваются",
   "voice.check.mic_too_quiet": "Микрофон слишком тихий — подними уровень в Windows",
   "voice.status.mic_silent": "Микрофон молчит — проверьте, что он включён и разрешён в настройках конфиденциальности Windows",

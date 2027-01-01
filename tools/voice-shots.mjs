@@ -606,6 +606,21 @@ const FREEZE = `(() => {
   const later = window.setTimeout.bind(window);
   window.setTimeout = (fn, ms, ...args) => (ms >= 2500 ? 0 : later(fn, ms, ...args));
 })();`;
+// True once every wallpaper is drawn and its picture decoded, also in the phone previews, which are iframes: until
+// then the preview shows the plain picture of the whole window (T78.18).
+const WALLPAPERS_DRAWN = `(async () => {
+  const pages = [document, ...[...document.querySelectorAll("iframe")].map((f) => f.contentDocument).filter(Boolean)];
+  const walls = pages.flatMap((d) => [...d.querySelectorAll(".wallpaper")]);
+  if (walls.some((w) => w.dataset.status === "pending")) return false;
+  await Promise.all(walls.map((w) => {
+    const url = /url\\("(.*)"\\)/.exec(w.style.backgroundImage)?.[1];
+    if (!url) return null;
+    const picture = new Image();
+    picture.src = url;
+    return picture.decode().catch(() => null);
+  }));
+  return true;
+})()`;
 const SETTLE = `(() => {
   const style = document.createElement("style");
   style.textContent = "*{caret-color:transparent!important}";
@@ -776,10 +791,7 @@ async function shootOnce(name, [size, query, click]) {
       await loaded();
       // GlassLayer creates its blurred canvas asynchronously via canvas.toBlob(), which is invisible to Network.* and rAF.
       for (let i = 0; i < 200; i++) {
-        const ready = (await send("Runtime.evaluate", {
-          expression: "[...document.querySelectorAll('.wallpaper')].every((w) => w.dataset.status !== 'pending')",
-          returnByValue: true,
-        })).result?.value;
+        const ready = (await send("Runtime.evaluate", { expression: WALLPAPERS_DRAWN, awaitPromise: true, returnByValue: true })).result?.value;
         if (ready) break;
         await sleep(50);
       }

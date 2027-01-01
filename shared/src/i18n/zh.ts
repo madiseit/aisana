@@ -1160,6 +1160,7 @@ export const zh: Dictionary = {
   "voice.reply.commands_only": "在这台电脑上 艾萨娜 只能理解命令",
   "voice.reply.smart_only": "这在智能模式下才能用：到 语音 → 模式 里切换",
   "voice.reply.translate_smart": "翻译需要智能回答",
+  "voice.reply.translate_which": "要翻译成哪种语言？",
   "voice.reply.smart_coming": "智能回答还在下载中",
   "voice.check.mic_too_quiet": "麦克风音量太小——请在 Windows 中调高它的音量",
   "voice.status.mic_silent": "麦克风只传来静音——请检查它是否已打开，并在 Windows 隐私设置中被允许",

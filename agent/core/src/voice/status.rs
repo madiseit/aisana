@@ -501,6 +501,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.shutdown_in",
     "voice.reply.smart_only",
     "voice.reply.translate_smart",
+    "voice.reply.translate_which",
     "voice.reply.smart_coming",
     "voice.reply.stopwatch_idle",
     "voice.reply.stopwatch_lap",

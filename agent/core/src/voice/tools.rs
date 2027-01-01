@@ -134,6 +134,8 @@ pub struct Context {
     pub last_done: Option<super::savebutton::Saved>,
     /// T78.19: the smart answers are being downloaded now: what needs them says so.
     pub smart_coming: bool,
+    /// T79.1: the bytes of the smart answers still to be downloaded: the button that fetches them says so.
+    pub smart_left: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1577,6 +1579,7 @@ mod tests {
         weather_place: None,
         chat_waits: false, pick_waits: false, timers: vec![],
         smart_coming: false,
+        smart_left: 0,
         schedule_waits: false,
         reminder_asks: false,
         guide_running: false,

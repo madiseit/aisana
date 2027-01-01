@@ -1160,6 +1160,7 @@ export const es: Dictionary = {
   "voice.reply.commands_only": "En este PC Aisana solo entiende comandos",
   "voice.reply.smart_only": "Esto funciona en el modo inteligente: cámbialo en Voz → Modo",
   "voice.reply.translate_smart": "Para traducir hacen falta las respuestas inteligentes",
+  "voice.reply.translate_which": "¿A qué idioma lo traduzco?",
   "voice.reply.smart_coming": "Las respuestas inteligentes aún se están descargando",
   "voice.check.mic_too_quiet": "El micrófono está demasiado bajo: sube su nivel en Windows",
   "voice.status.mic_silent": "El micrófono solo da silencio: comprueba que está encendido y permitido en la privacidad de Windows",

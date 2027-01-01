@@ -393,6 +393,69 @@ pub fn unnamed_target(text: &str, ui_lang: &str, last: Option<&str>) -> String {
     last.filter(|l| *l != ui && LANGS.contains(l)).unwrap_or("en").to_string()
 }
 
+/// T79.1: the languages offered when the translation would be into the language of the text itself (`source`): the one
+/// chosen last, that of the window, then the usual ones.
+pub fn other_languages(source: &str, ui_lang: &str, last: Option<&str>) -> Vec<&'static str> {
+    let mut found: Vec<&'static str> = Vec::new();
+    for code in last.into_iter().chain([ui_lang, "en", "ru", "kk", "es"]) {
+        if let Some(known) = LANGS.iter().find(|l| **l == code && **l != source) {
+            if !found.contains(known) {
+                found.push(known);
+            }
+        }
+    }
+    found.truncate(3);
+    found
+}
+
+/// T79.1 p. 4: no translation is given back into the language of the text itself. `Some(languages to offer)` when `target`
+/// is that language, or when the model returned the text as it was (`answer`).
+pub fn ask_instead(op: Op, text: &str, target: Option<&str>, answer: Option<&str>, ui_lang: &str, last: Option<&str>) -> Option<Vec<&'static str>> {
+    let target = target.filter(|_| op == Op::Translate)?;
+    let written = text_language(text);
+    let same = |a: &str| a.trim().to_lowercase() == text.trim().to_lowercase();
+    let unchanged = text.chars().any(char::is_alphabetic) && answer.is_some_and(same);
+    (written == Some(target) || unchanged).then(|| other_languages(written.unwrap_or(target), ui_lang, last))
+}
+
+/// A language as its own speakers call it: what its button says.
+pub fn native_name(code: &str) -> &'static str {
+    match code {
+        "ru" => "Русский",
+        "kk" => "Қазақша",
+        "zh" => "中文",
+        "hi" => "हिन्दी",
+        "es" => "Español",
+        "ar" => "العربية",
+        "fr" => "Français",
+        "pt" => "Português",
+        "de" => "Deutsch",
+        "ja" => "日本語",
+        _ => "English",
+    }
+}
+
+/// T79.1: the language said as the answer to "into which language?": "English", "на английский", "по-казахски". Only the
+/// name of a language and the small words around it; a longer phrase is a new request.
+pub fn spoken_language(said: &str) -> Option<&'static str> {
+    const AROUND: &[&str] = &[
+        "на", "по", "в", "а", "ну", "давай", "лучше", "пожалуйста", "переведи", "перевести", "язык", "языке", "in", "into", "to", "please",
+        "translate", "language", "тіліне", "аудар", "auf", "al", "en", "para", "por", "favor", "bitte",
+    ];
+    // Forms no list of names holds: "по-английски", "на казахском", "ағылшынша".
+    const STEMS: [(&str, &str); 12] = [
+        ("англ", "en"), ("ағылшын", "en"), ("русск", "ru"), ("орыс", "ru"), ("казах", "kk"), ("қазақ", "kk"),
+        ("китай", "zh"), ("испан", "es"), ("француз", "fr"), ("немец", "de"), ("япон", "ja"), ("португал", "pt"),
+    ];
+    let low = said.to_lowercase();
+    let words: Vec<&str> = low
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?' | '-' | '"' | '«' | '»' | '。' | '、' | '？' | '！' | '，' | '؟'))
+        .filter(|w| !w.is_empty() && !AROUND.contains(w))
+        .collect();
+    let [word] = words[..] else { return None };
+    super::matcher::lang_code(word).or_else(|| STEMS.iter().find(|(stem, _)| word.starts_with(stem)).map(|(_, code)| *code))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +485,32 @@ mod tests {
         assert_eq!(unnamed_target("Это отчёт", "ru", Some("kk")), "kk");
         assert_eq!(unnamed_target("Это отчёт", "ru", Some("ru")), "en");
         assert_eq!(unnamed_target("Это отчёт", "ru", None), "en");
+        // T79.1 p. 4: what is offered never holds the language of the text.
+        assert_eq!(other_languages("en", "en", None), ["ru", "kk", "es"]);
+        assert_eq!(other_languages("ru", "ru", Some("de")), ["de", "en", "kk"]);
+        assert_eq!(other_languages("kk", "ru", Some("kk")), ["ru", "en", "es"]);
+        // Into the language of the text, or given back as it was: the question; anything else is a translation.
+        assert!(ask_instead(Op::Translate, "This is the report", Some("en"), None, "en", None).is_some());
+        assert!(ask_instead(Op::Translate, "Это отчёт", Some("ru"), None, "ru", None).is_some());
+        assert_eq!(ask_instead(Op::Translate, "iPhone 15", Some("ru"), Some(" iphone 15 "), "ru", None), Some(vec!["en", "kk", "es"]));
+        assert!(ask_instead(Op::Translate, "12:30", Some("ru"), Some("12:30"), "ru", None).is_none());
+        assert!(ask_instead(Op::Translate, "Это отчёт", Some("en"), Some("This is the report"), "ru", None).is_none());
+        assert!(ask_instead(Op::Fix, "Это отчёт", None, Some("Это отчёт"), "ru", None).is_none());
+        for (said, code) in [
+            ("English", Some("en")),
+            ("На английский.", Some("en")),
+            ("по-английски", Some("en")),
+            ("давай на казахский", Some("kk")),
+            ("орысшаға", Some("ru")),
+            ("переведи на немецкий язык", Some("de")),
+            ("to Spanish, please", Some("es")),
+            ("中文", Some("zh")),
+            ("переведи", None),
+            ("открой английский словарь", None),
+            ("да", None),
+        ] {
+            assert_eq!(spoken_language(said), code, "{said}");
+        }
     }
 
     #[test]

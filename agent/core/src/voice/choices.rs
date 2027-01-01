@@ -53,6 +53,8 @@ pub enum Pick {
     Timer { op: super::timers::TimerOp, ids: Vec<String>, names: Vec<String> },
     /// T79.1: "Download" or "Not now" under what needs smart answers.
     Download,
+    /// T79.1 p. 4: "into which language?"; `text` is the text that was said, `None` for the selection.
+    Language { codes: Vec<String>, text: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -88,10 +90,17 @@ impl Offer {
         Offer::new(card, vec![item("sched.half_morning"), item("sched.half_evening")], Pick::Half)
     }
 
-    /// "Download" and "Not now".
-    pub fn download(card: &str) -> Offer {
-        let item = |key| Item { text: None, key: Some(key), note: None };
-        Offer::new(card, vec![item("voice.download_plain"), item("m68.offer_later")], Pick::Download)
+    /// "Download" and "Not now". The note of the first is the bytes to fetch: the window writes them on the button.
+    pub fn download(card: &str, bytes: u64) -> Offer {
+        let item = |key, note| Item { text: None, key: Some(key), note };
+        let size = (bytes > 0).then(|| bytes.to_string());
+        Offer::new(card, vec![item("voice.download_plain", size), item("m68.offer_later", None)], Pick::Download)
+    }
+
+    /// The languages a translation may go into, each by its own name.
+    pub fn languages(card: &str, codes: &[String], text: Option<String>) -> Option<Offer> {
+        let names: Vec<String> = codes.iter().map(|code| super::textops::native_name(code).to_string()).collect();
+        Offer::names(card, &names, None, Pick::Language { codes: codes.to_vec(), text })
     }
 
     /// Whether `index` of the question `ask` can still be chosen.
