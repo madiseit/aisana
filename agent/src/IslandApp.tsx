@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState, type VoiceTimer } from "@aisana/shared";
 import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@aisana/ui";
 import { applyAccent } from "./accent";
-import { IslandSmartTask, IslandTextTool, useSmartTasks, useTextTool } from "./IslandPanels";
+import { IslandSmartTask, IslandTextTool, smartStatus, useSmartTasks, useTextTool } from "./IslandPanels";
 import { call, listen, onFace, onShowState } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
 import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
@@ -221,9 +221,14 @@ export default function IslandApp() {
 
   const shown = localized(event);
   // A task that ended keeps its card while the island says its answer.
-  const ended = smart.card && (shown.voice?.phase === "done" || shown.voice?.phase === "error") && shown.voice.replyKey === smart.card.replyKey && smart.card.state !== "working" ? smart.card : null;
+  const said = shown.voice?.phase === "done" || shown.voice?.phase === "error" ? shown.voice : null;
+  const ended =
+    smart.card && said && said.replyKey === smart.card.replyKey && JSON.stringify(said.replyArgs ?? {}) === JSON.stringify(smart.card.replyArgs ?? {}) && smart.card.state !== "working"
+      ? smart.card
+      : null;
   const taskCard = event.smartTask ?? ended;
-  const panel = event.textTool && textTool ? "text" : taskCard && taskCard.id !== closedCard ? "task" : null;
+  // A card that draws nothing (cancelled) leaves the panel to the island.
+  const panel = event.textTool && textTool ? "text" : taskCard && taskCard.id !== closedCard && smartStatus(taskCard) ? "task" : null;
   // T29.8: an answer that appears is handed to the PC to be spoken; the PC decides whether it is.
   const answer = shown.voice?.phase === "done" || shown.voice?.phase === "error" ? (shown.voice.reply ?? "") : "";
   // T73.16: a question of a chat is said short; the example under it is only on the screen.
