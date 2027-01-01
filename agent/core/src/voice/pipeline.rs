@@ -1288,6 +1288,34 @@ fn button_answer(key: Option<&str>, langs: [&str; 2], text: &str) -> Option<bool
     })
 }
 
+/// What words typed into the field say to an open card of "yes" and "no".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToCard {
+    Yes,
+    No,
+    /// A "yes" where only the button counts.
+    PressByHand,
+    /// No answer: the card closes with nothing done, and the words are a request of their own.
+    Other,
+}
+
+/// T80.8 p.11: typed words answer the card of a command as the ones of a smart task's question do. `None`: no card of
+/// this PC waits.
+pub(crate) fn typed_to_card(state: &State, table: &Table, ctx: &Context, text: &str) -> Option<ToCard> {
+    let Phase::Confirming { call, .. } = &state.phase else { return None };
+    if state.source != Some(Source::Pc) {
+        return None;
+    }
+    let rest = super::namecheck::strip(text, table.wake_forms());
+    let env = Env { table, ctx, confirm_ms: 0, dictate: false };
+    Some(match card_answer(call.key, &env, rest.as_deref().unwrap_or(text)) {
+        Some(true) if press_only(&call.call) => ToCard::PressByHand,
+        Some(true) => ToCard::Yes,
+        Some(false) => ToCard::No,
+        None => ToCard::Other,
+    })
+}
+
 /// A "yes": the microphone closes and the call runs. A "no": the microphone closes.
 fn answered(mut s: State, call: &Validated, yes: bool) -> (State, Vec<Effect>) {
     let pc = s.source == Some(Source::Pc);
@@ -3566,6 +3594,37 @@ mod tests {
         assert!(super::asked_before(Some(question.clone()), Some(since + Duration::from_millis(1))).is_some());
         assert!(super::asked_before(Some(question.clone()), since.checked_sub(Duration::from_millis(1))).is_none());
         assert!(super::asked_before(Some(question), None).is_none());
+    }
+
+    /// T80.8 p.11: the card of "press the button ..." takes a typed "yes" and "no"; paying needs the button.
+    #[test]
+    fn t808_typed_words_answer_the_card_of_a_command() {
+        use super::{typed_to_card, ToCard};
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let ctx = Context { ui_lang: "ru".into(), ..pc("ru") };
+        let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+        let waits = |press_only, source| {
+            let call = screen_question(&crate::voice::screentask::Ask { kind: "press", what: "Отправить".into(), place: "Чат".into(), press_only, slot: 7 });
+            step(&State { source: Some(source), ..State::idle() }, Event::Propose { id: "t".into(), call }, 0, &env).0
+        };
+        let says = |press_only, say: &str| typed_to_card(&waits(press_only, Source::Pc), &ru, &ctx, say);
+        for yes in ["да", "Айсана, да", "нажми"] {
+            assert_eq!(says(false, yes), Some(ToCard::Yes), "{yes}");
+            assert_eq!(says(true, yes), Some(ToCard::PressByHand), "{yes}");
+        }
+        for no in ["нет", "отмена"] {
+            assert_eq!(says(true, no), Some(ToCard::No), "{no}");
+        }
+        assert_eq!(says(false, "открой блокнот"), Some(ToCard::Other));
+        // The card of a phone is answered on the phone; with no card there is nothing to answer.
+        let mut phone = waits(false, Source::Pc);
+        phone.source = Some(Source::Phone);
+        assert_eq!(typed_to_card(&phone, &ru, &ctx, "да"), None);
+        assert_eq!(typed_to_card(&State::idle(), &ru, &ctx, "да"), None);
+        // The answer closes the card as a press of its button does.
+        let card = waits(false, Source::Pc);
+        let (next, effects) = step(&card, Event::Confirm { id: "t".into(), yes: true }, 100, &env);
+        assert!(!matches!(next.phase, Phase::Confirming { .. }) && effects.iter().any(|e| matches!(e, Effect::Execute(_))), "{effects:?}");
     }
 
     /// T73.14: "do it for me: open X" is "open X" with no model, over any window; "type in this window" types.

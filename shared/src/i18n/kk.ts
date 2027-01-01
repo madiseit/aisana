@@ -1344,7 +1344,7 @@ export const kk: Dictionary = {
   "voice.reply.task_shown": "Басатын жер осында",
   "voice.reply.task_started": "Орындап жатырмын",
   "voice.reply.smart_done": "Дайын",
-  "voice.reply.smart_check": "Жасадым, тексеріп көр.",
+  "voice.reply.smart_check": "Дайын. Нәтижесін оқу мүмкін болмады.",
   "voice.reply.smart_offer": "Түсінбедім. Мұндай өтініштерге ақылды режим көмектеседі: оны «Көмекші» бөлімінде қосуға болады.",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "Аяғына дейін жеткізе алмадым, тоқтадым.",

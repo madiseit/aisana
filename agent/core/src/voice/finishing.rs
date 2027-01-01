@@ -108,6 +108,66 @@ fn any(text: &str, stems: &[&str]) -> bool {
     stems.iter().any(|s| has(text, s))
 }
 
+/// T80.8 p.10: a close button, by its words.
+const CLOSE_BUTTON: &[&str] = &[
+    "=x", "закры", "=close", "dismiss", "=жабу", "schließen", "=fermer", "=cerrar", "=fechar", "关闭", "閉じる", "إغلاق", "बंद",
+];
+/// What asks to close something.
+const CLOSE: &[&str] = &[
+    "закро", "закры", "убери", "убрать", "скрой", "close", "dismiss", "get rid", "=жап", "жауып", "жабы", "schließ", "schliess", "=ferme", "=fermer",
+    "cierr", "=cerrar", "=fecha", "=feche", "=fechar", "关", "閉", "أغلق", "إغلاق", "बंद",
+];
+/// A request that speaks of a button by its look or its place.
+const LOOKS: &[&str] = &[
+    "значок", "значк", "иконк", "пиктограмм", "без названия", "без подписи", "в углу", "справа", "слева", "сверху", "снизу", "вверху", "внизу",
+    "стрелк", "крестик", "квадратик", "кружок", "кружк", "=icon", "corner", "on the right", "on the left", "at the top", "at the bottom", "next to",
+    "arrow", "without a name", "unnamed", "белгіше", "оң жақ", "сол жақ", "symbol", "icône", "icono", "ícone", "图标", "アイコン", "أيقونة", "आइकन",
+];
+/// Pictures a request names by what they do: what the model calls the button, and what the request may say.
+const PICTURES: &[(&[&str], &[&str])] = &[
+    (&["plus", "=add", "=new", "плюс", "добав"], &["плюс", "добав", "созда", "нов", "plus", "=add", "=new", "қос"]),
+    (&["minus", "remove", "минус"], &["минус", "уменьш", "убав", "убери", "minus", "remove", "=less"]),
+    (&["close", "cross", "крест", "закры"], CLOSE),
+    (&["gear", "=cog", "settings", "шестерен", "настро"], &["шестерен", "настро", "параметр", "gear", "settings", "options"]),
+    (&["next", "forward", "вперед", "следующ"], &["следующ", "дальше", "вперед", "next", "skip", "forward"]),
+    (&["=back", "previous", "назад", "предыдущ"], &["назад", "предыдущ", "=back", "previous"]),
+    (&["=play", "воспроизв"], &["включи", "воспроизв", "играй", "запусти", "=play", "resume"]),
+    (&["pause", "пауз"], &["пауз", "останов", "pause"]),
+    (&["search", "magnif", "=lens", "лупа", "поиск"], &["найди", "найти", "поиск", "поищи", "лупа", "лупу", "search", "=find"]),
+    (&["menu", "=dots", "hamburger", "=more", "меню", "точк"], &["меню", "точки", "гамбургер", "=еще", "menu", "=more", "=dots"]),
+    (&["heart", "=like", "сердц", "лайк"], &["сердеч", "сердц", "лайк", "нравит", "heart", "=like"]),
+    (&["=star", "favorite", "favourite", "bookmark", "звезд"], &["звезд", "избранн", "закладк", "=star", "favorite", "favourite", "bookmark"]),
+    (&["trash", "=bin", "delete", "корзин"], &["корзин", "удали", "сотри", "trash", "delete"]),
+    (&["attach", "clip", "скрепк"], &["скрепк", "прикреп", "вложи", "attach"]),
+    (&["microphone", "=mic", "микрофон"], &["микрофон", "=mic", "голос"]),
+];
+
+/// A cross that closes: a name that is a picture and still says what it does.
+fn cross(name: &str) -> bool {
+    matches!(name.trim(), "×" | "✕" | "✖" | "⨯" | "✗" | "✘")
+}
+
+/// T80.8 p.10: a name with no letter and no digit (nothing, a picture of an icon font, "+") says nothing about the button.
+pub(super) fn unnamed(name: &str) -> bool {
+    !cross(name) && plain(name).trim().is_empty()
+}
+
+/// Whether this is a close button.
+pub(super) fn closes(name: &str) -> bool {
+    cross(name) || any(&plain(name), CLOSE_BUTTON)
+}
+
+/// Whether the request asks to close something.
+pub(super) fn asks_to_close(request: &str) -> bool {
+    any(&plain(request), CLOSE)
+}
+
+/// Whether the task needs the field of this name that a window covers: the request names it, or speaks of the whole form.
+pub(super) fn needs(request: &str, field: &str) -> bool {
+    let request = plain(request);
+    named(&request, &plain(field)) || any(&request, &["форм", "анкет", "=form"])
+}
+
 /// Every word of the button is in the request, by its beginning: "Добавить" and "добавь хлеб".
 fn named(request: &str, name: &str) -> bool {
     let words: Vec<&str> = name.split_whitespace().filter(|w| w.chars().count() >= 3 && !["the", "and", "для", "все"].contains(w)).collect();
@@ -123,16 +183,33 @@ fn asked_for(request: &str, name: &str) -> bool {
     named(request, name) || KINDS.iter().any(|k| any(name, k.button) && (any(request, k.button) || any(request, k.asked)))
 }
 
+/// Whether the button the model calls `what` is one the request asks for, by what it does, its look or its place.
+fn pictured(request: &str, what: &str) -> bool {
+    !what.trim().is_empty()
+        && (asked_for(request, what) || any(request, LOOKS) || PICTURES.iter().any(|(button, asked)| any(what, button) && any(request, asked)))
+}
+
+/// Roles that a press does something of its own with.
+pub(super) fn pressed(role: &str) -> bool {
+    matches!(role, "button" | "splitbutton" | "link" | "menuitem")
+}
+
 /// Whether a press of this element was asked for. `filled`: the task has filled a form, so any button may be the one that
-/// sends it. `chat`: a messenger, where every sending has a question of its own.
-pub(super) fn press(request: &str, filled: bool, chat: bool, role: &str, name: &str) -> bool {
+/// sends it. `chat`: a messenger, where every sending has a question of its own. `what`: the words of the plan for a button
+/// without a name, by its place or look.
+pub(super) fn press(request: &str, filled: bool, chat: bool, role: &str, name: &str, what: &str) -> bool {
     let button = matches!(role, "button" | "splitbutton");
-    if !button && !matches!(role, "link" | "menuitem") {
+    // A cross only closes: it finishes no form.
+    if !pressed(role) || cross(name) {
         return true;
     }
-    let (request, name) = (plain(request), plain(name));
-    // A picture on a button ("+", "×") says nothing; an unnamed one is asked about elsewhere.
-    if name.trim().is_empty() || asked_for(&request, &name) || chat && any(&name, SEND.button) {
+    let (request, what) = (plain(request), plain(what));
+    // T80.8 p.10: nothing is pressed blind: the plan says what it is, and the request asked for that.
+    if unnamed(name) {
+        return chat && any(&what, SEND.button) || pictured(&request, &what);
+    }
+    let name = plain(name);
+    if asked_for(&request, &name) || chat && any(&name, SEND.button) {
         return true;
     }
     if KINDS.iter().any(|k| any(&name, k.button)) {
@@ -149,7 +226,49 @@ pub(super) fn enter(request: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{enter, press};
+    use super::{asks_to_close, closes, enter, needs};
+
+    fn press(request: &str, filled: bool, chat: bool, role: &str, name: &str) -> bool {
+        super::press(request, filled, chat, role, name, "")
+    }
+
+    #[test]
+    fn t808_a_button_without_a_name_needs_the_words_of_the_plan_and_of_the_request() {
+        // The live run of 2027-01-01 in Edge: an unnamed button was pressed on the own will of the task.
+        let pressed = |request: &str, name: &str, what: &str| super::press(request, false, false, "button", name, what);
+        for name in ["", "  ", "\u{e711}", "+"] {
+            assert!(!pressed("открой новости", name, ""), "{name:?}");
+            assert!(!pressed("открой новости и прочитай", name, "gear at the top"), "{name:?}");
+            // The request asks, and the plan does not say what it is.
+            assert!(!pressed("нажми кнопку справа от поля", name, ""), "{name:?}");
+        }
+        for (request, what) in [
+            ("нажми кнопку справа от поля", "the button right of the field"),
+            ("нажми на шестерёнку", "gear icon"),
+            ("добавь хлеб в список", "plus button to add"),
+            ("включи следующий трек", "next track arrow"),
+            ("open the three dots menu", "menu dots"),
+        ] {
+            assert!(pressed(request, "", what), "{request} / {what}");
+        }
+    }
+
+    #[test]
+    fn t808_a_close_button_is_known_and_so_is_the_wish_to_close() {
+        for name in ["Закрыть", "Close", "×", "✕", "Dismiss", "关闭"] {
+            assert!(closes(name), "{name}");
+        }
+        for name in ["Сохранить", "Не сейчас", "", "+"] {
+            assert!(!closes(name), "{name}");
+        }
+        for request in ["закрой это окошко", "убери это сообщение", "close this popup", "нажми крестик и закрой", "关闭这个窗口"] {
+            assert!(asks_to_close(request), "{request}");
+        }
+        for request in ["открой новости", "найди в поле слово ферма", "choose a city"] {
+            assert!(!asks_to_close(request), "{request}");
+        }
+        assert!(needs("впиши своё имя", "Имя") && needs("заполни форму", "Город") && !needs("открой новости", "Имя"));
+    }
 
     #[test]
     fn t808_a_button_that_finishes_a_form_needs_the_word_of_the_request() {

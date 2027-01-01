@@ -1337,7 +1337,7 @@ export const ja: Dictionary = {
   "voice.reply.task_shown": "押す場所はここです",
   "voice.reply.task_started": "実行しています",
   "voice.reply.smart_done": "完了しました",
-  "voice.reply.smart_check": "やりました。確認してください。",
+  "voice.reply.smart_check": "完了しましたが、結果は読み取れませんでした。",
   "voice.reply.smart_offer": "わかりませんでした。こうしたお願いはスマートモードが対応できます。「アシスタント」でオンにできます。",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "最後までできなかったので止めました。",

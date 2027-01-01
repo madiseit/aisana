@@ -732,6 +732,66 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
     }
 }
 
+/// T80.8 p.10: `None` when the element at this point belongs to a page (a document is above it); else where the window or
+/// panel of the browser that holds it lies. When that cannot be told in time, the point itself: nothing is closed blind.
+pub fn own_window_at(x: i32, y: i32) -> Option<Rect> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_own_window_at(x, y));
+    });
+    rx.recv_timeout(Duration::from_millis(1000)).unwrap_or(Some(Rect { x, y, width: 1, height: 1 }))
+}
+
+#[cfg(not(windows))]
+fn read_own_window_at(_: i32, _: i32) -> Option<Rect> {
+    None
+}
+
+#[cfg(windows)]
+fn read_own_window_at(x: i32, y: i32) -> Option<Rect> {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+    const DOCUMENT: i32 = 50030;
+    const WINDOW: i32 = 50032;
+    const PANE: i32 = 50033;
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `read` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let read = || -> Option<Option<Rect>> {
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let walker = automation.ControlViewWalker().ok()?;
+            let mut at = automation.ElementFromPoint(POINT { x, y }).ok()?;
+            let mut front = RECT::default();
+            GetWindowRect(GetForegroundWindow(), &mut front).ok()?;
+            let mut holder = None;
+            for _ in 0..40 {
+                let kind = at.CurrentControlType().ok()?.0;
+                if kind == DOCUMENT {
+                    return Some(None);
+                }
+                if holder.is_none() && (kind == WINDOW || kind == PANE) {
+                    let r = at.CurrentBoundingRectangle().ok()?;
+                    // The whole browser is no popup: it would "cover" every field of the page.
+                    let whole = (r.right - r.left) * 10 >= (front.right - front.left) * 9 && (r.bottom - r.top) * 10 >= (front.bottom - front.top) * 9;
+                    if !whole {
+                        holder = Some(Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top });
+                    }
+                }
+                let Ok(parent) = walker.GetParentElement(&at) else { break };
+                at = parent;
+            }
+            Some(Some(holder.unwrap_or(Rect { x, y, width: 1, height: 1 })))
+        };
+        let out = read().unwrap_or(Some(Rect { x, y, width: 1, height: 1 }));
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
 /// T73.1: what a press at this point of the screen lands on: the nearest thing around it that can be pressed, else what is there.
 pub fn element_at(x: i32, y: i32) -> Option<Element> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -858,6 +918,73 @@ fn read_window(handle: Option<isize>) -> Option<Snapshot> {
 #[cfg(not(windows))]
 fn read_window(_: Option<isize>) -> Option<Snapshot> {
     None
+}
+
+/// What became of the text of the field with the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cleared {
+    /// All of it is selected: what is typed or deleted next takes its place.
+    Selected,
+    /// It could not be selected, so it was set to nothing.
+    Emptied,
+    /// Neither: the keys are left to do it.
+    No,
+}
+
+/// T80.8 p.12: for a field where Ctrl+A does nothing: all of its text is selected through UI Automation, or, where that
+/// cannot be seen to work, the field is given an empty value.
+#[cfg(not(windows))]
+pub fn select_all(_: &dyn Fn() -> Result<(), String>) -> Result<Cleared, String> {
+    Ok(Cleared::No)
+}
+
+#[cfg(windows)]
+pub fn select_all(gate: &dyn Fn() -> Result<(), String>) -> Result<Cleared, String> {
+    use windows::core::BSTR;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId};
+    // SAFETY: COM on this thread; every COM object is dropped inside `run` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let run = || -> Result<Cleared, String> {
+            let found = || {
+                let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+                let field = automation.GetFocusedElement().ok()?;
+                (!field.CurrentIsPassword().ok()?.as_bool()).then_some(field)
+            };
+            let Some(field) = found() else { return Ok(Cleared::No) };
+            if let Ok(text) = field.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) {
+                if let Ok(all) = text.DocumentRange() {
+                    gate()?;
+                    if all.Select().is_ok() {
+                        std::thread::sleep(Duration::from_millis(50));
+                        let whole = all.GetText(-1).ok().map(|t| t.to_string());
+                        let chosen = text.GetSelection().ok().and_then(|s| s.GetElement(0).ok()).and_then(|r| r.GetText(-1).ok()).map(|t| t.to_string());
+                        if chosen.is_some() && chosen == whole {
+                            return Ok(Cleared::Selected);
+                        }
+                    }
+                }
+            }
+            if let Ok(value) = field.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                if value.CurrentIsReadOnly().is_ok_and(|only| !only.as_bool()) {
+                    gate()?;
+                    if value.SetValue(&BSTR::new()).is_ok() {
+                        std::thread::sleep(Duration::from_millis(50));
+                        if value.CurrentValue().is_ok_and(|now| now.is_empty()) {
+                            return Ok(Cleared::Emptied);
+                        }
+                    }
+                }
+            }
+            Ok(Cleared::No)
+        };
+        let out = run();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
 }
 
 /// A mouse click in the middle of `rect`; the cursor goes back to where it was.

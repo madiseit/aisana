@@ -1337,7 +1337,7 @@ export const zh: Dictionary = {
   "voice.reply.task_shown": "应该点这里",
   "voice.reply.task_started": "正在处理",
   "voice.reply.smart_done": "完成",
-  "voice.reply.smart_check": "做好了，请检查一下。",
+  "voice.reply.smart_check": "已完成，但无法读取结果。",
   "voice.reply.smart_offer": "没听懂。这类请求可以交给智能模式：在“助手”里开启。",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "没能做完，已停下。",

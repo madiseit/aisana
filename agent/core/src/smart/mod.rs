@@ -211,7 +211,7 @@ fn ending(end: &End, model: &str) -> (Said, &'static str) {
     match end {
         End::Done(say) if say.is_empty() => (said("voice.reply.smart_done", "Done"), "done"),
         End::Done(say) => (said_with("voice.reply.smart_say", "text", say, say.clone()), "done"),
-        End::Seen => (said("voice.reply.smart_check", "I did it, please check."), "done"),
+        End::Seen => (said("voice.reply.smart_check", "Done, but the result could not be read."), "done"),
         End::Failed(say) | End::GaveUp(say) if !say.is_empty() => (said_with("voice.reply.smart_partial", "text", say, format!("Not finished. {say}")), "error"),
         End::Failed(_) | End::GaveUp(_) => (said("voice.reply.smart_gave_up", "I could not finish it. I stopped."), "error"),
         End::Cancelled => (said("voice.reply.cancelled", "Cancelled"), "cancelled"),
@@ -804,6 +804,10 @@ impl Hands for Screen {
 
     fn asked_more(&mut self, words: &str) {
         self.view.asked_more(words);
+    }
+
+    fn points(&mut self, what: &str) {
+        self.view.points(what);
     }
 
     fn waits_for_the_mouse(&mut self) {

@@ -65,6 +65,12 @@ struct World {
     has_password: Mutex<bool>,
     /// The role of the elements; a button when empty.
     role: Mutex<String>,
+    /// T80.8 p.10: a window of the browser itself that holds whatever is pressed; none: everything is of the page.
+    own_window: Mutex<Option<Rect>>,
+    /// T80.8 p.12: what UI Automation manages with the focused field; nothing when none.
+    selects: Mutex<Option<crate::voice::ui_snapshot::Cleared>>,
+    /// T80.8 p.13: the window in front; 1 unless a test says another.
+    front: std::sync::atomic::AtomicU64,
     /// T73.10: Esc is down; it goes down after the first look at the mouse, or after the first portion of typing.
     esc: Mutex<bool>,
     esc_on_look: bool,
@@ -135,6 +141,19 @@ impl Screen for World {
     fn window_class(&self) -> String {
         self.class.lock().unwrap().clone()
     }
+    fn own_window_at(&self, _: i32, _: i32) -> Option<Rect> {
+        *self.own_window.lock().unwrap()
+    }
+    fn select_all(&self, permit: &Permit) -> Result<crate::voice::ui_snapshot::Cleared, String> {
+        use crate::voice::ui_snapshot::Cleared;
+        self.gate(permit)?;
+        let does = self.selects.lock().unwrap().unwrap_or(Cleared::No);
+        if does == Cleared::Emptied {
+            self.log.lock().unwrap().push("empty".into());
+            self.focused.lock().unwrap().value = Some(String::new());
+        }
+        Ok(does)
+    }
     fn has_run_box(&self) -> bool {
         *self.run_box.lock().unwrap()
     }
@@ -151,7 +170,8 @@ impl Screen for World {
             .unwrap()
             .iter()
             .enumerate()
-            .map(|(i, n)| Element { id: i as u32 + 1, role: Some(self.role.lock().unwrap().clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| "button".into()), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() })
+            // A name that begins with "Поле " is a text field, unless the test names a role for all.
+            .map(|(i, n)| Element { id: i as u32 + 1, role: Some(self.role.lock().unwrap().clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| if n.starts_with("Поле ") { "edit".into() } else { "button".into() }), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() })
             .collect();
         Some(Snapshot { elements, truncated: false, text: false })
     }
@@ -196,7 +216,7 @@ impl Screen for World {
         self.process.lock().unwrap().clone()
     }
     fn foreground(&self) -> u64 {
-        1
+        self.front.load(std::sync::atomic::Ordering::SeqCst).max(1)
     }
     fn chat_rows(&self) -> Vec<crate::voice::chats::Row> {
         let Some(m) = &self.messenger else { return Vec::new() };
@@ -1258,6 +1278,125 @@ async fn t808_a_smart_task_finishes_no_form_it_was_not_asked_to() {
     let mut view = AgentView::default();
     let id = snapshot(ask!(view, Call::ReadWindow));
     assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+}
+
+/// T80.8 p.13: after a program is opened the first look waits for its window and the first press for the element, at
+/// most a second; a later press does not wait.
+#[tokio::test]
+async fn t808_the_first_press_after_opening_waits_for_the_window_and_the_element() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience};
+    let (run, w, _d) = up(&["Пуск"], "chrome.exe");
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let apps = vec!["Google Chrome".to_string()];
+    let mut view = AgentView::for_request("открой хром и нажми пуск");
+    run.agent_call(&Call::OpenApp("Google Chrome".into()), &mut view, &apps, &person, patience).await.unwrap();
+    let later = |ms: u64, change: fn(&World)| {
+        let w = w.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            change(&w);
+        })
+    };
+    // Its window comes to the front a moment later.
+    later(200, |w| w.front.store(2, std::sync::atomic::Ordering::SeqCst));
+    let began = std::time::Instant::now();
+    let Ok(crate::voice::screenagent::Reply::Data(read)) = run.agent_call(&Call::ReadWindow, &mut view, &apps, &person, patience).await else { panic!("not read") };
+    assert!(began.elapsed() >= Duration::from_millis(200) && began.elapsed() < Duration::from_millis(900), "{:?}", began.elapsed());
+    let click = Call::Click { snapshot: read["snapshot"].as_str().unwrap().into(), id: 1 };
+    // The button is not there yet when the press is asked for.
+    w.names.lock().unwrap().clear();
+    later(200, |w| *w.names.lock().unwrap() = vec!["Пуск"]);
+    let out = run.agent_call(&click, &mut view, &apps, &person, patience).await;
+    assert!(out.is_ok(), "{out:?}");
+    assert_eq!(log(&w).last().map(String::as_str), Some("click Пуск"));
+    // Not the first press any more: nothing is waited for.
+    w.names.lock().unwrap().clear();
+    let began = std::time::Instant::now();
+    assert!(matches!(run.agent_call(&click, &mut view, &apps, &person, patience).await, Err(Fail("stale", _))));
+    assert!(began.elapsed() < Duration::from_millis(500), "{:?}", began.elapsed());
+}
+
+/// T80.8 p.12: a field where Ctrl+A does nothing is selected or emptied by the PC, and no text is erased letter by letter.
+#[tokio::test]
+async fn t808_a_field_is_cleared_without_the_help_of_ctrl_a() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
+    use crate::voice::ui_snapshot::Cleared;
+    let (run, w, _d) = up(&["Поле Имя"], "chrome.exe");
+    let field = |value: &str| *w.focused.lock().unwrap() = Focused { name: "Имя".into(), editable: true, role: "edit".into(), value: Some(value.into()), ..Focused::default() };
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let mut view = AgentView::for_request("очисти поле имя");
+    run.agent_call(&Call::ReadWindow, &mut view, &[], &person, patience).await.unwrap();
+    macro_rules! key {
+        ($name:literal) => {
+            run.agent_call(&Call::PressKey($name), &mut view, &[], &person, patience).await
+        };
+    }
+    let checked = |out: &Result<Reply, Fail>| matches!(out, Ok(Reply::Data(v)) if v.get("checked").is_some());
+    // Selected by UI Automation: no key is sent.
+    field("Старое");
+    *w.selects.lock().unwrap() = Some(Cleared::Selected);
+    assert!(!checked(&key!("Ctrl+A")));
+    assert!(log(&w).is_empty(), "{:?}", log(&w));
+    // Emptied: the PC says it saw that.
+    *w.selects.lock().unwrap() = Some(Cleared::Emptied);
+    assert!(checked(&key!("Ctrl+A")));
+    assert!(checked(&key!("Delete")));
+    assert_eq!(log(&w), ["empty", "key delete"]);
+    // Neither: the keys, as before; a field that still holds its text is not "done".
+    field("Старое");
+    *w.selects.lock().unwrap() = None;
+    assert!(!checked(&key!("Ctrl+A")));
+    for _ in 0..3 {
+        assert!(!checked(&key!("Backspace")));
+    }
+    // A look at the window does not begin the count anew.
+    run.agent_call(&Call::ReadWindow, &mut view, &[], &person, patience).await.unwrap();
+    assert!(matches!(key!("Backspace"), Err(Fail("invalid_args", why)) if why.contains("letter by letter")));
+    assert_eq!(log(&w)[2..], ["key ctrl+a", "key backspace", "key backspace", "key backspace"]);
+}
+
+/// T80.8 p.10: the two presses of the live run of 2027-01-01: "Close" of a window of Chrome itself, and a button of Edge
+/// without a name.
+#[tokio::test]
+async fn t808_nothing_is_closed_or_pressed_blind_in_a_browser() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    // What the press of element 1 of a fresh reading gives, for this request and these words of the plan.
+    async fn pressed(run: &ScreenRun, person: &Counting, patience: Patience, request: &str, what: &str) -> Result<Reply, Fail> {
+        let mut view = AgentView::for_request(request);
+        let Ok(Reply::Data(read)) = run.agent_call(&Call::ReadWindow, &mut view, &[], person, patience).await else { panic!("not read") };
+        view.points(what);
+        run.agent_call(&Call::Click { snapshot: read["snapshot"].as_str().unwrap().into(), id: 1 }, &mut view, &[], person, patience).await
+    }
+
+    let (run, w, _d) = up(&["Закрыть"], "chrome.exe");
+    // Of the page: a close button finishes nothing and is pressed as before.
+    assert!(pressed(&run, &person, patience, "открой новости", "").await.is_ok());
+    // Of a window of the browser itself: only when asked.
+    *w.own_window.lock().unwrap() = Some(Rect { x: 0, y: 0, width: 50, height: 40 });
+    assert!(matches!(pressed(&run, &person, patience, "открой новости", "").await, Err(Fail("not_asked", _))));
+    assert!(pressed(&run, &person, patience, "закрой это окошко и открой новости", "").await.is_ok());
+    assert_eq!(log(&w), ["click Закрыть", "click Закрыть"]);
+    // Over the field the request speaks of, it is closed; over no such field it stays.
+    *w.names.lock().unwrap() = vec!["Закрыть", "Поле Город"];
+    assert!(matches!(pressed(&run, &person, patience, "впиши в поле Город слово Алматы", "").await, Err(Fail("not_asked", _))));
+    *w.own_window.lock().unwrap() = Some(Rect { x: 0, y: 0, width: 300, height: 40 });
+    assert!(pressed(&run, &person, patience, "впиши в поле Город слово Алматы", "").await.is_ok());
+    assert!(matches!(pressed(&run, &person, patience, "открой новости", "").await, Err(Fail("not_asked", _))));
+    assert_eq!(log(&w).len(), 3);
+
+    let (run, w, _d) = up(&[""], "msedge.exe");
+    for (request, what) in [("открой новости", ""), ("открой новости", "close cross"), ("нажми кнопку в углу", "")] {
+        assert!(matches!(pressed(&run, &person, patience, request, what).await, Err(Fail("not_asked", why)) if why.contains("no name")), "{request} / {what}");
+    }
+    assert!(log(&w).is_empty());
+    // Asked and named in the plan: it goes on to the question a button without a name always has.
+    let before = person.0.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(pressed(&run, &person, patience, "нажми кнопку в углу", "the button in the corner").await.is_ok());
+    assert_eq!(person.0.load(std::sync::atomic::Ordering::SeqCst), before + 1);
 }
 
 #[tokio::test]

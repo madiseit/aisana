@@ -170,6 +170,18 @@ impl Tasks {
         self.tell(Some(card));
     }
 
+    /// T80.8 p.11: the card of typed words that only get an answer of their own: nothing was done for them.
+    pub fn note(&self, id: &str, reply: &str, key: &'static str) {
+        let changed = {
+            let mut cards = self.cards.lock().unwrap();
+            let Some(c) = cards.list.iter_mut().filter_map(|i| i.card.as_mut()).find(|c| c.id == id) else { return };
+            (c.state, c.ended_at) = ("done", Some(now_ms()));
+            (c.reply, c.reply_key) = (Some(reply.to_string()), Some(key));
+            c.clone()
+        };
+        self.tell(Some(changed));
+    }
+
     /// The card is given up by "stop" while it waits (a paused task, a question).
     pub fn cancel(&self, id: &str) {
         let changed = {

@@ -62,6 +62,8 @@ pub trait Hands: Send + Sync {
     }
     /// The person said more about the task: what they ask for counts from now on.
     fn asked_more(&mut self, _words: &str) {}
+    /// T80.8 p.10: what the plan says of the button of the step that comes; empty when it says nothing.
+    fn points(&mut self, _what: &str) {}
     /// The person took the mouse: the task waits for "go on", and they are told so.
     fn waits_for_the_mouse(&mut self) {}
 }
@@ -335,8 +337,12 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                     break 'stream;
                 }
                 report.steps += 1;
+                hands.points(match &step {
+                    Step::Click(_, what) | Step::Point { what, .. } => what,
+                    _ => "",
+                });
                 let call = match step {
-                    Step::Click(id) => match listing.element(id) {
+                    Step::Click(id, _) => match listing.element(id) {
                         Some(element) => Call::Click { snapshot: listing.snapshot().to_string(), id: element },
                         None => {
                             notes.push(format!("There is no element {id} now."));
@@ -364,7 +370,7 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                         broken = true;
                         break 'stream;
                     }
-                    Step::Point { x, y } => Call::ClickXy { snapshot: shot.clone(), x, y },
+                    Step::Point { x, y, .. } => Call::ClickXy { snapshot: shot.clone(), x, y },
                 };
                 let looks = call == Call::Screenshot;
                 // These change nothing in the window: what was checked before them stays so.

@@ -13,12 +13,14 @@ use super::tools::Validated;
 use super::screenhelp::UiAction;
 use super::screenrun::{BoxFut, ScreenRun};
 use super::screentask::{is_protected, same_title, Planned};
-use super::ui_snapshot::{Element, Rect, Snapshot};
+use super::ui_snapshot::{Cleared, Element, Rect, Snapshot};
 
 /// Most elements `read_window` gives.
 pub const MAX_READ: usize = 400;
 /// Characters typed between two looks at the window and the field.
 const CHUNK: usize = 40;
+/// T80.8 p.13: the longest the first look and the first press after opening a program wait for it.
+const JUST_OPENED: Duration = Duration::from_secs(1);
 
 /// An element with what only the agent is told: its value, whether it can be used, whether it holds a password.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,12 +124,38 @@ struct Asked {
     filled: bool,
     /// What the task typed: the rest of a document is not its own.
     mine: Vec<String>,
+    /// T80.8 p.10: what the plan says of the button it presses now, by its place or look.
+    pointed: String,
+    /// T80.8 p.12: Delete and Backspace in a text, one after another.
+    erased: u8,
+    /// T80.8 p.13: a program was opened: the window that was in front before, until it has been looked for.
+    opened: Option<u64>,
+    /// T80.8 p.13: nothing was pressed or typed since a program was opened.
+    fresh: bool,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new() }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false }), ..AgentView::default() }
+    }
+
+    /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
+    pub fn points(&mut self, what: &str) {
+        if let Some(asked) = &mut self.asked {
+            asked.pointed = what.to_string();
+        }
+    }
+
+    /// Whether the window at `popup` covers a field of the last reading that the task needs.
+    fn covers_a_needed_field(&self, popup: Rect, words: &str) -> bool {
+        let inside = |r: Rect| {
+            let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+            x >= popup.x && x < popup.x + popup.width && y >= popup.y && y < popup.y + popup.height
+        };
+        self.read.iter().flat_map(|r| &r.1).any(|(s, _)| {
+            matches!(s.element.role.as_str(), "edit" | "combobox" | "checkbox" | "radiobutton") && inside(s.element.rect) && super::finishing::needs(words, &s.element.name)
+        })
     }
 
     /// New words of the person about the task.
@@ -142,6 +170,11 @@ impl AgentView {
     pub fn element(&self, id: u32) -> Option<(&str, &str)> {
         let (_, list) = self.read.as_ref()?;
         list.iter().find(|s| s.0.element.id == id).map(|s| (s.0.element.role.as_str(), s.0.element.name.as_str()))
+    }
+
+    /// Whether this is the first press or typing since a program was opened.
+    fn first_since_opening(&mut self) -> bool {
+        self.asked.as_mut().is_some_and(|a| std::mem::take(&mut a.fresh))
     }
 
     fn fills(&mut self) {
@@ -305,10 +338,22 @@ impl ScreenRun {
         }
         Ok(grant)
     }
-    /// T80.8 p.3: a button that sends or finishes a form is pressed only when the request asks for it.
-    fn held_press(&self, view: &AgentView, role: &str, name: &str) -> Result<(), Fail> {
-        match &view.asked {
-            Some(a) if !super::finishing::press(&a.words, a.filled, self.messenger(), role, name) => Err(not_asked(&format!("pressing \"{name}\""))),
+    /// T80.8 p.3: a button that sends or finishes a form is pressed only when the request asks for it. p.10: so is a button
+    /// without a name, and a close button of a window the browser itself put over the page. `at`: where the press goes.
+    fn held_press(&self, view: &AgentView, role: &str, name: &str, at: Option<Rect>) -> Result<(), Fail> {
+        let Some(asked) = &view.asked else { return Ok(()) };
+        if !super::finishing::press(&asked.words, asked.filled, self.messenger(), role, name, &asked.pointed) {
+            if super::finishing::unnamed(name) {
+                return fail("not_asked", "this button has no name. Press it only if the request asks for it, and then give the step a \"text\" that says what it is by its place or look; else finish without it");
+            }
+            return Err(not_asked(&format!("pressing \"{name}\"")));
+        }
+        let Some(at) = at else { return Ok(()) };
+        if !super::finishing::pressed(role) || !super::finishing::closes(name) || super::finishing::asks_to_close(&asked.words) || !super::shellguard::BROWSERS.contains(&self.screen.process().as_str()) {
+            return Ok(());
+        }
+        match self.screen.own_window_at(at.x + at.width / 2, at.y + at.height / 2) {
+            Some(popup) if !view.covers_a_needed_field(popup, &asked.words) => Err(not_asked("closing a window of the browser itself")),
             _ => Ok(()),
         }
     }
@@ -319,7 +364,10 @@ impl ScreenRun {
         let field = self.screen.focused();
         if !field.editable {
             // Enter on a focused button is a press of it.
-            return self.held_press(view, if field.role.is_empty() { "button" } else { &field.role }, &field.name);
+            if field.role.is_empty() && field.name.trim().is_empty() {
+                return Ok(());
+            }
+            return self.held_press(view, if field.role.is_empty() { "button" } else { &field.role }, &field.name, None);
         }
         let (process, name) = (self.screen.process(), field.name.to_lowercase());
         let free = field.password
@@ -385,14 +433,31 @@ impl ScreenRun {
         Ok((aim, self.screen.element_at(rect.x + rect.width / 2, rect.y + rect.height / 2)))
     }
 
+    /// T80.8 p.13: looks until `ready`, for a second at most: a program that was just opened is not pressed blind.
+    async fn until_ready(&self, ready: impl Fn() -> bool) {
+        let until = std::time::Instant::now() + JUST_OPENED;
+        while !ready() && std::time::Instant::now() < until && !self.stop_said() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     async fn after_step(&self, wait: Duration) -> Reply {
         tokio::time::sleep(wait).await;
         Reply::Data(json!({ "ok": true }))
     }
     /// One call of an agent that has the consent. `apps`: the names of the installed programs.
     pub async fn agent_call(&self, call: &Call, view: &mut AgentView, apps: &[String], person: &dyn Person, patience: Patience) -> Result<Reply, Fail> {
+        // T80.8 p.12: anything else ends a row of erasing; a look at the window does not.
+        if !matches!(call, Call::ReadWindow | Call::Screenshot | Call::Wait(_) | Call::PressKey("Delete" | "Backspace")) {
+            if let Some(asked) = &mut view.asked {
+                asked.erased = 0;
+            }
+        }
         match call {
             Call::ReadWindow => {
+                if let Some(before) = view.asked.as_mut().and_then(|a| a.opened.take()) {
+                    self.until_ready(|| ![0, before].contains(&self.screen.foreground())).await;
+                }
                 let grant = self.grant();
                 let front = self.front()?;
                 let scene = self.scene();
@@ -441,7 +506,12 @@ impl ScreenRun {
                 Ok(Reply::Picture { png: shot.png, about })
             }
             Call::Click { snapshot, id } => {
+                let fresh = view.first_since_opening();
                 let Some((seen_in, list)) = view.read.as_ref() else { return fail("stale", "read the window first") };
+                // T80.8 p.13: the window may still be on its way to the front, and the element not yet usable.
+                if let Some((s, _)) = list.iter().find(|s| fresh && s.0.element.id == *id) {
+                    self.until_ready(|| self.same_view(seen_in, Some(snapshot)).is_ok() && self.again(&s.element).is_ok()).await;
+                }
                 let front = self.same_view(seen_in, Some(snapshot))?;
                 let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
                 let (was, from) = list.iter().find(|s| s.0.element.id == *id).map(|s| (s.0.element.clone(), s.1)).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
@@ -449,7 +519,7 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
-                self.held_press(view, &e.role, &e.name)?;
+                self.held_press(view, &e.role, &e.name, Some(e.rect))?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let (_, under) = self.under(e.rect, &scene)?;
@@ -501,8 +571,9 @@ impl ScreenRun {
                     Some(e) => Planned::Click { step: RecipeStep::of(e), id: 0 },
                     None => Planned::ClickAt { rect: point, name: format!("{x}, {y}") },
                 };
-                if let Some(e) = &known {
-                    self.held_press(view, &e.role, &e.name)?;
+                // A button without a name under the point is held to the words too.
+                if let Some(e) = &under {
+                    self.held_press(view, &e.role, &e.name, Some(point))?;
                 }
                 let files = self.files_of(&planned);
                 let grant = self.allow(&planned, known.as_ref(), &front, view, grant, person).await?;
@@ -526,7 +597,7 @@ impl ScreenRun {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
                 // An option of a menu is a press of it: the same gates as for a button of that name.
-                self.held_press(view, "menuitem", option)?;
+                self.held_press(view, "menuitem", option, None)?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let planned = Planned::Click { step: RecipeStep { role: "menuitem".into(), name: option.clone(), automation_id: String::new() }, id: e.id };
@@ -541,7 +612,7 @@ impl ScreenRun {
                 if !plain(&shown).contains(&plain(option)) {
                     return fail("not_found", &format!("the list still shows \"{shown}\", not \"{option}\""));
                 }
-                Ok(Reply::Data(json!({ "ok": true, "shows": shown })))
+                Ok(Reply::Data(json!({ "ok": true, "shows": shown, "checked": format!("the list shows \"{shown}\"") })))
             }
             Call::TypeText(text) => {
                 let front = self.meant_for(view)?;
@@ -551,6 +622,9 @@ impl ScreenRun {
                 let (scene, grant) = view.window().map(|v| (v.scene.clone(), v.grant)).ok_or(Fail("stale", STALE.into()))?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
+                if view.first_since_opening() {
+                    self.until_ready(|| self.screen.focused().editable).await;
+                }
                 let field = self.screen.focused();
                 if field.password {
                     return fail("protected", "the focus is in a password field, or it cannot be told; the user types passwords");
@@ -630,12 +704,37 @@ impl ScreenRun {
                 if matches!(code, "enter" | "delete" | "backspace" | "ctrl+a" | "ctrl+z") && self.others_text(view, &front.process, &self.screen.focused()) {
                     return fail("others_text", "this document holds a text this task did not write: do not change it; type your text, which goes to a new document");
                 }
+                view.first_since_opening();
+                let erases = matches!(code, "delete" | "backspace") && view.asked.is_some() && self.screen.focused().editable;
+                if erases && view.asked.as_ref().is_some_and(|a| a.erased >= 3) {
+                    return fail("invalid_args", "a text is not erased letter by letter: press Ctrl+A, then Delete, or type the new text over it");
+                }
                 let planned = Planned::Key { key: code.into() };
                 let files = self.files_of(&planned);
                 let grant = self.allow(&planned, None, &front, view, grant, person).await?;
                 self.meant_for(view)?;
-                self.screen.key(&self.permit(&grant, &scene).keeping(files), code).map_err(refused)?;
+                // T80.8 p.12: not every field knows Ctrl+A, so in a smart task the PC selects the text itself.
+                let mut cleared = Cleared::No;
+                if code == "ctrl+a" && view.asked.is_some() {
+                    let field = self.screen.focused();
+                    if field.editable && !field.password {
+                        cleared = self.screen.select_all(&self.permit(&grant, &scene)).map_err(refused)?;
+                    }
+                }
+                if cleared == Cleared::No {
+                    self.screen.key(&self.permit(&grant, &scene).keeping(files), code).map_err(refused)?;
+                }
                 let reply = self.after_step(if code == "enter" { self.settle * 8 } else { self.settle }).await;
+                if erases {
+                    if let Some(asked) = &mut view.asked {
+                        asked.erased = asked.erased.saturating_add(1);
+                    }
+                }
+                // The PC reads the field itself: an emptied one has no text the model could quote.
+                let empty = cleared == Cleared::Emptied || erases && self.screen.focused().value.is_some_and(|v| v.trim_end_matches(['\r', '\n']).is_empty());
+                if empty {
+                    return Ok(Reply::Data(json!({ "ok": true, "checked": "the field is empty now" })));
+                }
                 // A new or renamed thing that the window now lists under that name is there.
                 let name = view.typed.trim();
                 let listed = code == "enter"
@@ -682,7 +781,11 @@ impl ScreenRun {
                     return self.only_shown(None);
                 }
                 self.rest(&grant, patience, false).await?;
+                let before = self.screen.foreground();
                 self.screen.open_app(&self.permit(&grant, &scene), app).map_err(refused)?;
+                if let Some(asked) = &mut view.asked {
+                    (asked.opened, asked.fresh) = (Some(before), true);
+                }
                 self.browser_ready(app).await;
                 (view.read, view.shot) = (None, None);
                 Ok(self.after_step(self.settle * 10).await)

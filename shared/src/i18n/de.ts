@@ -1337,7 +1337,7 @@ export const de: Dictionary = {
   "voice.reply.task_shown": "Hier musst du klicken",
   "voice.reply.task_started": "Ich bin dran",
   "voice.reply.smart_done": "Fertig",
-  "voice.reply.smart_check": "Erledigt, bitte prüf es.",
+  "voice.reply.smart_check": "Erledigt. Das Ergebnis ließ sich nicht lesen.",
   "voice.reply.smart_offer": "Das habe ich nicht verstanden. Solche Bitten kann der smarte Modus: Du kannst ihn unter „Assistent“ einschalten.",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "Ich habe es nicht geschafft und aufgehört.",
