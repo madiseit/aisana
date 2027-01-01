@@ -1,7 +1,10 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "@aisana/shared";
 
 export const SMART_TASK_MAX_VISIBLE_STEPS = 5;
+export const SMART_TASK_HOVER_OPEN_MS = 300;
+export const SMART_TASK_HOVER_CLOSE_MS = 400;
+const MULTILINE_THRESHOLD = 44;
 
 export type SmartTaskStatus =
   | "running"
@@ -30,7 +33,7 @@ export interface SmartTaskCardProps {
   status: SmartTaskStatus;
   /** Steps appended as the plan arrives (total count is unknown upfront; up to 5 shown). */
   steps: readonly SmartTaskStep[];
-  /** Main outcome shown large when `status === "done"` (e.g. "17 × 23 = 391"), or brief reason on error. */
+  /** Main outcome shown on `done` (e.g. "391" or multi-line text), or brief reason on error. */
   summary?: string;
   /** What was already completed before `failed`, `offline`, or `limit`. */
   doneSummary?: string;
@@ -41,6 +44,17 @@ export interface SmartTaskCardProps {
   confirm?: SmartTaskConfirm;
   ringSlot?: ReactNode;
   theme?: "dark" | "light";
+  /** Default expanded state (defaults to false: 1-line capsule per DESIGN §14.20; confirm_send always auto-expands). */
+  defaultExpanded?: boolean;
+  /** Optional controlled expanded state. */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
+  /** Hover expand delay in ms (default 300). */
+  hoverOpenMs?: number;
+  /** Hover collapse delay in ms (default 400). */
+  hoverCloseMs?: number;
+  /** Whether the Retry icon/button makes sense on failed/offline (defaults to true for failed/offline, false for limit). */
+  canRetry?: boolean;
   onStop?: () => void;
   onResume?: () => void;
   onConfirmSend?: () => void;
@@ -55,12 +69,58 @@ const PROVIDER_NAMES = {
   claude: "Claude Code",
 } as const;
 
+function activeStepLabel(steps: readonly SmartTaskStep[]): string {
+  const current = steps.find((s) => s.state === "current");
+  if (current?.label.trim()) return current.label.trim();
+  const done = [...steps].reverse().find((s) => s.state === "done" && s.label.trim());
+  return done?.label.trim() ?? "";
+}
+
+function isMultiLineSummary(text: string): boolean {
+  return text.includes("\n") || text.length > MULTILINE_THRESHOLD;
+}
+
+/** 16 px Phosphor-style crisp icon SVGs (matching DESIGN §14.11 without extra imports). */
+function StopIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+    </svg>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="7 5 19 12 7 19 7 5" />
+    </svg>
+  );
+}
+
+function RetryIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 12a8 8 0 1 0 2.34-5.66L4 8.5" />
+      <polyline points="4 4 4 8.5 8.5 8.5" />
+    </svg>
+  );
+}
+
+function CheckIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
+  );
+}
+
 /**
- * T80.5 Variant A: calm smart task card aligned with PROTOCOL §11 `TaskCard` (`smart: true`).
- * - Indeterminate 3 px progress bar while running (clearly visible, duration unknown).
- * - Up to 5 visible steps (newest appended at bottom); collapsed under `done`.
- * - Clear >= 32 px Stop button while running; Esc / Close footer after completion.
- * - Reason + already-done note on failed, offline, and limit states.
+ * T80.9 (DESIGN §14.20) + T80.5 (Variant A):
+ * - Compact 1-line 48 px capsule by default for `IslandEvent.smartTask` (ring 28 px, 14/600 text, 16 px icons in 32×32 buttons).
+ * - `confirm_send` always auto-expands immediately without truncating text.
+ * - Hover 300 ms, click, or focus expands into the full T80.5 card; mouse leave collapses after 400 ms.
+ * - Stays expanded while typing or focusing inside the Refine input.
+ * - Single opaque surface transitions width/padding/radius in 180 ms; reduced-motion disables animation.
  */
 export default function SmartTaskCard({
   request,
@@ -73,6 +133,12 @@ export default function SmartTaskCard({
   confirm,
   ringSlot,
   theme = "dark",
+  defaultExpanded = false,
+  expanded: controlledExpanded,
+  onExpandedChange,
+  hoverOpenMs = SMART_TASK_HOVER_OPEN_MS,
+  hoverCloseMs = SMART_TASK_HOVER_CLOSE_MS,
+  canRetry,
   onStop,
   onResume,
   onConfirmSend,
@@ -81,16 +147,122 @@ export default function SmartTaskCard({
   onRetry,
   onClose,
 }: SmartTaskCardProps) {
+  const [innerExpanded, setInnerExpanded] = useState(defaultExpanded);
   const [refineText, setRefineText] = useState("");
+  const [refineFocused, setRefineFocused] = useState(false);
   const [stepsExpanded, setStepsExpanded] = useState(false);
+  const openTimer = useRef<number | null>(null);
+  const closeTimer = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const clearTimers = () => {
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+
+  useEffect(() => () => clearTimers(), []);
+
+  const setExpanded = (next: boolean) => {
+    if (controlledExpanded === undefined) setInnerExpanded(next);
+    onExpandedChange?.(next);
+  };
+
+  // A question before an action always auto-expands immediately, with nothing truncated.
+  const isExpanded = status === "confirm_send" || (controlledExpanded ?? innerExpanded);
   const visibleSteps = steps.slice(-SMART_TASK_MAX_VISIBLE_STEPS);
+  const showStop = status === "running";
+  const isFinished = status === "done" || status === "failed" || status === "offline" || status === "limit";
+  const allowRetry = canRetry ?? (status === "failed" || status === "offline");
+
+  const providerName = PROVIDER_NAMES[provider];
+  const limitMessage = limitResetTime
+    ? t("smart.limit_provider_until", { provider: providerName, time: limitResetTime })
+    : t("smart.limit_provider", { provider: providerName });
+  const limitCompact = limitResetTime
+    ? t("smart.limit_short_until", { time: limitResetTime })
+    : t("smart.limit_short");
+
+  const currentStepText = activeStepLabel(steps);
+  const trimmedSummary = summary?.trim() ?? "";
+
+  // Determine exact compact capsule content per DESIGN §14.20.
+  let compactText = "";
+  let compactCheck = false;
+  let compactMultiline = false;
+  let compactRingOnly = false;
+
+  if (status === "running") {
+    if (currentStepText) {
+      compactText = currentStepText;
+    } else {
+      compactRingOnly = true;
+    }
+  } else if (status === "paused") {
+    compactText = t("smart.paused_title");
+  } else if (status === "done") {
+    if (trimmedSummary) {
+      compactText = trimmedSummary;
+      compactMultiline = isMultiLineSummary(trimmedSummary);
+    } else {
+      compactCheck = true;
+    }
+  } else if (status === "failed") {
+    compactText = trimmedSummary || t("smart.status_failed");
+  } else if (status === "offline") {
+    compactText = trimmedSummary || t("smart.status_offline");
+  } else if (status === "limit") {
+    compactText = limitCompact;
+  }
+
+  const handleMouseEnter = () => {
+    if (status === "confirm_send") return;
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    if (!isExpanded && openTimer.current === null) {
+      openTimer.current = window.setTimeout(() => {
+        openTimer.current = null;
+        setExpanded(true);
+      }, hoverOpenMs);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    if (status === "confirm_send") return;
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+    // Keep expanded while user is typing or focused inside the Refine field.
+    if (refineFocused || refineText.length > 0) return;
+    if (isExpanded && closeTimer.current === null) {
+      closeTimer.current = window.setTimeout(() => {
+        closeTimer.current = null;
+        setExpanded(false);
+      }, hoverCloseMs);
+    }
+  };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      if (status === "confirm_send" && onCancelConfirm) onCancelConfirm();
-      else if (status === "running" && onStop) onStop();
-      else onClose?.();
+      clearTimers();
+      if (status === "confirm_send" && onCancelConfirm) {
+        onCancelConfirm();
+      } else if (isExpanded && !isFinished && !refineFocused && status === "running" && onStop) {
+        onStop();
+      } else if (isExpanded && status !== "confirm_send" && !isFinished) {
+        setExpanded(false);
+      } else {
+        onClose?.();
+      }
     }
   };
 
@@ -102,13 +274,6 @@ export default function SmartTaskCard({
     }
   };
 
-  const showStop = status === "running";
-  const isFinished = status === "done" || status === "failed" || status === "offline" || status === "limit";
-  const providerName = PROVIDER_NAMES[provider];
-  const limitMessage = limitResetTime
-    ? t("smart.limit_provider_until", { provider: providerName, time: limitResetTime })
-    : t("smart.limit_provider", { provider: providerName });
-
   const renderStepsList = () => (
     <ul className="island100-steps">
       {visibleSteps.map((step) => (
@@ -118,9 +283,7 @@ export default function SmartTaskCard({
         >
           <span className="island100-step-mark" aria-hidden="true">
             {step.state === "done" ? (
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
+              <CheckIcon size={13} />
             ) : step.state === "current" ? (
               <span className="island100-step-dot" />
             ) : (
@@ -133,12 +296,104 @@ export default function SmartTaskCard({
     </ul>
   );
 
+  if (!isExpanded) {
+    return (
+      <div
+        ref={rootRef}
+        className={`island100-panel is-smart-task is-compact${compactRingOnly ? " is-ring-only" : ""}${compactMultiline ? " is-multiline" : ""}`}
+        data-theme={theme}
+        role="region"
+        aria-label={request}
+        aria-live="polite"
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        onKeyDown={handleKeyDown}
+      >
+        <div className={`island100-compact-row${compactMultiline ? " is-multiline" : ""}`}>
+          <button
+            type="button"
+            className={`island100-compact-open${compactMultiline ? " is-multiline" : ""}`}
+            aria-expanded={false}
+            aria-label={compactCheck ? t("smart.status_done") : compactText ? `${compactText}. ${t("smart.expand_task")}` : t("smart.expand_task")}
+            onClick={() => {
+              clearTimers();
+              setExpanded(true);
+            }}
+            onFocus={() => {
+              clearTimers();
+              setExpanded(true);
+            }}
+          >
+            {ringSlot && (
+              <span className="island100-ring-slot is-compact" aria-hidden="true">
+                {ringSlot}
+              </span>
+            )}
+            {compactCheck ? (
+              <span className="island100-compact-check" role="img" aria-label={t("smart.status_done")}>
+                <CheckIcon size={16} />
+              </span>
+            ) : (
+              compactText && (
+                <span
+                  key={compactText}
+                  className={`island100-compact-text${compactMultiline ? " is-multiline" : ""}`}
+                >
+                  {compactText}
+                </span>
+              )
+            )}
+          </button>
+
+          <div className="island100-compact-actions">
+            {status === "paused" && (
+              <button
+                type="button"
+                className="island100-icon-btn"
+                title={t("smart.resume")}
+                aria-label={t("smart.resume")}
+                onClick={onResume}
+              >
+                <PlayIcon />
+              </button>
+            )}
+            {(status === "running" || status === "paused") && (
+              <button
+                type="button"
+                className="island100-icon-btn"
+                title={t("smart.stop")}
+                aria-label={t("smart.stop")}
+                onClick={onStop}
+              >
+                <StopIcon />
+              </button>
+            )}
+            {(status === "failed" || status === "offline" || status === "limit") && allowRetry && (
+              <button
+                type="button"
+                className="island100-icon-btn"
+                title={t("text.retry")}
+                aria-label={t("text.retry")}
+                onClick={onRetry}
+              >
+                <RetryIcon />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="island100-panel"
+      ref={rootRef}
+      className="island100-panel is-smart-task is-expanded"
       data-theme={theme}
       role="region"
       aria-label={request}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       onKeyDown={handleKeyDown}
     >
       <div className="island100-row" style={{ alignItems: "center" }}>
@@ -152,9 +407,7 @@ export default function SmartTaskCard({
             title={t("smart.stop")}
             onClick={onStop}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <rect x="6" y="6" width="12" height="12" rx="2" />
-            </svg>
+            <StopIcon />
             <span>{t("smart.stop")}</span>
           </button>
         )}
@@ -276,6 +529,14 @@ export default function SmartTaskCard({
             placeholder={t("smart.refine_placeholder")}
             aria-label={t("smart.refine_placeholder")}
             onChange={(e) => setRefineText(e.target.value)}
+            onFocus={() => {
+              setRefineFocused(true);
+              if (closeTimer.current !== null) {
+                window.clearTimeout(closeTimer.current);
+                closeTimer.current = null;
+              }
+            }}
+            onBlur={() => setRefineFocused(false)}
             onKeyDown={handleRefineKeyDown}
           />
         )}
@@ -284,7 +545,7 @@ export default function SmartTaskCard({
           <div className="island100-footer">
             <span className="island100-muted">{t("text.esc_close")}</span>
             <div className="island100-footer-actions">
-              {(status === "failed" || status === "offline") && (
+              {allowRetry && (
                 <button type="button" className="island100-btn is-soft" onClick={onRetry}>
                   {t("text.retry")}
                 </button>

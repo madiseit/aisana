@@ -2694,4 +2694,7 @@ export const ja: Dictionary = {
   "smart.steps_show": "手順を表示",
   "smart.steps_hide": "手順を隠す",
   "smart.close": "閉じる",
+  "smart.limit_short_until": "{time} まで上限",
+  "smart.limit_short": "上限に達しました",
+  "smart.expand_task": "タスクを展開",
 };

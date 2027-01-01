@@ -2701,4 +2701,7 @@ export const kk: Dictionary = {
   "smart.steps_show": "Қадамдарды көрсету",
   "smart.steps_hide": "Қадамдарды жасыру",
   "smart.close": "Жабу",
+  "smart.limit_short_until": "Лимит {time} дейін",
+  "smart.limit_short": "Лимит бітті",
+  "smart.expand_task": "Тапсырманы ашу",
 };

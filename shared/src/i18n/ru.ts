@@ -2739,4 +2739,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "smart.steps_show": "Показать шаги",
   "smart.steps_hide": "Скрыть шаги",
   "smart.close": "Закрыть",
+  "smart.limit_short_until": "Лимит до {time}",
+  "smart.limit_short": "Лимит кончился",
+  "smart.expand_task": "Раскрыть задачу",
 };

@@ -2694,4 +2694,7 @@ export const de: Dictionary = {
   "smart.steps_show": "Schritte anzeigen",
   "smart.steps_hide": "Schritte ausblenden",
   "smart.close": "Schließen",
+  "smart.limit_short_until": "Limit bis {time}",
+  "smart.limit_short": "Limit erreicht",
+  "smart.expand_task": "Aufgabe aufklappen",
 };

@@ -2705,4 +2705,7 @@ export const en = {
   "smart.steps_show": "Show steps",
   "smart.steps_hide": "Hide steps",
   "smart.close": "Close",
+  "smart.limit_short_until": "Limit until {time}",
+  "smart.limit_short": "Limit reached",
+  "smart.expand_task": "Expand task details",
 } as const;
