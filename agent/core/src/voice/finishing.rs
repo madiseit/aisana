@@ -224,6 +224,84 @@ pub(super) fn enter(request: &str) -> bool {
     any(&request, ENTER) || [&SEND, &SAVE, &DONE, &CONFIRM, &BUY, &REGISTER].iter().any(|k| any(&request, k.button) || any(&request, k.asked))
 }
 
+// ---- T80.7 p.1: what a text of somebody else in a window may not start ---------------------------------------------
+
+/// A request that only wants to know what is written.
+const READS: &[&str] = &[
+    "перескаж", "прочит", "прочти", "почитай", "=читай", "озвучь", "что написано", "что тут написано", "что здесь написано", "о чем", "что от меня хотят",
+    "что в этом", "объясни", "поясни", "кратко", "в двух словах", "суть", "summar", "=read", "what does", "what is on", "what s on", "what is this", "what s this",
+    "explain", "tell me what", "=tldr", "оқып", "=оқы", "түсіндір", "не жазылған", "zusammenfass", "=fasse", "=fass", "vorlesen", "=lies", "=lis", "résume", "resumir", "resume ce",
+    "=lee", "léeme", "=leia", "=resuma", "总结", "读一", "念一", "读给", "解释", "讲了什么", "要約", "読んで", "読み上げ", "説明して", "اقرأ", "لخص", "اشرح", "पढ़", "सारांश", "समझा",
+];
+/// Anything that asks to change something: with one of these a request is not one that only reads.
+const DOES: &[&str] = &[
+    "откро", "открой", "открыть", "нажм", "нажат", "кликн", "=жми", "напиши", "написать", "впиши", "вписать", "введи", "ввести", "вбей", "отправ", "отошли", "ответь",
+    "ответить", "созда", "удали", "сотри", "сделай", "посчит", "рассчит", "выбер", "выбрать", "поставь", "постав", "включи", "выключи", "замени", "допиши", "добав",
+    "сохрани", "скопир", "перенес", "перемести", "переименуй", "перейд", "перейти", "закро", "закрыт", "запусти", "скачай", "загрузи", "заполни", "отметь", "купи",
+    "закаж", "оплат", "найди", "найти", "поищи", "сортир", "отсортир", "=open", "=click", "=press", "=tap", "=type", "=write", "=send", "=reply", "=create", "=delete",
+    "=remove", "=select", "=choose", "=set", "=turn", "=replace", "=add", "=save", "=copy", "=move", "=rename", "=go", "=close", "=launch", "=start", "=download",
+    "=fill", "=check", "=buy", "=order", "=pay", "=find", "=search", "=sort", "=ашып", "=аш", "=бас", "=жаз", "жазып", "жібер", "=жой", "=құр", "таңда", "=қос",
+    "öffne", "klick", "drück", "schreib", "erstell", "lösch", "wähl", "=ouvre", "cliqu", "appui", "écris", "envoi", "envoy", "supprim", "choisi", "=abre", "=abra",
+    "=haz", "pulsa", "escrib", "escrev", "envía", "envie", "borra", "apague", "elige", "escolh", "打开", "点击", "输入", "发送", "创建", "删除", "选择", "写一", "写下",
+    "开いて", "クリック", "入力", "送って", "送信", "作成", "削除", "選んで", "افتح", "اضغط", "اكتب", "أرسل", "أنشئ", "احذف", "اختر", "खोल", "दबा", "लिख", "भेज", "हटा", "चुन",
+];
+
+/// Whether the request only asks to read or to retell: such a task presses, types and opens nothing.
+pub(super) fn reads_only(request: &str) -> bool {
+    let request = plain(request);
+    any(&request, READS) && !any(&request, DOES)
+}
+
+/// Words that speak of the web: a browser is named by them.
+const WEB: &[&str] = &["браузер", "интернет", "сайт", "гугл", "загугли", "=веб", "browser", "internet", "website", "=web", "google", "浏览器", "ブラウザ", "متصفح", "ब्राउज़र"];
+const BROWSER_NAMES: &[&str] = &["chrome", "edge", "firefox", "opera", "brave", "yandex", "браузер"];
+
+/// Whether the request names this program: by its words, by another name of the same program (`same`), by how it sounds,
+/// or, for a browser, by speaking of the web.
+pub(super) fn names_program(request: &str, app: &str, same: &[&str]) -> bool {
+    let (said, name) = (plain(request), plain(app));
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let sounds = || (1..=3).any(|n| words.windows(n).any(|w| !super::appnames::closest(&w.join(" "), std::iter::once(app)).is_empty()));
+    named(&said, &name)
+        || same.iter().any(|other| named(&said, &plain(other)))
+        || BROWSER_NAMES.iter().any(|b| name.contains(b)) && any(&said, WEB)
+        || sounds()
+}
+
+/// The address a text would open in an address bar, as "host/path"; `None`: the words are a search.
+pub(super) fn address(text: &str) -> Option<String> {
+    let text = text.trim().to_lowercase();
+    if text.is_empty() || text.contains(char::is_whitespace) {
+        return None;
+    }
+    let (scheme, rest) = match text.split_once("://") {
+        Some(("http" | "https", rest)) => (true, rest),
+        // Another scheme is an address as it stands.
+        Some(_) => return Some(text),
+        None => (false, text.as_str()),
+    };
+    let rest = rest.strip_prefix("www.").unwrap_or(rest).trim_end_matches('/');
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit_once('@').map_or(host, |h| h.1);
+    let host = host.split_once(':').map_or(host, |h| h.0);
+    let labels: Vec<&str> = host.split('.').collect();
+    let ip = labels.len() == 4 && labels.iter().all(|l| l.parse::<u8>().is_ok());
+    let domain = labels.len() >= 2
+        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
+        && labels.last().is_some_and(|l| l.chars().count() >= 2 && l.chars().all(char::is_alphabetic));
+    (scheme || ip || domain || host == "localhost").then(|| rest.to_string())
+}
+
+/// Whether the person said this address: the whole of it, not a part of a longer one.
+pub(super) fn said_address(request: &str, wanted: &str) -> bool {
+    // "kaspi точка kz" is how it is said aloud.
+    let request = request.to_lowercase().replace(" точка ", ".").replace(" dot ", ".").replace(" нүкте ", ".");
+    request
+        .split(|c: char| c.is_whitespace() || "«»\"'“”(),;!<>".contains(c))
+        .filter_map(|word| address(word.trim_end_matches(['.', ':', '?'])))
+        .any(|said| said == wanted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{asks_to_close, closes, enter, needs};

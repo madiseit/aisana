@@ -786,7 +786,7 @@ impl ScreenRun {
     }
 
     /// "to whom · where" of a question (T72.3): the title of the window without the name of the program, then the program.
-    fn place(&self) -> String {
+    pub(super) fn place(&self) -> String {
         place_line(&self.screen.title(), &self.screen.process())
     }
 

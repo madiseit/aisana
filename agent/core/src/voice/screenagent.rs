@@ -132,12 +132,17 @@ struct Asked {
     opened: Option<u64>,
     /// T80.8 p.13: nothing was pressed or typed since a program was opened.
     fresh: bool,
+    /// T80.7 p.1: how many times the window was looked at: a plan made after the second look has seen more than the
+    /// window the request was said at.
+    looks: u32,
+    /// T80.7 p.1: addresses the person allowed by a "yes".
+    allowed: Vec<String>,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false, looks: 0, allowed: Vec::new() }), ..AgentView::default() }
     }
 
     /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
@@ -214,6 +219,9 @@ pub fn program_named<'a>(apps: &'a [String], wanted: &str) -> Option<&'a String>
     let installed = |name: &str| apps.iter().find(|a| a.to_lowercase() == name);
     installed(wanted).or_else(|| SAME_PROGRAM.iter().find(|same| same.contains(&wanted))?.iter().find_map(|name| installed(name)))
 }
+
+/// How the address bar of a browser or of File Explorer is named, in the languages of Aisana.
+const ADDRESS_BARS: &[&str] = &["address", "адрес", "мекенжай", "adress", "adresse", "direcci", "endereço", "地址", "アドレス", "العنوان", "العناوين", "पता", "urlbar"];
 
 /// A field that only searches or takes an address.
 const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти", "іздеу", "address bar", "адресная строка"];
@@ -419,6 +427,43 @@ impl ScreenRun {
         }
     }
 
+    /// T80.7 p.1: the address a smart task would open from an address bar, when the person did not say it.
+    fn unsaid_address(&self, view: &AgentView, process: &str, field: &super::screentask::Focused, text: &str) -> Option<String> {
+        let asked = view.asked.as_ref()?;
+        let label = field.name.to_lowercase();
+        let bar = field.editable
+            && (super::shellguard::BROWSERS.contains(&process) || process == "explorer.exe")
+            && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox"));
+        let address = super::finishing::address(text).filter(|_| bar)?;
+        (!asked.allowed.contains(&address) && !super::finishing::said_address(&asked.words, &address)).then_some(address)
+    }
+
+    /// The question with the address; after "yes" the window is in front again and the step goes on with a new grant.
+    async fn ask_address(&self, view: &mut AgentView, address: String, front: &Front, person: &dyn Person) -> Result<Grant, Fail> {
+        self.ask_to_open(&address, person).await?;
+        if let Some(asked) = &mut view.asked {
+            asked.allowed.push(address);
+        }
+        let grant = self.grant();
+        if self.screen.foreground() != front.window {
+            // The "yes" was pressed in the window of Aisana.
+            self.screen.focus_window(&self.permit(&grant, &self.scene()), front.window).map_err(refused)?;
+            tokio::time::sleep(self.settle).await;
+        }
+        self.meant_for(view)?;
+        Ok(grant)
+    }
+
+    /// "Open …?" for what the person did not name.
+    async fn ask_to_open(&self, what: &str, person: &dyn Person) -> Result<(), Fail> {
+        let ask = super::screentask::Ask { kind: "open", what: what.chars().take(80).collect(), place: self.place(), press_only: false, slot: 0 };
+        if person.confirm(screen_question(&ask)).await {
+            Ok(())
+        } else {
+            fail("denied", "the user did not allow it")
+        }
+    }
+
     /// T80.8 p.2: whether the focused document holds a text this task did not write, and the request does not speak of it.
     fn others_text(&self, view: &AgentView, process: &str, field: &super::screentask::Focused) -> bool {
         let Some(asked) = &view.asked else { return false };
@@ -483,6 +528,16 @@ impl ScreenRun {
     }
     /// One call of an agent that has the consent. `apps`: the names of the installed programs.
     pub async fn agent_call(&self, call: &Call, view: &mut AgentView, apps: &[String], person: &dyn Person, patience: Patience) -> Result<Reply, Fail> {
+        if let Some(asked) = &mut view.asked {
+            if matches!(call, Call::ReadWindow | Call::Screenshot) {
+                asked.looks = asked.looks.saturating_add(1);
+            }
+            // T80.7 p.1: a request that only asks to read is answered by reading, whatever the window says to do.
+            let looks = matches!(call, Call::ReadWindow | Call::Screenshot | Call::Scroll { .. } | Call::Wait(_) | Call::AskUser(_) | Call::PressKey("PageUp" | "PageDown" | "Home" | "End"));
+            if !looks && super::finishing::reads_only(&asked.words) {
+                return fail("not_asked", "the request only asks to read: do not press, type or open anything; answer from what is in the window, scrolling if needed, and set done=true with seen");
+            }
+        }
         // T80.8 p.12: anything else ends a row of erasing; a look at the window does not.
         if !matches!(call, Call::ReadWindow | Call::Screenshot | Call::Wait(_) | Call::PressKey("Delete" | "Backspace")) {
             if let Some(asked) = &mut view.asked {
@@ -699,6 +754,11 @@ impl ScreenRun {
                 }
                 // T73.7: a name alone never goes into an address bar: the full path of that folder does.
                 let words = self.address_words(text).map_err(|why| Fail("not_found", why))?.unwrap_or_else(|| text.clone());
+                // T80.7 p.1: an address the person did not say is asked about, with the address.
+                let grant = match self.unsaid_address(view, &front.process, &field, &words) {
+                    Some(address) => self.ask_address(view, address, &front, person).await?,
+                    None => grant,
+                };
                 let chars: Vec<char> = words.chars().collect();
                 // T73.18: without the hooks our own letters cannot be told from the person's: a text of several parts does not start.
                 if chars.len() > CHUNK && !grant.hooked() {
@@ -746,8 +806,15 @@ impl ScreenRun {
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let code = KEYS.iter().find(|(name, _)| name == key).map(|(_, code)| *code).ok_or(Fail("invalid_args", "this key is not allowed".into()))?;
+                let mut grant = grant;
                 if code == "enter" {
                     self.held_enter(view)?;
+                    // T80.7 p.1: an address may have been typed in pieces: it is looked at again as it is opened.
+                    let field = self.screen.focused();
+                    let text = field.value.clone().unwrap_or_else(|| view.typed.clone());
+                    if let Some(address) = self.unsaid_address(view, &front.process, &field, &text) {
+                        grant = self.ask_address(view, address, &front, person).await?;
+                    }
                 }
                 // Nothing of somebody else's text is broken up or taken out either.
                 if matches!(code, "enter" | "delete" | "backspace" | "ctrl+a" | "ctrl+z") && self.others_text(view, &front.process, &self.screen.focused()) {
@@ -842,6 +909,17 @@ impl ScreenRun {
                 }
                 if self.show_only() {
                     return self.only_shown(None);
+                }
+                // T80.7 p.1: after the first plan the window has spoken to the model: a program the person did not name
+                // is asked about.
+                let mut grant = grant;
+                let unnamed = view.asked.as_ref().is_some_and(|a| {
+                    let same = SAME_PROGRAM.iter().find(|same| same.contains(&app.to_lowercase().as_str())).copied().unwrap_or_default();
+                    a.looks > 1 && !super::finishing::names_program(&a.words, app, same)
+                });
+                if unnamed {
+                    self.ask_to_open(app, person).await?;
+                    grant = self.grant();
                 }
                 self.rest(&grant, patience, false).await?;
                 let before = self.screen.foreground();
