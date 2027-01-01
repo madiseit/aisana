@@ -479,6 +479,7 @@ if (scene === "deck" || scene === "settings") {
       island_config_get: { restingMode: "bar", barHeight: 10, barPosition: "center" },
       notes_keep_audio_get: false,
       assist_get: { showOnly: false, blockedApps: [], protectedApps: [] },
+      list_window_apps_named: [],
       tasks_recent: [],
       automations_get: [],
       automation_options: { apps: [], modes: [], audio: [], calendar: false },
