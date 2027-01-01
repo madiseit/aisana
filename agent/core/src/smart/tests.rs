@@ -54,6 +54,7 @@ struct Played {
     /// New words about the task, said right after the step of that number.
     change: Option<(usize, Arc<Control>, &'static str)>,
     mouse: usize,
+    advance_on_read: bool,
 }
 
 impl Hands for Played {
@@ -62,6 +63,9 @@ impl Hands for Played {
             if call == Call::ReadWindow {
                 let names = self.screens.get(self.at).or(self.screens.last()).cloned().unwrap_or_default();
                 let elements: Vec<Value> = names.iter().enumerate().map(|(i, n)| json!({ "id": i + 1, "role": "button", "name": n })).collect();
+                if self.advance_on_read {
+                    self.at += 1;
+                }
                 return Ok(json!({ "snapshot": format!("s{}", self.at), "program": "a.exe", "title": "A", "elements": elements }));
             }
             if let Some((_, word)) = self.fail.filter(|f| f.0 == self.done.len()) {
@@ -173,6 +177,27 @@ async fn done_counts_only_when_the_window_shows_it() {
     let told = model.told.lock().unwrap();
     assert!(told[1].last().unwrap().text.starts_with("Not accepted: done=true needs \"seen\""));
     assert!(told[2].last().unwrap().text.starts_with("Not accepted: \"Sent\" is not in the window now."));
+}
+
+#[tokio::test]
+async fn t8010_delayed_proof_needs_no_extra_plan() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"saved","seen":["Saved"]}"#]);
+    let mut screen = Played { screens: vec![vec!["Save"], vec!["Save"], vec!["Saving"], vec!["Saved"]], advance_on_read: true, ..Default::default() };
+    let report = run_of(model, &mut screen, "save", "").await;
+    assert_eq!((report.end, report.plans), (End::Done("saved".into()), 2));
+}
+
+#[tokio::test]
+async fn t8010_timing_counts_waits_separately_and_logs_only_numbers() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"wait","id":1},{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"seen":["Ready"]}"#]);
+    let mut screen = Played { screens: vec![vec!["Private"], vec!["Private"], vec!["Ready"]], ..Default::default() };
+    let report = run_of(model, &mut screen, "Private request", "").await;
+    let t = &report.timing;
+    assert!(t.total >= t.model + t.window + t.actions + t.waits);
+    assert!(t.waits > Duration::ZERO && t.actions > Duration::ZERO && t.window > Duration::ZERO && t.model > Duration::ZERO);
+    assert!(report.first_action.unwrap() >= t.waits);
+    let line = t.line();
+    assert!(!line.contains("Private") && !line.contains("Ready"));
 }
 
 #[tokio::test]

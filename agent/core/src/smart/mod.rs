@@ -690,8 +690,9 @@ impl Smart {
         let before = self.memory.lock().unwrap().before();
         let mut screen = Screen { own, view: AgentView::for_request(request), picture: None, running: ticket.running.clone(), tell, marked: false };
         let report = run::run(model.clone(), &mut screen, ticket.running.control.clone(), request, &before, Limits::default()).await;
+        let timing = report.timing.line();
         let first = report.first_action.map_or_else(|| "-".to_string(), |d| format!("{}", d.as_millis()));
-        self.note(&format!("{}: {} steps, {} plans, first action {first} ms, end {}", model.name(), report.steps, report.plans, match &report.end {
+        self.note(&format!("{}: {} steps, {} plans, first action {first} ms, {timing}, end {}", model.name(), report.steps, report.plans, match &report.end {
             End::Done(_) => "done",
             End::Seen => "done, seen on a picture",
             End::Failed(_) => "cannot",

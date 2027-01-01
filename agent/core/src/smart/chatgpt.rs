@@ -243,6 +243,11 @@ impl ChatGpt {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn uses_effort(&self) -> bool {
+        !self.plain.lock().unwrap().0
+    }
+
     /// Forgets the access token: the sign-in changed.
     pub async fn forget(&self) {
         *self.access.lock().await = None;

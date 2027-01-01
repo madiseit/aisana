@@ -1,5 +1,5 @@
-//! T80, the measurement without a screen: twenty requests against windows that are made by hand and played, asked of
-//! the real Claude Code of this PC. No real window is read or touched.
+//! T80, the measurement without a screen: requests against windows that are made by hand and played, asked of
+//! Claude Code or ChatGPT. No real window is read or touched.
 //! `cargo test -p aisana-core --lib twenty_requests -- --ignored --nocapture`; `AISANA_BENCH` = numbers to run only those.
 
 use std::time::Instant;
@@ -418,6 +418,45 @@ async fn twenty_requests_without_a_screen() {
     }
     first.sort_unstable();
     println!("{good}/{run_count} right; first step: middle {:?} ms, longest {:?} ms", first.get(first.len() / 2), first.last());
+}
+
+/// T80.10: one pass per effort, with the same ten fresh worlds. No retries of a case.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses the owner's subscription: ten cases per effort"]
+async fn chatgpt_effort_once() {
+    if chatgpt::stored(chatgpt::RECORD).is_none() {
+        println!("BENCH: sign in to ChatGPT in Aisana first");
+        return;
+    }
+    let model = chatgpt::ChatGpt::new(chatgpt::RECORD);
+    for effort in [SmartEffort::Low, SmartEffort::Medium] {
+        model.choose(chatgpt::DEFAULT_MODEL, effort);
+        let mut good = 0;
+        for (index, mut case) in cases().into_iter().take(10).enumerate() {
+            let report = run::run(model.clone(), &mut case.world, Default::default(), case.request, "", Limits::default()).await;
+            let (ok, end) = match &report.end {
+                End::Done(say) => (case.can && (case.check)(&case.world, say), "done"),
+                End::Failed(say) => (!case.can && (case.check)(&case.world, say), "failed"),
+                End::GaveUp(_) => (false, "limit"),
+                End::Blocked(_) => (false, "blocked"),
+                End::Seen => (false, "picture"),
+                End::Cancelled => (false, "cancelled"),
+                End::Model(ModelError::SignIn) => (false, "sign_in"),
+                End::Model(ModelError::Limit(_)) => (false, "quota"),
+                End::Model(ModelError::Offline) => (false, "offline"),
+                End::Model(ModelError::Refused(_)) => (false, "refused"),
+                End::Model(ModelError::Failed(_)) => (false, "error"),
+            };
+            let first = report.first_action.map_or_else(|| "-".to_string(), |d| d.as_millis().to_string());
+            println!("BENCH {} {} ok={ok} first={first} end={end} plans={} {}", effort.word(), index + 1, report.plans, report.timing.line());
+            if !model.uses_effort() || matches!(report.end, End::Model(_) | End::Cancelled) {
+                println!("BENCH: stopped, provider or effort unavailable");
+                return;
+            }
+            good += usize::from(ok);
+        }
+        println!("BENCH {} {good}/10", effort.word());
+    }
 }
 
 #[test]
