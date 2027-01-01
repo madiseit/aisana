@@ -90,7 +90,8 @@ export default function TextToolPanel({
     setCopied(false);
   }, [result, state]);
 
-  const isEmpty = state === "empty" || source.trim().length === 0;
+  // The PC says `empty` while there is no result yet, also with the selected text in the field.
+  const isEmpty = source.trim().length === 0;
   const showCounter = source.length >= TEXT_TOOL_COUNTER_THRESHOLD;
   const activeLangLabel = langOptions.find((l) => l.code === targetLang)?.label ?? targetLang;
 

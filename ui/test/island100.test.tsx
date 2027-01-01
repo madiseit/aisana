@@ -37,6 +37,13 @@ describe("T79.2 TextToolPanel", () => {
     expect(html).not.toContain("<select");
   });
 
+  it("offers the actions for a selected text that has no result yet", () => {
+    const html = renderToStaticMarkup(
+      <TextToolPanel source="The meeting starts at five." action="translate" state="empty" targetLang="en" langOptions={LANGS} />,
+    );
+    expect(html).not.toContain('disabled=""');
+  });
+
   it("uses colon language picker only for translate and renders indeterminate progress with Stop", () => {
     const working = renderToStaticMarkup(
       <TextToolPanel
