@@ -2349,8 +2349,31 @@ impl Host {
         if self.inner.checking.load(Ordering::SeqCst) || self.inner.training.lock().unwrap().is_some() {
             return Err("busy".into());
         }
-        if !super::pipeline::takes_typed(&self.inner.driver().state()) {
-            return self.tell_guide(text).ok_or_else(|| "busy".into());
+        let state = self.inner.driver().state();
+        if !super::pipeline::takes_typed(&state) {
+            if let Some(id) = self.tell_guide(text) {
+                return Ok(id);
+            }
+            // T80.8 p.11: a card of "yes" and "no" waits.
+            use super::pipeline::ToCard;
+            let (table, ctx) = Ports::env(&*self.inner);
+            match super::pipeline::typed_to_card(&state, &table, &ctx, text) {
+                None => return Err("busy".into()),
+                Some(ToCard::PressByHand) => {
+                    let id = format!("{:016x}", rand::random::<u64>());
+                    self.inner.tasks.typed(&id, text);
+                    self.inner.tasks.note(&id, "Press the button on the card.", "voice.reply.smart_press");
+                    return Ok(id);
+                }
+                Some(answer) => {
+                    let card = state.id.clone().unwrap_or_default();
+                    self.inner.driver().handle_event(Event::Confirm { id: card.clone(), yes: answer == ToCard::Yes });
+                    // Words that are no answer go on as a request of their own.
+                    if answer != ToCard::Other {
+                        return Ok(card);
+                    }
+                }
+            }
         }
         // T76.7: "cancel" typed while a question waits gives it up, as Esc does, and makes no card of its own.
         let state = self.inner.driver().state();
