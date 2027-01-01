@@ -280,7 +280,6 @@ fn redact(words: &str) -> String {
 #[derive(Default)]
 pub struct Running {
     control: Arc<Control>,
-    stop: AtomicBool,
     /// The card of the task, once it has one.
     card: Mutex<String>,
 }
@@ -573,7 +572,7 @@ impl Smart {
         match word {
             Word::Pause => running.control.pause(),
             Word::Resume => running.control.resume(),
-            Word::Stop => running.stop.store(true, Ordering::SeqCst),
+            Word::Stop => running.control.stop(),
             Word::Change => running.control.change(said),
         }
     }
@@ -748,7 +747,7 @@ impl Smart {
     pub async fn task(&self, ticket: Ticket, card: &str, request: &str, hub: Arc<Hub>, front: Option<u64>, tell: Box<dyn Fn(Said) + Send + Sync>) -> Ended {
         let config = (self.settings)();
         let provider = config.active();
-        if ticket.running.stop.load(Ordering::SeqCst) {
+        if ticket.running.control.stopped() {
             return ended(&End::Cancelled, "", false);
         }
         let Some(model) = self.model(&config) else {
@@ -767,7 +766,12 @@ impl Smart {
         let Some(own) = hub.own_begin(card, request) else { return busy() };
         *ticket.running.card.lock().unwrap() = own.card.clone();
         if let Some(front) = front {
-            desk.screen.back_to(front).await;
+            tokio::select! {
+                biased;
+                () = ticket.running.control.cancelled() => {}
+                () = over(own.over.clone()) => {}
+                () = desk.screen.back_to(front) => {}
+            }
         }
         let before = self.memory.lock().unwrap().before();
         let mut screen = Screen { own, view: AgentView::for_request(request), picture: None, running: ticket.running.clone(), tell, marked: false };
@@ -877,7 +881,7 @@ impl Hands for Screen {
     }
 
     fn stopped(&self) -> bool {
-        *self.own.over.borrow() || self.own.desk.screen.stop_said() || self.running.stop.load(Ordering::SeqCst)
+        *self.own.over.borrow() || self.own.desk.screen.stop_said() || self.running.control.stopped()
     }
 
     fn picture(&mut self) -> Option<Arc<str>> {

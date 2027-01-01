@@ -55,6 +55,7 @@ struct Played {
     change: Option<(usize, Arc<Control>, &'static str)>,
     mouse: usize,
     advance_on_read: bool,
+    slow_wait: bool,
 }
 
 impl Hands for Played {
@@ -71,6 +72,9 @@ impl Hands for Played {
             if let Some((_, word)) = self.fail.filter(|f| f.0 == self.done.len()) {
                 self.fail = None;
                 return Err(Fail(word, "no".into()));
+            }
+            if self.slow_wait && matches!(call, Call::Wait(_)) {
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
             let looks = call == Call::Screenshot;
             self.done.push(call);
@@ -479,7 +483,7 @@ fn one_task_at_a_time_and_words_reach_it() {
     smart.steer(Word::Change, "теперь по цене");
     assert_eq!(ticket.running.control.take(), ["теперь по цене"]);
     smart.steer(Word::Stop, "стоп");
-    assert!(ticket.running.stop.load(Ordering::SeqCst));
+    assert!(ticket.running.control.stopped());
     drop(ticket);
     assert_eq!(smart.running(), None);
     assert!(smart.begin().is_some());
@@ -696,11 +700,11 @@ async fn t807_consent_and_sign_out_stop_the_running_task() {
     let smart = nobody(dir.path(), SmartConfig { provider: SmartUse::Chatgpt, consent: Some(crate::model::SMART_CONSENT), ..Default::default() });
     let ticket = smart.begin().unwrap();
     smart.settings_changed();
-    assert!(ticket.running.stop.load(Ordering::SeqCst));
+    assert!(ticket.running.control.stopped());
     drop(ticket);
     let ticket = smart.begin().unwrap();
     smart.sign_out().await;
-    assert!(ticket.running.stop.load(Ordering::SeqCst));
+    assert!(ticket.running.control.stopped());
 }
 
 #[tokio::test]
@@ -718,4 +722,32 @@ async fn t807_revocation_interrupts_pending_text_and_invalidates_old_grants() {
     assert!(next.check().is_ok());
     smart.sign_out().await;
     assert!(next.check().is_err());
+}
+
+#[tokio::test]
+async fn t807_stop_interrupts_wait_and_summary() {
+    struct Slow;
+    impl Model for Slow {
+        fn name(&self) -> &'static str { "Slow" }
+        fn ask(self: Arc<Self>, _: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
+            Box::pin(async move { let _held = out; std::future::pending().await })
+        }
+    }
+    let mut screen = Played::default();
+    let stop = screen.stop.clone();
+    let limits = Limits { steps: 0, ..Default::default() };
+    let (report, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_millis(300), run::run(Arc::new(Slow), &mut screen, Default::default(), "request", "", limits)),
+        async { tokio::time::sleep(Duration::from_millis(20)).await; stop.store(true, Ordering::SeqCst); }
+    );
+    assert_eq!(report.expect("summary stopped in time").end, End::Cancelled);
+
+    let mut screen = Played { slow_wait: true, ..Default::default() };
+    let control = Arc::new(Control::default());
+    let model = Scripted::new(&[r#"{"steps":[{"do":"wait","id":1000}],"done":false}"#]);
+    let (report, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_millis(300), run::run(model, &mut screen, control.clone(), "request", "", Limits::default())),
+        async { tokio::time::sleep(Duration::from_millis(20)).await; control.stop(); }
+    );
+    assert_eq!(report.expect("step stopped in time").end, End::Cancelled);
 }
