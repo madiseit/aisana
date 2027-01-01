@@ -1341,6 +1341,7 @@ export const zh: Dictionary = {
   "voice.reply.smart_limit": "你的套餐额度已用完。",
   "voice.reply.smart_limit_until": "你的套餐额度已用完，{time} 恢复。",
   "voice.reply.smart_sign_again": "请重新登录 {name}。",
+  "voice.reply.smart_no_claude": "未找到 Claude Code。",
   "voice.reply.smart_blocked": "这里没有你无法继续。",
   "voice.reply.smart_failed": "智能模式没有回应。",
   "voice.reply.smart_sign_in": "请先登录 ChatGPT。",

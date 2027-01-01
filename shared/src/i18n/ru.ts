@@ -1378,6 +1378,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.smart_limit": "Лимит твоей подписки кончился.",
   "voice.reply.smart_limit_until": "Лимит твоей подписки кончился до {time}.",
   "voice.reply.smart_sign_again": "Войди в {name} снова.",
+  "voice.reply.smart_no_claude": "Claude Code не найден.",
   "voice.reply.smart_blocked": "Дальше без тебя здесь нельзя.",
   "voice.reply.smart_failed": "Умный режим не ответил.",
   "voice.reply.smart_sign_in": "Сначала войди в ChatGPT.",

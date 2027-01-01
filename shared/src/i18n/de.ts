@@ -1341,6 +1341,7 @@ export const de: Dictionary = {
   "voice.reply.smart_limit": "Das Limit deines Tarifs ist aufgebraucht.",
   "voice.reply.smart_limit_until": "Das Limit deines Tarifs ist bis {time} aufgebraucht.",
   "voice.reply.smart_sign_again": "Melde dich erneut bei {name} an.",
+  "voice.reply.smart_no_claude": "Claude Code wurde nicht gefunden.",
   "voice.reply.smart_blocked": "Hier komme ich ohne dich nicht weiter.",
   "voice.reply.smart_failed": "Der kluge Modus hat nicht geantwortet.",
   "voice.reply.smart_sign_in": "Melde dich zuerst bei ChatGPT an.",

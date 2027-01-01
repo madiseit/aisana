@@ -1341,6 +1341,7 @@ export const ja: Dictionary = {
   "voice.reply.smart_limit": "プランの上限に達しました。",
   "voice.reply.smart_limit_until": "プランの上限に達しました。{time}まで使えません。",
   "voice.reply.smart_sign_again": "{name}にもう一度サインインしてください。",
+  "voice.reply.smart_no_claude": "Claude Codeが見つかりません。",
   "voice.reply.smart_blocked": "ここから先は一緒でないと進めません。",
   "voice.reply.smart_failed": "スマートモードから応答がありません。",
   "voice.reply.smart_sign_in": "先に ChatGPT にサインインしてください。",

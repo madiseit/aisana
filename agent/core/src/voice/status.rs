@@ -438,6 +438,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.smart_limit",
     "voice.reply.smart_limit_until",
     "voice.reply.smart_sign_again",
+    "voice.reply.smart_no_claude",
     "voice.reply.alarm_cancelled",
     "voice.reply.alarm_set",
     "voice.reply.alarms",

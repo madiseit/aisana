@@ -1341,6 +1341,7 @@ export const hi: Dictionary = {
   "voice.reply.smart_limit": "आपके प्लान की सीमा खत्म हो गई है।",
   "voice.reply.smart_limit_until": "आपके प्लान की सीमा {time} तक खत्म है।",
   "voice.reply.smart_sign_again": "{name} में फिर से साइन इन करें।",
+  "voice.reply.smart_no_claude": "Claude Code नहीं मिला।",
   "voice.reply.smart_blocked": "आपके बिना यहाँ आगे नहीं जा सकती।",
   "voice.reply.smart_failed": "स्मार्ट मोड ने जवाब नहीं दिया।",
   "voice.reply.smart_sign_in": "पहले ChatGPT में साइन इन करें।",

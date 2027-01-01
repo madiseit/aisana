@@ -1341,6 +1341,7 @@ export const pt: Dictionary = {
   "voice.reply.smart_limit": "O limite do seu plano acabou.",
   "voice.reply.smart_limit_until": "O limite do seu plano acabou até {time}.",
   "voice.reply.smart_sign_again": "Entre em {name} de novo.",
+  "voice.reply.smart_no_claude": "O Claude Code não foi encontrado.",
   "voice.reply.smart_blocked": "Aqui não dá para continuar sem você.",
   "voice.reply.smart_failed": "O modo inteligente não respondeu.",
   "voice.reply.smart_sign_in": "Primeiro entre no ChatGPT.",

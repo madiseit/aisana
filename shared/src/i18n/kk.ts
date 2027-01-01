@@ -1348,6 +1348,7 @@ export const kk: Dictionary = {
   "voice.reply.smart_limit": "Жазылымыңның лимиті бітті.",
   "voice.reply.smart_limit_until": "Жазылымыңның лимиті {time} дейін бітті.",
   "voice.reply.smart_sign_again": "{name} қызметіне қайта кір.",
+  "voice.reply.smart_no_claude": "Claude Code табылмады.",
   "voice.reply.smart_blocked": "Бұл жерде сенсіз әрі қарай болмайды.",
   "voice.reply.smart_failed": "Ақылды режим жауап бермеді.",
   "voice.reply.smart_sign_in": "Алдымен ChatGPT-ге кір.",

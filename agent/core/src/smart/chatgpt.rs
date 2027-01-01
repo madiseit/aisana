@@ -287,11 +287,19 @@ impl ChatGpt {
 
     /// `system`: instructions of its own instead of those of a plan; its answer is plain text.
     fn body(&self, turns: &[Turn], system: Option<&str>, with_effort: bool, with_format: bool) -> Value {
+        // The server takes the JSON format only when a message of the input, not the instructions, says "json".
+        let format = with_format && system.is_none();
+        let unsaid = format && !turns.iter().any(|t| t.text.to_ascii_lowercase().contains("json"));
         let input: Vec<Value> = turns
             .iter()
-            .map(|t| {
+            .enumerate()
+            .map(|(i, t)| {
                 let (role, kind) = if t.user { ("user", "input_text") } else { ("assistant", "output_text") };
-                let mut content = vec![json!({ "type": kind, "text": t.text })];
+                let mut text = t.text.clone();
+                if unsaid && i + 1 == turns.len() {
+                    text.push_str("\nAnswer with one JSON object.");
+                }
+                let mut content = vec![json!({ "type": kind, "text": text })];
                 if let Some(png) = &t.picture {
                     content.push(json!({ "type": "input_image", "image_url": format!("data:image/png;base64,{png}") }));
                 }
@@ -304,7 +312,7 @@ impl ChatGpt {
         if with_effort {
             body["reasoning"] = json!({ "effort": effort.word() });
         }
-        if with_format && system.is_none() {
+        if format {
             body["text"] = json!({ "format": { "type": "json_object" } });
         }
         body
@@ -457,5 +465,19 @@ mod tests {
         assert!(body.get("tools").is_none());
         assert_eq!((&body["store"], &body["stream"], &body["reasoning"]["effort"]), (&json!(false), &json!(true), &json!("medium")));
         assert_eq!(body["input"][1]["content"][0]["type"], "output_text");
+    }
+
+    /// gpt-6.2-sol answered: "Response input messages must contain the word 'json' in some form to use 'text.format'".
+    #[test]
+    fn t801_a_request_for_json_says_so_in_a_message_of_the_input() {
+        let model = ChatGpt::new("Aisana-test-none");
+        let turns = [Turn { user: true, text: "Request: what is 2+2?".into(), picture: None }];
+        let body = model.body(&turns, None, true, true);
+        assert_eq!(body["text"]["format"]["type"], "json_object");
+        assert_eq!(body["input"][0]["content"][0]["text"], "Request: what is 2+2?\nAnswer with one JSON object.");
+        // A plain question of the "Text" window asks for no format and gets no words of ours.
+        let plain = model.body(&turns, Some("Translate."), true, true);
+        assert!(plain.get("text").is_none());
+        assert_eq!(plain["input"][0]["content"][0]["text"], "Request: what is 2+2?");
     }
 }

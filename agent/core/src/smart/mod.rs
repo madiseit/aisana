@@ -493,6 +493,9 @@ impl Smart {
     pub async fn answer(&self, system: &str, text: &str) -> Result<String, &'static str> {
         let config = (self.settings)();
         let provider = config.active();
+        if provider == SmartUse::Claude && self.claude.is_none() {
+            return Err("voice.reply.smart_no_claude");
+        }
         let (out, mut coming) = tokio::sync::mpsc::unbounded_channel();
         let turns = vec![run::Turn { user: true, text: text.into(), picture: None }];
         let asked = async {
@@ -594,7 +597,8 @@ impl Smart {
         let provider = config.active();
         let Some(model) = self.model(&config) else {
             let words = if provider == SmartUse::Claude {
-                said_with("voice.reply.smart_sign_again", "name", "Claude Code", "Sign in to Claude Code again.".into())
+                // The program itself is not on this PC: signing in would not help.
+                said("voice.reply.smart_no_claude", "Claude Code was not found.")
             } else {
                 said("voice.reply.smart_sign_in", "Sign in to ChatGPT first.")
             };

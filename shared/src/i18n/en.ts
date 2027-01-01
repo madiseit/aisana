@@ -1350,6 +1350,7 @@ export const en = {
   "voice.reply.smart_limit": "The limit of your plan is used up.",
   "voice.reply.smart_limit_until": "The limit of your plan is used up until {time}.",
   "voice.reply.smart_sign_again": "Sign in to {name} again.",
+  "voice.reply.smart_no_claude": "Claude Code was not found.",
   "voice.reply.smart_blocked": "I cannot go on here without you.",
   "voice.reply.smart_failed": "The smart mode did not answer.",
   "voice.reply.smart_sign_in": "Sign in to ChatGPT first.",

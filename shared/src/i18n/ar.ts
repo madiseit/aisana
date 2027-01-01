@@ -1393,6 +1393,7 @@ export const ar: Dictionary = {
   "voice.reply.smart_limit": "انتهى حد اشتراكك.",
   "voice.reply.smart_limit_until": "انتهى حد اشتراكك حتى {time}.",
   "voice.reply.smart_sign_again": "سجّل الدخول إلى {name} من جديد.",
+  "voice.reply.smart_no_claude": "لم يُعثر على Claude Code.",
   "voice.reply.smart_blocked": "لا يمكنني المتابعة هنا بدونك.",
   "voice.reply.smart_failed": "لم يرد الوضع الذكي.",
   "voice.reply.smart_sign_in": "سجّل الدخول إلى ChatGPT أولاً.",
