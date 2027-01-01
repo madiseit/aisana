@@ -939,7 +939,8 @@ impl ScreenRun {
                     self.until_ready(|| std::future::ready(self.screen.focused().editable)).await;
                 }
                 let field = self.screen.focused();
-                if self.secret_focus(&front, &field) {
+                // What is no field is refused below: a button is not a password field that was remembered.
+                if (field.editable || field.password) && self.secret_focus(&front, &field) {
                     return fail("protected", PASSWORD_FIELD);
                 }
                 if let Some(why) = self.refusal(&Planned::Type { text: String::new() }) {
