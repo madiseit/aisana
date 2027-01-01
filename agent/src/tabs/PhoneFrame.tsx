@@ -48,24 +48,39 @@ export default function PhoneFrame({ availableWidth, display, children, view, ma
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
+    let gone = false;
     const ready = () => {
       const d = el.contentDocument;
       if (!d?.body) return;
       d.head.querySelectorAll("[data-copied]").forEach((n) => n.remove());
+      // A copied <link> loads after it is added. The deck is drawn once the sheets are there: a layer that measures
+      // itself without them takes a size of its own, and the wallpaper of the preview is drawn for it (T78.18).
+      const sheets: Promise<unknown>[] = [];
       document.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
         const copy = node.cloneNode(true) as HTMLElement;
         copy.setAttribute("data-copied", "");
+        if (copy.tagName === "LINK") {
+          sheets.push(new Promise((done) => {
+            copy.addEventListener("load", done, { once: true });
+            copy.addEventListener("error", done, { once: true });
+          }));
+        }
         d.head.appendChild(copy);
       });
       const base = d.createElement("style");
       base.setAttribute("data-copied", "");
       base.textContent = "html,body{margin:0;height:100%;overflow:hidden;background:var(--screen-bg,#000);color:#e5e5e5;font-family:system-ui,sans-serif;user-select:none}";
       d.head.appendChild(base);
-      setDoc(d);
+      void Promise.all(sheets).then(() => {
+        if (!gone) setDoc(d);
+      });
     };
     if (el.contentDocument?.readyState === "complete" && el.contentDocument.body) ready();
     el.addEventListener("load", ready);
-    return () => el.removeEventListener("load", ready);
+    return () => {
+      gone = true;
+      el.removeEventListener("load", ready);
+    };
   }, []);
 
   useEffect(() => {

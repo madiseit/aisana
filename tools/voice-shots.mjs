@@ -609,6 +609,8 @@ const FREEZE = `(() => {
 // True once every wallpaper is drawn and its picture decoded, also in the phone previews, which are iframes: until
 // then the preview shows the plain picture of the whole window (T78.18).
 const WALLPAPERS_DRAWN = `(async () => {
+  // A preview draws its deck only after its style sheets have loaded.
+  if ([...document.querySelectorAll("iframe")].some((f) => f.contentDocument && !f.contentDocument.body?.childElementCount)) return false;
   const pages = [document, ...[...document.querySelectorAll("iframe")].map((f) => f.contentDocument).filter(Boolean)];
   const walls = pages.flatMap((d) => [...d.querySelectorAll(".wallpaper")]);
   if (walls.some((w) => w.dataset.status === "pending")) return false;
