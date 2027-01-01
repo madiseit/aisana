@@ -625,7 +625,8 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationCondition, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationValuePattern, TreeScope_Descendants,
         UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId,
-        UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
+        UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_TextPatternId, UIA_ValuePatternId, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
+        UIA_SelectionItemPatternId, UIA_TogglePatternId,
     };
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     const TEXT: i32 = 50020;
@@ -638,6 +639,16 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
             let of_value = || e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|v| v.to_string());
             let of_text = || e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?.GetText(MAX_VALUE as i32).ok().map(|v| v.to_string());
             Some(of_value().filter(|v| !v.is_empty()).or_else(of_text)?.chars().take(MAX_VALUE).collect())
+        }
+    }
+
+    /// Whether a check box or a radio button is set: "on" or "off".
+    fn state(e: &IUIAutomationElement) -> Option<String> {
+        // SAFETY: as above.
+        unsafe {
+            let toggled = || Some(e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId).ok()?.CurrentToggleState().ok()?.0 == 1);
+            let chosen = || Some(e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).ok()?.CurrentIsSelected().ok()?.as_bool());
+            toggled().or_else(chosen).map(|on| if on { "on" } else { "off" }.to_string())
         }
     }
 
@@ -701,8 +712,12 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
                         rect,
                         parent_name: String::new(),
                     },
-                    // An edit, a combo box or a document.
-                    value: if !password && matches!(kind, 50004 | 50003 | DOCUMENT) { value(&e) } else { None },
+                    // An edit, a combo box or a document; a check box and a radio button say whether they are set.
+                    value: match kind {
+                        50004 | 50003 | DOCUMENT if !password => value(&e),
+                        50002 | 50013 => state(&e),
+                        _ => None,
+                    },
                     enabled: e.CachedIsEnabled().is_ok_and(|b| b.as_bool()),
                     password,
                 });

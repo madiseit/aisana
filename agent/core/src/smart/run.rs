@@ -224,6 +224,8 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Cont
     let mut idle = 0;
     // The snapshot id of the last picture: points are on it.
     let (mut shot, mut pictures) = (String::new(), 0);
+    // T80.8: the PC itself saw that the last change of the task took.
+    let mut checked = false;
     loop {
         if hands.stopped() {
             report.end = End::Cancelled;
@@ -330,9 +332,17 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Cont
                     Step::Point { x, y } => Call::ClickXy { snapshot: shot.clone(), x, y },
                 };
                 let looks = call == Call::Screenshot;
+                // These change nothing in the window: what was checked before them stays so.
+                let reads = looks || matches!(call, Call::Wait(_) | Call::Scroll { .. } | Call::AskUser(_) | Call::PressKey("F5"));
                 match hands.act(call).await {
                     Ok(reply) => {
                         done_now += 1;
+                        if let Some(seen) = reply.get("checked").and_then(Value::as_str) {
+                            notes.push(format!("The PC checked: {seen}."));
+                            checked = true;
+                        } else if !reads {
+                            checked = false;
+                        }
                         report.first_action.get_or_insert_with(|| began.elapsed());
                         if let Some(said) = reply.get("answer").and_then(Value::as_str) {
                             notes.push(format!("The user answered: {said}"));
@@ -402,7 +412,7 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Cont
                 // checked by words.
                 let answered = !*work && report.steps == 0;
                 let proven = !seen.is_empty() && seen.iter().all(|quote| listing.shows(quote));
-                if answered || proven {
+                if answered || proven || checked {
                     report.end = End::Done(say.clone());
                     return report;
                 }

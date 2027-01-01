@@ -1282,3 +1282,20 @@ async fn t808_an_option_of_a_list_is_chosen_by_name_and_read_back() {
     assert!(run.agent_call(&select("Удалить аккаунт"), &mut view, &[], &person, patience).await.is_ok());
     assert_eq!(person.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+/// T80.8: the field is read back after typing.
+#[tokio::test]
+async fn t808_a_typed_text_that_is_in_the_field_is_said_to_be_checked() {
+    use crate::voice::screenagent::{AgentView, Call, Patience, Reply};
+    let (run, w, _d) = up(&["Ваше имя"], "chrome.exe");
+    *w.focused.lock().unwrap() = Focused { name: "Ваше имя".into(), editable: true, role: "edit".into(), value: Some("Проба".into()), ..Focused::default() };
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let mut view = AgentView::for_request("впиши имя");
+    run.agent_call(&Call::ReadWindow, &mut view, &[], &person, patience).await.unwrap();
+    for (text, checked) in [("Проба", true), ("Другое", false)] {
+        match run.agent_call(&Call::TypeText(text.into()), &mut view, &[], &person, patience).await {
+            Ok(Reply::Data(v)) => assert_eq!(v.get("checked").is_some(), checked, "{v}"),
+            other => panic!("{other:?}"),
+        }
+    }
+}

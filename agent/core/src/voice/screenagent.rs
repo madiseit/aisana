@@ -431,10 +431,17 @@ impl ScreenRun {
                     return fail("stale", STALE);
                 }
                 self.screen.perform(&self.permit(&grant, &scene).on(aim).keeping(files), e.rect, UiAction::Click).map_err(refused)?;
-                if matches!(e.role.as_str(), "checkbox" | "radiobutton") {
+                let boxed = matches!(e.role.as_str(), "checkbox" | "radiobutton");
+                if boxed {
                     view.fills();
                 }
-                Ok(self.after_step(self.settle).await)
+                let reply = self.after_step(self.settle).await;
+                // T80.8: the PC looks itself, so that a box that is set is not reported as unsure.
+                let on = || self.guarded_read(|| self.screen.read()).ok().flatten()?.into_iter().find(|s| s.element.role == e.role && s.element.name == e.name)?.value;
+                Ok(match boxed.then(on).flatten() {
+                    Some(state) => Reply::Data(json!({ "ok": true, "checked": format!("\"{}\" is {state} now", e.name) })),
+                    None => reply,
+                })
             }
             Call::ClickXy { snapshot, x, y } => {
                 let Some((seen_in, (w, h), place)) = view.shot.as_ref() else { return fail("stale", "take a screenshot first") };
@@ -544,7 +551,9 @@ impl ScreenRun {
                     view.fills();
                 }
                 tokio::time::sleep(self.settle).await;
-                let done = Reply::Data(json!({ "ok": true }));
+                // T80.8: the PC reads the field back: a text that is there is done, whether or not the list shows it.
+                let held = self.screen.focused().value.is_some_and(|v| v.trim_end_matches(['\r', '\n']) == text.trim_end_matches(['\r', '\n']));
+                let done = Reply::Data(if held { json!({ "ok": true, "checked": "the field holds the typed text" }) } else { json!({ "ok": true }) });
                 // Editors put the first words into their title: that change is ours.
                 let title = self.screen.title();
                 if self.screen.foreground() == front.window {
@@ -571,7 +580,13 @@ impl ScreenRun {
                 let grant = self.allow(&planned, None, &front, view, grant, person).await?;
                 self.meant_for(view)?;
                 self.screen.key(&self.permit(&grant, &scene).keeping(files), code).map_err(refused)?;
-                Ok(self.after_step(if code == "enter" { self.settle * 8 } else { self.settle }).await)
+                let reply = self.after_step(if code == "enter" { self.settle * 8 } else { self.settle }).await;
+                // A new or renamed thing that the window now lists under that name is there.
+                let name = view.typed.trim();
+                let listed = code == "enter"
+                    && !name.is_empty()
+                    && self.guarded_read(|| self.screen.read()).ok().flatten().is_some_and(|all| all.iter().any(|s| matches!(s.element.role.as_str(), "listitem" | "treeitem" | "link") && s.element.name == name));
+                Ok(if listed { Reply::Data(json!({ "ok": true, "checked": format!("the window now lists \"{name}\"") })) } else { reply })
             }
             Call::Scroll { down, amount } => {
                 self.meant_for(view)?;

@@ -602,3 +602,34 @@ fn a_question_goes_to_the_panel_of_questions() {
     assert!(line_kept(&ended, "", at + 1000));
     assert!(!line_kept(&ended, "c1", at + 1000) && !line_kept(&ended, "", at + 600_000));
 }
+
+/// A window whose every step says the PC has checked it.
+struct Checked;
+
+impl Hands for Checked {
+    fn act<'a>(&'a mut self, call: Call) -> Fut<'a, Result<Value, Fail>> {
+        Box::pin(async move {
+            Ok(match call {
+                Call::ReadWindow => json!({ "snapshot": "a", "program": "explorer.exe", "title": "A", "elements": [{ "id": 1, "role": "edit", "name": "Name" }] }),
+                Call::TypeText(_) => json!({ "ok": true, "checked": "the field holds the typed text" }),
+                _ => json!({ "ok": true }),
+            })
+        })
+    }
+
+    fn stopped(&self) -> bool {
+        false
+    }
+}
+
+/// T80.8: what the PC checked itself is done, also when the model quotes nothing the list shows.
+#[tokio::test]
+async fn a_change_the_pc_checked_is_done() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"type","text":"Проба"}],"done":false}"#, r#"{"steps":[],"done":true,"say":"Вписала."}"#]);
+    let report = run_of(model.clone(), &mut Checked, "впиши имя", "").await;
+    assert_eq!((report.end, report.plans), (End::Done("Вписала.".into()), 2));
+    assert!(model.last_told().starts_with("The PC checked: the field holds the typed text."), "{}", model.last_told());
+    // A later change that was not checked needs its proof again.
+    let model = Scripted::new(&[r#"{"steps":[{"do":"type","text":"Проба"},{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"ok"}"#, r#"{"steps":[],"done":true,"failed":true,"say":"no"}"#]);
+    assert_eq!(run_of(model, &mut Checked, "впиши имя", "").await.end, End::Failed("no".into()));
+}
