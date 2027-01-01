@@ -891,6 +891,26 @@ struct Transformed {
 
 /// How long the name of a timer waits for Aisana to be free; after that the notification alone says it.
 const TIMER_WAITS: Duration = Duration::from_secs(120);
+/// T80.8: a dictation may go on much longer than that, and nothing of a timer is let into it.
+const DICTATION_WAITS: Duration = Duration::from_secs(3600);
+
+/// Shows that a timer ended, and then says it (`say`) when nothing is being said, heard or done. While something is
+/// dictated (`held`) it is not even shown: the dictation is not disturbed (T80.8).
+fn tell_timer(held: bool, busy: impl Fn() -> bool, show: impl Fn(), say: Option<impl FnOnce()>) {
+    if !held {
+        show();
+    }
+    if !held && say.is_none() {
+        return;
+    }
+    let free = wait_while(busy, if held { DICTATION_WAITS } else { TIMER_WAITS });
+    if held {
+        show();
+    }
+    if let Some(say) = say.filter(|_| free) {
+        say();
+    }
+}
 
 /// Waits until `busy` is over; `false` when it did not end within `most`.
 fn wait_while(busy: impl Fn() -> bool, most: Duration) -> bool {
@@ -3551,32 +3571,39 @@ impl Inner {
     /// The notification of a timer that ended, and its name aloud when the answers are spoken.
     fn timer_over(self: &Arc<Self>, timer: &super::timers::Timer) {
         let body = timer.label.clone().unwrap_or_else(|| if timer.total_sec % 60 == 0 { format!("{} min", timer.total_sec / 60) } else { super::timers::clock(timer.total_sec) });
-        self.agent.push_notification(crate::proto::NotifyReq { title: "Timer".into(), body: Some(body), level: Some(crate::model::NotifLevel::Info), source: Some("voice".into()) });
         let lang = self.speech_language();
         // T65.7: a Russian voice must not read Kazakh.
-        if cfg!(test) || !self.service.status().speak || lang == "kk" && self.piper.voice_for("kk").is_none() && super::speak::voices_of("kk") == 0 {
+        let silent = cfg!(test) || !self.service.status().speak || lang == "kk" && self.piper.voice_for("kk").is_none() && super::speak::voices_of("kk") == 0;
+        let (text, style) = (self.say_of("voice.reply.timer_done", &[("name", &timer.name())]), self.service.speech_style());
+        let held = self.dictating();
+        let inner = self.clone();
+        let notify = move || {
+            inner.agent.push_notification(crate::proto::NotifyReq { title: "Timer".into(), body: Some(body.clone()), level: Some(crate::model::NotifLevel::Info), source: Some("voice".into()) });
+        };
+        if !held && silent {
+            notify();
             return;
         }
-        let (text, style) = (self.say_of("voice.reply.timer_done", &[("name", &timer.name())]), self.service.speech_style());
         let inner = self.clone();
         std::thread::spawn(move || {
             // T78.19: one timer after another, and never over an answer, a recording or a dictation.
             static TURN: Mutex<()> = Mutex::new(());
             let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-            if !wait_while(|| inner.busy_for_a_timer(), TIMER_WAITS) {
-                return;
-            }
-            if let Err(e) = super::speak::answer(&text, &lang, style) {
-                tracing::warn!("saying that a timer ended: {e}");
-            }
-            std::thread::sleep(Duration::from_millis(500));
-            wait_while(super::speak::is_speaking, TIMER_WAITS);
+            let say = (!silent).then_some(move || {
+                if let Err(e) = super::speak::answer(&text, &lang, style) {
+                    tracing::warn!("saying that a timer ended: {e}");
+                }
+                std::thread::sleep(Duration::from_millis(500));
+                wait_while(super::speak::is_speaking, TIMER_WAITS);
+            });
+            tell_timer(held, || inner.busy_for_a_timer(), notify, say);
         });
     }
 
     /// Whether something is being said, heard, recorded or done: a timer's name waits for it.
     fn busy_for_a_timer(&self) -> bool {
         super::speak::is_speaking()
+            || self.dictating()
             || self.agent.notes().status().active
             || self.agent.show_recording()
             || !matches!(self.driver().state().phase, super::pipeline::Phase::Idle | super::pipeline::Phase::Done(_) | super::pipeline::Phase::Failed(_))
@@ -6143,5 +6170,29 @@ mod t7310 {
         }
         // Admitted: it only lacks a runner here.
         assert_eq!(open("Editor", &|| Ok(())), Err("Cannot open programs".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod t808_timer_tests {
+    use super::*;
+
+    /// T80.8 p.7: a timer that ends during a dictation is neither shown nor said until the dictation is over.
+    #[test]
+    fn t808_a_timer_waits_for_the_dictation_to_end() {
+        let log = Mutex::new(Vec::new());
+        let left = std::cell::Cell::new(2);
+        let busy = || {
+            let now = left.get();
+            log.lock().unwrap().push(if now > 0 { "busy" } else { "free" });
+            left.set(now - 1);
+            now > 0
+        };
+        tell_timer(true, busy, || log.lock().unwrap().push("show"), Some(|| log.lock().unwrap().push("say")));
+        assert_eq!(*log.lock().unwrap(), ["busy", "busy", "free", "show", "say"]);
+        log.lock().unwrap().clear();
+        left.set(1);
+        tell_timer(false, busy, || log.lock().unwrap().push("show"), Some(|| log.lock().unwrap().push("say")));
+        assert_eq!(*log.lock().unwrap(), ["show", "busy", "free", "say"]);
     }
 }
