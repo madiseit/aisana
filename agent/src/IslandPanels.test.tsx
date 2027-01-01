@@ -21,6 +21,11 @@ describe("the line of a smart task (T80.9)", () => {
     expect(drawn({ ...failed, retry: true })).toContain(`aria-label="${t("text.retry")}"`);
   });
 
+  test("the line is centered in a window narrower than its wrapper, not pushed out of it", () => {
+    const done = card({ state: "done", replyKey: "voice.reply.smart_say", replyArgs: { text: "391" }, reply: "391" });
+    expect(drawn(done)).toMatch(/^<div style="display:flex;justify-content:center"><div style="flex:none;width:min\(560px/);
+  });
+
   test("the times of DESIGN §14 p.20", () => {
     expect(lineMs("done", "")).toBe(1500);
     expect(lineMs("done", "391")).toBe(5000);

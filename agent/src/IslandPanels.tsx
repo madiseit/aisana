@@ -23,9 +23,13 @@ function Panel({ children }: { children: ReactNode }) {
       keyboard(false);
     };
   }, []);
+  // The window is often narrower than the wrapper (a line of a task is short): a flex parent centers what overflows on
+  // both sides, while `margin: 0 auto` would pin it to the left and push the line out of the window.
   return (
-    <div onPointerDownCapture={onPointerDown} style={{ width: "min(560px, calc(var(--island-screen-w, 100vw) - 48px))", margin: "0 auto", display: "flex", justifyContent: "center" }}>
-      {children}
+    <div style={{ display: "flex", justifyContent: "center" }}>
+      <div onPointerDownCapture={onPointerDown} style={{ flex: "none", width: "min(560px, calc(var(--island-screen-w, 100vw) - 48px))", display: "flex", justifyContent: "center" }}>
+        {children}
+      </div>
     </div>
   );
 }
