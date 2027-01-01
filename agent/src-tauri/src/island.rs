@@ -813,6 +813,9 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             if let Some(timer) = timer {
                 event["timer"] = json!(timer);
             }
+            if let Some(host) = &host {
+                host.smart_under_pointer(on_panel && line_of_over && smart_card.is_some());
+            }
             if let Some(card) = smart_card {
                 event["smartTask"] = json!(card);
                 // Where the window lets clicks through the page hears nothing of the mouse: this says where it is.

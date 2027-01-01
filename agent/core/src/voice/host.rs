@@ -1542,6 +1542,8 @@ struct Inner {
     dismissals: AtomicU64,
     /// T80.9: the card whose line the island has closed.
     smart_over: Mutex<String>,
+    /// T80.9: the mouse is over the card of a smart task that ended: Esc is for it.
+    smart_under_pointer: AtomicBool,
     /// T78.10: the request that did its work without an answer: it is done as it goes, not given up.
     quiet_done: Arc<Mutex<Option<String>>>,
     /// M27: the screen help (find, press, guide), once the application has given it a window to highlight in.
@@ -1682,6 +1684,7 @@ impl Host {
             changes: Arc::new(AtomicU64::new(0)),
             dismissals: AtomicU64::new(0),
             smart_over: Default::default(),
+            smart_under_pointer: AtomicBool::new(false),
             quiet_done: Arc::default(),
             screen: OnceLock::new(),
             checking: AtomicBool::new(false),
@@ -2668,6 +2671,14 @@ impl Host {
         }
     }
 
+    /// T80.9: whether the mouse is over the card of a smart task that ended. Only then Esc is taken from the program in
+    /// front: it closes the card (DESIGN §14 p.20).
+    pub fn smart_under_pointer(&self, over: bool) {
+        if self.inner.smart_under_pointer.swap(over, Ordering::SeqCst) != over {
+            self.inner.set_aux(&self.inner.driver().state());
+        }
+    }
+
     /// T80.9: the island is done with the line of the task that ended.
     pub fn smart_done(&self, id: &str) {
         *self.inner.smart_over.lock().unwrap() = id.to_string();
@@ -3510,6 +3521,10 @@ impl Inner {
                 return;
             }
             super::speak::stop();
+            // T80.9: the island takes this as it takes any other end of a conversation by the person.
+            if self.smart_under_pointer.load(Ordering::SeqCst) {
+                self.dismissals.fetch_add(1, Ordering::SeqCst);
+            }
         }
         // T70.12: a key is a request of its own: a silent one is given up first.
         self.drop_hushed();
@@ -3620,7 +3635,7 @@ impl Inner {
         #[cfg(windows)]
         if let Some(h) = self.hotkeys.lock().unwrap().as_ref() {
             let (esc, enter) = aux_for(state);
-            let esc = esc || self.screen.get().is_some_and(|s| s.is_guiding() && !s.task_running());
+            let esc = esc || self.smart_under_pointer.load(Ordering::SeqCst) || self.screen.get().is_some_and(|s| s.is_guiding() && !s.task_running());
             h.set_aux(esc, enter);
         }
         #[cfg(not(windows))]
