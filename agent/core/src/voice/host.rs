@@ -3001,10 +3001,15 @@ pub(super) fn opener(apps: Vec<(String, String)>, runner: Option<Arc<dyn crate::
         if super::screentask::blocked(&exe, "", &list).is_some() || crate::installed::forbidden(&program, &list) {
             return Err(super::screentask::PROTECTED_PROGRAM.into());
         }
-        let (action, _) = tool_action(&ToolCall::OpenApp { name, program })?;
+        let (action, _) = tool_action(&ToolCall::OpenApp { name: name.clone(), program: program.clone() })?;
         let runner = runner.as_ref().ok_or("Cannot open programs")?;
         // T73.18: the permit of whoever asked, after everything that was looked up.
         gate()?;
+        // A program that runs already is brought forward: launched again, it stays behind the window in front and the
+        // task would go on in that one (T80, the live check with Notepad).
+        if super::winops::switch_app(&program, &name).is_ok() {
+            return Ok(());
+        }
         runner.run("voice", &action)
     })
 }
