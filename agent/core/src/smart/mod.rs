@@ -276,6 +276,37 @@ fn redact(words: &str) -> String {
     out
 }
 
+/// Codes of errors of the providers that may be written down.
+const CODES: &[&str] = &[
+    "subscription_sharing_user_not_eligible", "unsupported_country_region_territory", "invalid_grant", "invalid_api_key", "access_denied",
+    "insufficient_quota", "usage_limit_reached", "rate_limit_error", "authentication_error", "permission_error", "not_found_error",
+    "model_not_found", "context_length_exceeded", "invalid_request_error", "overloaded_error", "server_error", "api_error",
+];
+
+/// T80.7 p.7: what the log says of a server's words: the status and a code from the list, never the words themselves.
+fn code_of(words: &str) -> String {
+    let head = words.trim_start_matches("Refused(\"").trim_start_matches("Failed(\"");
+    let status = head.split(|c: char| !c.is_ascii_digit()).next().filter(|s| s.len() == 3);
+    let code = CODES.iter().find(|code| words.contains(*code)).copied();
+    let said: Vec<&str> = [status, code].into_iter().flatten().collect();
+    if said.is_empty() {
+        "no code".into()
+    } else {
+        said.join(" ")
+    }
+}
+
+/// A failure of the provider as the log names it.
+fn failure_code(why: &ModelError) -> String {
+    match why {
+        ModelError::Refused(words) => format!("refused, {}", code_of(words)),
+        ModelError::Failed(words) => format!("failed, {}", code_of(words)),
+        ModelError::Offline => "offline".into(),
+        ModelError::Limit(_) => "limit".into(),
+        ModelError::SignIn => "sign-in".into(),
+    }
+}
+
 /// The task that runs, as the voice reaches it.
 #[derive(Default)]
 pub struct Running {
@@ -492,7 +523,7 @@ impl Smart {
                         let mut health = me.health.lock().unwrap();
                         (health.refused, health.sign_again, health.limit_until) = (false, false, None);
                     }
-                    Err(why) => me.note(&format!("the sign-in did not work: {why}")),
+                    Err(why) => me.note(&format!("ChatGPT sign-in did not work: {}", code_of(&why))),
                 }
                 *me.signing.lock().unwrap() = None;
                 me.changed();
@@ -674,7 +705,7 @@ impl Smart {
         self.learn(provider, &end);
         match &end {
             End::Model(why) => {
-                self.note(&format!("text: {why:?}"));
+                self.note(&format!("{} text: {}", if provider == SmartUse::Claude { "Claude" } else { "ChatGPT" }, failure_code(why)));
                 // The window has a key and no arguments to it.
                 Err(match ending(&end, "").0.key {
                     "voice.reply.smart_limit_until" => "voice.reply.smart_limit",
@@ -788,9 +819,8 @@ impl Smart {
             End::Blocked(word) => word,
             End::Model(_) => "model failed",
         }));
-        // The exact words of a failure, for the report (D-67).
         if let End::Model(why) = &report.end {
-            self.note(&format!("{} failed: {why:?}", model.name()));
+            self.note(&format!("{} failed: {}", model.name(), failure_code(why)));
         }
         self.learn(provider, &report.end);
         let ended = ended(&report.end, model.name(), screen.marked);

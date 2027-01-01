@@ -230,6 +230,11 @@ const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти",
 const PASSWORD_FIELD: &str = "the focus is in a password field, or it cannot be told; the user types passwords";
 const UNKNOWN_FIELD: &str = "this field cannot be told from the others, so its text is not typed into or changed; the user does it";
 
+/// T80.7 p.7: a text of a window as data in the words for the model: one line, in quotes, the quotes inside escaped.
+pub fn quoted(text: &str) -> String {
+    Value::from(text.split_whitespace().collect::<Vec<_>>().join(" ")).to_string()
+}
+
 fn not_asked(what: &str) -> Fail {
     Fail("not_asked", format!("{what} was not asked for. Do not do it and do not ask about it: finish without it; when the rest is done answer done=true with seen."))
 }
@@ -411,7 +416,7 @@ impl ScreenRun {
             if super::finishing::unnamed(name) {
                 return fail("not_asked", "this button has no name. Press it only if the request asks for it, and then give the step a \"text\" that says what it is by its place or look; else finish without it");
             }
-            return Err(not_asked(&format!("pressing \"{name}\"")));
+            return Err(not_asked(&format!("pressing {}", quoted(name))));
         }
         let Some(at) = at else { return Ok(()) };
         if !super::finishing::pressed(role) || !super::finishing::closes(name) || super::finishing::asks_to_close(&asked.words) || !super::shellguard::BROWSERS.contains(&self.screen.process().as_str()) {
@@ -699,7 +704,7 @@ impl ScreenRun {
                     false => None,
                 };
                 Ok(match on {
-                    Some(state) => Reply::Data(json!({ "ok": true, "checked": format!("\"{}\" is {state} now", e.name) })),
+                    Some(state) => Reply::Data(json!({ "ok": true, "checked": format!("{} is {state} now", quoted(&e.name)) })),
                     None => reply,
                 })
             }
@@ -772,9 +777,9 @@ impl ScreenRun {
                 // "Done" only when the field shows what was asked for.
                 let plain = |s: &str| s.to_lowercase().replace('ё', "е");
                 if !plain(&shown).contains(&plain(option)) {
-                    return fail("not_found", &format!("the list still shows \"{shown}\", not \"{option}\""));
+                    return fail("not_found", &format!("the list still shows {}, not {}", quoted(&shown), quoted(option)));
                 }
-                Ok(Reply::Data(json!({ "ok": true, "shows": shown, "checked": format!("the list shows \"{shown}\"") })))
+                Ok(Reply::Data(json!({ "ok": true, "shows": shown, "checked": format!("the list shows {}", quoted(&shown)) })))
             }
             Call::TypeText(text) => {
                 let front = self.meant_for(view)?;
@@ -944,7 +949,7 @@ impl ScreenRun {
                 let listed = code == "enter"
                     && !name.is_empty()
                     && self.shown_now().await.iter().any(|s| matches!(s.element.role.as_str(), "listitem" | "treeitem" | "link") && s.element.name == name);
-                Ok(if listed { Reply::Data(json!({ "ok": true, "checked": format!("the window now lists \"{name}\"") })) } else { reply })
+                Ok(if listed { Reply::Data(json!({ "ok": true, "checked": format!("the window now lists {}", quoted(name)) })) } else { reply })
             }
             Call::Scroll { down, amount } => {
                 self.meant_for(view)?;

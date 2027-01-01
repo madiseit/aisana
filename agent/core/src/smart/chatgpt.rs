@@ -363,12 +363,12 @@ impl ChatGpt {
             let words = exact(response).await;
             // A field the plan's endpoint does not take is left out, once.
             if status.as_u16() == 400 && !no_effort && words.contains("reasoning") {
-                tracing::warn!("smart: the server does not take the reasoning effort: {words}");
+                tracing::warn!("smart: ChatGPT does not take the reasoning effort ({})", status.as_u16());
                 self.plain.lock().unwrap().0 = true;
                 continue;
             }
             if status.as_u16() == 400 && !no_format && (words.contains("format") || words.contains("json")) {
-                tracing::warn!("smart: the server does not take the answer format: {words}");
+                tracing::warn!("smart: ChatGPT does not take the answer format ({})", status.as_u16());
                 self.plain.lock().unwrap().1 = true;
                 continue;
             }

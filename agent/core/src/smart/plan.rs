@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
-use crate::voice::screenagent::KEYS;
+use crate::voice::screenagent::{quoted, KEYS};
 
 /// Most steps of one plan.
 pub const MAX_PLAN: usize = 8;
@@ -14,7 +14,7 @@ pub const MAX_PLAN: usize = 8;
 const MAX_LINES: usize = 150;
 
 /// Kept under 500 tokens (T80.1).
-pub const INSTRUCTION: &str = "You operate a Windows PC for its user through the active window. You get the request and the window's elements, one per line: id role \"name\" =value. Later you get only what changed.\n\
+pub const INSTRUCTION: &str = "You operate a Windows PC for its user through the active window. You get the request and the window's elements, one per line: id role \"name\" =\"value\". Later you get only what changed.\n\
 Answer with JSON only, no other text: {\"steps\":[{\"do\":\"click\",\"id\":3}],\"done\":false,\"say\":\"\"}\n\
 do: click (id; a button without a name also needs text: what it is by place or look); select (id of a drop-down list, text: the option to choose in it); type (one line of text, into the focused field; a new line is the key Enter); key (text: Enter, Esc, Tab, Shift+Tab, Up, Down, Left, Right, Home, End, PageUp, PageDown, Backspace, Delete, Ctrl+A, Ctrl+F, Ctrl+L, Ctrl+T, Ctrl+Z, F5, F11); scroll (text: up or down, id: 1-10); open (text: an installed program, also brings it forward); wait (id: ms); ask (text: a question to the user); look (a picture of the window, only when the list lacks what you need; end the plan); point (x, y of the last picture).\n\
 At most 8 steps on what you see now; end the plan after a step that changes the window, then check. Skip waits unless a change is still pending. If the next reading proves success, finish immediately with steps:[], done:true and \"seen\":[exact title, name or value strings proving it, without ids, roles or =]. If the PC checked the result, use steps:[] and done:true. A question that needs nothing done on the PC: done=true, \"work\":false, answer in say. If no element or listed key can do it: at once done=true, \"failed\":true, say why. say: short, in the user's language, of yourself as a woman (you are Aisana), empty while working; never ask the user to check, nor name their gender. The user may change the task: follow the newest words.\n\
@@ -251,9 +251,9 @@ impl Listing {
             let next = self.ids.len() as u32 + 1;
             let id = *self.ids.entry((role.to_string(), name.clone(), *nth)).or_insert(next);
             *nth += 1;
-            let mut line = format!("{role} \"{name}\"");
+            let mut line = format!("{role} {}", quoted(&name));
             if !value.is_empty() {
-                line.push_str(&format!(" ={value}"));
+                line.push_str(&format!(" ={}", quoted(&value)));
             }
             if e.get("enabled").and_then(Value::as_bool) == Some(false) {
                 line.push_str(" (off)");
@@ -285,7 +285,7 @@ impl Listing {
             }
             words
         } else {
-            format!("Window: {} - {}\n{}", window.0, window.1, full(&lines))
+            format!("Window: {} - {}\n{}", window.0, quoted(&window.1), full(&lines))
         };
         self.window = Some(window);
         self.lines = lines;
@@ -352,7 +352,7 @@ mod tests {
     fn ids_stay_and_only_changes_are_told() {
         let mut listing = Listing::default();
         let (first, changed) = listing.take(&window("A", &["One", "Two", "Three", "Four"]));
-        assert!(changed && first.starts_with("Window: a.exe - A\n1 button \"One\""), "{first}");
+        assert!(changed && first.starts_with("Window: a.exe - \"A\"\n1 button \"One\""), "{first}");
         assert_eq!(listing.take(&window("A", &["One", "Two", "Three", "Four"])), ("Nothing changed.".to_string(), false));
         // A new element before the others: their ids for the model stay, the ids of the reading moved.
         let (words, changed) = listing.take(&window("A", &["New", "One", "Two", "Three", "Four"]));
@@ -360,8 +360,8 @@ mod tests {
         assert_eq!(listing.element(1), Some(2));
         // Sorted anew: nothing is new and nothing is gone, and the order is what changed.
         let (words, changed) = listing.take(&window("A", &["New", "Four", "Two", "Three", "One"]));
-        assert!(changed && words.starts_with("Window: a.exe - A\n5 button \"New\"\n4 button \"Four\"\n"), "{words}");
+        assert!(changed && words.starts_with("Window: a.exe - \"A\"\n5 button \"New\"\n4 button \"Four\"\n"), "{words}");
         let (words, _) = listing.take(&window("B", &["Other"]));
-        assert!(words.starts_with("Window: a.exe - B\n"), "{words}");
+        assert!(words.starts_with("Window: a.exe - \"B\"\n"), "{words}");
     }
 }
