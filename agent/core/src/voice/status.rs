@@ -437,6 +437,7 @@ const ALL_KEYS: &[&str] = &[
     "voice.reply.smart_wait",
     "voice.reply.smart_go",
     "voice.reply.smart_noted",
+    "voice.reply.smart_press",
     "voice.reply.smart_mouse",
     "voice.reply.smart_partial",
     "voice.reply.smart_offline",

@@ -1397,6 +1397,7 @@ export const ar: Dictionary = {
   "voice.reply.smart_wait": "سأنتظر. قل «استمر».",
   "voice.reply.smart_go": "أتابع",
   "voice.reply.smart_noted": "فهمت",
+  "voice.reply.smart_press": "اضغط الزر على البطاقة.",
   "voice.reply.smart_mouse": "الفأرة معك، أنا أنتظر. قل «استمر».",
   "voice.reply.smart_partial": "لم يكتمل. {text}",
   "voice.reply.smart_offline": "لا يوجد إنترنت: الوضع الذكي لا يستطيع الرد.",

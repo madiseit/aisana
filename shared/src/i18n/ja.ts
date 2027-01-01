@@ -1345,6 +1345,7 @@ export const ja: Dictionary = {
   "voice.reply.smart_wait": "待っています。「続けて」と言ってください。",
   "voice.reply.smart_go": "続けます",
   "voice.reply.smart_noted": "承知しました",
+  "voice.reply.smart_press": "カードのボタンを押してください。",
   "voice.reply.smart_mouse": "マウスが使われたので待っています。「続けて」と言ってください。",
   "voice.reply.smart_partial": "最後までできませんでした。{text}",
   "voice.reply.smart_offline": "インターネットがないため、スマートモードは答えられません。",

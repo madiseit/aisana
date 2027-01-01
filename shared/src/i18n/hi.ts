@@ -1345,6 +1345,7 @@ export const hi: Dictionary = {
   "voice.reply.smart_wait": "मैं रुकती हूँ। “जारी रखो” कहें।",
   "voice.reply.smart_go": "आगे बढ़ रही हूँ",
   "voice.reply.smart_noted": "समझ गई",
+  "voice.reply.smart_press": "कार्ड पर बटन दबाएँ।",
   "voice.reply.smart_mouse": "माउस आपके पास है, मैं इंतज़ार कर रही हूँ। “जारी रखो” कहें।",
   "voice.reply.smart_partial": "पूरा नहीं हुआ। {text}",
   "voice.reply.smart_offline": "इंटरनेट नहीं है: स्मार्ट मोड जवाब नहीं दे सकता।",

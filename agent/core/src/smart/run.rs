@@ -366,7 +366,8 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Cont
                         break 'stream;
                     }
                     Err(Fail(word, why)) => {
-                        if final_word(word) {
+                        // T80.8: a "no" that came with new words closes the question, not the task.
+                        if final_word(word) && !(word == "denied" && control.news()) {
                             report.end = end_of(word);
                             answer.abort();
                             return report;

@@ -1342,6 +1342,7 @@ pub fn build_context(lang: &str, actions: &ActionsFile, layout: &LayoutFile, ins
         smart_left: 0,
         smart: false,
         smart_task: None,
+        smart_question: None,
         smart_offer: false,
         schedule_waits: false,
         reminder_asks: false,
@@ -2629,6 +2630,10 @@ impl Host {
             return Err("invalid_args".into());
         }
         let driver = self.inner.driver();
+        // T80.8: while the task asks something, the words of the field are about the question.
+        if self.smart_card().is_some_and(|c| c.id == id && c.state == "confirm") && driver.answer_typed(text) {
+            return Ok(());
+        }
         self.inner.smart.refine(id, text, |paused| driver.control_of(text, paused))
     }
 
@@ -4012,6 +4017,10 @@ impl Ports for Inner {
         self.smart.steer(word, said);
     }
 
+    fn smart_answer(&self, ask: &str, answer: &crate::mcp::ToQuestion) {
+        self.agent.mcp().say(ask, answer);
+    }
+
     fn offered(&self, offer: Option<&super::choices::Offer>) {
         self.tasks.choices(offer.map(|o| (o.card.as_str(), &o.choices)));
         let Some(offer) = offer else { return };
@@ -4052,6 +4061,7 @@ impl Ports for Inner {
         ctx.smart_left = self.service.smart_left_bytes();
         ctx.smart = self.smart.on();
         ctx.smart_task = self.smart.running();
+        ctx.smart_question = self.agent.mcp().open_question();
         ctx.smart_offer = self.smart.offer_due();
         ctx.lists = self.agent.assistant().lists().into_iter().map(|l| l.name).collect();
         ctx.last_done = self.last_done.lock().unwrap().clone();

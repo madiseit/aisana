@@ -1345,6 +1345,7 @@ export const pt: Dictionary = {
   "voice.reply.smart_wait": "Vou esperar. Diga “continua”.",
   "voice.reply.smart_go": "Continuando",
   "voice.reply.smart_noted": "Anotado",
+  "voice.reply.smart_press": "Aperte o botão no cartão.",
   "voice.reply.smart_mouse": "Você pegou o mouse, estou esperando. Diga “continua”.",
   "voice.reply.smart_partial": "Não terminei tudo. {text}",
   "voice.reply.smart_offline": "Sem internet: o modo inteligente não consegue responder.",

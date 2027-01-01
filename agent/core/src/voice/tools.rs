@@ -142,6 +142,22 @@ pub struct Context {
     pub smart_task: Option<bool>,
     /// T80.3: a phrase that is not understood may still say once that the smart mode would take it.
     pub smart_offer: bool,
+    /// T80.8: the question of the smart task that is open: "yes", "no" or other words answer it.
+    pub smart_question: Option<SmartQuestion>,
+}
+
+/// T80.8: a question a smart task waits on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SmartQuestion {
+    /// Its number, used once.
+    pub ask: String,
+    pub key: Option<&'static str>,
+    /// Paying and passwords: only the button allows it.
+    pub press_only: bool,
+    /// The task asks for words, not for "yes" or "no".
+    pub words: bool,
+    /// When it appeared: a phrase begun before that does not answer it.
+    pub since: std::time::Instant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1595,6 +1611,7 @@ mod tests {
         smart_left: 0,
         smart: false,
         smart_task: None,
+        smart_question: None,
         smart_offer: false,
         schedule_waits: false,
         reminder_asks: false,

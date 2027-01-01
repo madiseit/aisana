@@ -1382,6 +1382,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.reply.smart_wait": "Жду. Скажи «продолжай».",
   "voice.reply.smart_go": "Продолжаю",
   "voice.reply.smart_noted": "Учла",
+  "voice.reply.smart_press": "Нажми кнопку на карточке.",
   "voice.reply.smart_mouse": "Мышь у тебя, жду. Скажи «продолжай».",
   "voice.reply.smart_partial": "Сделано не всё. {text}",
   "voice.reply.smart_offline": "Нет сети: умный режим не может ответить.",

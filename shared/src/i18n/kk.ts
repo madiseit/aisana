@@ -1352,6 +1352,7 @@ export const kk: Dictionary = {
   "voice.reply.smart_wait": "Күтіп тұрмын. «Жалғастыр» де.",
   "voice.reply.smart_go": "Жалғастырамын",
   "voice.reply.smart_noted": "Ескердім",
+  "voice.reply.smart_press": "Карточкадағы түймені бас.",
   "voice.reply.smart_mouse": "Тінтуір сенде, күтіп тұрмын. «Жалғастыр» де.",
   "voice.reply.smart_partial": "Бәрі орындалмады. {text}",
   "voice.reply.smart_offline": "Желі жоқ: ақылды режим жауап бере алмайды.",

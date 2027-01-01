@@ -17,6 +17,7 @@ use crate::server::api_auth::ApiGuard;
 use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Person, Reply, KEYS};
 use crate::voice::screenrun::{BoxFut, Opener, ScreenRun};
 use crate::voice::screentask::EscTwice;
+use crate::voice::tools::SmartQuestion;
 use crate::voice::tasks::{Confirm, Step, Tasks};
 use crate::voice::tools::Validated;
 
@@ -95,9 +96,22 @@ enum Answer {
     Text(String),
 }
 
+/// T80.8: what words say to a question of Aisana's own task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToQuestion {
+    Yes,
+    No,
+    /// The answer in words, for a question that asks for them.
+    Words(String),
+}
+
 struct Question {
     /// The number of this question, used once.
     ask: String,
+    /// What it asks about, whether only the button allows it, and since when.
+    key: Option<&'static str>,
+    press_only: bool,
+    since: Instant,
     /// A question of the agent: words are the answer.
     text: bool,
     reply: oneshot::Sender<Answer>,
@@ -309,6 +323,25 @@ impl Hub {
         mine
     }
 
+    /// T80.8: the question of Aisana's own task that waits for the person.
+    pub fn open_question(&self) -> Option<SmartQuestion> {
+        let st = self.state.lock().unwrap();
+        let q = st.consent.as_ref().filter(|c| c.session == OWN_SESSION)?.question.as_ref()?;
+        Some(SmartQuestion { ask: q.ask.clone(), key: q.key, press_only: q.press_only, words: q.text, since: q.since })
+    }
+
+    /// T80.8: words answer the question `ask` of Aisana's own task; `false`: it waits no longer.
+    pub fn say(&self, ask: &str, answer: &ToQuestion) -> bool {
+        let Some((card, words)) = self.state.lock().unwrap().consent.as_ref().filter(|c| c.session == OWN_SESSION).and_then(|c| c.question.as_ref().map(|q| (c.card.clone(), q.text))) else { return false };
+        let answer = match answer {
+            ToQuestion::Yes if words => Answer::Text("yes".into()),
+            ToQuestion::Yes => Answer::Yes,
+            ToQuestion::No => Answer::No,
+            ToQuestion::Words(text) => Answer::Text(text.clone()),
+        };
+        self.give(&card, Some(ask), answer)
+    }
+
     /// `task_answer` for the question `ask`.
     pub fn answer_asked(&self, id: &str, text: &str, ask: Option<&str>) -> bool {
         self.give(id, ask, Answer::Text(text.to_string()))
@@ -361,7 +394,7 @@ impl Hub {
         {
             let mut st = self.state.lock().unwrap();
             let c = st.consent.as_mut().filter(|c| c.card == card)?;
-            c.question = Some(Question { ask, text, reply });
+            c.question = Some(Question { ask, key: confirm.key, press_only: confirm.physical_only, since: Instant::now(), text, reply });
         }
         struct Asked<'a>(&'a Hub, &'a Desk, &'a str);
         impl Drop for Asked<'_> {
@@ -401,7 +434,7 @@ impl Hub {
         // The card of the request becomes the card of the task: one task, one card.
         desk.tasks.smart_begin(&card, request);
         self.watch(card.clone(), desk.clone(), limits.idle);
-        let person = Box::new(Asker { hub: self.me.clone(), desk: desk.clone(), card: card.clone() });
+        let person = Box::new(Asker { hub: self.me.clone(), desk: desk.clone(), card: card.clone(), own: true });
         Some(Own { card, desk, over: ended, person })
     }
 
@@ -552,7 +585,7 @@ impl Hub {
             desk.screen.set_agent_opener(opener);
         }
         desk.tasks.agent_step(&card, step_of(&call));
-        let person = Asker { hub: self.me.clone(), desk: desk.clone(), card: card.clone() };
+        let person = Asker { hub: self.me.clone(), desk: desk.clone(), card: card.clone(), own: false };
         let result = tokio::select! {
             biased;
             _ = over.wait_for(|o| *o) => Err(Fail("stopped", "the user stopped it".into())),
@@ -678,24 +711,28 @@ struct Asker {
     hub: Weak<Hub>,
     desk: Desk,
     card: String,
+    /// Aisana's own task: a spoken word may answer it, as it may any question of Aisana (T80.8).
+    own: bool,
 }
 
 impl Person for Asker {
     fn confirm(&self, q: Validated) -> BoxFut<bool> {
         let (hub, desk, card) = (self.hub.clone(), self.desk.clone(), self.card.clone());
+        // The questions of an agent are answered by hand only, also those a spoken "yes" would do for in a task of Aisana.
+        let physical_only = !self.own || crate::voice::pipeline::press_only(&q.call);
         Box::pin(async move {
             let Some(hub) = hub.upgrade() else { return false };
-            // The questions of an agent are answered by hand only, also those a spoken "yes" would do for in a task of Aisana.
-            let confirm = Confirm { ask: String::new(), text: Some(q.summary), key: q.key, args: q.args, physical_only: true, answer: false, voice: false };
+            let confirm = Confirm { ask: String::new(), text: Some(q.summary), key: q.key, args: q.args, physical_only, answer: false, voice: false };
             matches!(hub.put(&desk, &card, confirm, false).await, Some(Answer::Yes))
         })
     }
 
     fn ask(&self, question: String) -> BoxFut<Option<String>> {
         let (hub, desk, card) = (self.hub.clone(), self.desk.clone(), self.card.clone());
+        let physical_only = !self.own;
         Box::pin(async move {
             let hub = hub.upgrade()?;
-            let confirm = Confirm { ask: String::new(), text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only: true, answer: true, voice: false };
+            let confirm = Confirm { ask: String::new(), text: Some(question.clone()), key: Some("voice.confirm.agent_question"), args: [("text".to_string(), question)].into(), physical_only, answer: true, voice: false };
             match hub.put(&desk, &card, confirm, true).await? {
                 Answer::Text(text) => Some(text),
                 Answer::Yes | Answer::No => None,

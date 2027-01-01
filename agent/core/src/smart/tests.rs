@@ -633,3 +633,35 @@ async fn a_change_the_pc_checked_is_done() {
     let model = Scripted::new(&[r#"{"steps":[{"do":"type","text":"Проба"},{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"ok"}"#, r#"{"steps":[],"done":true,"failed":true,"say":"no"}"#]);
     assert_eq!(run_of(model, &mut Checked, "впиши имя", "").await.end, End::Failed("no".into()));
 }
+/// A press that is refused while new words arrive: the question closed, the task goes on with the words.
+struct Refused(Arc<Control>, Vec<Call>);
+
+impl Hands for Refused {
+    fn act<'a>(&'a mut self, call: Call) -> Fut<'a, Result<Value, Fail>> {
+        Box::pin(async move {
+            if call == Call::ReadWindow {
+                return Ok(json!({ "snapshot": "a", "program": "a.exe", "title": "A", "elements": [{ "id": 1, "role": "button", "name": "Send" }] }));
+            }
+            self.1.push(call);
+            if self.1.len() == 1 {
+                self.0.change("save a draft first");
+                return Err(Fail("denied", "the user said no".into()));
+            }
+            Ok(json!({ "ok": true, "checked": "the draft is saved" }))
+        })
+    }
+
+    fn stopped(&self) -> bool {
+        false
+    }
+}
+
+/// T80.8 p.1: other words close the question and change the task; only a "no" alone ends it.
+#[tokio::test]
+async fn t808_a_no_that_comes_with_new_words_does_not_end_the_task() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false}"#, r#"{"steps":[{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"ok"}"#]);
+    let control = Arc::new(Control::default());
+    let mut hands = Refused(control.clone(), Vec::new());
+    let report = super::run::run(model.clone(), &mut hands, control, "send it", "", Limits::default()).await;
+    assert_eq!((report.end, hands.1.len()), (End::Done("ok".into()), 2));
+}

@@ -1345,6 +1345,7 @@ export const zh: Dictionary = {
   "voice.reply.smart_wait": "我等着。说“继续”。",
   "voice.reply.smart_go": "继续进行",
   "voice.reply.smart_noted": "记下了",
+  "voice.reply.smart_press": "请点卡片上的按钮。",
   "voice.reply.smart_mouse": "你在用鼠标，我等着。说“继续”。",
   "voice.reply.smart_partial": "没有全部完成。{text}",
   "voice.reply.smart_offline": "没有网络：智能模式无法回答。",

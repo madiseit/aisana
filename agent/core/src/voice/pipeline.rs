@@ -16,7 +16,8 @@ use crate::automations::said::{self, Talk, Tell};
 use crate::smart::Word;
 use super::permit::Ticket;
 use super::timers::TimerOp;
-use super::tools::{validate, Context, RawCall, Resolved, ToolCall, Validated};
+use crate::mcp::ToQuestion;
+use super::tools::{SmartQuestion, validate, Context, RawCall, Resolved, ToolCall, Validated};
 
 /// A risky call waits this long for `voice_confirm` (or a spoken yes/no), then it is cancelled.
 pub const CONFIRM_TIMEOUT_MS: u64 = 10_000;
@@ -762,6 +763,8 @@ pub enum Effect {
     DownloadSmart,
     /// T80.4: a word about the smart task that runs, and the words themselves.
     Steer(Word, String),
+    /// T80.8: words answer the open question of the smart task, by its number.
+    SmartAnswer(String, ToQuestion),
 }
 
 pub struct Env<'a> {
@@ -1380,6 +1383,37 @@ fn about_the_task(text: &str, env: &Env) -> Option<(Word, String)> {
         Word::Pause | Word::Resume => true,
     };
     taken.then(|| (word, said.to_string()))
+}
+
+/// T80.8: what a phrase does to the open question of the smart task: "yes" or the word of its button allows it, "no"
+/// refuses, other words are the answer it asks for, or else change the task and close the question with nothing done.
+/// `None`: there is no question, or the words are about the task itself (pause, go on).
+fn about_its_question(text: &str, env: &Env) -> Option<(&'static str, &'static str, Vec<Effect>)> {
+    let question = env.ctx.smart_question.as_ref().filter(|_| !env.dictate && !env.ctx.guide_recording && !text.is_empty())?;
+    let rest = super::namecheck::strip(text, env.table.wake_forms());
+    let said = rest.as_deref().unwrap_or(text);
+    let answer = |a: ToQuestion| Effect::SmartAnswer(question.ask.clone(), a);
+    let heard = card_answer(question.key, env, said);
+    // "Cancel", as the button says it, refuses the question only; "stop" ends the task.
+    let cancel = button_answer(question.key, [&env.ctx.ui_lang, &env.ctx.lang], said) == Some(false);
+    match env.table.task_word(said, env.ctx.smart_task.unwrap_or(false)) {
+        Some(Word::Stop) if !cancel => return Some(("Stopped", "voice.reply.task_stopped", vec![Effect::Steer(Word::Stop, said.to_string()), answer(ToQuestion::No)])),
+        Some(Word::Pause | Word::Resume) => return None,
+        _ => {}
+    }
+    Some(match heard {
+        Some(true) if question.press_only => ("Press the button on the card.", "voice.reply.smart_press", Vec::new()),
+        Some(true) => ("Going on", "voice.reply.smart_go", vec![answer(ToQuestion::Yes)]),
+        Some(false) => ("Cancelled", key::CANCELLED, vec![answer(ToQuestion::No)]),
+        None if question.words => ("Noted", "voice.reply.smart_noted", vec![answer(ToQuestion::Words(said.to_string()))]),
+        // The change first: the task then knows that the "no" is not its end.
+        None => ("Noted", "voice.reply.smart_noted", vec![Effect::Steer(Word::Change, said.to_string()), answer(ToQuestion::No)]),
+    })
+}
+
+/// T80.8: a question that appeared after the phrase began is not what the phrase answers.
+fn asked_before(question: Option<SmartQuestion>, heard_at: Option<std::time::Instant>) -> Option<SmartQuestion> {
+    question.filter(|q| heard_at.is_some_and(|at| q.since <= at))
 }
 
 /// T80.3: a phrase of several commands of which one is not a plain command of the PC is one task for the big model.
@@ -2116,6 +2150,14 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             if !env.dictate && question_waits(&s, env.ctx) && gives_up(env.table, &env.ctx.ui_lang, &text) && !stops_what_runs(env.table, env.ctx.guide_running, env.ctx.show_recording, &text) {
                 return (State::idle(), Vec::new());
             }
+            // T80.8: while the smart task waits on a question, the words are about it.
+            if let Some((reply, reply_key, effects)) = (!question_waits(&s, env.ctx)).then(|| about_its_question(&text, env)).flatten() {
+                let mut s = s;
+                s.heard = Some(text.clone());
+                let (next, mut out) = finish_key(s, Phase::Done(reply.into()), ReplyKey::plain(reply_key));
+                out.extend(effects);
+                return (next, out);
+            }
             // T80.4: a word about the smart task that runs changes it, without beginning anew.
             if let Some((word, said)) = about_the_task(&text, env) {
                 let (reply, reply_key) = match word {
@@ -2683,6 +2725,8 @@ pub trait Ports: Send + Sync + 'static {
     fn download_smart(&self) {}
     /// T80.4: a word about the smart task (default: there is none).
     fn steer(&self, _word: Word, _said: &str) {}
+    /// T80.8: words answer the question `ask` of the smart task (default: there is none).
+    fn smart_answer(&self, _ask: &str, _answer: &ToQuestion) {}
     /// T80.3: the offer to switch the smart mode on was said.
     fn smart_offered(&self) {}
 }
@@ -2700,6 +2744,8 @@ struct Shared {
     prepended: bool,
     /// T73.20: when the question that waits appeared.
     asked_at: Option<std::time::Instant>,
+    /// T80.8: when the phrase that is being heard began.
+    heard_at: Option<std::time::Instant>,
 }
 
 /// T73.20: a click or Enter on a question is not taken this long after it appeared: it may have been meant for what
@@ -2765,7 +2811,7 @@ impl Driver {
     }
 
     pub fn with_confirm_timeout(handle: tokio::runtime::Handle, ports: Arc<dyn Ports>, confirm_ms: u64) -> Driver {
-        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None, early: Early::default(), prepended: false, asked_at: None })), handle, t0: std::time::Instant::now(), confirm_ms }
+        Driver { ports, shared: Arc::new(Mutex::new(Shared { state: State::idle(), audio: Vec::new(), speech_ms: None, signal: None, early: Early::default(), prepended: false, asked_at: None, heard_at: None })), handle, t0: std::time::Instant::now(), confirm_ms }
     }
 
     pub fn state(&self) -> State {
@@ -2782,6 +2828,9 @@ impl Driver {
             // A `draft` (T72.7) is only written down: the model is not warmed up for it.
             let began = ms > 0 && sh.speech_ms.unwrap_or(0) == 0 && sh.state.phase == Phase::Listening && sh.state.listen != Some(ListenMode::Draft);
             sh.speech_ms = Some(ms);
+            if began {
+                sh.heard_at = Some(std::time::Instant::now());
+            }
             began
         };
         if began && !self.ports.dictating() {
@@ -2968,6 +3017,9 @@ impl Driver {
                 None => sh.audio.extend_from_slice(pcm),
             }
         }
+        if began {
+            sh.heard_at = Some(std::time::Instant::now());
+        }
         drop(guard);
         if began && !self.ports.dictating() {
             self.ports.speech_began();
@@ -2988,6 +3040,22 @@ impl Driver {
     /// T43.3: the start signal sounds now: it is taken out of the sound that comes next.
     pub fn after_signal(&self) {
         self.shared.lock().unwrap().signal = Some(super::startsound::Cleaner::new(16_000));
+    }
+
+    /// T80.8: `task_refine` while the task waits on a question: the same as the words said aloud. `false`: they are not
+    /// about the question.
+    pub fn answer_typed(&self, text: &str) -> bool {
+        let (table, ctx) = self.ports.env();
+        let env = Env { table: &table, ctx: &ctx, confirm_ms: self.confirm_ms, dictate: false };
+        let Some((_, _, effects)) = about_its_question(text, &env) else { return false };
+        for effect in effects {
+            match effect {
+                Effect::Steer(word, said) => self.ports.steer(word, &said),
+                Effect::SmartAnswer(ask, answer) => self.ports.smart_answer(&ask, &answer),
+                _ => {}
+            }
+        }
+        true
     }
 
     /// T80.4: the word typed words about a running task are (`task_refine`); words the table does not know change it.
@@ -3012,7 +3080,10 @@ impl Driver {
         if !cfg!(test) && matches!(event, Event::Typed { .. } | Event::Choose { .. } | Event::Transcript(Ok(_)) | Event::Spoken { text: Ok(_), .. } | Event::Confirm { yes: true, .. } | Event::Answer { yes: true, .. }) {
             super::front::asked();
         }
-        let (table, ctx) = self.ports.env();
+        let (table, mut ctx) = self.ports.env();
+        if matches!(event, Event::Transcript(_) | Event::Spoken { .. }) {
+            ctx.smart_question = asked_before(ctx.smart_question.take(), self.shared.lock().unwrap().heard_at);
+        }
         let env = Env { table: &table, ctx: &ctx, confirm_ms: self.confirm_ms, dictate: self.ports.dictating() };
         let now_ms = self.t0.elapsed().as_millis() as u64;
         let name = event_name(&event);
@@ -3070,6 +3141,10 @@ impl Driver {
             let held_asks = sh.state.held.iter().any(|e| matches!(e, Event::Announce { key, offer, .. } if offer.is_some() || chat_key(key.key)))
                 || matches!(event, Event::GiveUp) && shows_another(&sh.state) && sh.state.reply_key.as_ref().is_some_and(|k| chat_key(k.key));
             let (mut next, effects) = step(&sh.state, event, now_ms, &env);
+            // T80.8: until speech is heard, the phrase begins with its recording.
+            if next.phase == Phase::Listening && sh.state.phase != Phase::Listening {
+                sh.heard_at = Some(std::time::Instant::now());
+            }
             // T80.3: the first phrase that is not understood while the smart mode is off says once that it would help.
             if env.ctx.smart_offer && matches!(next.phase, Phase::Failed(_)) && !matches!(sh.state.phase, Phase::Failed(_)) && next.reply_key.as_ref().is_some_and(|k| k.key == key::DIDNT_GET) {
                 (next.phase, next.reply_key) = (Phase::Failed(msg::SMART_OFFER.into()), Some(ReplyKey::plain(key::SMART_OFFER)));
@@ -3161,6 +3236,7 @@ impl Driver {
             Effect::OpenSettings(target) => self.ports.open_settings(target),
             Effect::DownloadSmart => self.ports.download_smart(),
             Effect::Steer(word, said) => self.ports.steer(word, &said),
+            Effect::SmartAnswer(ask, answer) => self.ports.smart_answer(&ask, &answer),
             Effect::SpeechHeard => self.ports.speech_heard(),
             Effect::Remember(saved) => self.ports.remember(saved),
             Effect::Draft { id, text } => self.ports.draft(id, text),
@@ -3458,6 +3534,38 @@ mod tests {
         assert_eq!(steer("сделай тише", Some(false), false), None);
         // The stop of the screen helper stays its own.
         assert_eq!(steer("стоп", Some(false), true), None);
+    }
+
+    /// T80.8: "yes" and the word of the button answer the question of a smart task, by voice or typed; paying needs the
+    /// button; other words change the task and close the question with nothing done.
+    #[test]
+    fn t808_words_answer_the_question_of_a_smart_task() {
+        let ru = Table::parse(crate::voice::host::table_text("ru")).unwrap();
+        let typed = |say: &str, press_only: bool, words: bool| {
+            let question = SmartQuestion { ask: "q1".into(), key: Some("voice.confirm.screen_enter_form"), press_only, words, since: std::time::Instant::now() };
+            let ctx = Context { smart: true, smart_task: Some(false), smart_question: Some(question), ui_lang: "ru".into(), ..pc("ru") };
+            let env = Env { table: &ru, ctx: &ctx, confirm_ms: 8000, dictate: false };
+            let (next, effects) = step(&State::idle(), Event::Typed { id: "1".into(), text: say.into() }, 0, &env);
+            (next.info().reply_key, effects)
+        };
+        let answered = |say: &str, press_only, words| typed(say, press_only, words).1.into_iter().filter(|e| matches!(e, Effect::SmartAnswer(..) | Effect::Steer(..))).collect::<Vec<_>>();
+        let yes = Effect::SmartAnswer("q1".into(), ToQuestion::Yes);
+        let no = Effect::SmartAnswer("q1".into(), ToQuestion::No);
+        assert_eq!(answered("да", false, false), [yes.clone()]);
+        for say in ["нет", "отмена"] {
+            assert_eq!(answered(say, false, false), [no.clone()], "{say}");
+        }
+        assert!(answered("да", true, false).is_empty());
+        assert_eq!(typed("да", true, false).0, Some("voice.reply.smart_press"));
+        assert_eq!(answered("сначала сохрани черновик", false, false), [Effect::Steer(Word::Change, "сначала сохрани черновик".into()), no.clone()]);
+        assert_eq!(answered("во второй папке", false, true), [Effect::SmartAnswer("q1".into(), ToQuestion::Words("во второй папке".into()))]);
+        assert_eq!(answered("стоп", false, false), [Effect::Steer(Word::Stop, "стоп".into()), no]);
+        // A phrase that began before the question does not answer it.
+        let since = std::time::Instant::now();
+        let question = SmartQuestion { ask: "q1".into(), key: None, press_only: false, words: false, since };
+        assert!(super::asked_before(Some(question.clone()), Some(since + Duration::from_millis(1))).is_some());
+        assert!(super::asked_before(Some(question.clone()), since.checked_sub(Duration::from_millis(1))).is_none());
+        assert!(super::asked_before(Some(question), None).is_none());
     }
 
     /// T73.14: "do it for me: open X" is "open X" with no model, over any window; "type in this window" types.

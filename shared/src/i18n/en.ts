@@ -1354,6 +1354,7 @@ export const en = {
   "voice.reply.smart_wait": "I will wait. Say “continue”.",
   "voice.reply.smart_go": "Going on",
   "voice.reply.smart_noted": "Noted",
+  "voice.reply.smart_press": "Press the button on the card.",
   "voice.reply.smart_mouse": "You took the mouse, I am waiting. Say “continue”.",
   "voice.reply.smart_partial": "Not finished. {text}",
   "voice.reply.smart_offline": "No internet: the smart mode cannot answer.",
