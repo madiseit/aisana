@@ -325,6 +325,8 @@ pub struct ScreenRun {
     pub(super) running_card: Mutex<Option<String>>,
     /// T80.7: windows (with their titles) that were seen with a password field.
     pub(super) secrets: Mutex<Vec<(u64, String)>>,
+    /// T80.15: fields that were password fields: the window, its title, and what tells the field.
+    pub(super) secret_fields: Mutex<Vec<(u64, String, String)>>,
     pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
     /// T73.20: the consent of a phrase of several commands, while it is carried out.
     pub(super) chain: Mutex<Option<super::permit::Held>>,
@@ -429,6 +431,7 @@ impl ScreenRun {
             task_running: Arc::default(),
             running_card: Mutex::new(None),
             secrets: Mutex::default(),
+            secret_fields: Mutex::default(),
             input_watch: Mutex::new(None),
             chain: Mutex::new(None),
             cancels: Arc::default(),

@@ -74,6 +74,52 @@ impl Task {
     }
 }
 
+// ---- П4, П9: a password that is shown ------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn t8015_a_field_that_says_password_takes_no_letters_and_no_editing_keys_while_it_is_shown() {
+    for name in ["Пароль", "Password", "Пароль password-input"] {
+        let mut task = Task::new("впиши это и сотри лишнее", "chrome.exe", &["Далее"]);
+        task.focus(name, "edit");
+        task.look().await;
+        for call in [Call::TypeText("слово".into()), Call::PressKey("Ctrl+A"), Call::PressKey("Delete"), Call::PressKey("Backspace"), Call::PressKey("Ctrl+Z")] {
+            let out = task.call(call.clone()).await;
+            assert!(matches!(out, Err(Fail("protected", _))), "{name} {call:?}: {out:?}");
+        }
+        assert!(task.sent().is_empty(), "{name}: {:?}", task.sent());
+    }
+}
+
+#[tokio::test]
+async fn t8015_a_field_that_was_a_password_once_stays_closed() {
+    let mut task = Task::new("прочитай и впиши код", "chrome.exe", &["Поле Код"]);
+    *task.world.holds.lock().unwrap() = Some("7351");
+    *task.world.hides.lock().unwrap() = vec!["Поле Код"];
+    task.look().await;
+    // "Show" was pressed: Windows calls it an ordinary field now.
+    task.world.hides.lock().unwrap().clear();
+    let Ok(Reply::Data(read)) = task.call(Call::ReadWindow).await else { panic!("not read") };
+    assert!(!read.to_string().contains("7351"), "{read}");
+    task.focus("Поле Код", "edit");
+    for call in [Call::TypeText("1".into()), Call::PressKey("Backspace")] {
+        let out = task.call(call.clone()).await;
+        assert!(matches!(out, Err(Fail("protected", _))), "{call:?}: {out:?}");
+    }
+    // Seen as a password only where the focus was.
+    let mut task = Task::new("впиши код", "chrome.exe", &["Далее"]);
+    task.focus("Секретное слово", "edit");
+    task.world.focused.lock().unwrap().password = true;
+    task.look().await;
+    assert!(matches!(task.call(Call::TypeText("1".into())).await, Err(Fail("protected", _))));
+    task.world.focused.lock().unwrap().password = false;
+    let out = task.call(Call::TypeText("1".into())).await;
+    assert!(matches!(out, Err(Fail("protected", _))), "{out:?}");
+    // Another field of the same window takes letters.
+    task.focus("Имя", "edit");
+    task.world.focused.lock().unwrap().id = "2.".into();
+    assert!(task.call(Call::TypeText("Анна".into())).await.is_ok());
+}
+
 // ---- Н4: a new line in a typed text presses Enter ------------------------------------------------------------------
 
 /// The text typed into a field of this program.

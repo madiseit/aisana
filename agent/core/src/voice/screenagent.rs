@@ -253,6 +253,11 @@ fn typable(text: &str, document: bool) -> Result<String, Fail> {
     Ok(text.to_string())
 }
 
+/// What tells a field from others of its window, as `Focused::name` is made.
+fn words_key(name: &str, automation_id: &str) -> String {
+    format!("{name} {automation_id}").trim().to_lowercase()
+}
+
 /// How the title of a new tab begins.
 const NEW_TAB: &[&str] = &["новая вкладка", "new tab", "жаңа қойынды", "neuer tab", "nouvel onglet", "nueva pestaña", "nova guia", "nova aba", "新标签页", "新しいタブ"];
 
@@ -508,6 +513,37 @@ impl ScreenRun {
         field.editable && (browser || process == "explorer.exe") && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox") || browser && new_tab())
     }
 
+    /// T80.15: a field that was a password field once stays one, shown or not: by its words, and by its id while it lives.
+    fn remember_secret(&self, front: &Front, keys: &[String]) {
+        let title = same_title(&front.title);
+        let mut all = self.secret_fields.lock().unwrap();
+        for key in keys.iter().filter(|key| !key.is_empty()) {
+            let seen = (front.window, title.clone(), key.clone());
+            if !all.contains(&seen) {
+                if all.len() >= 64 {
+                    all.remove(0);
+                }
+                all.push(seen);
+            }
+        }
+    }
+
+    fn was_secret(&self, front: &Front, keys: &[String]) -> bool {
+        let title = same_title(&front.title);
+        self.secret_fields.lock().unwrap().iter().any(|(window, t, key)| *window == front.window && *t == title && keys.contains(key))
+    }
+
+    /// T80.15: whether nothing is typed or changed in the focused field: Windows says it is for a password, its words say
+    /// so (a password that is shown), or it was one before.
+    fn secret_focus(&self, front: &Front, field: &super::screentask::Focused) -> bool {
+        let id = if field.id.is_empty() { String::new() } else { format!("id:{}", field.id) };
+        let keys = [words_key(&field.name, ""), id];
+        if field.password {
+            self.remember_secret(front, &keys);
+        }
+        field.password || super::ui_snapshot::is_secret(&field.role, &field.name, "") || self.was_secret(front, &keys)
+    }
+
     /// T80.7 p.1, T80.15: what this text in the focused field would open and the person did not say; an error for what is
     /// never typed. A box of a file dialog takes an address of the web or of a server too.
     fn unsaid_address(&self, view: &AgentView, process: &str, field: &super::screentask::Focused, text: &str) -> Result<Option<String>, Fail> {
@@ -696,8 +732,13 @@ impl ScreenRun {
                     .iter()
                     .map(|s| {
                         let mut e = json!({ "id": s.element.id, "role": s.element.role, "name": s.element.name, "enabled": s.enabled });
-                        // T80.7: a password that is shown is an ordinary field to Windows; its words still tell.
-                        let secret = s.password || super::ui_snapshot::is_secret(&s.element.role, &s.element.name, &s.element.automation_id);
+                        // T80.7: a password that is shown is an ordinary field to Windows; its words still tell. T80.15: so
+                        // does what the field was before.
+                        let key = words_key(&s.element.name, &s.element.automation_id);
+                        if s.password {
+                            self.remember_secret(&front, std::slice::from_ref(&key));
+                        }
+                        let secret = s.password || super::ui_snapshot::is_secret(&s.element.role, &s.element.name, &s.element.automation_id) || self.was_secret(&front, &[key]);
                         if let (Some(v), false) = (&s.value, secret) {
                             e["value"] = json!(v);
                         }
@@ -833,7 +874,7 @@ impl ScreenRun {
                 let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
                 let (was, password) = list.iter().find(|s| s.0.element.id == *id).map(|s| (s.0.element.clone(), s.0.password)).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
                 // Choosing types the letters of the option where a list does not take a selection.
-                if password {
+                if password || list.iter().any(|s| s.0.element.id == *id && (super::ui_snapshot::is_secret(&s.0.element.role, &s.0.element.name, &s.0.element.automation_id) || self.was_secret(&front, &[words_key(&s.0.element.name, &s.0.element.automation_id)]))) {
                     return fail("protected", PASSWORD_FIELD);
                 }
                 // T80.15: the letters of an option are typed too.
@@ -879,7 +920,7 @@ impl ScreenRun {
                     self.until_ready(|| std::future::ready(self.screen.focused().editable)).await;
                 }
                 let field = self.screen.focused();
-                if field.password {
+                if self.secret_focus(&front, &field) {
                     return fail("protected", PASSWORD_FIELD);
                 }
                 if let Some(why) = self.refusal(&Planned::Type { text: String::new() }) {
@@ -985,7 +1026,7 @@ impl ScreenRun {
                 let changes = matches!(code, "delete" | "backspace" | "ctrl+a" | "ctrl+z");
                 if changes {
                     let field = self.screen.focused();
-                    if field.password {
+                    if self.secret_focus(&front, &field) {
                         return fail("protected", PASSWORD_FIELD);
                     }
                     if field.editable && field.id.is_empty() {
