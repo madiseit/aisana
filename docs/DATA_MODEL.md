@@ -305,7 +305,7 @@ export type ClientLayout = Omit<LayoutFile, "version">;
 >
 > **0.96.0 (T73.1):** `assist.mcp: { on: boolean; token?: string }` — MCP-сервер «aisana-screen» (PROTOCOL §11). По умолчанию `on: false`, токена нет. `token` — «dk_» + 43 base64url, хранится как `dpapi:…`, `get_config` его не отдаёт, `save_config` раздел не меняет, в резервную копию и отчёт об ошибке не попадает.
 >
-> **1.0.0 (M80):** `assist.smart: { use: "off" | "chatgpt" | "claude"; consent?: 1; model?: string; effort?: "low" | "medium" | "high" }`. По умолчанию `use: "off"`, согласия нет, модель `gpt-6.2-sol`, усилие `medium` (у Claude Code — `sonnet`). `consent` — номер текста согласия: текст меняется по смыслу → номер растёт, согласие спрашивается снова. `save_config` раздел не меняет. В резервную копию идут только `model` и `effort`; после восстановления `use: "off"` и согласия нет. Токен — только в Windows Credential Manager (`Aisana-ChatGPT`), не в файлах.
+> **1.0.0 (M80):** `assist.smart: { use: "off" | "chatgpt" | "claude"; consent?: 1; model?: string; effort?: "low" | "medium" | "high" }`. По умолчанию `use: "off"`, согласия нет, модель `gpt-6.2-sol`, усилие `medium` (у Claude Code — `sonnet`). `consent` — номер текста согласия: текст меняется по смыслу → номер растёт, согласие спрашивается снова. `save_config` раздел не меняет. В резервную копию идут только `model` и `effort`; после восстановления `use: "off"` и согласия нет. Токен — только в Windows Credential Manager (`Aisana-ChatGPT`), не в файлах. Пустой файл `smart-offered` в папке настроек — отметка, что включить режим уже предлагали; в резервную копию не идёт.
 
 ```ts
 // /shared/src/config.ts
