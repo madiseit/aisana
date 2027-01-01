@@ -2758,4 +2758,7 @@ export const ar: Dictionary = {
   "smart.steps_show": "إظهار الخطوات",
   "smart.steps_hide": "إخفاء الخطوات",
   "smart.close": "إغلاق",
+  "smart.limit_short_until": "الحد حتى {time}",
+  "smart.limit_short": "انتهى الحد",
+  "smart.expand_task": "توسيع المهمة",
 };

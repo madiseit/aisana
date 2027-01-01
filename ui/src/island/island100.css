@@ -366,15 +366,25 @@
 
 .island100-refine-input {
   width: 100%;
+  height: 38px;
   min-height: 38px;
   border-radius: 19px;
-  background: var(--island-sub, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--island-border, rgba(255, 255, 255, 0.06));
+  background: var(--island-sub, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--island-border, rgba(255, 255, 255, 0.08));
   color: var(--island-text, #eef1f7);
   font: inherit;
   font-size: 13px;
   padding: 0 14px;
   box-sizing: border-box;
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.island100-panel[data-theme="light"] .island100-refine-input,
+[data-theme="light"] .island100-panel .island100-refine-input {
+  background: #eff1f5;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  color: #12151c;
 }
 
 .island100-refine-input::placeholder {
@@ -564,18 +574,180 @@
   background: radial-gradient(circle, var(--island-accent, #7fd4ff) 44%, transparent 50%);
 }
 
+/* T80.9 (DESIGN.md §14.20): Smart task compact 1-line capsule -> expanded card on one surface */
+.island100-panel.is-smart-task {
+  transition:
+    width 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    padding 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-radius 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    min-height 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: width, padding;
+}
+
+.island100-panel.is-smart-task.is-compact {
+  width: fit-content;
+  min-width: 48px;
+  max-width: min(420px, 100%);
+  min-height: 48px;
+  padding: 8px 8px 8px 10px;
+  border-radius: 24px;
+  gap: 0;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.island100-panel.is-smart-task.is-compact.is-ring-only {
+  padding: 8px 8px 8px 10px;
+}
+
+.island100-panel.is-smart-task.is-compact.is-multiline {
+  padding: 12px 16px 12px 10px;
+  align-items: flex-start;
+}
+
+.island100-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.island100-compact-row.is-multiline {
+  align-items: flex-start;
+}
+
+.island100-compact-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+  cursor: pointer;
+  border-radius: 18px;
+}
+
+.island100-compact-open.is-multiline {
+  align-items: flex-start;
+}
+
+.island100-compact-open:focus-visible,
+.island100-icon-btn:focus-visible {
+  outline: 2px solid var(--island-accent, #7fd4ff);
+  outline-offset: 2px;
+}
+
+.island100-ring-slot.is-compact {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.island100-ring-slot.is-compact > * {
+  transform: scale(0.7);
+  transform-origin: center;
+  flex: none;
+}
+
+.island100-compact-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--island-text, #eef1f7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: island100-step-fade 150ms ease;
+}
+
+.island100-compact-text.is-multiline {
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  padding-top: 3px;
+}
+
+.island100-compact-check {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--island-text, #eef1f7);
+}
+
+.island100-compact-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.island100-icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--island-muted, #9aa3b5);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex: none;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.island100-icon-btn:hover {
+  background: var(--island-hover, rgba(255, 255, 255, 0.08));
+  color: var(--island-text, #eef1f7);
+}
+
+@keyframes island100-step-fade {
+  0% { opacity: 0; transform: translateY(2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .island100-panel.is-smart-task,
+  .island100-action,
+  .island100-btn,
+  .island100-stop-btn,
+  .island100-icon-btn,
+  .island100-switch,
+  .island100-switch::after {
+    transition: none;
+  }
   .island100-progress-bar {
     animation: none;
     width: 100%;
     opacity: 0.72;
     transform: none;
   }
-  .island100-action,
-  .island100-btn,
-  .island100-stop-btn,
-  .island100-switch,
-  .island100-switch::after {
-    transition: none;
+  .island100-compact-text {
+    animation: none;
   }
 }

@@ -2694,4 +2694,7 @@ export const hi: Dictionary = {
   "smart.steps_show": "चरण दिखाएँ",
   "smart.steps_hide": "चरण छिपाएँ",
   "smart.close": "बंद करें",
+  "smart.limit_short_until": "{time} तक सीमा",
+  "smart.limit_short": "सीमा समाप्त",
+  "smart.expand_task": "कार्य फैलाएँ",
 };

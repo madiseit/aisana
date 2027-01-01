@@ -2694,4 +2694,7 @@ export const zh: Dictionary = {
   "smart.steps_show": "显示步骤",
   "smart.steps_hide": "隐藏步骤",
   "smart.close": "关闭",
+  "smart.limit_short_until": "额度限制至 {time}",
+  "smart.limit_short": "已达上限",
+  "smart.expand_task": "展开任务",
 };

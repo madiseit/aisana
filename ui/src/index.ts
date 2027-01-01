@@ -100,6 +100,8 @@ export {
 export {
   default as SmartTaskCard,
   SMART_TASK_MAX_VISIBLE_STEPS,
+  SMART_TASK_HOVER_OPEN_MS,
+  SMART_TASK_HOVER_CLOSE_MS,
   type SmartTaskCardProps,
   type SmartTaskStatus,
   type SmartTaskStep,
