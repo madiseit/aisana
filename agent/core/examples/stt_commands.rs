@@ -364,7 +364,7 @@ fn eval_context() -> aisana_core::voice::tools::Context {
         weather_place: None,
         guide_running: false, guide_recording: false, folder_front: false, show_recording: false,
         lyrics_open: false, chat_waits: false, pick_waits: false, timers: vec![], schedule_waits: false, reminder_asks: false, smart_coming: false,
-        smart_left: 0, smart: false, smart_task: None, smart_offer: false,
+        smart_left: 0, smart: false, smart_task: None, smart_offer: false, smart_question: None,
         speech_interrupted: false,
         full_pages: vec![],
         current_page: None,
