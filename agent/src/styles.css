@@ -283,7 +283,7 @@ body { margin: 0; background: transparent; color: var(--text); }
 button:focus-visible,
 a:focus-visible,
 input:not(.search-field-input):not(.sidebar-search-input):not(.talk-composer-input):focus-visible,
-select:focus-visible,
+select:not(.island100-lang-select):focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 [role="button"]:focus-visible,
@@ -3531,31 +3531,30 @@ textarea { width: 100%; box-sizing: border-box; font: inherit; }
 }
 
 .voice-check-status {
-  font-size: 12px;
-  font-weight: 500;
-  padding: 3px 8px;
-  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.voice-check-status.is-ok {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
-}
-
-.voice-check-status.is-error {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-}
-
-.voice-check-status.is-running {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
+.voice-check-status.is-ok,
+.voice-check-status.is-error,
+.voice-check-status.is-running,
 .voice-check-status.is-pending {
   color: var(--muted);
-  background: color-mix(in srgb, var(--muted) 10%, transparent);
+  background: transparent;
+}
+
+#voice-check [style*="var(--warn)"] {
+  color: var(--muted) !important;
+}
+
+#voice-check .voice-check-step-title svg {
+  color: var(--muted) !important;
 }
 
 @keyframes voice-check-spin {

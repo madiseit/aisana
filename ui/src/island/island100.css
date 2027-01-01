@@ -18,7 +18,8 @@
 }
 
 .island100-panel[data-theme="light"],
-[data-theme="light"] .island100-panel {
+[data-theme="light"] .island100-panel,
+[data-window-theme="light"] .island100-panel {
   --island-bg: #f9fafc;
   --island-sub: #eff1f5;
   --island-text: #12151c;
@@ -162,11 +163,14 @@
 .island100-lang-select {
   appearance: none;
   border: 0;
-  background: var(--island-hover, rgba(255, 255, 255, 0.07));
+  background-color: var(--island-hover, rgba(255, 255, 255, 0.07));
   color: var(--island-text, #eef1f7);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
+  width: auto;
+  min-width: 0;
+  height: auto;
   min-height: 30px;
   padding: 4px 26px 4px 10px;
   border-radius: 8px;
@@ -404,7 +408,8 @@
 }
 
 .island100-card[data-theme="light"],
-[data-theme="light"] .island100-card {
+[data-theme="light"] .island100-card,
+[data-window-theme="light"] .island100-card {
   --island-bg: #f9fafc;
   --island-text: #12151c;
   --island-muted: #5a6373;
