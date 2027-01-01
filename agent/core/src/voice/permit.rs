@@ -150,6 +150,8 @@ pub struct Permit {
     scene: Scene,
     aim: Option<Aim>,
     files: Files,
+    /// T80.7: the field a text was decided on; `None`: nothing here changes a text.
+    field: Option<super::screentask::Focused>,
     stops: Arc<AtomicU64>,
     cancels: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
@@ -167,9 +169,27 @@ impl Permit {
         self
     }
 
+    /// T80.7: a text goes only into the field it was decided on and never into a password field. Looked at with every
+    /// full check: before each part of a typing and before a key that changes a text.
+    pub(super) fn into_field(mut self, field: super::screentask::Focused) -> Permit {
+        self.field = Some(field);
+        self
+    }
+
     /// The last step before typing, pressing or opening.
     pub fn check<S: Screen + ?Sized>(&self, screen: &S) -> Result<(), String> {
-        self.compare(screen, true)
+        self.compare(screen, true)?;
+        match &self.field {
+            Some(was) => {
+                let now = screen.focused();
+                // A key outside a text (Delete on a chosen file) has no field to stay in.
+                if now.password || was.editable && !now.same_field(was) {
+                    return Err(CHANGED.into());
+                }
+                Ok(())
+            }
+            None => Ok(()),
+        }
     }
 
     /// Between two characters of one text. Without the hooks our own characters move the mark, so it says nothing there.
@@ -437,7 +457,7 @@ impl ScreenRun {
     }
 
     pub(super) fn permit(&self, grant: &Grant, scene: &Scene) -> Permit {
-        Permit { grant: *grant, scene: scene.clone(), aim: None, files: Vec::new(), stops: self.stops.clone(), cancels: self.cancels.clone(), stop: self.stop.clone(), running: self.task_running.clone() }
+        Permit { grant: *grant, scene: scene.clone(), aim: None, files: Vec::new(), field: None, stops: self.stops.clone(), cancels: self.cancels.clone(), stop: self.stop.clone(), running: self.task_running.clone() }
     }
 
     /// Right after an element is read: the window it was read from, when that is the window in front, its content or

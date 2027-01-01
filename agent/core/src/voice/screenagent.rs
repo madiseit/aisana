@@ -218,6 +218,10 @@ pub fn program_named<'a>(apps: &'a [String], wanted: &str) -> Option<&'a String>
 /// A field that only searches or takes an address.
 const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти", "іздеу", "address bar", "адресная строка"];
 
+/// T80.7: what the model is told when nothing may be typed or changed at the focus.
+const PASSWORD_FIELD: &str = "the focus is in a password field, or it cannot be told; the user types passwords";
+const UNKNOWN_FIELD: &str = "this field cannot be told from the others, so its text is not typed into or changed; the user does it";
+
 fn not_asked(what: &str) -> Fail {
     Fail("not_asked", format!("{what} was not asked for. Do not do it and do not ask about it: finish without it; when the rest is done answer done=true with seen."))
 }
@@ -268,6 +272,38 @@ impl ScreenRun {
             return fail("stale", STALE);
         }
         Ok(front)
+    }
+
+    /// T80.7: a picture goes to a model only of a window that certainly has no field for a password, also not one whose
+    /// password is shown now.
+    async fn no_password_in(&self, front: &Front) -> Result<(), Fail> {
+        const HAS: &str = "no picture: this window has a field for a password; read_window still works";
+        const UNTOLD: &str = "no picture: it cannot be told whether this window has a password field; use read_window";
+        let title = same_title(&front.title);
+        if self.secrets.lock().unwrap().iter().any(|(window, t)| *window == front.window && *t == title) {
+            return fail("protected", HAS);
+        }
+        let screen = self.screen.clone();
+        match tokio::task::spawn_blocking(move || screen.secret_field()).await.ok().flatten() {
+            Some(false) => Ok(()),
+            Some(true) => {
+                self.saw_password(front);
+                fail("protected", HAS)
+            }
+            None => fail("protected", UNTOLD),
+        }
+    }
+
+    /// A window that had a password field stays closed to pictures while its title stays: the field may be shown.
+    fn saw_password(&self, front: &Front) {
+        let seen = (front.window, same_title(&front.title));
+        let mut all = self.secrets.lock().unwrap();
+        if !all.contains(&seen) {
+            if all.len() >= 16 {
+                all.remove(0);
+            }
+            all.push(seen);
+        }
     }
 
     /// The person comes first: the mouse and the keyboard must have rested since the reading. T73.18: input since then is
@@ -468,6 +504,9 @@ impl ScreenRun {
                 if now.window != front.window || now.process != front.process || same_title(&now.title) != same_title(&front.title) || self.screen.content(now.window) != content || scene.front.handle != front.window {
                     return fail("stale", STALE);
                 }
+                if seen.iter().any(|s| s.password) {
+                    self.saw_password(&front);
+                }
                 let truncated = seen.len() > MAX_READ;
                 seen.truncate(MAX_READ);
                 let elements: Vec<Value> = seen
@@ -492,6 +531,7 @@ impl ScreenRun {
                 let grant = self.grant();
                 let front = self.front()?;
                 let scene = self.scene();
+                self.no_password_in(&front).await?;
                 let (screen, list) = (self.screen.clone(), self.blocked_apps());
                 let shot = tokio::task::spawn_blocking(move || screen.shot(&list)).await.ok().flatten().ok_or(Fail("not_found", "no picture of this window".into()))?;
                 // Taken only if the same allowed window was in front before and after it.
@@ -499,6 +539,8 @@ impl ScreenRun {
                 if now.window != front.window || same_title(&now.title) != same_title(&front.title) || scene.front.handle != front.window {
                     return fail("stale", STALE);
                 }
+                // The field may have appeared, or have been shown, while the picture was taken.
+                self.no_password_in(&now).await?;
                 let id = new_id();
                 let about = json!({ "snapshot": id, "program": front.process, "title": front.title, "width": shot.width, "height": shot.height });
                 view.shot = Some((View { id, window: front.window, process: front.process, title: front.title, scene, grant }, (shot.width, shot.height), shot.place));
@@ -591,7 +633,11 @@ impl ScreenRun {
                 let Some((seen_in, list)) = view.read.as_ref() else { return fail("stale", "read the window first") };
                 let front = self.same_view(seen_in, Some(snapshot))?;
                 let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
-                let was = list.iter().find(|s| s.0.element.id == *id).map(|s| s.0.element.clone()).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
+                let (was, password) = list.iter().find(|s| s.0.element.id == *id).map(|s| (s.0.element.clone(), s.0.password)).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
+                // Choosing types the letters of the option where a list does not take a selection.
+                if password {
+                    return fail("protected", PASSWORD_FIELD);
+                }
                 let e = self.again(&was)?;
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
@@ -627,7 +673,7 @@ impl ScreenRun {
                 }
                 let field = self.screen.focused();
                 if field.password {
-                    return fail("protected", "the focus is in a password field, or it cannot be told; the user types passwords");
+                    return fail("protected", PASSWORD_FIELD);
                 }
                 if let Some(why) = self.refusal(&Planned::Type { text: String::new() }) {
                     return fail("protected", why);
@@ -635,6 +681,9 @@ impl ScreenRun {
                 // Letters are commands outside a text, and a space presses the focused button: no question would be asked.
                 if !field.editable {
                     return fail("not_found", "no text field has the focus; click one first");
+                }
+                if field.id.is_empty() {
+                    return fail("protected", UNKNOWN_FIELD);
                 }
                 // T80.8 p.2: somebody else's text stays as it is; the words go to a new document.
                 if self.others_text(view, &front.process, &field) {
@@ -658,10 +707,10 @@ impl ScreenRun {
                 for (n, part) in chars.chunks(CHUNK).enumerate() {
                     // The words go only where they were meant to: another field ends the typing (the window: the permit).
                     let now = self.screen.focused();
-                    if n > 0 && !now.same_field(&field) || now.password {
+                    if !now.same_field(&field) || now.password {
                         return fail("stale", &format!("the field changed after {} characters", n * CHUNK));
                     }
-                    let (screen, permit, part) = (self.screen.clone(), self.permit(&grant, &scene), part.iter().collect::<String>());
+                    let (screen, permit, part) = (self.screen.clone(), self.permit(&grant, &scene).into_field(field.clone()), part.iter().collect::<String>());
                     tokio::task::spawn_blocking(move || screen.type_text(&permit, &part)).await.map_err(|e| Fail("not_found", e.to_string()))?.map_err(refused)?;
                     // A gap in which what the person does shows.
                     tokio::time::sleep(self.tick).await;
@@ -704,6 +753,17 @@ impl ScreenRun {
                 if matches!(code, "enter" | "delete" | "backspace" | "ctrl+a" | "ctrl+z") && self.others_text(view, &front.process, &self.screen.focused()) {
                     return fail("others_text", "this document holds a text this task did not write: do not change it; type your text, which goes to a new document");
                 }
+                // T80.7: a key that changes a text never goes into a password field or into one that cannot be told.
+                let changes = matches!(code, "delete" | "backspace" | "ctrl+a" | "ctrl+z");
+                if changes {
+                    let field = self.screen.focused();
+                    if field.password {
+                        return fail("protected", PASSWORD_FIELD);
+                    }
+                    if field.editable && field.id.is_empty() {
+                        return fail("protected", UNKNOWN_FIELD);
+                    }
+                }
                 view.first_since_opening();
                 let erases = matches!(code, "delete" | "backspace") && view.asked.is_some() && self.screen.focused().editable;
                 if erases && view.asked.as_ref().is_some_and(|a| a.erased >= 3) {
@@ -713,16 +773,19 @@ impl ScreenRun {
                 let files = self.files_of(&planned);
                 let grant = self.allow(&planned, None, &front, view, grant, person).await?;
                 self.meant_for(view)?;
+                // The field the key was decided on: the permit looks again right before the key goes.
+                let held = changes.then(|| self.screen.focused());
+                let permit = || match &held {
+                    Some(field) => self.permit(&grant, &scene).into_field(field.clone()),
+                    None => self.permit(&grant, &scene),
+                };
                 // T80.8 p.12: not every field knows Ctrl+A, so in a smart task the PC selects the text itself.
                 let mut cleared = Cleared::No;
-                if code == "ctrl+a" && view.asked.is_some() {
-                    let field = self.screen.focused();
-                    if field.editable && !field.password {
-                        cleared = self.screen.select_all(&self.permit(&grant, &scene)).map_err(refused)?;
-                    }
+                if code == "ctrl+a" && view.asked.is_some() && held.as_ref().is_some_and(|f| f.editable) {
+                    cleared = self.screen.select_all(&permit()).map_err(refused)?;
                 }
                 if cleared == Cleared::No {
-                    self.screen.key(&self.permit(&grant, &scene).keeping(files), code).map_err(refused)?;
+                    self.screen.key(&permit().keeping(files), code).map_err(refused)?;
                 }
                 let reply = self.after_step(if code == "enter" { self.settle * 8 } else { self.settle }).await;
                 if erases {

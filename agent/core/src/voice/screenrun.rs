@@ -154,6 +154,15 @@ pub trait Screen: Send + Sync {
     fn shell_view(&self, _handle: u64) -> Option<super::shellguard::ShellView> {
         None
     }
+    /// T80.7: whether the active window has a field for a password or the button that shows one; `None`: it cannot be
+    /// told. A picture of such a window goes to no model.
+    fn secret_field(&self) -> Option<bool> {
+        let all = self.read()?;
+        if all.len() > super::screenagent::MAX_READ {
+            return None;
+        }
+        Some(all.iter().any(|s| s.password || super::ui_snapshot::is_secret(&s.element.role, &s.element.name, &s.element.automation_id)))
+    }
     /// T73.6: the active window holds a password field, or it cannot be told.
     fn has_password(&self) -> bool {
         self.read().is_none_or(|s| s.iter().any(|e| e.password))
@@ -310,6 +319,8 @@ pub struct ScreenRun {
     pub(super) task_running: Arc<AtomicBool>,
     /// T78.4: the card of the task that runs.
     pub(super) running_card: Mutex<Option<String>>,
+    /// T80.7: windows (with their titles) that were seen with a password field.
+    pub(super) secrets: Mutex<Vec<(u64, String)>>,
     pub(super) input_watch: Mutex<Option<Box<dyn Send>>>,
     /// T73.20: the consent of a phrase of several commands, while it is carried out.
     pub(super) chain: Mutex<Option<super::permit::Held>>,
@@ -413,6 +424,7 @@ impl ScreenRun {
             card_on: AtomicBool::new(false),
             task_running: Arc::default(),
             running_card: Mutex::new(None),
+            secrets: Mutex::default(),
             input_watch: Mutex::new(None),
             chain: Mutex::new(None),
             cancels: Arc::default(),
@@ -1216,6 +1228,9 @@ impl Screen for WinScreen {
     }
     fn shot(&self, blocked: &[String]) -> Option<Shot> {
         super::screen::shot(blocked)
+    }
+    fn secret_field(&self) -> Option<bool> {
+        super::ui_snapshot::secret_field()
     }
     fn window_at(&self, x: i32, y: i32) -> u64 {
         super::winops::window_at(x, y)

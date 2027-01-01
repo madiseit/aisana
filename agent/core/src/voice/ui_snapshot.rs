@@ -592,6 +592,101 @@ fn read_chats(field: Option<bool>) -> (Vec<super::chats::Row>, Option<Rect>) {
     }
 }
 
+/// Words of a field that takes a password, in the languages of Aisana and a few near ones.
+const PASSWORD_WORDS: &[&str] = &[
+    "password", "passwd", "passcode", "passphrase", "pwd", "pin code", "pin-code", "пароль", "пин-код", "пин код", "құпия сөз", "құпиясөз", "passwort", "kennwort",
+    "mot de passe", "contraseña", "senha", "palavra-passe", "密码", "密碼", "パスワード", "暗証番号", "كلمة المرور", "كلمة السر", "पासवर्ड", "şifre", "parola", "hasło",
+    "wachtwoord", "비밀번호",
+];
+/// Words of the button or box that shows and hides it.
+const SHOW_WORDS: &[&str] = &[
+    "show", "hide", "reveal", "toggle", "visib", "показ", "скры", "отобра", "көрсет", "жасыр", "anzeigen", "einblenden", "verbergen", "afficher", "masquer", "mostrar",
+    "ocultar", "exibir", "göster", "gizle", "显示", "顯示", "隐藏", "隱藏", "表示", "إظهار", "إخفاء", "عرض", "दिखा", "छिपा", "보기", "숨기",
+];
+
+/// T80.7: a field that takes a password, or what shows one. Windows says which field is a password only while it is
+/// hidden, so its words count too.
+pub fn is_secret(role: &str, name: &str, automation_id: &str) -> bool {
+    let text = format!("{name} {automation_id}").to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    match role {
+        "edit" | "combobox" => says(PASSWORD_WORDS),
+        // A "Forgot password?" or "Change password" button is on pages without such a field.
+        "button" | "splitbutton" | "checkbox" => says(PASSWORD_WORDS) && says(SHOW_WORDS),
+        _ => false,
+    }
+}
+
+/// T80.7: every field and button of the active window is asked whether it is a password, without the limit of
+/// `everything`; `None`: it cannot be told.
+pub fn secret_field() -> Option<bool> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_secret_field());
+    });
+    rx.recv_timeout(EVERYTHING_TIMEOUT).ok().flatten()
+}
+
+#[cfg(not(windows))]
+fn read_secret_field() -> Option<bool> {
+    None
+}
+
+#[cfg(windows)]
+fn read_secret_field() -> Option<bool> {
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationCondition, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId,
+        UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_NamePropertyId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // Button, CheckBox, ComboBox, Edit, SplitButton.
+    const KINDS: [i32; 5] = [50000, 50002, 50003, 50004, 50031];
+
+    // SAFETY: COM on this thread; every object is dropped inside `look` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let look = || -> Option<bool> {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_invalid() {
+                return None;
+            }
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let mut wanted: IUIAutomationCondition = automation.CreatePropertyCondition(UIA_IsPasswordPropertyId, &VARIANT::from(true)).ok()?;
+            for kind in KINDS {
+                let one = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)).ok()?;
+                wanted = automation.CreateOrCondition(&wanted, &one).ok()?;
+            }
+            let seen = automation.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false)).ok()?;
+            let wanted = automation.CreateAndCondition(&wanted, &seen).ok()?;
+            let cache = automation.CreateCacheRequest().ok()?;
+            for property in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_IsPasswordPropertyId] {
+                cache.AddProperty(property).ok()?;
+            }
+            for root in roots(&automation, hwnd)? {
+                let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
+                for i in 0..found.Length().ok()? {
+                    let e = found.GetElement(i).ok()?;
+                    let text = |s: windows::core::Result<windows::core::BSTR>| s.map(|s| s.to_string()).unwrap_or_default();
+                    // Not told: it counts as a password.
+                    if e.CachedIsPassword().map_or(true, |p| p.as_bool())
+                        || is_secret(role_of(e.CachedControlType().map_or(0, |t| t.0)), &text(e.CachedName()), &text(e.CachedAutomationId()))
+                    {
+                        return Some(true);
+                    }
+                }
+            }
+            Some(false)
+        };
+        let out = look();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
 /// How long the reading for an agent may take (T73.1): it also asks for texts and values.
 const EVERYTHING_TIMEOUT: Duration = Duration::from_millis(3000);
 /// A value longer than this is cut.

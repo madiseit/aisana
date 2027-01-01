@@ -93,6 +93,11 @@ struct World {
     esc_on_open: bool,
     /// T73.16: a messenger, when the test is about one.
     messenger: Option<Messenger>,
+    /// T80.7: the focus moves here right before ours is sent; these names appear as the picture is taken; the window
+    /// cannot be read.
+    moves_to: Mutex<Option<Focused>>,
+    appears: Mutex<Vec<&'static str>>,
+    unreadable: Mutex<bool>,
     /// T73.13: watches of the person's input that are held now.
     watching: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -106,6 +111,11 @@ impl Drop for Watched {
 }
 
 impl World {
+    fn moved_on(&self) {
+        if let Some(field) = self.moves_to.lock().unwrap().take() {
+            *self.focused.lock().unwrap() = field;
+        }
+    }
     /// As the real methods do: the permit is checked before anything is done.
     fn gate(&self, permit: &Permit) -> Result<(), String> {
         if self.unchecked {
@@ -146,6 +156,7 @@ impl Screen for World {
     }
     fn select_all(&self, permit: &Permit) -> Result<crate::voice::ui_snapshot::Cleared, String> {
         use crate::voice::ui_snapshot::Cleared;
+        self.moved_on();
         self.gate(permit)?;
         let does = self.selects.lock().unwrap().unwrap_or(Cleared::No);
         if does == Cleared::Emptied {
@@ -186,6 +197,20 @@ impl Screen for World {
             snap.elements.push(Element { id: i as u32 + 1, role: "button".into(), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() });
         }
         Some(snap)
+    }
+    /// A name that begins with "*" is a password field.
+    fn read(&self) -> Option<Vec<crate::voice::screenagent::Seen>> {
+        if *self.unreadable.lock().unwrap() {
+            return None;
+        }
+        Some(self.targets()?.elements.into_iter().map(|element| crate::voice::screenagent::Seen { password: element.name.starts_with('*'), element, value: None, enabled: true }).collect())
+    }
+    fn shot(&self, _: &[String]) -> Option<crate::voice::screenagent::Shot> {
+        let appears = std::mem::take(&mut *self.appears.lock().unwrap());
+        if !appears.is_empty() {
+            *self.names.lock().unwrap() = appears;
+        }
+        Some(crate::voice::screenagent::Shot { png: vec![1], width: 10, height: 10, place: Rect { x: 0, y: 0, width: 10, height: 10 } })
     }
     fn send_buttons(&self) -> Option<Snapshot> {
         let mut snap = self.targets()?;
@@ -289,6 +314,7 @@ impl Screen for World {
         focused
     }
     fn type_text(&self, permit: &Permit, text: &str) -> Result<(), String> {
+        self.moved_on();
         self.gate(permit)?;
         self.log.lock().unwrap().push(format!("type {text}"));
         if let Some(m) = &self.messenger {
@@ -305,6 +331,7 @@ impl Screen for World {
         Ok(())
     }
     fn key(&self, permit: &Permit, key: &str) -> Result<(), String> {
+        self.moved_on();
         self.gate(permit)?;
         self.sent(format!("key {key}"));
         if let (Some(m), "enter") = (&self.messenger, key) {
@@ -990,6 +1017,9 @@ mod chats_flow;
 
 #[path = "screentask_gate_tests.rs"]
 mod gate;
+
+#[path = "screentask_t807_tests.rs"]
+mod t807;
 
 /// A File Explorer window on a folder of the disk with these folders and files.
 fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {
