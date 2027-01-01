@@ -19,7 +19,9 @@ export const DEFAULT_SMART_BYTES = 2_600_000_000;
  * Never expose the raw backend token `not_downloaded` to users. `VoiceStatus.error` also carries the trouble with the
  * hotkey (taken by another program): that is not about the download, so the row does not report it as a failed one.
  */
-export function smartErrorFrom(err: string | null | undefined): string | null {
+export function smartErrorFrom(error: string | null | undefined): string | null {
+  // A taken shortcut may stand beside another trouble (T80.8): it is not part of it.
+  const err = error?.split("; ").filter((part) => !/\bhotkey\b.*used by another program/i.test(part)).join("; ");
   if (!err) return null;
   if (err.trim() === "not_downloaded" || err.includes("not_downloaded")) return null;
   if (/\bhotkey\b/i.test(err)) return null;

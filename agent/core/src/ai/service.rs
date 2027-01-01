@@ -607,6 +607,13 @@ struct State {
     hotkey_error: Option<String>,
 }
 
+/// T80.8: every trouble of the voice in one line: a taken shortcut is said under the shortcut also while something else
+/// is wrong.
+fn errors_of(troubles: [Option<String>; 3]) -> Option<String> {
+    let said = troubles.into_iter().flatten().collect::<Vec<_>>().join("; ");
+    (!said.is_empty()).then_some(said)
+}
+
 struct Inner {
     root: PathBuf,
     settings_path: PathBuf,
@@ -1361,7 +1368,7 @@ impl VoiceService {
             mic: st.settings.mic.clone(),
             mics: (self.inner.mics)(),
             smart: SmartStatus { ready: smart_ready, left_bytes: smart_left, paused: !smart_ready && smart_progress.is_none() && (st.settings.smart_paused || smart_begun), progress: smart_progress },
-            error: error.or_else(|| st.smart_error.clone()).or_else(|| st.hotkey_error.clone()),
+            error: errors_of([error, st.smart_error.clone(), st.hotkey_error.clone()]),
         }
     }
 
@@ -2673,3 +2680,13 @@ mod tests {
 #[cfg(test)]
 #[path = "smart_tests.rs"]
 mod smart_tests;
+
+#[cfg(test)]
+mod t808_error_tests {
+    #[test]
+    fn t808_a_taken_shortcut_is_not_hidden_by_another_trouble() {
+        let said = super::errors_of([None, Some("not_downloaded".into()), Some("The hotkey Ctrl+Alt+Space is used by another program".into())]);
+        assert_eq!(said.as_deref(), Some("not_downloaded; The hotkey Ctrl+Alt+Space is used by another program"));
+        assert_eq!(super::errors_of([None, None, None]), None);
+    }
+}

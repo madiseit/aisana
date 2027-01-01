@@ -49,6 +49,12 @@ describe("T78.14b simple voice settings (§14.19) with real VoiceStatus.smart", 
     expect(resolveSmartState({ ...BASE, error: "network" }, "commands")).toBe("error");
   });
 
+  it("T80.8: keeps both a taken shortcut and another trouble", () => {
+    const error = "disk is full; The hotkey Ctrl+Alt+Space is used by another program";
+    expect(hotkeyTaken({ error })).toBe(true);
+    expect(smartErrorFrom(error)).toBe("disk is full");
+  });
+
   it("does not take a taken hotkey for a failed download", () => {
     const error = "The hotkey Ctrl+Alt+Space is used by another program";
     const half = { done: 1_200_000_000, total: 2_600_000_000 };
