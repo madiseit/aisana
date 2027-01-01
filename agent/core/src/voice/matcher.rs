@@ -238,6 +238,8 @@ pub struct Table {
     task_only: Vec<Vec<String>>,
     timers: super::timers::Words,
     task_words: TaskWords,
+    /// T80: how the table names the Calculator, from the phrases that open it.
+    calculator_names: Vec<String>,
     negated_orders: Vec<Vec<String>>,
     microphone_words: Vec<Vec<String>>,
     seek_words: Vec<Vec<String>>,
@@ -755,6 +757,12 @@ impl Table {
         self.timers.parse(rest.as_deref().unwrap_or(phrase), running)
     }
 
+    /// T80: whether the phrase speaks of the Calculator ("count it in the calculator"): then a sum is not just answered.
+    pub fn names_calculator(&self, said: &str) -> bool {
+        let said = said.to_lowercase();
+        self.calculator_names.iter().any(|name| said.contains(name.as_str()))
+    }
+
     /// T80.4: what a phrase says to a smart task that runs: "wait", "go on", "stop", or new words about it ("no, another
     /// one", "now by price"). `None`: it is not about the task.
     pub fn task_word(&self, said: &str, paused: bool) -> Option<crate::smart::Word> {
@@ -807,7 +815,11 @@ impl Table {
         let mut examples = Vec::new();
         let mut calc_leads = Vec::new();
         let mut remind_leads: Vec<Vec<String>> = Vec::new();
+        let mut calculator_names: Vec<String> = Vec::new();
         for (i, mut def) in raw.intents.into_iter().enumerate() {
+            if def.tool == "open_system" && def.args.get("target").and_then(Value::as_str) == Some("calculator") {
+                calculator_names.extend(def.patterns.iter().filter(|p| !p.contains(['{', '[', '('])).map(|p| p.to_lowercase()));
+            }
             // M51: `{v:group}` becomes each verb of the group; what comes out twice is kept once.
             let mut expanded: Vec<String> = Vec::new();
             for p in &def.patterns {
@@ -906,6 +918,7 @@ impl Table {
             negations: words(raw.negations),
             task_only: words(raw.task_only),
             timers: super::timers::Words::new(raw.timers),
+            calculator_names,
             task_words: TaskWords {
                 stop: words(raw.task_words.stop),
                 wait: words(raw.task_words.wait),
@@ -1751,6 +1764,9 @@ mod tests {
                 Table::parse(include_str!(concat!("../../../../shared/voice/", $lang, ".json"))).unwrap()
             };
         }
+        // T80: a table knows the Calculator by its own name.
+        assert!(table!("ru").names_calculator("посчитай в калькуляторе 2 плюс 2") && !table!("ru").names_calculator("посчитай 2 плюс 2"));
+        assert!(table!("en").names_calculator("open the calculator and add 2 and 2") && table!("de").names_calculator("rechne im taschenrechner 2 plus 2"));
         // T79.3: every phrase of the "Text" window of every table is its own, not the lyrics or "open the program ...".
         for raw in [
             include_str!("../../../../shared/voice/ru.json"), include_str!("../../../../shared/voice/en.json"), include_str!("../../../../shared/voice/kk.json"),

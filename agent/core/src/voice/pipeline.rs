@@ -1698,6 +1698,10 @@ fn command(mut s: State, text: String, now_ms: u64, env: &Env) -> (State, Vec<Ef
     }
     match env.table.matches(&text) {
         Match::Hit(intent) => {
+            // T80: "count it in the calculator" is done there when the smart mode is on, not only answered.
+            if intent.tool == "calc" && env.ctx.smart && !env.dictate && env.table.names_calculator(&text) {
+                return screen_task(s, &text, now_ms, env);
+            }
             // "weather in Paris" is not the weather of the widget: the model searches the web for it (T26.F-6).
             // The same for the time or the date somewhere else (T36.1).
             if intent.tool == "status"
@@ -2229,6 +2233,12 @@ fn transition(state: &State, event: Event, now_ms: u64, env: &Env) -> (State, Ve
             }
             let text = (!env.dictate).then(|| heard_order(&text)).flatten().unwrap_or(text);
             let text = without_particle(&text).unwrap_or(text);
+            // T80: with the smart mode on, an order to type that speaks of the window or of a field ("write in this window
+            // two lines about winter") is a request to the big model, whole: else the words are typed as they are.
+            if !env.dictate && env.ctx.smart && !env.ctx.chat_waits && crate::smart::screen_task(&text) && (into_this_window(&text).is_some() || typed_as_said(&text, env.table).is_some()) {
+                s.heard = Some(text.clone());
+                return screen_task(s, &text, now_ms, env);
+            }
             // T73.14: "type in this window ..." is typing into the active window, not something about a folder.
             if let Some(words) = (!env.dictate).then(|| into_this_window(&text)).flatten() {
                 s.heard = Some(words.clone());
