@@ -270,10 +270,12 @@ impl ChatGpt {
         let record = stored(&self.record).ok_or(ModelError::SignIn)?;
         if let Some(grant) = permission { grant.check()?; }
         let tokens = token(&self.http, &[("grant_type", "refresh_token"), ("client_id", &record.client_id), ("refresh_token", &record.refresh_token), ("resource", API)]).await?;
-        if let Some(grant) = permission { grant.check()?; }
+        // The new token is kept even when the permission is gone by now: the old one may be dead already, and a sign-out
+        // deletes the record after this, under the same lock.
         if let Some(refresh_token) = tokens.refresh_token {
             keep(&self.record, &Record { refresh_token, ..record }).map_err(ModelError::Failed)?;
         }
+        if let Some(grant) = permission { grant.check()?; }
         let end = Instant::now() + Duration::from_secs(tokens.expires_in.unwrap_or(3600).saturating_sub(60));
         *access = Some((tokens.access_token.clone(), end));
         Ok(tokens.access_token)

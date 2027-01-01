@@ -523,8 +523,9 @@ impl Smart {
     }
 
     fn revoke(&self) {
-        self.generation.send_replace(());
+        // The task is stopped first: a request that ends by the revocation is then a stop, not a lost sign-in.
         self.steer(Word::Stop, "");
+        self.generation.send_replace(());
         *self.spare.lock().unwrap() = None;
     }
 
