@@ -2680,7 +2680,14 @@ impl Host {
         if self.smart_card().is_some_and(|c| c.id == id && c.state == "confirm") && driver.answer_typed(text) {
             return Ok(());
         }
-        self.inner.smart.refine(id, text, |paused| driver.control_of(text, paused))
+        self.inner.smart.refine(id, text, |paused| {
+            let word = driver.control_of(text, paused);
+            // T80.7: "stop" typed into the field is the same signal as the spoken one.
+            if let (crate::smart::Word::Stop, Some(screen)) = (word, self.inner.screen.get()) {
+                screen.stop_task();
+            }
+            word
+        })
     }
 
     /// T80.5: the card of the smart task that runs or waits on pause: the island shows it. A question of the task is not
@@ -4079,6 +4086,10 @@ impl Ports for Inner {
     }
 
     fn steer(&self, word: crate::smart::Word, said: &str) {
+        // T80.7: "stop" is one signal: it also reaches into the step that runs.
+        if let (crate::smart::Word::Stop, Some(screen)) = (word, self.screen.get()) {
+            screen.stop_task();
+        }
         self.smart.steer(word, said);
     }
 

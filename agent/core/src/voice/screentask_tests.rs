@@ -1024,6 +1024,9 @@ mod t807;
 #[path = "screentask_t807b_tests.rs"]
 mod t807b;
 
+#[path = "screentask_t807c_tests.rs"]
+mod t807c;
+
 /// A File Explorer window on a folder of the disk with these folders and files.
 fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {
     let here = tempfile::tempdir().unwrap();

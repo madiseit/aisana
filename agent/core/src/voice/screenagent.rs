@@ -234,6 +234,9 @@ fn not_asked(what: &str) -> Fail {
     Fail("not_asked", format!("{what} was not asked for. Do not do it and do not ask about it: finish without it; when the rest is done answer done=true with seen."))
 }
 
+/// T80.7: how often a step looks for "stop"; it must end within 0.3 s of the word.
+const STOP_LOOK: Duration = Duration::from_millis(40);
+
 const STALE: &str = "the window or the element changed, read the window again";
 const PERSON_BUSY: &str = "the user is using the mouse or the keyboard, read the window again";
 const USER_STOPPED: &str = "the user stopped it";
@@ -527,7 +530,36 @@ impl ScreenRun {
         Reply::Data(json!({ "ok": true }))
     }
     /// One call of an agent that has the consent. `apps`: the names of the installed programs.
+    ///
+    /// T80.7: "stop" ends it wherever it waits, and a call that is dropped (the button of its card, Esc twice) takes the
+    /// permits with it, so that what still runs on a thread of its own does nothing more.
     pub async fn agent_call(&self, call: &Call, view: &mut AgentView, apps: &[String], person: &dyn Person, patience: Patience) -> Result<Reply, Fail> {
+        struct Cut<'a>(&'a ScreenRun, bool);
+        impl Drop for Cut<'_> {
+            fn drop(&mut self) {
+                if !self.1 {
+                    self.0.stops.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }
+        let stops = self.stops.load(Ordering::SeqCst);
+        let said = async {
+            while !self.stop_said() && self.stops.load(Ordering::SeqCst) == stops {
+                tokio::time::sleep(STOP_LOOK).await;
+            }
+        };
+        let mut cut = Cut(self, false);
+        let done = tokio::select! {
+            biased;
+            () = said => fail("stopped", USER_STOPPED),
+            done = self.agent_step(call, view, apps, person, patience) => done,
+        };
+        // A stop has raised the count itself.
+        cut.1 = true;
+        done
+    }
+
+    async fn agent_step(&self, call: &Call, view: &mut AgentView, apps: &[String], person: &dyn Person, patience: Patience) -> Result<Reply, Fail> {
         if let Some(asked) = &mut view.asked {
             if matches!(call, Call::ReadWindow | Call::Screenshot) {
                 asked.looks = asked.looks.saturating_add(1);
