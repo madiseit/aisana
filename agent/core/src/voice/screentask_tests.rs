@@ -43,13 +43,15 @@ enum Keeps {
 }
 
 #[derive(Default)]
-struct World {
+pub(crate) struct World {
     behind: std::sync::atomic::AtomicBool,
     names: Mutex<Vec<&'static str>>,
+    /// T80.7: how long a reading of the window takes.
+    pub(crate) slow: Mutex<Duration>,
     process: Mutex<String>,
     title: Mutex<String>,
     focused: Mutex<Focused>,
-    log: Mutex<Vec<String>>,
+    pub(crate) log: Mutex<Vec<String>>,
     /// Set by the script: the person touches the mouse while the model thinks.
     touched: Mutex<u64>,
     cursor: Mutex<(i32, i32)>,
@@ -72,7 +74,7 @@ struct World {
     /// T80.8 p.13: the window in front; 1 unless a test says another.
     front: std::sync::atomic::AtomicU64,
     /// T73.10: Esc is down; it goes down after the first look at the mouse, or after the first portion of typing.
-    esc: Mutex<bool>,
+    pub(crate) esc: Mutex<bool>,
     esc_on_look: bool,
     esc_on_type: bool,
     /// T73.13: the app of Store inside the frame; the person touches something right after our typing or opening (the
@@ -200,6 +202,8 @@ impl Screen for World {
     }
     /// A name that begins with "*" is a password field.
     fn read(&self) -> Option<Vec<crate::voice::screenagent::Seen>> {
+        let slow = *self.slow.lock().unwrap();
+        std::thread::sleep(slow);
         if *self.unreadable.lock().unwrap() {
             return None;
         }
@@ -417,7 +421,7 @@ fn model(steps: &[&str]) -> Model {
     Model(Mutex::new(steps.iter().map(|s| s.to_string()).collect()), Mutex::default(), None)
 }
 
-fn up(names: &[&'static str], process: &str) -> (ScreenRun, Arc<World>, tempfile::TempDir) {
+pub(crate) fn up(names: &[&'static str], process: &str) -> (ScreenRun, Arc<World>, tempfile::TempDir) {
     let world = Arc::new(World::default());
     *world.names.lock().unwrap() = names.to_vec();
     *world.process.lock().unwrap() = process.into();

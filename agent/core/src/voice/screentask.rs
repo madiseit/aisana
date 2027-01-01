@@ -1823,4 +1823,4 @@ pub(super) const STILL: Duration = BEFORE_CLICK;
 
 #[cfg(test)]
 #[path = "screentask_tests.rs"]
-mod tests;
+pub(crate) mod tests;

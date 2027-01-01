@@ -392,9 +392,15 @@ impl ScreenRun {
         }
         Ok(grant)
     }
+    /// The elements of the window now, read through the one admission and aside from the step.
+    async fn read_now(&self) -> Result<Option<Vec<Seen>>, &'static str> {
+        let screen = self.screen.clone();
+        self.guarded_read_aside(move || screen.read()).await
+    }
+
     /// T80.7 p.3: what the window holds now, for the gate of payments; nothing when it cannot be read.
-    fn shown_now(&self) -> Vec<Seen> {
-        self.guarded_read(|| self.screen.read()).ok().flatten().unwrap_or_default()
+    async fn shown_now(&self) -> Vec<Seen> {
+        self.read_now().await.ok().flatten().unwrap_or_default()
     }
 
     /// T80.8 p.3: a button that sends or finishes a form is pressed only when the request asks for it. p.10: so is a button
@@ -508,9 +514,9 @@ impl ScreenRun {
     }
 
     /// The same element now: same role, name and id, enabled. Of several equal ones, only the one in the same place.
-    fn again(&self, was: &Element) -> Result<Element, Fail> {
+    async fn again(&self, was: &Element) -> Result<Element, Fail> {
         // T73.18: read through the one admission: a protected window or another one gives nothing.
-        let now = self.guarded_read(|| self.screen.read()).map_err(|why| Fail(if why == super::shellguard::PROTECTED_WINDOW { "protected" } else { "stale" }, why.into()))?.unwrap_or_default();
+        let now = self.read_now().await.map_err(|why| Fail(if why == super::shellguard::PROTECTED_WINDOW { "protected" } else { "stale" }, why.into()))?.unwrap_or_default();
         let same: Vec<&Seen> = now.iter().filter(|s| s.element.role == was.role && s.element.name == was.name && s.element.automation_id == was.automation_id).collect();
         let found = match same.as_slice() {
             [one] => Some(*one),
@@ -530,9 +536,9 @@ impl ScreenRun {
     }
 
     /// T80.8 p.13: looks until `ready`, for a second at most: a program that was just opened is not pressed blind.
-    async fn until_ready(&self, ready: impl Fn() -> bool) {
+    async fn until_ready<F: std::future::Future<Output = bool>>(&self, ready: impl Fn() -> F) {
         let until = std::time::Instant::now() + JUST_OPENED;
-        while !ready() && std::time::Instant::now() < until && !self.stop_said() {
+        while !ready().await && std::time::Instant::now() < until && !self.stop_said() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
@@ -591,7 +597,7 @@ impl ScreenRun {
         match call {
             Call::ReadWindow => {
                 if let Some(before) = view.asked.as_mut().and_then(|a| a.opened.take()) {
-                    self.until_ready(|| ![0, before].contains(&self.screen.foreground())).await;
+                    self.until_ready(|| std::future::ready(![0, before].contains(&self.screen.foreground()))).await;
                 }
                 let grant = self.grant();
                 let front = self.front()?;
@@ -651,12 +657,12 @@ impl ScreenRun {
                 let Some((seen_in, list)) = view.read.as_ref() else { return fail("stale", "read the window first") };
                 // T80.8 p.13: the window may still be on its way to the front, and the element not yet usable.
                 if let Some((s, _)) = list.iter().find(|s| fresh && s.0.element.id == *id) {
-                    self.until_ready(|| self.same_view(seen_in, Some(snapshot)).is_ok() && self.again(&s.element).is_ok()).await;
+                    self.until_ready(move || async move { self.same_view(seen_in, Some(snapshot)).is_ok() && self.again(&s.element).await.is_ok() }).await;
                 }
                 let front = self.same_view(seen_in, Some(snapshot))?;
                 let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
                 let (was, from) = list.iter().find(|s| s.0.element.id == *id).map(|s| (s.0.element.clone(), s.1)).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
-                let e = self.again(&was)?;
+                let e = self.again(&was).await?;
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
@@ -668,14 +674,14 @@ impl ScreenRun {
                 let planned = if named { Planned::Click { step: RecipeStep::of(&e), id: e.id } } else { Planned::ClickAt { rect: e.rect, name: e.role.clone() } };
                 let files = self.files_of(&planned);
                 // T80.7 p.3: also what lies under the press: a label may change as the mouse comes.
-                let seen = self.shown_now();
+                let seen = self.shown_now().await;
                 let pays = std::iter::once(&e).chain(under.as_ref()).find(|b| super::finishing::may_pay(&b.role, &b.name, b.rect, &seen));
                 let paying = pays.map(|b| if b.name.trim().is_empty() { b.role.as_str() } else { b.name.as_str() });
                 let grant = self.allow(&planned, under.as_ref().or(Some(&e)), &front, view, grant, person, paying).await?;
                 if let Some((seen_in, _)) = view.read.as_ref() {
                     self.same_view(seen_in, None)?;
                 }
-                let e = self.again(&was)?;
+                let e = self.again(&was).await?;
                 let (aim, now_under) = self.under(e.rect, &scene)?;
                 // The element is pressed in the very window it was read from.
                 if from.is_none_or(|from| from.source() != aim.source()) || now_under.map(|u| (u.role, u.name)) != under.map(|u| (u.role, u.name)) {
@@ -688,8 +694,11 @@ impl ScreenRun {
                 }
                 let reply = self.after_step(self.settle).await;
                 // T80.8: the PC looks itself, so that a box that is set is not reported as unsure.
-                let on = || self.guarded_read(|| self.screen.read()).ok().flatten()?.into_iter().find(|s| s.element.role == e.role && s.element.name == e.name)?.value;
-                Ok(match boxed.then(on).flatten() {
+                let on = match boxed {
+                    true => self.shown_now().await.into_iter().find(|s| s.element.role == e.role && s.element.name == e.name).and_then(|s| s.value),
+                    false => None,
+                };
+                Ok(match on {
                     Some(state) => Reply::Data(json!({ "ok": true, "checked": format!("\"{}\" is {state} now", e.name) })),
                     None => reply,
                 })
@@ -721,7 +730,7 @@ impl ScreenRun {
                     self.held_press(view, &e.role, &e.name, Some(point))?;
                 }
                 let files = self.files_of(&planned);
-                let seen = self.shown_now();
+                let seen = self.shown_now().await;
                 let paying = under.as_ref().filter(|b| super::finishing::may_pay(&b.role, &b.name, b.rect, &seen)).map(|b| b.name.as_str());
                 // A point of a picture with nothing under it that Windows names: in a window of payment it is by hand too.
                 let paying = paying.or_else(|| (under.is_none() && super::finishing::payment_window(&seen)).then_some(""));
@@ -745,7 +754,7 @@ impl ScreenRun {
                 if password {
                     return fail("protected", PASSWORD_FIELD);
                 }
-                let e = self.again(&was)?;
+                let e = self.again(&was).await?;
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
@@ -755,7 +764,7 @@ impl ScreenRun {
                 view.rested = true;
                 let planned = Planned::Click { step: RecipeStep { role: "menuitem".into(), name: option.clone(), automation_id: String::new() }, id: e.id };
                 let grant = self.allow(&planned, None, &front, view, grant, person, None).await?;
-                let e = self.again(&was)?;
+                let e = self.again(&was).await?;
                 let (aim, _) = self.under(e.rect, &scene)?;
                 let shown = self.screen.choose(&self.permit(&grant, &scene).on(aim), &self.permit(&grant, &scene), e.rect, option).map_err(refused)?;
                 view.fills();
@@ -776,7 +785,7 @@ impl ScreenRun {
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 if view.first_since_opening() {
-                    self.until_ready(|| self.screen.focused().editable).await;
+                    self.until_ready(|| std::future::ready(self.screen.focused().editable)).await;
                 }
                 let field = self.screen.focused();
                 if field.password {
@@ -892,12 +901,18 @@ impl ScreenRun {
                 let files = self.files_of(&planned);
                 // T80.7 p.3: Enter sends the form of a payment; a search and a document stay as they were.
                 let field = (code == "enter").then(|| self.screen.focused());
-                let paying = field.filter(|f| {
+                let form = field.filter(|f| {
                     let label = f.name.to_lowercase();
-                    let free = DOCUMENTS.contains(&front.process.as_str()) || f.editable && SEARCHES.iter().chain(ADDRESS_BARS).any(|w| label.contains(w));
-                    !free && (f.editable && super::finishing::payment_window(&self.shown_now()) || !f.editable && super::finishing::may_pay(&f.role, &f.label, Rect::default(), &self.shown_now()))
+                    !(DOCUMENTS.contains(&front.process.as_str()) || f.editable && SEARCHES.iter().chain(ADDRESS_BARS).any(|w| label.contains(w)))
                 });
-                let grant = self.allow(&planned, None, &front, view, grant, person, paying.as_ref().map(|_| "Enter")).await?;
+                let paying = match form {
+                    Some(f) => {
+                        let seen = self.shown_now().await;
+                        f.editable && super::finishing::payment_window(&seen) || !f.editable && super::finishing::may_pay(&f.role, &f.label, Rect::default(), &seen)
+                    }
+                    None => false,
+                };
+                let grant = self.allow(&planned, None, &front, view, grant, person, paying.then_some("Enter")).await?;
                 self.meant_for(view)?;
                 // The field the key was decided on: the permit looks again right before the key goes.
                 let held = changes.then(|| self.screen.focused());
@@ -928,7 +943,7 @@ impl ScreenRun {
                 let name = view.typed.trim();
                 let listed = code == "enter"
                     && !name.is_empty()
-                    && self.guarded_read(|| self.screen.read()).ok().flatten().is_some_and(|all| all.iter().any(|s| matches!(s.element.role.as_str(), "listitem" | "treeitem" | "link") && s.element.name == name));
+                    && self.shown_now().await.iter().any(|s| matches!(s.element.role.as_str(), "listitem" | "treeitem" | "link") && s.element.name == name);
                 Ok(if listed { Reply::Data(json!({ "ok": true, "checked": format!("the window now lists \"{name}\"") })) } else { reply })
             }
             Call::Scroll { down, amount } => {

@@ -772,3 +772,113 @@ async fn t807_a_task_that_changed_nothing_has_no_early_finish() {
     let report = run_of(model, &mut screen, "save", "").await;
     assert_eq!((report.end, report.plans), (End::Done("saved".into()), 2));
 }
+// ---- T80.7 p.5: the real hands of a smart task over a recorded window -------------------------------------------
+
+use crate::mcp::{Desk, Hub};
+use crate::voice::screentask::tests::{up, World};
+
+/// A smart task on its card of the hub, over a window of Chrome with the button "Далее".
+fn real(request: &str) -> (Screen, Arc<Hub>, Arc<World>, tempfile::TempDir) {
+    let (run, world, dir) = up(&["Далее"], "chrome.exe");
+    let run = Arc::new(run);
+    // Held to the end of the test, as a task holds the screen.
+    std::mem::forget(run.claim_for_agent());
+    let hub = Hub::new(true);
+    hub.attach(Desk { screen: run, tasks: Default::default(), programs: Arc::new(|| (vec!["Калькулятор".to_string()], Arc::new(|_: &str, gate: &dyn Fn() -> Result<(), String>| gate()))) });
+    let own = hub.own_begin("c1", request).unwrap();
+    (Screen { own, view: AgentView::for_request(request), picture: None, running: Default::default(), tell: Box::new(|_| {}), marked: false }, hub, world, dir)
+}
+
+/// A model that is still at work: in the middle of its answer, or after its last word.
+struct Thinking {
+    said: &'static str,
+    closed: bool,
+}
+
+impl Model for Thinking {
+    fn name(&self) -> &'static str {
+        "Thinking"
+    }
+
+    fn ask(self: Arc<Self>, _: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
+        Box::pin(async move {
+            let _ = out.send(self.said.into());
+            let _held = (!self.closed).then_some(out);
+            std::future::pending().await
+        })
+    }
+}
+
+/// Presses the button, in a window that from now on takes a second to be read.
+struct Slows(Arc<World>);
+
+impl Model for Slows {
+    fn name(&self) -> &'static str {
+        "Slows"
+    }
+
+    fn ask(self: Arc<Self>, _: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
+        Box::pin(async move {
+            *self.0.slow.lock().unwrap() = Duration::from_secs(1);
+            let _ = out.send(r#"{"steps":[{"do":"click","id":1}],"done":false}"#.into());
+            Ok(())
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum How {
+    Button,
+    EscTwice,
+    Voice,
+}
+
+/// The task runs and "stop" comes 300 ms later: how long after it the task ended.
+async fn stopped_by(how: How, model: impl FnOnce(Arc<World>) -> Arc<dyn Model>, limits: Limits) -> Duration {
+    let (mut hands, hub, world, _dir) = real("нажми Далее");
+    let (running, screen, pressed) = (hands.running.clone(), hands.own.desk.screen.clone(), world.clone());
+    let control = running.control.clone();
+    let model = model(world);
+    let stop = tokio::spawn(async move {
+        let wait = |ms| tokio::time::sleep(Duration::from_millis(ms));
+        wait(300).await;
+        match how {
+            How::Button => assert!(hub.stop("c1")),
+            How::EscTwice => {
+                for down in [true, false, true] {
+                    wait(80).await;
+                    *pressed.esc.lock().unwrap() = down;
+                }
+            }
+            How::Voice => {
+                running.control.stop();
+                screen.stop_task();
+            }
+        }
+        (Instant::now(), hub)
+    });
+    let report = tokio::time::timeout(Duration::from_secs(5), run::run(model, &mut hands, control, "нажми Далее", "", limits)).await.expect("the task never ended");
+    let ended = Instant::now();
+    assert_eq!(report.end, End::Cancelled, "{how:?}");
+    ended.saturating_duration_since(stop.await.unwrap().0)
+}
+
+const STOPS: [How; 3] = [How::Button, How::EscTwice, How::Voice];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn t807_stop_reaches_the_answer_of_the_model_and_the_words_about_a_limit() {
+    for how in STOPS {
+        for (said, closed, steps) in [(r#"{"steps":["#, false, 20), (r#"{"steps":[],"done":false}"#, true, 20), ("", false, 0)] {
+            let after = stopped_by(how, |_| Arc::new(Thinking { said, closed }), Limits { steps, ..Default::default() }).await;
+            assert!(after < Duration::from_millis(300), "{how:?} {said:?} closed={closed} steps={steps}: {after:?}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn t807_stop_does_not_wait_for_a_window_that_is_slow_to_read() {
+    for how in STOPS {
+        let after = stopped_by(how, |world| Arc::new(Slows(world)), Limits::default()).await;
+        assert!(after < Duration::from_millis(300), "{how:?}: {after:?}");
+    }
+}

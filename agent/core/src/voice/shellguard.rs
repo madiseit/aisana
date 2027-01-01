@@ -173,21 +173,40 @@ impl ScreenRun {
     /// T73.10: the one admission to reading the window: tree, numbers, hints, a recording. The window is checked right before
     /// the reading and again before its result is given out.
     pub(super) fn guarded_read<T>(&self, read: impl FnOnce() -> T) -> Result<T, &'static str> {
+        let window = self.admitted()?;
+        let value = read();
+        self.still_admitted(window)?;
+        Ok(value)
+    }
+
+    /// T80.7: the same admission for a reading inside a step of a task, on a thread of its own: "stop" does not wait
+    /// for a window that is slow to read.
+    pub(super) async fn guarded_read_aside<T: Send + 'static>(&self, read: impl FnOnce() -> T + Send + 'static) -> Result<T, &'static str> {
+        let window = self.admitted()?;
+        let value = tokio::task::spawn_blocking(read).await.map_err(|_| "The window was not read")?;
+        self.still_admitted(window)?;
+        Ok(value)
+    }
+
+    /// The window in front and what it shows, when it may be read.
+    fn admitted(&self) -> Result<(u64, Vec<u64>), &'static str> {
         let window = self.screen.foreground();
         // T73.15: a window that shows its content in another one: both must be the same after the reading.
         let content = self.screen.content(window);
-        let allowed = || self.shielded(&self.screen.process(), &self.screen.title()).is_none();
-        if !allowed() {
+        if self.shielded(&self.screen.process(), &self.screen.title()).is_some() {
             return Err(PROTECTED_WINDOW);
         }
-        let value = read();
-        if !allowed() {
+        Ok((window, content))
+    }
+
+    fn still_admitted(&self, (window, content): (u64, Vec<u64>)) -> Result<(), &'static str> {
+        if self.shielded(&self.screen.process(), &self.screen.title()).is_some() {
             return Err(PROTECTED_WINDOW);
         }
         if self.screen.foreground() != window || self.screen.content(window) != content {
             return Err("The window changed, nothing was read");
         }
-        Ok(value)
+        Ok(())
     }
 
     /// Why a step is not done at all: it would give a command line.
