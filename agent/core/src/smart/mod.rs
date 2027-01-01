@@ -280,7 +280,6 @@ fn redact(words: &str) -> String {
 #[derive(Default)]
 pub struct Running {
     control: Arc<Control>,
-    stop: AtomicBool,
     /// The card of the task, once it has one.
     card: Mutex<String>,
 }
@@ -304,15 +303,74 @@ impl Drop for Ticket {
 pub type Settings = Box<dyn Fn() -> SmartConfig + Send + Sync>;
 type Notify = Arc<dyn Fn(SmartMode) + Send + Sync>;
 
+/// A grant belongs to one generation. Re-enabling the mode cannot revive old work.
+#[derive(Clone)]
+struct Permission {
+    settings: Arc<Settings>,
+    provider: SmartUse,
+    changed: watch::Receiver<()>,
+}
+
+impl Permission {
+    fn check(&self) -> Result<(), ModelError> {
+        if matches!(self.changed.has_changed(), Ok(false)) && self.provider != SmartUse::Off && (self.settings)().active() == self.provider {
+            Ok(())
+        } else {
+            Err(ModelError::SignIn)
+        }
+    }
+
+    async fn until_revoked<T>(&self, request: impl std::future::Future<Output = T>) -> Option<T> {
+        self.check().ok()?;
+        let mut changed = self.changed.clone();
+        tokio::select! {
+            biased;
+            _ = changed.changed() => None,
+            value = request => self.check().ok().map(|_| value),
+        }
+    }
+}
+
+enum Provider {
+    Chatgpt(Arc<chatgpt::ChatGpt>),
+    Claude(Arc<claude::ClaudeCode>),
+}
+
+struct Session {
+    permission: Permission,
+    provider: Provider,
+}
+
+impl Model for Session {
+    fn name(&self) -> &'static str {
+        match &self.provider {
+            Provider::Chatgpt(model) => model.name(),
+            Provider::Claude(model) => model.name(),
+        }
+    }
+
+    fn ask(self: Arc<Self>, turns: Vec<run::Turn>, out: tokio::sync::mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
+        Box::pin(async move {
+            self.permission.until_revoked(async {
+                match &self.provider {
+                    Provider::Chatgpt(model) => model.stream(turns, None, out, Some(&self.permission)).await,
+                    Provider::Claude(model) => model.clone().ask(turns, out).await,
+                }
+            }).await.ok_or(ModelError::SignIn)?
+        })
+    }
+}
+
 pub struct Smart {
-    settings: Settings,
+    settings: Arc<Settings>,
+    generation: watch::Sender<()>,
     /// The record of the Credential Manager with the sign-in of ChatGPT.
     record: String,
     chatgpt: Arc<chatgpt::ChatGpt>,
     claude: Option<PathBuf>,
     health: Mutex<Health>,
     /// The sign-in that waits for the browser.
-    signing: Mutex<Option<tokio::task::AbortHandle>>,
+    signing: Mutex<Option<tokio::task::JoinHandle<()>>>,
     notify: Mutex<Option<Notify>>,
     memory: Mutex<Memory>,
     log: PathBuf,
@@ -331,7 +389,8 @@ impl Smart {
 
     fn with(claude: Option<PathBuf>, config_dir: &Path, record: &str, settings: Settings) -> Arc<Smart> {
         Arc::new(Smart {
-            settings,
+            settings: Arc::new(settings),
+            generation: watch::channel(()).0,
             record: record.into(),
             chatgpt: chatgpt::ChatGpt::new(record),
             claude,
@@ -438,7 +497,7 @@ impl Smart {
                 *me.signing.lock().unwrap() = None;
                 me.changed();
             });
-            *signing = Some(task.abort_handle());
+            *signing = Some(task);
         }
         self.changed();
     }
@@ -452,18 +511,30 @@ impl Smart {
 
     /// Deletes the sign-in of ChatGPT on this PC.
     pub async fn sign_out(&self) {
-        if let Some(task) = self.signing.lock().unwrap().take() {
+        self.revoke();
+        let signing = self.signing.lock().unwrap().take();
+        if let Some(task) = signing {
             task.abort();
+            let _ = task.await;
         }
-        chatgpt::sign_out(&self.record);
-        self.chatgpt.forget().await;
+        self.chatgpt.sign_out().await;
         let mut health = self.health.lock().unwrap();
         (health.refused, health.sign_again, health.limit_until) = (false, false, None);
     }
 
+    fn revoke(&self) {
+        self.generation.send_replace(());
+        self.steer(Word::Stop, "");
+        *self.spare.lock().unwrap() = None;
+    }
+
+    fn permission(&self, provider: SmartUse) -> Permission {
+        Permission { settings: self.settings.clone(), provider, changed: self.generation.subscribe() }
+    }
+
     /// The settings changed: a process started for the old ones is ended.
     pub fn settings_changed(&self) {
-        *self.spare.lock().unwrap() = None;
+        self.revoke();
         self.changed();
     }
 
@@ -501,7 +572,7 @@ impl Smart {
         match word {
             Word::Pause => running.control.pause(),
             Word::Resume => running.control.resume(),
-            Word::Stop => running.stop.store(true, Ordering::SeqCst),
+            Word::Stop => running.control.stop(),
             Word::Change => running.control.change(said),
         }
     }
@@ -517,11 +588,12 @@ impl Smart {
     /// T80.2: the name was heard or a conversation is open: the connection is made before the request is known.
     pub fn warm_ahead(self: &Arc<Self>, handle: &tokio::runtime::Handle) {
         let config = (self.settings)();
+        let permission = self.permission(config.active());
         match config.active() {
             SmartUse::Off => return,
             SmartUse::Chatgpt => {
                 let model = self.chatgpt_for(&config);
-                handle.spawn(async move { model.warm().await });
+                handle.spawn(async move { permission.until_revoked(model.warm(Some(&permission))).await });
                 return;
             }
             SmartUse::Claude => {}
@@ -534,7 +606,7 @@ impl Smart {
         }
         *spare = Some((model.clone(), Instant::now()));
         drop(spare);
-        handle.spawn(async move { model.warm().await });
+        handle.spawn(async move { permission.until_revoked(model.warm()).await });
         let me = Arc::downgrade(self);
         handle.spawn(async move {
             loop {
@@ -570,12 +642,13 @@ impl Smart {
         if provider == SmartUse::Claude && self.claude.is_none() {
             return Err("voice.reply.smart_no_claude");
         }
+        let permission = self.permission(provider);
         let (out, mut coming) = tokio::sync::mpsc::unbounded_channel();
         let turns = vec![run::Turn { user: true, text: text.into(), picture: None }];
         let asked = async {
             match provider {
                 SmartUse::Off => Err(ModelError::SignIn),
-                SmartUse::Chatgpt => self.chatgpt_for(&config).plain(system, turns, out).await,
+                SmartUse::Chatgpt => self.chatgpt_for(&config).stream(turns, Some(system), out, Some(&permission)).await,
                 SmartUse::Claude => {
                     let effort = config.effort.unwrap_or(SmartEffort::Medium).word();
                     let exe = self.claude.clone().ok_or(ModelError::SignIn)?;
@@ -591,7 +664,8 @@ impl Smart {
             all
         };
         let both = async { tokio::join!(asked, gathered) };
-        let (done, all) = tokio::time::timeout(Duration::from_secs(90), both).await.map_err(|_| "voice.reply.smart_failed")?;
+        let (done, all) = permission.until_revoked(tokio::time::timeout(Duration::from_secs(90), both)).await
+            .ok_or("voice.reply.cancelled")?.map_err(|_| "voice.reply.smart_failed")?;
         let end = match done {
             Ok(()) => End::Done(String::new()),
             Err(why) => End::Model(why),
@@ -615,13 +689,15 @@ impl Smart {
     /// The model of one task, its connection or process already on the way. Only the chosen provider: another one is
     /// never taken instead of it.
     fn model(&self, config: &SmartConfig) -> Option<Arc<dyn Model>> {
-        match config.active() {
-            SmartUse::Off => None,
+        let permission = self.permission(config.active());
+        let provider = match config.active() {
+            SmartUse::Off => return None,
             SmartUse::Chatgpt => {
                 let model = self.chatgpt_for(config);
                 let warm = model.clone();
-                tokio::spawn(async move { warm.warm().await });
-                Some(model)
+                let grant = permission.clone();
+                tokio::spawn(async move { grant.until_revoked(warm.warm(Some(&grant))).await });
+                Provider::Chatgpt(model)
             }
             SmartUse::Claude => {
                 let kept = self.spare.lock().unwrap().take();
@@ -630,10 +706,12 @@ impl Smart {
                     None => self.claude_for(config)?,
                 };
                 let warm = model.clone();
-                tokio::spawn(async move { warm.warm().await });
-                Some(model)
+                let grant = permission.clone();
+                tokio::spawn(async move { grant.until_revoked(warm.warm()).await });
+                Provider::Claude(model)
             }
-        }
+        };
+        Some(Arc::new(Session { permission, provider }))
     }
 
     fn note(&self, line: &str) {
@@ -669,6 +747,9 @@ impl Smart {
     pub async fn task(&self, ticket: Ticket, card: &str, request: &str, hub: Arc<Hub>, front: Option<u64>, tell: Box<dyn Fn(Said) + Send + Sync>) -> Ended {
         let config = (self.settings)();
         let provider = config.active();
+        if ticket.running.control.stopped() {
+            return ended(&End::Cancelled, "", false);
+        }
         let Some(model) = self.model(&config) else {
             let words = if provider == SmartUse::Claude {
                 // The program itself is not on this PC: signing in would not help.
@@ -685,13 +766,19 @@ impl Smart {
         let Some(own) = hub.own_begin(card, request) else { return busy() };
         *ticket.running.card.lock().unwrap() = own.card.clone();
         if let Some(front) = front {
-            desk.screen.back_to(front).await;
+            tokio::select! {
+                biased;
+                () = ticket.running.control.cancelled() => {}
+                () = over(own.over.clone()) => {}
+                () = desk.screen.back_to(front) => {}
+            }
         }
         let before = self.memory.lock().unwrap().before();
         let mut screen = Screen { own, view: AgentView::for_request(request), picture: None, running: ticket.running.clone(), tell, marked: false };
         let report = run::run(model.clone(), &mut screen, ticket.running.control.clone(), request, &before, Limits::default()).await;
+        let timing = report.timing.line();
         let first = report.first_action.map_or_else(|| "-".to_string(), |d| format!("{}", d.as_millis()));
-        self.note(&format!("{}: {} steps, {} plans, first action {first} ms, end {}", model.name(), report.steps, report.plans, match &report.end {
+        self.note(&format!("{}: {} steps, {} plans, first action {first} ms, {timing}, end {}", model.name(), report.steps, report.plans, match &report.end {
             End::Done(_) => "done",
             End::Seen => "done, seen on a picture",
             End::Failed(_) => "cannot",
@@ -794,7 +881,7 @@ impl Hands for Screen {
     }
 
     fn stopped(&self) -> bool {
-        *self.own.over.borrow() || self.own.desk.screen.stop_said() || self.running.stop.load(Ordering::SeqCst)
+        *self.own.over.borrow() || self.own.desk.screen.stop_said() || self.running.control.stopped()
     }
 
     fn picture(&mut self) -> Option<Arc<str>> {
