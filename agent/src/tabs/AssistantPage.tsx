@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t, tVoice, type AssistInfo, type FaceInfo, type TaskCard } from "@aisana/shared";
 import { call, onAssistChanged, onFace, onTaskChanged } from "../ipc";
+import Button from "../ui/Button";
 import Disclosure from "../ui/Disclosure";
 import { formatDateTime } from "../ui/formatDate";
 import Modal from "../ui/Modal";
@@ -393,14 +394,13 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
                       }
                       onChange={(val) => setSelected(val)}
                     />
-                    <button
-                      type="button"
-                      className="talk-btn-secondary"
+                    <Button
+                      variant="secondary"
                       disabled={saving || info === null || candidates.length === 0 || blockedApps.length >= 50}
                       onClick={addApp}
                     >
                       {t("assist.dont_touch_add")}
-                    </button>
+                    </Button>
                   </div>
                   {protectedSummary && (
                     <p className="assistant-protected-line">
