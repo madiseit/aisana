@@ -166,6 +166,22 @@ struct Front {
 const DOCUMENTS: &[&str] = &["explorer.exe", "excel.exe", "notepad.exe", "winword.exe", "wordpad.exe", "notepad++.exe", "soffice.bin"];
 /// Programs of documents where Ctrl+N opens an empty one.
 const EDITORS_OF_TEXT: &[&str] = &["notepad.exe", "winword.exe", "wordpad.exe", "notepad++.exe", "soffice.bin"];
+/// Programs of Windows that a file name or another language also means (T80.8): the first installed one is taken.
+const SAME_PROGRAM: &[&[&str]] = &[
+    &["калькулятор", "calculator", "calc"],
+    &["блокнот", "notepad"],
+    &["paint", "mspaint"],
+    &["проводник", "file explorer", "explorer"],
+];
+
+/// The installed program of this name: as it is written, without ".exe", or by another name of the same program.
+pub fn program_named<'a>(apps: &'a [String], wanted: &str) -> Option<&'a String> {
+    let wanted = wanted.trim().to_lowercase();
+    let wanted = wanted.strip_suffix(".exe").unwrap_or(&wanted);
+    let installed = |name: &str| apps.iter().find(|a| a.to_lowercase() == name);
+    installed(wanted).or_else(|| SAME_PROGRAM.iter().find(|same| same.contains(&wanted))?.iter().find_map(|name| installed(name)))
+}
+
 /// A field that only searches or takes an address.
 const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти", "іздеу", "address bar", "адресная строка"];
 
@@ -654,7 +670,7 @@ impl ScreenRun {
                         return Err(e);
                     }
                 }
-                let Some(app) = apps.iter().find(|a| a.eq_ignore_ascii_case(name) || a.to_lowercase() == name.to_lowercase()) else {
+                let Some(app) = program_named(apps, name) else {
                     let wanted = name.to_lowercase();
                     let near: Vec<&String> = apps.iter().filter(|a| a.to_lowercase().split_whitespace().any(|w| w.chars().count() >= 3 && wanted.contains(w))).take(10).collect();
                     return fail("not_found", &format!("no such program is installed; similar: {near:?}"));

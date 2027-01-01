@@ -748,6 +748,11 @@ impl Hands for Screen {
                 }
                 _ => Vec::new(),
             };
+            // T80.8: "calc.exe" is the Calculator of the list, on the card too.
+            let call = match call {
+                Call::OpenApp(name) => Call::OpenApp(crate::voice::screenagent::program_named(&names, &name).cloned().unwrap_or(name)),
+                other => other,
+            };
             // The readings are no news on the card.
             let shown = !matches!(call, Call::ReadWindow);
             let (role, name) = match &call {

@@ -1344,3 +1344,15 @@ async fn t808_somebody_elses_text_in_notepad_is_left_alone() {
     assert!(out.is_ok(), "{out:?}");
     assert_eq!(log(&w), ["key ctrl+n", "type привет", "type  мир", "type встреча"]);
 }
+/// T80.8 p.6: the file name of a program of Windows means the one in the list, whatever language it is listed in.
+#[test]
+fn t808_a_program_is_found_by_its_other_name() {
+    use crate::voice::screenagent::program_named;
+    let apps: Vec<String> = ["Калькулятор", "Calculator", "Блокнот", "Google Chrome", "Uninstall Foo"].map(String::from).to_vec();
+    for (wanted, found) in [("calc.exe", "Калькулятор"), ("calc", "Калькулятор"), ("Calculator", "Calculator"), ("калькулятор", "Калькулятор"), ("Notepad.exe", "Блокнот"), ("google chrome", "Google Chrome")] {
+        assert_eq!(program_named(&apps, wanted).map(String::as_str), Some(found), "{wanted}");
+    }
+    for wanted in ["foo", "chrome.exe", "paint"] {
+        assert_eq!(program_named(&apps, wanted), None, "{wanted}");
+    }
+}
