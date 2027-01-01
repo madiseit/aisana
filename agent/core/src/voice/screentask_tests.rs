@@ -1299,3 +1299,48 @@ async fn t808_a_typed_text_that_is_in_the_field_is_said_to_be_checked() {
         }
     }
 }
+/// T80.8 p.2: "open Notepad and write" with somebody's text in it: that text stays as it was.
+#[tokio::test]
+async fn t808_somebody_elses_text_in_notepad_is_left_alone() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience};
+    let (run, w, _d) = up(&["Text editor"], "notepad.exe");
+    let document = |value: &str| *w.focused.lock().unwrap() = Focused { name: "Text editor".into(), editable: true, role: "document".into(), value: Some(value.into()), ..Focused::default() };
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let ask = |view: &mut AgentView, call: Call| {
+        let run = &run;
+        let person = &person;
+        let mut taken = std::mem::take(view);
+        async move { (run.agent_call(&call, &mut taken, &[], person, patience).await, taken) }
+    };
+    let mut view = AgentView::for_request("открой блокнот и напиши привет");
+    document("Чужая заметка");
+    for call in [Call::ReadWindow, Call::TypeText("привет".into()), Call::ReadWindow, Call::PressKey("Ctrl+A")] {
+        let (out, back) = ask(&mut view, call.clone()).await;
+        view = back;
+        match call {
+            Call::ReadWindow => assert!(out.is_ok(), "{out:?}"),
+            // Here no new document opens (the window stays as it was), so the model is told to ask.
+            _ => assert!(matches!(&out, Err(Fail("others_text", _))), "{out:?}"),
+        }
+    }
+    assert_eq!(log(&w), ["key ctrl+n"]);
+    // An empty document takes the words, and its own text may be added to.
+    document("");
+    for call in [Call::ReadWindow, Call::TypeText("привет".into())] {
+        let (out, back) = ask(&mut view, call).await;
+        view = back;
+        assert!(out.is_ok(), "{out:?}");
+    }
+    document("привет");
+    let (out, _) = ask(&mut view, Call::TypeText(" мир".into())).await;
+    assert!(out.is_ok(), "{out:?}");
+    // "Add" means the document that is open.
+    let mut view2 = AgentView::for_request("допиши в конце: встреча");
+    document("Чужая заметка");
+    let (_, back) = ask(&mut view2, Call::ReadWindow).await;
+    view2 = back;
+    let (out, _) = ask(&mut view2, Call::TypeText("встреча".into())).await;
+    assert!(out.is_ok(), "{out:?}");
+    assert_eq!(log(&w), ["key ctrl+n", "type привет", "type  мир", "type встреча"]);
+}

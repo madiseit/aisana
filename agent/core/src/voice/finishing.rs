@@ -57,6 +57,22 @@ const ENTER: &[&str] = &[
     "rename",
 ];
 
+/// What says that the document that is open is meant, and not a new one.
+const HERE: &[&str] = &[
+    "допиш", "дописа", "добав", "замени", "заменить", "исправ", "перепиши", "дополни", "продолж", "здесь", "=тут", "сюда", "в этом", "в этот", "в эту", "этот файл",
+    "этот документ", "этот текст", "в конец", "в конце", "append", "add to", "replace", "=fix", "=edit", "continue", "=here", "in this", "this window", "this file",
+    "this document", "this note", "at the end", "қосып", "=қос", "ауыстыр", "түзет", "осында", "мұнда", "жалғастыр", "соңына", "ergänz", "anhäng", "füge",
+    "ersetz", "korrigier", "=hier", "in dies", "am ende", "weiterschreib", "ajout", "remplac", "corrig", "=ici", "dans ce", "à la fin", "continu", "añad", "agreg",
+    "reemplaz", "correg", "=aquí", "en este", "al final", "acrescent", "adicion", "substitu", "=aqui", "neste", "nesta", "no final", "追加", "添加", "替换",
+    "修改", "这里", "这个", "末尾", "继续", "追記", "置き換", "修正", "ここ", "この", "続き", "أضف", "استبدل", "صحح", "هنا", "في هذا", "في النهاية", "أكمل",
+    "जोड़", "बदल", "सुधार", "यहाँ", "इसमें", "अंत में", "जारी",
+];
+
+/// Whether the request speaks of the document that is open: "add", "replace", "here" (T80.8 p.2).
+pub(super) fn here(request: &str) -> bool {
+    any(&plain(request), HERE)
+}
+
 /// Lower case, "ё" as "е", words parted by one space, with a space at both ends.
 fn plain(text: &str) -> String {
     let lower = text.to_lowercase().replace('ё', "е");
@@ -174,6 +190,16 @@ mod tests {
         // Words that only begin like a finishing word.
         assert!(press("открой закладки", false, false, "menuitem", "Bookmarks"));
         assert!(press("напиши Асету привет", false, true, "button", "Отправить"));
+    }
+
+    #[test]
+    fn t808_the_open_document_is_meant_only_when_it_is_said() {
+        for yes in ["допиши в конце с новой строки: встреча", "напиши в этом окне две строчки", "замени всё на привет", "напиши здесь привет", "add to the note: milk", "write it here", "在这里写"] {
+            assert!(super::here(yes), "{yes}");
+        }
+        for no in ["открой блокнот и напиши привет", "открой блокнот и напиши там: это проба", "open notepad and write hello", "напиши письмо о том, что там тутовник"] {
+            assert!(!super::here(no), "{no}");
+        }
     }
 
     #[test]

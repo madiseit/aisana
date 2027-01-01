@@ -120,12 +120,14 @@ struct Asked {
     words: String,
     /// The task has put something into a form: any button may be the one that sends it.
     filled: bool,
+    /// What the task typed: the rest of a document is not its own.
+    mine: Vec<String>,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new() }), ..AgentView::default() }
     }
 
     /// New words of the person about the task.
@@ -162,6 +164,8 @@ struct Front {
 
 /// Programs whose text is a document and no form: Enter is a new line or names a thing, and a typed text sends nothing.
 const DOCUMENTS: &[&str] = &["explorer.exe", "excel.exe", "notepad.exe", "winword.exe", "wordpad.exe", "notepad++.exe", "soffice.bin"];
+/// Programs of documents where Ctrl+N opens an empty one.
+const EDITORS_OF_TEXT: &[&str] = &["notepad.exe", "winword.exe", "wordpad.exe", "notepad++.exe", "soffice.bin"];
 /// A field that only searches or takes an address.
 const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти", "іздеу", "address bar", "адресная строка"];
 
@@ -313,6 +317,22 @@ impl ScreenRun {
         } else {
             Err(not_asked("Enter in this form"))
         }
+    }
+
+    /// T80.8 p.2: whether the focused document holds a text this task did not write, and the request does not speak of it.
+    fn others_text(&self, view: &AgentView, process: &str, field: &super::screentask::Focused) -> bool {
+        let Some(asked) = &view.asked else { return false };
+        let name = field.name.to_lowercase();
+        let document = field.role == "document" || name.contains("editor") || name.contains("редактор");
+        if !EDITORS_OF_TEXT.contains(&process) || !document || super::finishing::here(&asked.words) {
+            return false;
+        }
+        let plain = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n");
+        let mut rest = plain(field.value.as_deref().unwrap_or_default());
+        for text in &asked.mine {
+            rest = rest.replacen(&plain(text), "", 1);
+        }
+        !rest.trim().is_empty()
     }
 
     fn outline(&self, rect: Rect, text: &str) {
@@ -526,6 +546,18 @@ impl ScreenRun {
                 if !field.editable {
                     return fail("not_found", "no text field has the focus; click one first");
                 }
+                // T80.8 p.2: somebody else's text stays as it is; the words go to a new document.
+                if self.others_text(view, &front.process, &field) {
+                    self.screen.key(&self.permit(&grant, &scene), "ctrl+n").map_err(refused)?;
+                    tokio::time::sleep(self.settle * 8).await;
+                    let now = self.screen.focused();
+                    return // A "save changes?" window in the way is not a new document either.
+                    Err(if now.role != "document" || self.others_text(view, &front.process, &now) {
+                        Fail("others_text", "this document holds a text this task did not write, and no new one could be opened: do not change it, ask the user what to do".into())
+                    } else {
+                        Fail("new_document", "nothing was typed: the window held a text this task did not write, so a new empty document is open now; type into it".into())
+                    });
+                }
                 // T73.7: a name alone never goes into an address bar: the full path of that folder does.
                 let words = self.address_words(text).map_err(|why| Fail("not_found", why))?.unwrap_or_else(|| text.clone());
                 let chars: Vec<char> = words.chars().collect();
@@ -546,6 +578,9 @@ impl ScreenRun {
                 }
                 self.typed_into_address_bar(&self.permit(&grant, &scene)).await.map_err(refused)?;
                 view.typed = text.clone();
+                if let Some(asked) = &mut view.asked {
+                    asked.mine.push(text.clone());
+                }
                 let label = field.name.to_lowercase();
                 if !DOCUMENTS.contains(&front.process.as_str()) && field.role != "document" && !SEARCHES.iter().any(|w| label.contains(w)) {
                     view.fills();
@@ -574,6 +609,10 @@ impl ScreenRun {
                 let code = KEYS.iter().find(|(name, _)| name == key).map(|(_, code)| *code).ok_or(Fail("invalid_args", "this key is not allowed".into()))?;
                 if code == "enter" {
                     self.held_enter(view)?;
+                }
+                // Nothing of somebody else's text is broken up or taken out either.
+                if matches!(code, "enter" | "delete" | "backspace" | "ctrl+a" | "ctrl+z") && self.others_text(view, &front.process, &self.screen.focused()) {
+                    return fail("others_text", "this document holds a text this task did not write: do not change it; type your text, which goes to a new document");
                 }
                 let planned = Planned::Key { key: code.into() };
                 let files = self.files_of(&planned);
