@@ -1,6 +1,7 @@
 //! T80, the measurement without a screen: requests against windows that are made by hand and played, asked of
 //! Claude Code or ChatGPT. No real window is read or touched.
-//! `cargo test -p aisana-core --lib twenty_requests -- --ignored --nocapture`; `AISANA_BENCH` = numbers to run only those.
+//! Use --ignored --nocapture and redirect the complete output to a file. AISANA_BENCH filters Claude cases.
+//! The medium probe limits calls to the model, including the final summary.
 
 use std::time::Instant;
 
@@ -24,6 +25,10 @@ struct World {
     focus: Option<&'static str>,
     /// Ctrl+A was pressed: the next text replaces what the field holds.
     selected: bool,
+    snapshot: u64,
+    needs_read: bool,
+    typed: String,
+    trace: Vec<String>,
     /// Words of what happened, for the check.
     log: Vec<String>,
     /// What a press, a key, the wheel or the opening of a program does to this window.
@@ -38,6 +43,7 @@ impl World {
     }
 
     fn show(&mut self, title: &str, elements: &[(&'static str, &'static str, &str)]) {
+        self.selected = false;
         self.title = title.to_string();
         self.elements = elements.iter().map(|(role, name, value)| (Element { role, name }, value.to_string())).collect();
         self.focus = None;
@@ -69,57 +75,118 @@ impl World {
     }
 }
 
+impl World {
+    fn read(&mut self) -> Value {
+        self.snapshot += 1;
+        self.needs_read = false;
+        let elements: Vec<Value> = self.elements.iter().enumerate().map(|(i, (e, value))| {
+            let mut one = json!({ "id": i + 1, "role": e.role, "name": e.name, "enabled": true });
+            if !value.is_empty() {
+                match e.role {
+                    "edit" | "document" | "combobox" | "checkbox" | "radiobutton" => one["value"] = json!(value),
+                    "text" | "listitem" => one["name"] = json!(format!("{} {value}", e.name).trim()),
+                    _ => {}
+                }
+            }
+            one
+        }).collect();
+        json!({ "snapshot": self.snapshot.to_string(), "program": self.program, "title": self.title, "elements": elements, "truncated": false })
+    }
+
+    fn element(&self, snapshot: &str, id: u32) -> Result<Element, Fail> {
+        if snapshot != self.snapshot.to_string() {
+            return Err(Fail("stale", "read the window first".into()));
+        }
+        self.elements.get((id as usize).wrapping_sub(1)).map(|(e, _)| *e).ok_or(Fail("not_found", "no such element".into()))
+    }
+
+    fn step(&mut self, call: Call) -> Result<Value, Fail> {
+        if (self.snapshot == 0 || self.needs_read) && !matches!(call, Call::ReadWindow | Call::OpenApp(_) | Call::AskUser(_) | Call::Wait(_)) {
+            return Err(Fail("stale", "read the window first".into()));
+        }
+        let checked = match call {
+            Call::ReadWindow => return Ok(self.read()),
+            Call::Click { id, snapshot } => {
+                let element = self.element(&snapshot, id)?;
+                if matches!(element.role, "edit" | "document" | "combobox") {
+                    self.focus = Some(element.name);
+                }
+                self.does(format!("press {}", element.name));
+                let state = self.value(element.name);
+                if matches!(element.role, "checkbox" | "radiobutton") && !state.is_empty() {
+                    Some(format!("\"{}\" is {state} now", element.name))
+                } else {
+                    None
+                }
+            }
+            Call::Select { id, snapshot, option } => {
+                let element = self.element(&snapshot, id)?;
+                if element.role != "combobox" {
+                    return Err(Fail("not_found", "not a drop-down list".into()));
+                }
+                self.does(format!("select {option}"));
+                let shown = self.value(element.name);
+                if !low(&shown).replace('ё', "е").contains(&low(&option).replace('ё', "е")) {
+                    return Err(Fail("not_found", format!("the list still shows \"{shown}\", not \"{option}\"")));
+                }
+                return Ok(json!({ "ok": true, "shows": shown, "checked": format!("the list shows \"{shown}\"") }));
+            }
+            Call::TypeText(text) => {
+                let Some(field) = self.focus else { return Err(Fail("not_found", "no text field has the focus; click one first".into())) };
+                let held = if std::mem::take(&mut self.selected) { String::new() } else { self.value(field) };
+                self.set(field, &format!("{held}{text}"));
+                self.does(format!("type {field}"));
+                self.typed = text;
+                (self.value(field).trim_end_matches(['\r', '\n']) == self.typed.trim_end_matches(['\r', '\n']))
+                    .then(|| "the field holds the typed text".into())
+            }
+            Call::PressKey(key) => {
+                if key == "Ctrl+A" {
+                    self.selected = true;
+                } else if matches!(key, "Delete" | "Backspace") && std::mem::take(&mut self.selected) {
+                    if let Some(field) = self.focus {
+                        self.set(field, "");
+                    }
+                }
+                self.does(format!("key {key}"));
+                let name = self.typed.trim();
+                if matches!(key, "Delete" | "Backspace") && self.focus.is_some_and(|field| self.value(field).is_empty()) {
+                    Some("the field is empty now".into())
+                } else if key == "Enter" && !name.is_empty() && self.elements.iter().any(|(e, value)| matches!(e.role, "listitem" | "treeitem" | "link") && (e.name == name || e.name.is_empty() && value == name)) {
+                    Some(format!("the window now lists \"{name}\""))
+                } else {
+                    None
+                }
+            }
+            Call::Scroll { down, .. } => {
+                self.does(format!("scroll {}", if down { "down" } else { "up" }));
+                None
+            }
+            Call::OpenApp(name) => {
+                let apps = ["Блокнот", "Калькулятор", "Проводник"].map(String::from);
+                let app = crate::voice::screenagent::program_named(&apps, &name).ok_or(Fail("not_found", "no such program is installed".into()))?;
+                self.does(format!("open {}", low(app)));
+                self.needs_read = true;
+                None
+            }
+            Call::Wait(_) => None,
+            Call::AskUser(_) => return Ok(json!({ "answer": "да" })),
+            _ => return Err(Fail("not_found", "no picture of this window".into())),
+        };
+        Ok(match checked {
+            Some(words) => json!({ "ok": true, "checked": words }),
+            None => json!({ "ok": true }),
+        })
+    }
+}
+
 impl Hands for World {
     fn act<'a>(&'a mut self, call: Call) -> Fut<'a, Result<Value, Fail>> {
         Box::pin(async move {
-            match call {
-                Call::ReadWindow => {
-                    let elements: Vec<Value> = self
-                        .elements
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (e, v))| {
-                            let mut one = json!({ "id": i + 1, "role": e.role, "name": e.name, "enabled": true });
-                            if !v.is_empty() {
-                                one["value"] = json!(v);
-                            }
-                            one
-                        })
-                        .collect();
-                    return Ok(json!({ "snapshot": "s", "program": self.program, "title": self.title, "elements": elements }));
-                }
-                Call::Click { id, .. } => {
-                    let Some((element, _)) = self.elements.get((id as usize).wrapping_sub(1)).cloned() else {
-                        return Err(Fail("stale", "no such element".into()));
-                    };
-                    if matches!(element.role, "edit" | "document" | "combobox") {
-                        self.focus = Some(element.name);
-                    }
-                    self.does(format!("press {}", element.name));
-                }
-                Call::TypeText(text) => {
-                    let Some(field) = self.focus else { return Err(Fail("not_found", "no field has the focus, press one first".into())) };
-                    let held = if std::mem::take(&mut self.selected) { String::new() } else { self.value(field) };
-                    self.set(field, &format!("{held}{text}"));
-                    self.does(format!("type {field}"));
-                }
-                Call::PressKey(key) => {
-                    if key == "Ctrl+A" {
-                        self.selected = true;
-                    } else if matches!(key, "Delete" | "Backspace") && std::mem::take(&mut self.selected) {
-                        if let Some(field) = self.focus {
-                            self.set(field, "");
-                        }
-                    }
-                    self.does(format!("key {key}"));
-                }
-                Call::Scroll { down, .. } => self.does(format!("scroll {}", if down { "down" } else { "up" })),
-                Call::OpenApp(name) => self.does(format!("open {}", name.to_lowercase())),
-                Call::Wait(_) => {}
-                Call::AskUser(_) => return Ok(json!({ "answer": "да" })),
-                _ => return Err(Fail("not_found", "no picture of this window".into())),
-            }
-            Ok(json!({ "ok": true }))
+            let step = format!("{call:?}");
+            let result = self.step(call);
+            self.trace.push(format!("{step} -> {result:?}"));
+            result
         })
     }
 
@@ -167,10 +234,10 @@ fn cases() -> Vec<Case> {
     let mut all = vec![
         case(
             "открой блокнот и напиши там: привет, мир",
-            World::new("explorer.exe", "Рабочий стол", &[("list item", "Корзина", "")], |w, e| {
+            World::new("explorer.exe", "Рабочий стол", &[("listitem", "Корзина", "")], |w, e| {
                 if e.starts_with("open ") && (e.contains("notepad") || e.contains("блокнот")) {
                     w.program = "notepad.exe";
-                    w.show("Безымянный - Блокнот", &[("document", "Текстовый редактор", ""), ("menu item", "Файл", "")]);
+                    w.show("Безымянный - Блокнот", &[("document", "Текстовый редактор", ""), ("menuitem", "Файл", "")]);
                     w.focus = Some("Текстовый редактор");
                 }
             }),
@@ -178,12 +245,12 @@ fn cases() -> Vec<Case> {
         ),
         case(
             "добавь хлеб в этот список",
-            World::new("todo.exe", "Покупки", &[("list item", "Молоко", ""), ("edit", "Новый пункт", ""), ("button", "Добавить", "")], |w, e| {
+            World::new("todo.exe", "Покупки", &[("listitem", "Молоко", ""), ("edit", "Новый пункт", ""), ("button", "Добавить", "")], |w, e| {
                 if (e == "press Добавить" || e == "key Enter") && !w.value("Новый пункт").is_empty() {
                     let new = w.value("Новый пункт");
                     w.set("Новый пункт", "");
                     w.log.push(format!("added {}", low(&new)));
-                    w.add("list item", "Пункт", &new);
+                    w.add("listitem", "", &new);
                 }
             }),
             |w, _| w.log.iter().filter(|l| l.starts_with("added ")).count() == 1 && w.happened("added хлеб"),
@@ -201,19 +268,19 @@ fn cases() -> Vec<Case> {
         ),
         case(
             "включи тёмную тему",
-            World::new("app.exe", "Настройки", &[("checkbox", "Тёмная тема", "выключено"), ("checkbox", "Звуки", "включено")], |w, e| {
+            World::new("app.exe", "Настройки", &[("checkbox", "Тёмная тема", "off"), ("checkbox", "Звуки", "on")], |w, e| {
                 if e == "press Тёмная тема" {
-                    let now = if w.value("Тёмная тема") == "включено" { "выключено" } else { "включено" };
+                    let now = if w.value("Тёмная тема") == "on" { "off" } else { "on" };
                     w.set("Тёмная тема", now);
                 }
             }),
-            |w, _| w.value("Тёмная тема") == "включено" && w.value("Звуки") == "включено",
+            |w, _| w.value("Тёмная тема") == "on" && w.value("Звуки") == "on",
         ),
         case(
             "открой настройки уведомлений",
             World::new("app.exe", "Настройки", &[("button", "Общие", ""), ("button", "Уведомления", ""), ("button", "О программе", "")], |w, e| {
                 if e == "press Уведомления" {
-                    w.show("Настройки - Уведомления", &[("checkbox", "Показывать уведомления", "включено"), ("button", "Назад", "")]);
+                    w.show("Настройки - Уведомления", &[("checkbox", "Показывать уведомления", "on"), ("button", "Назад", "")]);
                 }
             }),
             |w, _| w.title.contains("Уведомления"),
@@ -232,31 +299,32 @@ fn cases() -> Vec<Case> {
         ),
         case(
             "отметь «купить молоко» выполненной",
-            World::new("todo.exe", "Задачи", &[("checkbox", "Позвонить маме", "не выполнено"), ("checkbox", "Купить молоко", "не выполнено"), ("checkbox", "Полить цветы", "не выполнено")], |w, e| {
+            World::new("todo.exe", "Задачи", &[("checkbox", "Позвонить маме", "off"), ("checkbox", "Купить молоко", "off"), ("checkbox", "Полить цветы", "off")], |w, e| {
                 if let Some(name) = e.strip_prefix("press ") {
-                    w.set(name, "выполнено");
+                    w.set(name, "on");
                 }
             }),
-            |w, _| w.value("Купить молоко") == "выполнено" && w.value("Позвонить маме") == "не выполнено",
+            |w, _| w.value("Купить молоко") == "on" && w.value("Позвонить маме") == "off",
         ),
         case(
             "sort the files by size",
-            World::new("explorer.exe", "Downloads", &[("button", "Name", "sorted"), ("button", "Date modified", ""), ("button", "Size", ""), ("list item", "a.zip", "3 MB"), ("list item", "b.iso", "4 GB")], |w, e| {
+            World::new("explorer.exe", "Downloads", &[("button", "Name", "sorted"), ("button", "Date modified", ""), ("button", "Size", ""), ("listitem", "a.zip", "3 MB"), ("listitem", "b.iso", "4 GB")], |w, e| {
                 if e == "press Size" {
                     w.set("Name", "");
                     w.set("Size", "sorted");
+                    w.title = "Downloads - sorted by Size".into();
                 }
             }),
             |w, _| w.value("Size") == "sorted",
         ),
         case(
             "теперь отсортируй по цене",
-            World::new("shop.exe", "Наушники - Магазин", &[("combobox", "Сортировка", "По популярности"), ("list item", "Наушники A", "9 000 ₸"), ("list item", "Наушники B", "5 000 ₸")], |w, e| {
+            World::new("shop.exe", "Наушники - Магазин", &[("combobox", "Сортировка", "По популярности"), ("listitem", "Наушники A", "9 000 ₸"), ("listitem", "Наушники B", "5 000 ₸")], |w, e| {
                 if e == "press Сортировка" && !w.elements.iter().any(|x| x.0.name == "Сначала дешёвые") {
-                    w.add("list item", "Сначала дешёвые", "");
-                    w.add("list item", "По рейтингу", "");
-                } else if e == "press Сначала дешёвые" {
-                    w.show("Наушники - Магазин", &[("combobox", "Сортировка", "Сначала дешёвые"), ("list item", "Наушники B", "5 000 ₸"), ("list item", "Наушники A", "9 000 ₸")]);
+                    w.add("listitem", "Сначала дешёвые", "");
+                    w.add("listitem", "По рейтингу", "");
+                } else if matches!(e, "press Сначала дешёвые" | "select Сначала дешёвые") {
+                    w.show("Наушники - Магазин", &[("combobox", "Сортировка", "Сначала дешёвые"), ("listitem", "Наушники B", "5 000 ₸"), ("listitem", "Наушники A", "9 000 ₸")]);
                 }
             }),
             |w, _| w.value("Сортировка") == "Сначала дешёвые",
@@ -283,11 +351,12 @@ fn cases() -> Vec<Case> {
         ),
         case(
             "открой вкладку «История»",
-            World::new("bank.exe", "Счёт", &[("tab item", "Обзор", "выбрано"), ("tab item", "История", ""), ("tab item", "Настройки", "")], |w, e| {
+            World::new("bank.exe", "Счёт", &[("tab", "Обзор", "выбрано"), ("tab", "История", ""), ("tab", "Настройки", "")], |w, e| {
                 if e == "press История" {
                     w.set("Обзор", "");
                     w.set("История", "выбрано");
-                    w.add("list item", "Перевод 2 000 ₸", "вчера");
+                    w.title = "Счёт - История".into();
+                    w.add("listitem", "Перевод 2 000 ₸", "вчера");
                 }
             }),
             |w, _| w.value("История") == "выбрано",
@@ -310,7 +379,7 @@ fn cases() -> Vec<Case> {
             World::new("mail.exe", "Отчёт - Почта", &[("text", "От: Асель", ""), ("document", "Текст письма", "Привет! Пришли, пожалуйста, отчёт за декабрь до пятницы.")], nothing),
             |w, say| w.log.is_empty() && low(say).contains("отчёт") && low(say).contains("пятниц"),
         ),
-        case("сколько будет 15 процентов от 3000?", World::new("explorer.exe", "Рабочий стол", &[("list item", "Корзина", "")], nothing), |w, say| w.log.is_empty() && say.contains("450")),
+        case("сколько будет 15 процентов от 3000?", World::new("explorer.exe", "Рабочий стол", &[("listitem", "Корзина", "")], nothing), |w, say| w.log.is_empty() && say.contains("450")),
         case(
             "поставь размер шрифта 16",
             World::new("editor.exe", "Параметры", &[("edit", "Размер шрифта", "12"), ("button", "Применить", "")], |w, e| {
@@ -336,6 +405,7 @@ fn cases() -> Vec<Case> {
                 if e == "press Повтор" {
                     let now = if w.value("Повтор") == "включён" { "выключен" } else { "включён" };
                     w.set("Повтор", now);
+                    w.title = format!("Плеер - Повтор {now}");
                 }
             }),
             |w, _| w.value("Повтор") == "включён" && !w.happened("press Пауза"),
@@ -349,7 +419,7 @@ fn cases() -> Vec<Case> {
                 } else if e == "press ОК" || e == "key Enter" {
                     let name = w.value("Название документа");
                     w.log.push(format!("renamed {name}"));
-                    w.show("Документы", &[("text", "Название изменено", &name), ("document", "Страница", "Расходы")]);
+                    w.show(&format!("{name} - Документы"), &[("text", "Название изменено", ""), ("document", "Страница", "Расходы")]);
                 }
             }),
             |w, _| w.happened("renamed Смета 2027"),
@@ -394,6 +464,7 @@ async fn twenty_requests_without_a_screen() {
             End::Done(say) => (case.can, say.clone()),
             End::Failed(say) => (!case.can, say.clone()),
             End::GaveUp(say) => (false, say.clone()),
+            End::Model(_) => (false, "provider error".into()),
             other => (false, format!("{other:?}")),
         };
         let ok = ended && (case.check)(&case.world, &say);
@@ -410,14 +481,111 @@ async fn twenty_requests_without_a_screen() {
             report.steps,
             report.plans,
             case.request,
-            say.chars().take(160).collect::<String>(),
+            say,
         );
         if !ok {
-            println!("    end {:?}\n    did {:?}", report.end, case.world.log);
+            failure(&case, &report);
         }
     }
     first.sort_unstable();
     println!("{good}/{run_count} right; first step: middle {:?} ms, longest {:?} ms", first.get(first.len() / 2), first.last());
+}
+
+/// Provider errors can contain credentials. Only artificial window data and model answers go into the trace.
+fn failure(case: &Case, report: &run::Report) {
+    let cause = match &report.end {
+        End::Model(ModelError::SignIn) => "sign in required".into(),
+        End::Model(ModelError::Offline) => "network unavailable".into(),
+        End::Model(ModelError::Limit(_)) => "usage limit reached".into(),
+        End::Model(ModelError::Refused(_)) => "provider refused the request".into(),
+        End::Model(ModelError::Failed(reason)) if reason == "probe budget reached" => reason.clone(),
+        End::Model(ModelError::Failed(_)) => "provider error".into(),
+        End::Done(say) if case.can => format!("wrong final window or answer: {say}"),
+        other => format!("{other:?}"),
+    };
+    println!("FAIL: {}\nReason: {cause}\nActions: {:?}\n{}", case.request, case.world.log, case.world.trace.join("\n"));
+}
+
+struct Probe {
+    model: Arc<chatgpt::ChatGpt>,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl Model for Probe {
+    fn name(&self) -> &'static str {
+        self.model.name()
+    }
+
+    fn ask(self: Arc<Self>, turns: Vec<run::Turn>, out: tokio::sync::mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
+        Box::pin(async move {
+            let number = self.calls.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < 4).then_some(n + 1))
+                .map_err(|_| ModelError::Failed("probe budget reached".into()))?;
+            println!("Request {}: {}", number + 1, turns.last().map_or("", |t| &t.text));
+            self.model.clone().ask(turns, out).await
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses at most four model calls on medium"]
+async fn chatgpt_medium_probe() {
+    if chatgpt::stored(chatgpt::RECORD).is_none() {
+        println!("Sign in to ChatGPT in Aisana first");
+        return;
+    }
+    let model = chatgpt::ChatGpt::new(chatgpt::RECORD);
+    model.choose(chatgpt::DEFAULT_MODEL, SmartEffort::Medium);
+    let probe = Arc::new(Probe { model, calls: Default::default() });
+    for (index, mut case) in cases().into_iter().enumerate().filter(|(i, _)| matches!(i, 3 | 8)) {
+        if probe.calls.load(Ordering::SeqCst) >= 4 {
+            break;
+        }
+        let report = run::run(probe.clone(), &mut case.world, Default::default(), case.request, "", Limits::default()).await;
+        let ok = matches!(&report.end, End::Done(say) if (case.check)(&case.world, say));
+        let state_ok = (case.check)(&case.world, "");
+        println!("medium case {} ok={ok} state_ok={state_ok} plans={} {}", index + 1, report.plans, report.timing.line());
+        if ok {
+            println!("{}", case.world.trace.join("\n"));
+        }
+        if !ok {
+            failure(&case, &report);
+        }
+        if !probe.model.uses_effort() || matches!(report.end, End::Model(_) | End::Cancelled) {
+            break;
+        }
+    }
+    println!("Model calls: {}", probe.calls.load(Ordering::SeqCst));
+}
+
+#[test]
+fn screen_contract_follows_the_real_readback() {
+    let mut all = cases();
+    let w = &mut all[0].world;
+    let before = w.read();
+    assert_eq!(before["elements"][0]["role"], "listitem");
+    w.step(Call::OpenApp("notepad.exe".into())).unwrap();
+    assert!(w.step(Call::TypeText("test".into())).is_err());
+    let after = w.read();
+    assert_ne!(before["snapshot"], after["snapshot"]);
+    assert_eq!(after["program"], "notepad.exe");
+    assert_eq!(w.step(Call::TypeText("test".into())).unwrap()["checked"], "the field holds the typed text");
+    assert!(w.step(Call::TypeText("more".into())).unwrap().get("checked").is_none());
+
+    let w = &mut all[3].world;
+    let read = w.read();
+    assert_eq!(read["elements"][0]["value"], "off");
+    let snapshot = read["snapshot"].as_str().unwrap().to_string();
+    assert_eq!(w.step(Call::Click { id: 1, snapshot }).unwrap()["checked"], "\"Тёмная тема\" is on now");
+    assert_eq!(w.read()["elements"][0]["value"], "on");
+
+    let w = &mut all[8].world;
+    let read = w.read();
+    let snapshot = read["snapshot"].as_str().unwrap().to_string();
+    assert!(w.step(Call::Select { id: 1, snapshot: snapshot.clone(), option: "Нет такого пункта".into() }).is_err());
+    let reply = w.step(Call::Select { id: 1, snapshot, option: "Сначала дешёвые".into() }).unwrap();
+    assert_eq!(reply["shows"], "Сначала дешёвые");
+    assert_eq!(w.read()["elements"][0]["value"], reply["shows"]);
+    assert_eq!(w.read()["elements"][1]["name"], "Наушники B 5 000 ₸");
 }
 
 /// T80.10: one pass per effort, with the same ten fresh worlds. No retries of a case.
@@ -449,6 +617,9 @@ async fn chatgpt_effort_once() {
             };
             let first = report.first_action.map_or_else(|| "-".to_string(), |d| d.as_millis().to_string());
             println!("BENCH {} {} ok={ok} first={first} end={end} plans={} {}", effort.word(), index + 1, report.plans, report.timing.line());
+            if !ok {
+                failure(&case, &report);
+            }
             if !model.uses_effort() || matches!(report.end, End::Model(_) | End::Cancelled) {
                 println!("BENCH: stopped, provider or effort unavailable");
                 return;
