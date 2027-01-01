@@ -90,6 +90,7 @@ struct Session {
     seen: Instant,
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Answer {
     Yes,
     No,
@@ -290,14 +291,16 @@ impl Hub {
     }
 
     /// T73.10: an answer from the window names its question; a number that is not the waiting one is ignored. The check
-    /// and the taking of the question happen under one lock.
-    fn give(&self, id: &str, ask: Option<&str>, answer: Answer) -> bool {
+    /// and the taking of the question happen under one lock. `by_hand`: a press or the field of the card, not words said
+    /// or typed to Aisana. T80.7: what only the button allows is looked at here, as the answer is taken.
+    fn give(&self, id: &str, ask: Option<&str>, answer: Answer, by_hand: bool) -> bool {
         let question = {
             let mut st = self.state.lock().unwrap();
             let Some(c) = st.consent.as_mut().filter(|c| c.card == id) else { return false };
             // A question of the agent has no "yes": only words answer it, and only it takes words.
             let fits = c.question.as_ref().is_some_and(|q| {
                 ask.map_or(matches!(answer, Answer::No), |a| a == q.ask)
+                    && (by_hand || !q.press_only || matches!(answer, Answer::No))
                     && match answer {
                         Answer::Yes => !q.text,
                         Answer::Text(_) => q.text,
@@ -318,7 +321,7 @@ impl Hub {
         if mine {
             // The panel of the island has a "Yes" for every question: for one of the smart mode that wants words it is a word.
             let word = yes && self.asks(id) && self.state.lock().unwrap().consent.as_ref().is_some_and(|c| c.session == OWN_SESSION);
-            self.give(id, ask, if word { Answer::Text("yes".into()) } else if yes { Answer::Yes } else { Answer::No });
+            self.give(id, ask, if word { Answer::Text("yes".into()) } else if yes { Answer::Yes } else { Answer::No }, true);
         }
         mine
     }
@@ -339,12 +342,12 @@ impl Hub {
             ToQuestion::No => Answer::No,
             ToQuestion::Words(text) => Answer::Text(text.clone()),
         };
-        self.give(&card, Some(ask), answer)
+        self.give(&card, Some(ask), answer, false)
     }
 
     /// `task_answer` for the question `ask`.
     pub fn answer_asked(&self, id: &str, text: &str, ask: Option<&str>) -> bool {
-        self.give(id, ask, Answer::Text(text.to_string()))
+        self.give(id, ask, Answer::Text(text.to_string()), true)
     }
 
     /// The number of the question that waits on the card `id`.
@@ -962,6 +965,31 @@ mod tests {
         for (value, token) in [(Some("dk_b"), Some("dk_a")), (None, Some("dk_a")), (Some("dk_a"), None), (Some(""), Some(""))] {
             assert!(!ours(value, token), "{value:?} {token:?}");
         }
+    }
+
+    /// T80.7: "only by the button" is looked at as the answer is taken, not only by whoever sends it.
+    #[test]
+    fn t807_words_never_allow_what_only_the_button_allows() {
+        for words in [false, true] {
+            let hub = Hub::new(true);
+            let (reply, mut wait) = oneshot::channel();
+            let question = Question { ask: "a1".into(), key: None, press_only: true, since: Instant::now(), text: words, reply };
+            hub.state.lock().unwrap().consent = Some(Consent { session: OWN_SESSION.into(), card: "c1".into(), granted: true, used: 0, last: Instant::now(), question: Some(question), over: watch::channel(false).0 });
+            for said in [ToQuestion::Yes, ToQuestion::Words("да, нажимай".into())] {
+                assert!(!hub.say("a1", &said), "{said:?} to a {words} question");
+            }
+            assert!(wait.try_recv().is_err(), "the question waits on");
+            // The button of the card.
+            assert!(hub.confirm_asked("c1", true, Some("a1")));
+            assert_eq!(wait.try_recv().ok(), Some(if words { Answer::Text("yes".into()) } else { Answer::Yes }));
+        }
+        // "No" may be said.
+        let hub = Hub::new(true);
+        let (reply, mut wait) = oneshot::channel();
+        let question = Question { ask: "a2".into(), key: None, press_only: true, since: Instant::now(), text: false, reply };
+        hub.state.lock().unwrap().consent = Some(Consent { session: OWN_SESSION.into(), card: "c2".into(), granted: true, used: 0, last: Instant::now(), question: Some(question), over: watch::channel(false).0 });
+        assert!(hub.say("a2", &ToQuestion::No));
+        assert_eq!(wait.try_recv().ok(), Some(Answer::No));
     }
 
     #[test]
