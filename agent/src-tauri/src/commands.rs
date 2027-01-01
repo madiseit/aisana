@@ -966,6 +966,12 @@ pub async fn smart_sign_out(app: AppHandle) -> Result<aisana_core::smart::SmartM
     voice_host(&app)?.smart_sign_out().await
 }
 
+/// T79.3: a field of the island is typed into (`on`), or the typing is over.
+#[tauri::command]
+pub fn island_keyboard(app: AppHandle, on: bool) {
+    crate::island::keyboard(&app, on);
+}
+
 /// T79.3 (PROTOCOL.md 11): the "Text" window of the island; a change is the event `aisana://text_tool`.
 #[tauri::command]
 pub fn text_tool_get(app: AppHandle) -> Result<Option<aisana_core::voice::texttool::TextTool>, String> {

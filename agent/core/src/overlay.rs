@@ -13,7 +13,7 @@ mod win {
 
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallWindowProcW, DefWindowProcW, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_WNDPROC, GWL_EXSTYLE, HWND_TOPMOST, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+        CallWindowProcW, DefWindowProcW, GetForegroundWindow, GetWindowLongPtrW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_WNDPROC, GWL_EXSTYLE, HWND_TOPMOST, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
         MA_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
         WM_MOUSEACTIVATE, WM_NCDESTROY, WNDPROC, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
     };
@@ -28,9 +28,46 @@ mod win {
         HWND(hwnd as *mut _)
     }
 
+    /// The guarded windows that take the keyboard for now, each with the window that was in front before it.
+    fn typing() -> &'static Mutex<HashMap<isize, isize>> {
+        static TYPING: OnceLock<Mutex<HashMap<isize, isize>>> = OnceLock::new();
+        TYPING.get_or_init(Default::default)
+    }
+
+    fn takes_keyboard(hwnd: isize) -> bool {
+        typing().lock().is_ok_and(|m| m.contains_key(&hwnd))
+    }
+
+    /// T79.3: while a person types into the window it may be the active one. `off`: it is a window that never takes the
+    /// focus again, and the window that was in front gets the focus back if this one still has it.
+    pub fn set_keyboard(hwnd: isize, on: bool) {
+        let window = handle(hwnd);
+        // SAFETY: style bits and focus of a window of this process, on the thread that owns it; the other window is only
+        // asked to come forward, and a handle that is gone does nothing.
+        unsafe {
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            if on {
+                let front = GetForegroundWindow();
+                if let Ok(mut m) = typing().lock() {
+                    let before = m.get(&hwnd).copied().unwrap_or(0);
+                    m.insert(hwnd, if front == window { before } else { front.0 as isize });
+                }
+                SetWindowLongPtrW(window, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE.0 as isize));
+                let _ = SetForegroundWindow(window);
+            } else {
+                let Some(before) = typing().lock().ok().and_then(|mut m| m.remove(&hwnd)) else { return };
+                let had_it = GetForegroundWindow() == window;
+                SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
+                if had_it && before != 0 {
+                    let _ = SetForegroundWindow(handle(before));
+                }
+            }
+        }
+    }
+
     unsafe extern "system" fn no_activate(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         // A click (also on a child window of the web view, which passes the question up) never activates the window.
-        if message == WM_MOUSEACTIVATE {
+        if message == WM_MOUSEACTIVATE && !takes_keyboard(hwnd.0 as isize) {
             return LRESULT(MA_NOACTIVATE as isize);
         }
         let key = hwnd.0 as isize;
@@ -95,7 +132,8 @@ mod win {
         // SAFETY: changes two style bits of a window of this process and refreshes its frame without activating it.
         unsafe {
             let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
-            let wanted = if on { style | flags } else { style & !flags } | WS_EX_NOACTIVATE.0 as isize;
+            let quiet = if takes_keyboard(hwnd) { 0 } else { WS_EX_NOACTIVATE.0 as isize };
+            let wanted = if on { style | flags } else { style & !flags } | quiet;
             if wanted != style {
                 SetWindowLongPtrW(window, GWL_EXSTYLE, wanted);
                 let _ = SetWindowPos(window, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -138,6 +176,14 @@ pub fn hide(hwnd: isize) {
     win::hide(hwnd);
     #[cfg(not(windows))]
     let _ = hwnd;
+}
+
+/// T79.3: lets a guarded window take the keyboard while a person types into it, and gives the focus back after.
+pub fn set_keyboard(hwnd: isize, on: bool) {
+    #[cfg(windows)]
+    win::set_keyboard(hwnd, on);
+    #[cfg(not(windows))]
+    let _ = (hwnd, on);
 }
 
 /// Whether mouse clicks fall through the window to what is under it.

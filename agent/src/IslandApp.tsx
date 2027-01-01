@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState, type VoiceTimer } from "@aisana/shared";
 import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@aisana/ui";
 import { applyAccent } from "./accent";
+import { IslandSmartTask, IslandTextTool, useSmartTasks, useTextTool } from "./IslandPanels";
 import { call, listen, onFace, onShowState } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
 import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
@@ -176,7 +177,7 @@ export default function IslandApp() {
     const report = () => {
       // T27.F.2: a hidden window has no panel to measure; no timers or IPC while it is hidden.
       if (document.visibilityState === "hidden") return;
-      const panel = el.querySelector<HTMLElement>(".island-panel, .island-tab-zone, .m27-guide-card");
+      const panel = el.querySelector<HTMLElement>(".island100-panel, .island-panel, .island-tab-zone, .m27-guide-card");
       const r = unionRect(panel?.getBoundingClientRect(), el.querySelector<HTMLElement>(".island-lang-menu")?.getBoundingClientRect());
       void call("island_rect", { x: r?.x ?? 0, y: r?.y ?? 0, width: r?.width ?? 0, height: r?.height ?? 0 }).catch(() => {});
     };
@@ -213,7 +214,16 @@ export default function IslandApp() {
     };
   }, []);
 
+  // T80.5, T79.3: the card of the smart task and the "Text" window take the place of the panel of the island.
+  const textTool = useTextTool();
+  const smart = useSmartTasks();
+  const [closedCard, setClosedCard] = useState("");
+
   const shown = localized(event);
+  // A task that ended keeps its card while the island says its answer.
+  const ended = smart.card && (shown.voice?.phase === "done" || shown.voice?.phase === "error") && shown.voice.replyKey === smart.card.replyKey && smart.card.state !== "working" ? smart.card : null;
+  const taskCard = event.smartTask ?? ended;
+  const panel = event.textTool && textTool ? "text" : taskCard && taskCard.id !== closedCard ? "task" : null;
   // T29.8: an answer that appears is handed to the PC to be spoken; the PC decides whether it is.
   const answer = shown.voice?.phase === "done" || shown.voice?.phase === "error" ? (shown.voice.reply ?? "") : "";
   // T73.16: a question of a chat is said short; the example under it is only on the screen.
@@ -247,8 +257,20 @@ export default function IslandApp() {
           />
         </div>
       )}
+      {panel === "text" && textTool && <IslandTextTool tool={textTool} theme={theme} />}
+      {panel === "task" && taskCard && (
+        <IslandSmartTask
+          card={taskCard}
+          mode={smart.mode}
+          theme={theme}
+          onClose={() => {
+            setClosedCard(taskCard.id);
+            void call("voice_cancel").catch(() => {});
+          }}
+        />
+      )}
       <Island
-        event={shown}
+        event={panel ? { ...shown, mode: "hidden", voice: null } : shown}
         face={face}
         levels={levels}
         theme={theme}

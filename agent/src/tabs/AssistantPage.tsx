@@ -14,6 +14,7 @@ import { AgentAnswer } from "./AgentAnswer";
 import { formatTaskCardTitle, formatTaskStepLabel } from "./agentCardText";
 import ScreenHelpTab from "./ScreenHelpTab";
 import SmartModeSection from "./SmartModeSection";
+import SmartModeSetting from "./SmartModeSetting";
 import type { SmartSettingsData } from "./smartModeSample";
 
 interface NamedApp {
@@ -344,6 +345,7 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
           )}
 
           <SectionHeader title={t("assistant.how_to_work")} />
+          {!smart && <SmartModeSetting />}
           <Group>
             <Row title={t("talk.dont_press")}>
               <Switch

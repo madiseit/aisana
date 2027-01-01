@@ -2,7 +2,7 @@
 // The agent decides the mode (a pure state machine in aisana-core) and sends `island_state`; the page only draws it and reports the
 // rectangle of its visible panel (`island_rect`) so that the rest of the window lets clicks through.
 
-import type { IslandTimer } from "./ipc";
+import type { IslandTimer, TaskCard } from "./ipc";
 
 export type IslandMode = "hidden" | "tab" | "compact" | "expanded" | "orb";
 
@@ -157,6 +157,10 @@ export interface IslandEvent {
   memory?: { pid: number; name: string; mb: number }[] | null;
   /** T78.6a: the island is open for a timer (`mode: "expanded"` without `voice`); absent: it is open for something else. */
   timer?: IslandTimer;
+  /** T80.5: the card of the smart task that runs; the island shows it instead of `voice`. PC only. */
+  smartTask?: TaskCard;
+  /** T79.3: the "Text" window is open; its content is `text_tool_get` and the event `aisana://text_tool`. PC only. */
+  textTool?: boolean;
 }
 
 /** The IPC `island_rect` (window -> agent): the visible panel, in CSS pixels from the top-left corner of the window. */

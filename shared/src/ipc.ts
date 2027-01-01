@@ -468,6 +468,7 @@ export interface IpcCommands {
   voice_listen_stop(args: { id: string }): void;               // T72.7: `draft` ends now and gives its words; `send` is given up
   assist_get(): AssistInfo;                                   // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
   assist_set(args: { showOnly?: boolean; blockedApps?: string[] }): void; // blockedApps: <= 50 names of exe, each <= 64, no path; else `invalid_args`
+  island_keyboard(args: { on: boolean }): void;                 // T79.3: the island takes the keyboard while a field of it is typed into
   text_tool_get(): TextTool | null;                             // T79.3 (PROTOCOL 11); then the event `aisana://text_tool`
   text_tool_open(): TextTool;                                   // over the selection; nothing selected: `empty`
   text_tool_run(args: { id: string; action: NonNullable<TextTool["action"]>; lang?: string; source?: string }): void; // source <= 6000, lang only for translate

@@ -656,6 +656,13 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             if island != Mode::Expanded {
                 reopen.close();
             }
+            // T80.5, T79.3: the card of a smart task and the "Text" window keep the island open; while words are being
+            // said, or a question waits, the island shows those instead.
+            let quiet = orb.is_none() && voice != VoiceInput::Active;
+            let smart_card = host.as_ref().filter(|_| quiet).and_then(|h| h.smart_card());
+            let text_tool = quiet && host.as_ref().is_some_and(|h| h.text_tool_shown());
+            let panel = smart_card.is_some() || text_tool;
+            let island = if panel { Mode::Expanded } else { island };
             // T78.6a: a timer opens the island only while nothing else has it: a request, a dictation or the card of a guide.
             let timer = host.as_ref().and_then(|h| {
                 let busy = island == Mode::Expanded || orb.is_some() || loop_shared.guide_on();
@@ -777,7 +784,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             let mut event = json!({
                 "mode": mode,
                 "lyrics": if voice == VoiceInput::Idle || sampled.visible { sampled.lyrics.clone() } else { None },
-                "voice": voice_json.filter(|_| timer.is_none()),
+                "voice": voice_json.filter(|_| timer.is_none() && !panel),
                 "playing": sampled.playing,
                 "lyricsMode": sampled.mode.as_str(),
                 "muted": sampled.muted,
@@ -790,6 +797,12 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             });
             if let Some(timer) = timer {
                 event["timer"] = json!(timer);
+            }
+            if let Some(card) = smart_card {
+                event["smartTask"] = json!(card);
+            }
+            if text_tool {
+                event["textTool"] = json!(true);
             }
             // A new page may not listen yet: the state is repeated for a while.
             let repeat = fresh_until.is_some_and(|t| Instant::now() < t) && tick % 5 == 0;
@@ -811,6 +824,16 @@ pub fn page_reloaded(app: &AppHandle) {
     if let Some(shared) = app.try_state::<Arc<Shared>>() {
         shared.reloaded.store(true, std::sync::atomic::Ordering::Relaxed);
         shared.wake.notify_one();
+    }
+}
+
+/// T79.3: the island takes the keyboard while a person types into it, or gives it back to the window that had it.
+pub fn keyboard(app: &AppHandle, on: bool) {
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    on_hwnd(&window, move |hwnd| overlay::set_keyboard(hwnd, on));
+    if on {
+        // The page itself gets the keys; the window is already the active one.
+        let _ = window.set_focus();
     }
 }
 

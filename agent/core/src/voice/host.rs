@@ -2041,6 +2041,21 @@ impl Host {
         if self.inner.driver().state().phase == Phase::Listening {
             self.inner.driver().handle_event(Event::Cancel);
         }
+        // T79.3: "Translate" and "Explain" of the island open the "Text" window, once the island is able to show it.
+        if let (true, ToolCall::TextTransform { op: op @ (Op::Translate | Op::Explain), lang, .. }) = (self.inner.texts.watched(), &call) {
+            let (action, lang) = match op {
+                Op::Explain => (super::texttool::Action::Explain, None),
+                _ => (super::texttool::Action::Translate, lang.clone()),
+            };
+            self.inner.handle.spawn(async move {
+                inner.focus.remember();
+                let tool = open_text_panel(&inner.texts, inner.focus.clone(), typing_gate(None)).await;
+                if !tool.source.is_empty() {
+                    let _ = inner.run_text_tool(&tool.id, action, lang, None);
+                }
+            });
+            return Ok(());
+        }
         let shows_text = matches!(call, ToolCall::TextTransform { .. });
         self.inner.handle.spawn(async move {
             match inner.execute(call).await {
@@ -2612,6 +2627,18 @@ impl Host {
         }
         let driver = self.inner.driver();
         self.inner.smart.refine(id, text, |paused| driver.control_of(text, paused))
+    }
+
+    /// T80.5: the card of the smart task that runs or waits on pause: the island shows it. A question of the task is not
+    /// here: the island shows it as a question.
+    pub fn smart_card(&self) -> Option<super::tasks::TaskCard> {
+        self.inner.smart.running()?;
+        self.inner.tasks.recent().into_iter().find(|c| c.smart && matches!(c.state, "working" | "paused"))
+    }
+
+    /// T79.3: whether the "Text" window is open; unlike `text_tool_get` it says nothing about who listens.
+    pub fn text_tool_shown(&self) -> bool {
+        self.inner.texts.get().is_some()
     }
 
     /// `text_tool_get` (PROTOCOL.md 11).
