@@ -4947,6 +4947,9 @@ button.commands-row:hover {
   gap: 8px;
   flex-wrap: wrap;
 }
+.assistant-dt-add .btn {
+  height: 36px;
+}
 .assistant-protected-line {
   margin: 4px 0 0;
   font-size: 13px;

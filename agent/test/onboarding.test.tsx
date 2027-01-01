@@ -61,7 +61,7 @@ describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Phone -> Voice 
     expect(step3).toContain("сделай громче");
     expect(step3).toContain("переведи 10 км в мили");
     expect(step3).toContain("поставь будильник на 7:30");
-    expect(step3).toContain("Пропустить");
+    expect(step3).not.toContain("Пропустить");
     expect(step3).toContain("Открыть Aisana");
   });
 });

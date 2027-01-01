@@ -8,6 +8,7 @@ import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Disclosure from "../ui/Disclosure";
 import Modal from "../ui/Modal";
+import PhIcon from "../ui/PhIcon";
 import Select from "../ui/Select";
 import { Group, PageHeader, Row } from "../ui/SettingsGroup";
 import PairingTab from "./PairingTab";
@@ -258,8 +259,11 @@ export default function FirstRun({
                       </div>
                     ) : voice.state === "ready" ? (
                       <div style={{ padding: "18px 4px" }}>
-                        <Banner kind="success">{t("m31.wizard_voice_ready")}</Banner>
-                        <div className="row" style={{ marginTop: 12, justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text)" }}>
+                          <PhIcon name="check" size={16} color="var(--muted)" />
+                          <span>{t("m31.wizard_voice_ready")}</span>
+                        </div>
+                        <div className="row" style={{ marginTop: 14, justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                           <div>
                             <div style={{ fontWeight: 500 }}>{t("train.title")}</div>
                             <div className="muted" style={{ fontSize: 13 }}>{t("train.wizard_step_hint")}</div>
@@ -312,10 +316,12 @@ export default function FirstRun({
                             icon="waveform"
                           >
                             <Button
-                              variant={selected ? "primary" : undefined}
+                              variant="secondary"
+                              aria-pressed={selected}
                               disabled={busy || voice.state === "downloading"}
                               onClick={() => void selectModel(tier)}
                             >
+                              {selected && <PhIcon name="check" size={14} />}
                               {tier === "light" ? t("voice.model_light_short") : t("voice.model_standard_short")}
                             </Button>
                           </Row>
@@ -360,9 +366,11 @@ export default function FirstRun({
             )
           ) : (
             <>
-              <Button onClick={() => (step < 3 ? setStep(step + 1) : finish())} disabled={busy}>
-                {t("wizard.skip")}
-              </Button>
+              {step < 3 && (
+                <Button onClick={() => setStep(step + 1)} disabled={busy}>
+                  {t("wizard.skip")}
+                </Button>
+              )}
               {step < 3 ? (
                 <Button variant="primary" disabled={busy} onClick={() => setStep(step + 1)}>
                   {step === 0 ? t("wizard.welcome.cta") : t("tips.next")}

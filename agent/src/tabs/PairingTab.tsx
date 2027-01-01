@@ -59,7 +59,7 @@ export default function PairingTab({
   }, []);
 
   useEffect(() => {
-    refreshDevices().catch((e) => setError(String(e)));
+    refreshDevices().catch((e) => setError(e instanceof Error ? e.message : String(e)));
     let off: (() => void) | null = null;
     let disposed = false;
     onStatus(() => void refreshDevices().catch(() => {})).then((unlisten) => {
@@ -102,7 +102,7 @@ export default function PairingTab({
       setInfo(next);
     } catch (e) {
       active.current = false;
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -127,7 +127,10 @@ export default function PairingTab({
       {newcomer && !info && apk?.svg && (
         <div className="pair-apk">
           <div className="qr qr-apk" dangerouslySetInnerHTML={{ __html: apk.svg }} />
-          <div className="pair-url">{apk.url}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+            <div className="muted">{t("m37.get_app")}</div>
+            <div className="pair-url">{apk.url}</div>
+          </div>
         </div>
       )}
 
