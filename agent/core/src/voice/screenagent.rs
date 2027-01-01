@@ -223,6 +223,11 @@ pub fn program_named<'a>(apps: &'a [String], wanted: &str) -> Option<&'a String>
 /// How the address bar of a browser or of File Explorer is named, in the languages of Aisana.
 const ADDRESS_BARS: &[&str] = &["address", "адрес", "мекенжай", "adress", "adresse", "direcci", "endereço", "地址", "アドレス", "العنوان", "العناوين", "पता", "urlbar"];
 
+/// How the title of a new tab begins.
+const NEW_TAB: &[&str] = &["новая вкладка", "new tab", "жаңа қойынды", "neuer tab", "nouvel onglet", "nueva pestaña", "nova guia", "nova aba", "新标签页", "新しいタブ"];
+
+const NO_SCHEME: &str = "only web pages (http, https) are opened by an address; nothing was typed. To search for words with a colon, put a space after it";
+
 /// A field that only searches or takes an address.
 const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти", "іздеу", "address bar", "адресная строка"];
 
@@ -428,6 +433,14 @@ impl ScreenRun {
         }
     }
 
+    /// T80.15: a suggestion under the address bar goes where its words say, past the question about an address.
+    fn no_suggestion(&self, view: &AgentView, process: &str, role: &str) -> Result<(), Fail> {
+        if view.asked.is_some() && role == "listitem" && super::shellguard::BROWSERS.contains(&process) && self.in_address_bar(process, &self.screen.focused()) {
+            return fail("not_asked", "a suggestion under the address bar is not pressed: press Enter for what the bar holds");
+        }
+        Ok(())
+    }
+
     /// T80.8 p.3: Enter that would send a form is refused the same way, and no question is asked about it.
     fn held_enter(&self, view: &AgentView) -> Result<(), Fail> {
         let Some(asked) = &view.asked else { return Ok(()) };
@@ -453,15 +466,41 @@ impl ScreenRun {
         }
     }
 
-    /// T80.7 p.1: the address a smart task would open from an address bar, when the person did not say it.
-    fn unsaid_address(&self, view: &AgentView, process: &str, field: &super::screentask::Focused, text: &str) -> Option<String> {
-        let asked = view.asked.as_ref()?;
+    /// Whether the focused field is the address bar of a browser or of File Explorer. T80.15: so is the search box of a new
+    /// tab: what is written there is opened as well.
+    fn in_address_bar(&self, process: &str, field: &super::screentask::Focused) -> bool {
         let label = field.name.to_lowercase();
-        let bar = field.editable
-            && (super::shellguard::BROWSERS.contains(&process) || process == "explorer.exe")
-            && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox"));
-        let address = super::finishing::address(text).filter(|_| bar)?;
-        (!asked.allowed.contains(&address) && !super::finishing::said_address(&asked.words, &address) && !super::finishing::named_site(&asked.words, &address)).then_some(address)
+        let browser = super::shellguard::BROWSERS.contains(&process);
+        let new_tab = || {
+            let title = self.screen.title().to_lowercase();
+            NEW_TAB.iter().any(|w| title.starts_with(w))
+        };
+        field.editable && (browser || process == "explorer.exe") && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox") || browser && new_tab())
+    }
+
+    /// T80.7 p.1, T80.15: what this text in the focused field would open and the person did not say; an error for what is
+    /// never typed. A box of a file dialog takes an address of the web or of a server too.
+    fn unsaid_address(&self, view: &AgentView, process: &str, field: &super::screentask::Focused, text: &str) -> Result<Option<String>, Fail> {
+        use super::finishing::Typed;
+        let bar = self.in_address_bar(process, field);
+        if !bar && !(field.editable && self.screen.window_class() == "#32770") {
+            return Ok(None);
+        }
+        let start = text.trim_start().to_lowercase();
+        let leaves = ["\\\\", "//", "http:", "https:"].iter().any(|s| start.starts_with(s));
+        // A folder of this PC.
+        let local = matches!(start.as_bytes(), [d, b':', b'\\', ..] if d.is_ascii_alphabetic()) || start.starts_with('%');
+        if !bar && !leaves || process == "explorer.exe" && (local || super::shellguard::is_place(text)) {
+            return Ok(None);
+        }
+        let address = match super::finishing::typed(text) {
+            Typed::Search => return Ok(None),
+            Typed::Forbidden => return fail("protected", NO_SCHEME),
+            Typed::Address(address) => address,
+        };
+        let Some(asked) = &view.asked else { return Ok(None) };
+        let said = asked.allowed.contains(&address) || super::finishing::said_address(&asked.words, &address) || super::finishing::named_site(&asked.words, &address);
+        Ok((!said).then_some(address))
     }
 
     /// The question with the address; after "yes" the window is in front again and the step goes on with a new grant.
@@ -673,6 +712,7 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
+                self.no_suggestion(view, &front.process, &e.role)?;
                 self.held_press(view, &e.role, &e.name, Some(e.rect))?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
@@ -734,6 +774,7 @@ impl ScreenRun {
                 };
                 // A button without a name under the point is held to the words too.
                 if let Some(e) = &under {
+                    self.no_suggestion(view, &front.process, &e.role)?;
                     self.held_press(view, &e.role, &e.name, Some(point))?;
                 }
                 let files = self.files_of(&planned);
@@ -762,6 +803,11 @@ impl ScreenRun {
                     return fail("protected", PASSWORD_FIELD);
                 }
                 let e = self.again(&was).await?;
+                // T80.15: "select" types the letters where a field takes no choice: never into an address bar.
+                let label = e.name.to_lowercase();
+                if (super::shellguard::BROWSERS.contains(&front.process.as_str()) || front.process == "explorer.exe") && ADDRESS_BARS.iter().any(|w| label.contains(w)) {
+                    return fail("not_found", "select is for drop-down lists; this is the address bar: type into it");
+                }
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
@@ -823,7 +869,7 @@ impl ScreenRun {
                 // T73.7: a name alone never goes into an address bar: the full path of that folder does.
                 let words = self.address_words(text).map_err(|why| Fail("not_found", why))?.unwrap_or_else(|| text.clone());
                 // T80.7 p.1: an address the person did not say is asked about, with the address.
-                let grant = match self.unsaid_address(view, &front.process, &field, &words) {
+                let grant = match self.unsaid_address(view, &front.process, &field, &words)? {
                     Some(address) => self.ask_address(view, address, &front, person).await?,
                     None => grant,
                 };
@@ -847,6 +893,14 @@ impl ScreenRun {
                 view.typed = text.clone();
                 if let Some(asked) = &mut view.asked {
                     asked.mine.push(text.clone());
+                }
+                // T80.15: an address put together from pieces is asked about as the bar now holds it, before a suggestion
+                // under it can be pressed.
+                let now = self.screen.focused();
+                if let Some(held) = now.value.as_deref().filter(|held| *held != words && self.in_address_bar(&front.process, &now)) {
+                    if let Some(address) = self.unsaid_address(view, &front.process, &now, held)? {
+                        self.ask_address(view, address, &front, person).await?;
+                    }
                 }
                 let label = field.name.to_lowercase();
                 if !DOCUMENTS.contains(&front.process.as_str()) && field.role != "document" && !SEARCHES.iter().any(|w| label.contains(w)) {
@@ -880,7 +934,7 @@ impl ScreenRun {
                     // T80.7 p.1: an address may have been typed in pieces: it is looked at again as it is opened.
                     let field = self.screen.focused();
                     let text = field.value.clone().unwrap_or_else(|| view.typed.clone());
-                    if let Some(address) = self.unsaid_address(view, &front.process, &field, &text) {
+                    if let Some(address) = self.unsaid_address(view, &front.process, &field, &text)? {
                         grant = self.ask_address(view, address, &front, person).await?;
                     }
                 }

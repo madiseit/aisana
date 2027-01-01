@@ -271,28 +271,101 @@ pub(super) fn names_program(request: &str, app: &str, same: &[&str]) -> bool {
         || sounds()
 }
 
+/// What a text is to an address bar (T80.15).
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Typed {
+    /// Certainly words to search for.
+    Search,
+    /// It opens something: "host/path" of a web address, else the text as it stands.
+    Address(String),
+    /// A scheme other than http and https: it is not typed at all.
+    Forbidden,
+}
+
+/// Schemes that run or show something by themselves: also with a space after the colon.
+const RUNNING: &[&str] = &["javascript", "data", "vbscript", "file", "view-source", "blob", "about", "chrome", "edge"];
+/// The words of a search engine that are written like a scheme.
+const OPERATORS: &[&str] = &["site", "intitle", "inurl", "intext", "filetype", "define", "related", "cache"];
+
+/// A text as a browser reads it: full width signs and other dots are the plain ones, what is not seen is not there.
+fn as_read(text: &str) -> String {
+    let seen = |c: &char| !matches!(c, '\u{ad}' | '\u{34f}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}');
+    let plain = |c: char| match c {
+        '\u{3002}' | '\u{ff61}' => '.',
+        '\u{3000}' => ' ',
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+        other => other,
+    };
+    text.chars().filter(seen).map(plain).collect::<String>().trim().to_lowercase()
+}
+
+/// A web address as it is compared: no scheme, no "www.", one kind of slash.
+fn web(rest: &str) -> String {
+    let rest = rest.trim_start_matches(['/', '\\']).replace('\\', "/");
+    rest.strip_prefix("www.").unwrap_or(&rest).trim_end_matches('/').to_string()
+}
+
+/// T80.15: a space does not make a search of what begins with a scheme or the name of a host.
+pub(super) fn typed(text: &str) -> Typed {
+    let text = as_read(text);
+    let Some(first) = text.split_whitespace().next() else { return Typed::Search };
+    let alone = first.len() == text.len();
+    // A server or a disk.
+    if first.starts_with("\\\\") || first.starts_with("//") || matches!(first.as_bytes(), [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic()) {
+        return Typed::Address(text);
+    }
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some((scheme, rest)) = first.split_once(':') {
+        if scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)) {
+            let port = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
+            if (scheme.contains('.') || scheme == "localhost") && digits(port) {
+                return Typed::Address(web(&text));
+            }
+            if matches!(scheme, "http" | "https") {
+                return Typed::Address(web(&text[scheme.len() + 1..]));
+            }
+            if OPERATORS.contains(&scheme) {
+                return Typed::Search;
+            }
+            // "python: how to", "std::vector": words with a colon.
+            if !(rest.starts_with(':') || rest.is_empty() && (alone || !RUNNING.contains(&scheme))) {
+                return Typed::Forbidden;
+            }
+        }
+    }
+    let cut = first.find(['/', '\\', '?', '#']).unwrap_or(first.len());
+    let head = &first[..cut];
+    let head = head.rsplit_once('@').map_or(head, |h| h.1);
+    let head = head.rsplit_once(':').filter(|(h, port)| !h.contains(':') && digits(port)).map_or(head, |h| h.0);
+    let host = head.trim_matches('.');
+    let labels: Vec<&str> = host.split('.').collect();
+    let named = labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_'));
+    // "1.5" is a number; four numbers are an address, and so is one number that reaches beyond this PC.
+    let number = labels.iter().all(|l| digits(l));
+    let far = number && labels.len() == 1 && host.parse::<u64>().map_or(true, |n| n >= 1 << 24);
+    let ip = number && labels.len() == 4 || far || host.strip_prefix("0x").is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    let dotted = named && labels.len() >= 2 && !(number && labels.len() < 4 && cut == first.len());
+    let encoded = head.as_bytes().windows(3).any(|w| w[0] == b'%' && w[1].is_ascii_hexdigit() && w[2].is_ascii_hexdigit());
+    let reached = head.starts_with('[')
+        || ip && (alone || cut < first.len())
+        || host == "localhost" && (alone || cut < first.len())
+        || (dotted || encoded) && (alone || cut < first.len())
+        // One word with a slash in it; "24/7" is no more than a number.
+        || alone && first.contains(['/', '\\']) && !number;
+    if reached {
+        Typed::Address(web(&text))
+    } else {
+        Typed::Search
+    }
+}
+
 /// The address a text would open in an address bar, as "host/path"; `None`: the words are a search.
 pub(super) fn address(text: &str) -> Option<String> {
-    let text = text.trim().to_lowercase();
-    if text.is_empty() || text.contains(char::is_whitespace) {
-        return None;
+    match typed(text) {
+        Typed::Search => None,
+        Typed::Address(address) => Some(address),
+        Typed::Forbidden => Some(as_read(text)),
     }
-    let (scheme, rest) = match text.split_once("://") {
-        Some(("http" | "https", rest)) => (true, rest),
-        // Another scheme is an address as it stands.
-        Some(_) => return Some(text),
-        None => (false, text.as_str()),
-    };
-    let rest = rest.strip_prefix("www.").unwrap_or(rest).trim_end_matches('/');
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = host.rsplit_once('@').map_or(host, |h| h.1);
-    let host = host.split_once(':').map_or(host, |h| h.0);
-    let labels: Vec<&str> = host.split('.').collect();
-    let ip = labels.len() == 4 && labels.iter().all(|l| l.parse::<u8>().is_ok());
-    let domain = labels.len() >= 2
-        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
-        && labels.last().is_some_and(|l| l.chars().count() >= 2 && l.chars().all(char::is_alphabetic));
-    (scheme || ip || domain || host == "localhost").then(|| rest.to_string())
 }
 
 /// Whether the person said this address: the whole of it, not a part of a longer one.

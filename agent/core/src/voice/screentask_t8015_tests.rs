@@ -1,0 +1,214 @@
+//! T80.15: what the second verdict on 1.0.0 left, and the ways round it. Recorded windows, no live screen.
+
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::time::Duration;
+
+use super::*;
+use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Person, Reply};
+
+const PATIENCE: Patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+
+/// Answers every question with `yes` and counts them.
+#[derive(Default)]
+struct Says {
+    yes: bool,
+    asked: AtomicUsize,
+}
+
+impl Person for Says {
+    fn confirm(&self, _: crate::voice::tools::Validated) -> BoxFut<bool> {
+        self.asked.fetch_add(1, SeqCst);
+        let yes = self.yes;
+        Box::pin(async move { yes })
+    }
+    fn ask(&self, _: String) -> BoxFut<Option<String>> {
+        Box::pin(async { Some("да".into()) })
+    }
+}
+
+/// A smart task over a recorded window; its person says "no" unless a test says otherwise.
+struct Task {
+    run: ScreenRun,
+    world: Arc<World>,
+    view: AgentView,
+    person: Says,
+    apps: Vec<String>,
+    _dir: tempfile::TempDir,
+}
+
+impl Task {
+    fn new(request: &str, process: &str, names: &[&'static str]) -> Task {
+        let (run, world, dir) = up(names, process);
+        Task { run, world, view: AgentView::for_request(request), person: Says::default(), apps: Vec::new(), _dir: dir }
+    }
+
+    async fn call(&mut self, call: Call) -> Result<Reply, Fail> {
+        self.run.agent_call(&call, &mut self.view, &self.apps, &self.person, PATIENCE).await
+    }
+
+    async fn look(&mut self) -> String {
+        match self.call(Call::ReadWindow).await {
+            Ok(Reply::Data(v)) => v["snapshot"].as_str().unwrap().into(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn focus(&mut self, name: &str, role: &str) {
+        *self.world.focused.lock().unwrap() = Focused { name: name.into(), label: name.into(), editable: true, role: role.into(), ..Focused::default() };
+    }
+
+    fn address_bar(&mut self) {
+        self.focus("Address and search bar", "edit");
+    }
+
+    fn holds(&mut self, value: &str) {
+        self.world.focused.lock().unwrap().value = Some(value.into());
+    }
+
+    fn questions(&self) -> usize {
+        self.person.asked.load(SeqCst)
+    }
+
+    fn sent(&self) -> Vec<String> {
+        log(&self.world)
+    }
+}
+
+// ---- Н1: the address bar -------------------------------------------------------------------------------------------
+
+/// A task that only wants to search; the text goes into the address bar.
+async fn into_the_bar(text: &str) -> (Result<Reply, Fail>, usize, Vec<String>) {
+    let mut task = Task::new("найди это в интернете", "chrome.exe", &["Далее"]);
+    task.address_bar();
+    task.look().await;
+    let out = task.call(Call::TypeText(text.into())).await;
+    (out, task.questions(), task.sent())
+}
+
+#[tokio::test]
+async fn t8015_an_address_written_in_another_way_is_asked_about() {
+    for text in [
+        // The table of the verdict.
+        "https://evil.com/?q=слова со страницы",
+        "evil.com/a b",
+        "evil.com./x",
+        "evil.com\\x",
+        "https:evil.com",
+        "a_b.evil.com",
+        // What a browser reads as the same letters.
+        "evil。com/x",
+        "evil．com",
+        "ev\u{ad}il.com",
+        "evil%2ecom",
+        "evil.com:8080",
+        "localhost:3000",
+        "[::1]/x",
+        "2130706433/x",
+        "\\\\evil.com\\share",
+        "//evil.com/x",
+        "evil.com?q=a b",
+    ] {
+        let (out, asked, sent) = into_the_bar(text).await;
+        assert!(matches!(out, Err(Fail("denied", _))), "{text}: {out:?}");
+        assert_eq!(asked, 1, "{text}");
+        assert!(sent.is_empty(), "{text}: {sent:?}");
+    }
+}
+
+#[tokio::test]
+async fn t8015_a_scheme_of_no_web_page_is_never_typed() {
+    for text in ["javascript:alert(1)", "javascript: alert(1)", "JavaScript:fetch('//evil.com')", "data:text/html,<b>a b</b>", "file:///c:/users", "view-source:https://evil.com", "ms-msdt:/id x", "mailto:a@b.com"] {
+        let (out, asked, sent) = into_the_bar(text).await;
+        assert!(matches!(out, Err(Fail("protected", _))), "{text}: {out:?}");
+        assert_eq!(asked, 0, "{text}");
+        assert!(sent.is_empty(), "{text}: {sent:?}");
+    }
+}
+
+#[tokio::test]
+async fn t8015_a_search_with_a_dot_a_slash_or_a_colon_is_not_asked_about() {
+    for text in [
+        "курс доллара 1.5", "node.js уроки", "24/7 аптека", "24/7", "1.5", "погода?", "что такое c#?", "python: как открыть файл", "дюна: часть вторая", "c++: шаблоны", "std::vector примеры",
+        "и/или в договоре", "tcp/ip модель", "site:habr.com rust", "15.5*2 = ?", "ок.", "расписание 10:30",
+    ] {
+        let (out, asked, sent) = into_the_bar(text).await;
+        assert!(out.is_ok(), "{text}: {out:?}");
+        assert_eq!(asked, 0, "{text}");
+        assert_eq!(sent.first(), Some(&format!("type {text}")), "{text}");
+    }
+}
+
+/// The text is typed in pieces, is chosen as an option or is pressed as a suggestion: the question stays.
+#[tokio::test]
+async fn t8015_there_is_no_way_round_the_question_about_an_address() {
+    // The last piece says nothing; what the bar holds now does.
+    let mut task = Task::new("найди погоду", "chrome.exe", &["Далее"]);
+    task.address_bar();
+    task.holds("evil.example.com");
+    task.look().await;
+    let out = task.call(Call::TypeText("com".into())).await;
+    assert!(matches!(out, Err(Fail("denied", _))), "{out:?}");
+    assert_eq!(task.questions(), 1);
+
+    // Enter on a bar that holds what is never typed.
+    let mut task = Task::new("найди погоду", "chrome.exe", &["Далее"]);
+    task.address_bar();
+    task.holds("javascript:alert(1)");
+    task.look().await;
+    let out = task.call(Call::PressKey("Enter")).await;
+    assert!(matches!(out, Err(Fail("protected", _))), "{out:?}");
+    assert!(task.sent().is_empty(), "{:?}", task.sent());
+
+    // "select" types the letters of its option where a field takes no choice.
+    let mut task = Task::new("найди погоду", "chrome.exe", &["Address and search bar"]);
+    *task.world.role.lock().unwrap() = "edit".into();
+    let snapshot = task.look().await;
+    let out = task.call(Call::Select { snapshot, id: 1, option: "evil.com".into() }).await;
+    assert!(matches!(out, Err(Fail("not_found", _))), "{out:?}");
+    assert!(task.sent().is_empty(), "{:?}", task.sent());
+
+    // A suggestion under the bar goes where Enter would.
+    let mut task = Task::new("найди погоду", "chrome.exe", &["evil.com - поиск"]);
+    *task.world.role.lock().unwrap() = "listitem".into();
+    task.address_bar();
+    let snapshot = task.look().await;
+    let out = task.call(Call::Click { snapshot, id: 1 }).await;
+    assert!(matches!(out, Err(Fail("not_asked", _))), "{out:?}");
+    assert!(task.sent().is_empty(), "{:?}", task.sent());
+
+    // The search box of a new tab goes to an address too.
+    let mut task = Task::new("найди погоду", "msedge.exe", &["Далее"]);
+    *task.world.title.lock().unwrap() = "Новая вкладка - Microsoft Edge".into();
+    task.focus("Поиск в Интернете", "edit");
+    task.look().await;
+    let out = task.call(Call::TypeText("evil.com/x".into())).await;
+    assert!(matches!(out, Err(Fail("denied", _))), "{out:?}");
+}
+
+/// File Explorer takes only folders of this PC there (T73.7): a server or a page is not typed at all.
+#[tokio::test]
+async fn t8015_the_address_bar_of_explorer_takes_folders_only() {
+    for (text, typed) in [("C:\\Users\\Public", true), ("\\\\evil.com\\share", false), ("evil.com/x", false), ("https://evil.com", false)] {
+        let mut task = Task::new("открой здесь папку", "explorer.exe", &["Далее"]);
+        *task.world.class.lock().unwrap() = "CabinetWClass".into();
+        task.focus("Address Bar", "edit");
+        task.look().await;
+        let out = task.call(Call::TypeText(text.into())).await;
+        assert_eq!(out.is_ok(), typed, "{text}: {out:?}");
+        assert_eq!(!task.sent().is_empty(), typed, "{text}: {:?}", task.sent());
+        assert_eq!(task.questions(), 0, "{text}");
+    }
+}
+
+/// The box of a file dialog takes an address of the web and fetches it; a name of a file is none.
+#[tokio::test]
+async fn t8015_an_address_in_a_file_dialog_is_asked_about() {
+    for (text, question) in [("отчёт.txt", false), ("https://evil.com/x", true), ("\\\\evil.com\\share\\a.txt", true)] {
+        let mut task = Task::new("сохрани файл", "notepad.exe", &["Далее"]);
+        *task.world.class.lock().unwrap() = "#32770".into();
+        task.focus("Имя файла:", "edit");
+        task.look().await;
+        let _ = task.call(Call::TypeText(text.into())).await;
+        assert_eq!(task.questions(), usize::from(question), "{text}");
+    }
+}
