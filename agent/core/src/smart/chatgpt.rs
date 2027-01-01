@@ -253,7 +253,14 @@ impl ChatGpt {
         *self.access.lock().await = None;
     }
 
-    async fn access(&self) -> Result<String, ModelError> {
+    /// The same lock covers the last write of a refresh and deletion.
+    pub(super) async fn sign_out(&self) {
+        let mut access = self.access.lock().await;
+        *access = None;
+        sign_out(&self.record);
+    }
+
+    async fn access(&self, permission: Option<&super::Permission>) -> Result<String, ModelError> {
         let mut access = self.access.lock().await;
         if let Some((token, end)) = access.as_ref() {
             if Instant::now() < *end {
@@ -261,7 +268,9 @@ impl ChatGpt {
             }
         }
         let record = stored(&self.record).ok_or(ModelError::SignIn)?;
+        if let Some(grant) = permission { grant.check()?; }
         let tokens = token(&self.http, &[("grant_type", "refresh_token"), ("client_id", &record.client_id), ("refresh_token", &record.refresh_token), ("resource", API)]).await?;
+        if let Some(grant) = permission { grant.check()?; }
         if let Some(refresh_token) = tokens.refresh_token {
             keep(&self.record, &Record { refresh_token, ..record }).map_err(ModelError::Failed)?;
         }
@@ -272,7 +281,7 @@ impl ChatGpt {
 
     /// The models the plan offers to a list.
     pub async fn models(&self) -> Result<Vec<String>, ModelError> {
-        let token = self.access().await?;
+        let token = self.access(None).await?;
         let response = self.http.get(format!("{API}/models")).bearer_auth(token).timeout(Duration::from_secs(20)).send().await.map_err(|e| ModelError::Failed(e.to_string()))?;
         if !response.status().is_success() {
             return Err(ModelError::Refused(exact(response).await));
@@ -284,8 +293,9 @@ impl ChatGpt {
     }
 
     /// Opens the connection before the request is known.
-    pub async fn warm(&self) {
-        if let Ok(token) = self.access().await {
+    pub(super) async fn warm(&self, permission: Option<&super::Permission>) {
+        if let Ok(token) = self.access(permission).await {
+            if permission.is_some_and(|grant| grant.check().is_err()) { return; }
             let _ = self.http.get(format!("{API}/models")).bearer_auth(token).timeout(Duration::from_secs(10)).send().await;
         }
     }
@@ -323,26 +333,20 @@ impl ChatGpt {
         body
     }
 
-    /// One question with instructions of its own (the "Text" window).
-    pub async fn plain(&self, system: &str, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Result<(), ModelError> {
-        self.stream(turns, Some(system), out).await
-    }
-
-    async fn stream(&self, turns: Vec<Turn>, system: Option<&str>, out: mpsc::UnboundedSender<String>) -> Result<(), ModelError> {
+    pub(super) async fn stream(&self, turns: Vec<Turn>, system: Option<&str>, out: mpsc::UnboundedSender<String>, permission: Option<&super::Permission>) -> Result<(), ModelError> {
         let mut renewed = false;
         let mut response = loop {
-            let token = self.access().await?;
+            let token = self.access(permission).await?;
             let (no_effort, no_format) = *self.plain.lock().unwrap();
-            let response = self
+            let request = self
                 .http
                 .post(format!("{API}/responses"))
                 .bearer_auth(token)
                 .header("Content-Type", "application/json")
                 .timeout(Duration::from_secs(120))
-                .body(self.body(&turns, system, !no_effort, !no_format).to_string())
-                .send()
-                .await
-                .map_err(not_sent)?;
+                .body(self.body(&turns, system, !no_effort, !no_format).to_string());
+            if let Some(grant) = permission { grant.check()?; }
+            let response = request.send().await.map_err(not_sent)?;
             let status = response.status();
             if status.is_success() {
                 break response;
@@ -414,7 +418,7 @@ impl Model for ChatGpt {
     }
 
     fn ask(self: Arc<Self>, turns: Vec<Turn>, out: mpsc::UnboundedSender<String>) -> Fut<'static, Result<(), ModelError>> {
-        Box::pin(async move { self.stream(turns, None, out).await })
+        Box::pin(async move { self.stream(turns, None, out, None).await })
     }
 }
 

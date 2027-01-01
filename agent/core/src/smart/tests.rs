@@ -690,3 +690,32 @@ async fn t808_a_no_that_comes_with_new_words_does_not_end_the_task() {
     let report = super::run::run(model.clone(), &mut hands, control, "send it", "", Limits::default()).await;
     assert_eq!((report.end, hands.1.len()), (End::Done("ok".into()), 2));
 }
+#[tokio::test]
+async fn t807_consent_and_sign_out_stop_the_running_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let smart = nobody(dir.path(), SmartConfig { provider: SmartUse::Chatgpt, consent: Some(crate::model::SMART_CONSENT), ..Default::default() });
+    let ticket = smart.begin().unwrap();
+    smart.settings_changed();
+    assert!(ticket.running.stop.load(Ordering::SeqCst));
+    drop(ticket);
+    let ticket = smart.begin().unwrap();
+    smart.sign_out().await;
+    assert!(ticket.running.stop.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn t807_revocation_interrupts_pending_text_and_invalidates_old_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let smart = nobody(dir.path(), SmartConfig { provider: SmartUse::Chatgpt, consent: Some(crate::model::SMART_CONSENT), ..Default::default() });
+    let grant = smart.permission(SmartUse::Chatgpt);
+    let (answer, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_millis(300), grant.until_revoked(std::future::pending::<()>())),
+        async { tokio::task::yield_now().await; smart.settings_changed(); }
+    );
+    assert_eq!(answer.unwrap(), None);
+    assert!(grant.check().is_err());
+    let next = smart.permission(SmartUse::Chatgpt);
+    assert!(next.check().is_ok());
+    smart.sign_out().await;
+    assert!(next.check().is_err());
+}
