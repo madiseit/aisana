@@ -213,6 +213,21 @@ async fn a_question_needs_no_step() {
     assert!(model.last_told().starts_with("Said before: \"привет\"\nRequest: столица Казахстана?\n"));
 }
 
+/// T80.13: a word that only is in the picture cannot be quoted from the window; the answer is still the answer.
+#[tokio::test]
+async fn t8013_a_question_answered_from_a_picture_is_said() {
+    let look = r#"{"steps":[{"do":"look"}],"done":false,"say":""}"#;
+    let told = r#"{"steps":[],"done":true,"work":false,"say":"Там нарисовано «самокат»."}"#;
+    let mut screen = Played::default();
+    let report = run_of(Scripted::new(&[look, told]), &mut screen, "какое слово на картинке?", "").await;
+    assert_eq!(report.end, End::Done("Там нарисовано «самокат».".into()));
+    // After a press the words of the model alone are still not enough.
+    let press = r#"{"steps":[{"do":"click","id":1},{"do":"look"}],"done":false,"say":""}"#;
+    let mut screen = Played { screens: vec![vec!["Open"]], ..Default::default() };
+    let report = run_of(Scripted::new(&[press, told]), &mut screen, "нажми и скажи, что на картинке", "").await;
+    assert_eq!(report.end, End::Seen);
+}
+
 #[tokio::test]
 async fn a_step_that_fails_drops_the_rest_and_is_told() {
     let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1},{"do":"type","text":"x"},{"do":"key","text":"Enter"}],"done":false}"#, r#"{"steps":[],"done":true,"failed":true,"say":"no"}"#]);

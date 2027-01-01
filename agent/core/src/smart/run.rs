@@ -284,6 +284,8 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
     let (mut shot, mut pictures) = (String::new(), 0);
     // T80.8: the PC itself saw that the last change of the task took.
     let mut checked = false;
+    // A step that may have changed something was tried.
+    let mut touched = false;
     loop {
         if control.stopped() || hands.stopped() {
             report.end = End::Cancelled;
@@ -408,6 +410,7 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                 // What these write or press may change what the window holds; opening and moving around show what was there.
                 let changes = matches!(call, Call::Click { .. } | Call::ClickXy { .. } | Call::Select { .. } | Call::TypeText(_) | Call::PressKey("Enter" | "Backspace" | "Delete" | "Ctrl+Z"));
                 let held = changes.then(|| (listing.texts(), listing.program().to_string()));
+                touched |= !reads;
                 let start = Instant::now();
                 let result = act(hands, &control, call).await;
                 let elapsed = start.elapsed();
@@ -510,9 +513,9 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                     report.end = End::Failed(say.clone());
                     return;
                 }
-                // T80.1: "done" counts only when the window shows it. A question needs no work; a picture cannot be
-                // checked by words.
-                let answered = !*work && report.steps == 0;
+                // T80.1: "done" counts only when the window shows it. A question needs no work, also one the model had to
+                // look or scroll for (T80.13); a picture cannot be checked by words.
+                let answered = !*work && !touched;
                 let proven = !seen.is_empty() && seen.iter().all(|quote| listing.shows(quote));
                 if answered || proven || checked {
                     report.end = End::Done(say.clone());

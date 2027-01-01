@@ -133,6 +133,12 @@ pub fn is_shell_window(class: &str) -> bool {
     matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
+/// T80.13: the inner window of an app of Store that Windows still hides is none to bring forward: the Calculator has one
+/// for a moment while it starts, and brought forward it left no window in front at all.
+pub fn is_unready_app_window(class: &str, cloaked: bool) -> bool {
+    cloaked && class == "Windows.UI.Core.CoreWindow"
+}
+
 /// A rectangle in screen coordinates (`right` and `bottom` are exclusive, as in Win32).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -616,6 +622,16 @@ mod win {
         list
     }
 
+    fn can_come_forward(h: &HWND) -> bool {
+        let (mut class, mut cloaked) = ([0u16; 64], 0u32);
+        // SAFETY: the buffers live for the calls and the size is theirs; a stale handle leaves them empty.
+        let n = unsafe {
+            let _ = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(*h, windows::Win32::Graphics::Dwm::DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+            GetClassNameW(*h, &mut class)
+        };
+        !super::is_unready_app_window(&String::from_utf16_lossy(&class[..n.max(0) as usize]), cloaked != 0)
+    }
+
     fn windows_of(program: &str) -> Vec<HWND> {
         app_windows()
             .into_iter()
@@ -651,7 +667,7 @@ mod win {
 
     /// Brings the first window of `program` to the front (restoring it when minimised).
     pub fn switch_app(program: &str, name: &str) -> Result<(), String> {
-        let Some(handle) = windows_of(program).into_iter().next().map(|h| h.0 as isize).or_else(|| framed_window(program, name)) else {
+        let Some(handle) = windows_of(program).into_iter().find(can_come_forward).map(|h| h.0 as isize).or_else(|| framed_window(program, name)) else {
             return Err(format!("{name} is not running"));
         };
         // T73.15: the one way to the front (`front`): it comes forward just after a request, else its button blinks.
@@ -763,7 +779,7 @@ mod win {
             let n = unsafe { GetClassNameW(*h, &mut class) };
             super::is_shell_window(&String::from_utf16_lossy(&class[..n.max(0) as usize]))
         };
-        let Some(hwnd) = windows_of(program).into_iter().find(|h| !shell(h)) else { return Forward::NoWindow };
+        let Some(hwnd) = windows_of(program).into_iter().find(|h| !shell(h) && can_come_forward(h)) else { return Forward::NoWindow };
         if crate::voice::front::bring(hwnd.0 as isize, &|| true) { Forward::Shown } else { Forward::Refused }
     }
 
@@ -1075,6 +1091,15 @@ pub fn left_button_and_cursor() -> (bool, (i32, i32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t8013_a_hidden_inner_window_of_a_starting_app_is_not_brought_forward() {
+        assert!(is_unready_app_window("Windows.UI.Core.CoreWindow", true));
+        // The frame around it, a window on another virtual desktop (hidden too) and a shown inner window stay as they were.
+        assert!(!is_unready_app_window("ApplicationFrameWindow", true));
+        assert!(!is_unready_app_window("CabinetWClass", true));
+        assert!(!is_unready_app_window("Windows.UI.Core.CoreWindow", false));
+    }
 
     #[test]
     fn t7313_the_frame_of_store_is_the_app_inside() {
