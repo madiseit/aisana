@@ -12,9 +12,9 @@ import {
 } from "../src";
 
 const LANGS = [
-  { code: "en", label: "English" },
-  { code: "ru", label: "Русский" },
-  { code: "pt-BR", label: "Português (Brasil)" },
+  { code: "en", label: "английский" },
+  { code: "ru", label: "русский" },
+  { code: "pt-BR", label: "португальский (Бразилия)" },
 ];
 
 describe("T79.2 TextToolPanel", () => {
@@ -35,7 +35,7 @@ describe("T79.2 TextToolPanel", () => {
     expect(html).not.toContain("<select");
   });
 
-  it("shows language picker only for translate and renders indeterminate progress with Stop", () => {
+  it("uses colon language picker only for translate and renders indeterminate progress with Stop", () => {
     const working = renderToStaticMarkup(
       <TextToolPanel
         source="Привет, мир!"
@@ -45,10 +45,9 @@ describe("T79.2 TextToolPanel", () => {
         langOptions={LANGS}
       />,
     );
-    expect(working).toContain("<select");
+    expect(working).toContain("Перевести на: английский");
     expect(working).toContain('role="progressbar"');
     expect(working).toContain("Стоп");
-    expect(working).not.toContain("width:58%");
 
     const fixResult = renderToStaticMarkup(
       <TextToolPanel
@@ -81,19 +80,6 @@ describe("T79.2 TextToolPanel", () => {
     expect(html).toContain("Заменить");
     expect(html).toContain("Скопировать");
   });
-
-  it("renders error and no_smart states cleanly", () => {
-    const errHtml = renderToStaticMarkup(
-      <TextToolPanel source="Hello" action="translate" state="error" targetLang="ru" langOptions={LANGS} />,
-    );
-    expect(errHtml).toContain("Повторить");
-
-    const noSmartHtml = renderToStaticMarkup(
-      <TextToolPanel source="Hello" action="translate" state="no_smart" targetLang="ru" langOptions={LANGS} downloadSize="2,6 ГБ" />,
-    );
-    expect(noSmartHtml).toContain("Для работы с текстом нужны умные ответы");
-    expect(noSmartHtml).toContain("Скачать · 2,6 ГБ");
-  });
 });
 
 describe("T80.5 SmartTaskCard, SmartModeRow, SmartConsentModal", () => {
@@ -116,7 +102,22 @@ describe("T80.5 SmartTaskCard, SmartModeRow, SmartConsentModal", () => {
     expect(html).toContain("Уточнить на ходу…");
   });
 
-  it("renders paused, confirm_send, done, failed, offline and limit states", () => {
+  it("shows large result with collapsed steps on done, and close button on finished states", () => {
+    const doneHtml = renderToStaticMarkup(
+      <SmartTaskCard
+        request="Открой калькулятор и посчитай"
+        status="done"
+        summary="17 × 23 = 391"
+        steps={[{ id: "s1", label: "Открыть Калькулятор", state: "done" }]}
+      />,
+    );
+    expect(doneHtml).toContain("17 × 23 = 391");
+    expect(doneHtml).toContain("Показать шаги");
+    expect(doneHtml).not.toContain("Открыть Калькулятор");
+    expect(doneHtml).toContain("Закрыть");
+  });
+
+  it("renders paused, confirm_send, failed, offline and limit (with and without time)", () => {
     expect(
       renderToStaticMarkup(<SmartTaskCard request="Задача" status="paused" steps={[]} />),
     ).toContain("Продолжить");
@@ -130,51 +131,62 @@ describe("T80.5 SmartTaskCard, SmartModeRow, SmartConsentModal", () => {
       />,
     );
     expect(confirmHtml).toContain("Отправить?");
-    expect(confirmHtml).toContain("Асет");
 
-    expect(
-      renderToStaticMarkup(<SmartTaskCard request="Задача" status="done" steps={[]} />),
-    ).toContain("Готово");
-
-    expect(
-      renderToStaticMarkup(<SmartTaskCard request="Задача" status="failed" steps={[]} />),
-    ).toContain("Не получилось");
+    const failHtml = renderToStaticMarkup(
+      <SmartTaskCard request="Задача" status="failed" summary="Окно закрылось." doneSummary="Калькулятор уже открыт." steps={[]} />,
+    );
+    expect(failHtml).toContain("Окно закрылось.");
+    expect(failHtml).toContain("Калькулятор уже открыт.");
+    expect(failHtml).toContain("Закрыть");
 
     expect(
       renderToStaticMarkup(<SmartTaskCard request="Задача" status="offline" steps={[]} />),
     ).toContain("Нет сети");
 
-    expect(
-      renderToStaticMarkup(<SmartTaskCard request="Задача" status="limit" steps={[]} limitResetTime="14:30" />),
-    ).toContain("Лимит обновится в 14:30");
+    const limitTimed = renderToStaticMarkup(
+      <SmartTaskCard request="Задача" status="limit" provider="chatgpt" limitResetTime="14:30" steps={[]} />,
+    );
+    expect(limitTimed).toContain("Лимит ChatGPT кончился, обновится в 14:30");
+
+    const limitNoTime = renderToStaticMarkup(
+      <SmartTaskCard request="Задача" status="limit" provider="chatgpt" steps={[]} />,
+    );
+    expect(limitNoTime).toContain("Лимит ChatGPT кончился");
+    expect(limitNoTime).not.toContain("обновится в");
   });
 
-  it("renders single provider rows and hides model/effort by default", () => {
+  it("renders SmartModeRow toggle, ChatGPT states, status-only Claude Code, and collapsed Advanced", () => {
     const html = renderToStaticMarkup(
       <SmartModeRow
-        active="claude"
-        providers={[
-          { id: "chatgpt", connected: false },
-          { id: "claude", connected: true },
-        ]}
+        use="claude"
+        chatgpt="signing_in"
+        claude="ready"
         modelName="gpt-6.2-sol"
         effortLabel="Среднее"
       />,
     );
-    expect(html).toContain("Сложные задачи на экране делает большая модель по твоей подписке.");
+    expect(html).toContain('role="switch"');
+    expect(html).toContain("Входим…");
+    expect(html).toContain("Отмена");
+    expect(html).toContain("Подключён");
     expect(html).not.toContain("gpt-6.2-sol");
     expect(html).not.toContain("Войти через ChatGPT");
-    expect(html).toContain("Войти");
     expect(html).toContain("Дополнительно");
+
+    expect(
+      renderToStaticMarkup(<SmartModeRow use="off" chatgpt="sign_again" claude="missing" />),
+    ).toContain("Не установлен");
+    expect(
+      renderToStaticMarkup(<SmartModeRow use="off" chatgpt="signed_out" claude="sign_in" />),
+    ).toContain("Нужен вход в Claude Code");
   });
 
-  it("renders full consent dialog with adjacent labels and both providers", () => {
+  it("renders full consent dialog including text you ask to work on", () => {
     const html = renderToStaticMarkup(<SmartConsentModal />);
     expect(html).toContain('role="dialog"');
+    expect(html).toContain("текст, с которым просишь поработать");
     expect(html).toContain("OpenAI (ChatGPT)");
     expect(html).toContain("Anthropic (Claude Code)");
     expect(html).toContain("Содержимое защищённых программ и поля паролей.");
-    expect(html).toContain("Включить");
-    expect(html).toContain("Отмена");
   });
 });

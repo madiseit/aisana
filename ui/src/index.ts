@@ -108,8 +108,9 @@ export {
 export {
   default as SmartModeRow,
   type SmartModeRowProps,
-  type SmartProviderId,
-  type SmartProviderState,
+  type SmartModeUse,
+  type SmartChatgptState,
+  type SmartClaudeState,
 } from "./island/SmartModeRow";
 export {
   default as SmartConsentModal,

@@ -20,6 +20,9 @@ export default function SmartConsentModal({
     if (e.key === "Escape") {
       e.preventDefault();
       onCancel?.();
+    } else if (e.key === "Enter" && (e.target as HTMLElement | null)?.tagName !== "BUTTON") {
+      e.preventDefault();
+      onEnable?.();
     }
   };
 

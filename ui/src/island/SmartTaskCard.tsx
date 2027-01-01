@@ -24,12 +24,21 @@ export interface SmartTaskConfirm {
 }
 
 export interface SmartTaskCardProps {
+  /** Task id matching PROTOCOL §11 `TaskCard.id`. */
+  id?: string;
   request: string;
   status: SmartTaskStatus;
+  /** Steps appended as the plan arrives (total count is unknown upfront; up to 5 shown). */
   steps: readonly SmartTaskStep[];
+  /** Main outcome shown large when `status === "done"` (e.g. "17 × 23 = 391"), or brief reason on error. */
   summary?: string;
-  confirm?: SmartTaskConfirm;
+  /** What was already completed before `failed`, `offline`, or `limit`. */
+  doneSummary?: string;
+  /** Active provider name shown in limit copy (e.g. "ChatGPT" or "Claude Code"). */
+  provider?: "chatgpt" | "claude";
+  /** Optional formatted reset time (e.g. "14:30"). Omitted when unknown. */
   limitResetTime?: string;
+  confirm?: SmartTaskConfirm;
   ringSlot?: ReactNode;
   theme?: "dark" | "light";
   onStop?: () => void;
@@ -41,20 +50,27 @@ export interface SmartTaskCardProps {
   onClose?: () => void;
 }
 
+const PROVIDER_NAMES = {
+  chatgpt: "ChatGPT",
+  claude: "Claude Code",
+} as const;
+
 /**
- * T80.5 Variant A: calm smart task card on the island (props-only, not yet wired).
- * - Indeterminate progress bar while running (total duration is unknown).
- * - Up to 5 visible steps (newest appended at bottom).
- * - Clear >= 32 px Stop button with title/aria-label.
- * - Inline Refine input for changing the task while it runs.
+ * T80.5 Variant A: calm smart task card aligned with PROTOCOL §11 `TaskCard` (`smart: true`).
+ * - Indeterminate 3 px progress bar while running (clearly visible, duration unknown).
+ * - Up to 5 visible steps (newest appended at bottom); collapsed under `done`.
+ * - Clear >= 32 px Stop button while running; Esc / Close footer after completion.
+ * - Reason + already-done note on failed, offline, and limit states.
  */
 export default function SmartTaskCard({
   request,
   status,
   steps,
   summary,
-  confirm,
+  doneSummary,
+  provider = "chatgpt",
   limitResetTime,
+  confirm,
   ringSlot,
   theme = "dark",
   onStop,
@@ -66,6 +82,7 @@ export default function SmartTaskCard({
   onClose,
 }: SmartTaskCardProps) {
   const [refineText, setRefineText] = useState("");
+  const [stepsExpanded, setStepsExpanded] = useState(false);
   const visibleSteps = steps.slice(-SMART_TASK_MAX_VISIBLE_STEPS);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -86,6 +103,35 @@ export default function SmartTaskCard({
   };
 
   const showStop = status === "running";
+  const isFinished = status === "done" || status === "failed" || status === "offline" || status === "limit";
+  const providerName = PROVIDER_NAMES[provider];
+  const limitMessage = limitResetTime
+    ? t("smart.limit_provider_until", { provider: providerName, time: limitResetTime })
+    : t("smart.limit_provider", { provider: providerName });
+
+  const renderStepsList = () => (
+    <ul className="island100-steps">
+      {visibleSteps.map((step) => (
+        <li
+          key={step.id}
+          className={`island100-step${step.state === "current" ? " is-current" : ""}`}
+        >
+          <span className="island100-step-mark" aria-hidden="true">
+            {step.state === "done" ? (
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            ) : step.state === "current" ? (
+              <span className="island100-step-dot" />
+            ) : (
+              <span className="island100-step-circle" />
+            )}
+          </span>
+          <span>{step.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <div
@@ -142,78 +188,85 @@ export default function SmartTaskCard({
         )}
 
         {status === "paused" && (
-          <div className="island100-footer">
-            <span className="island100-muted">{t("smart.paused_title")}</span>
-            <div className="island100-footer-actions">
-              <button type="button" className="island100-btn" onClick={onStop}>
-                {t("smart.stop")}
-              </button>
-              <button type="button" className="island100-btn is-primary" onClick={onResume}>
-                {t("smart.resume")}
-              </button>
+          <>
+            {visibleSteps.length > 0 && renderStepsList()}
+            <div className="island100-footer">
+              <span className="island100-muted">{t("smart.paused_title")}</span>
+              <div className="island100-footer-actions">
+                <button type="button" className="island100-btn" onClick={onStop}>
+                  {t("smart.stop")}
+                </button>
+                <button type="button" className="island100-btn is-primary" onClick={onResume}>
+                  {t("smart.resume")}
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         )}
 
         {status === "done" && (
-          <div className="island100-muted" role="status">
-            {summary ?? t("smart.status_done")}
-          </div>
+          <>
+            <div className="island100-result" style={{ fontSize: 16, fontWeight: 600 }} role="status">
+              {summary ?? t("smart.status_done")}
+            </div>
+            {visibleSteps.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  className="island100-adv-trigger"
+                  aria-expanded={stepsExpanded}
+                  onClick={() => setStepsExpanded((v) => !v)}
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ transform: stepsExpanded ? "rotate(90deg)" : undefined }}
+                    aria-hidden="true"
+                  >
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                  <span>{t(stepsExpanded ? "smart.steps_hide" : "smart.steps_show")}</span>
+                </button>
+                {stepsExpanded && renderStepsList()}
+              </div>
+            )}
+          </>
         )}
 
         {status === "failed" && (
-          <div className="island100-footer">
-            <span className="island100-muted" role="alert">{summary ?? t("smart.status_failed")}</span>
-            <div className="island100-footer-actions">
-              <button type="button" className="island100-btn is-soft" onClick={onRetry}>
-                {t("text.retry")}
-              </button>
+          <div>
+            <div className="island100-result" style={{ fontSize: 14 }} role="alert">
+              {summary ?? t("smart.status_failed")}
             </div>
+            {doneSummary && <div className="island100-muted" style={{ marginTop: 4 }}>{doneSummary}</div>}
           </div>
         )}
 
         {status === "offline" && (
-          <div className="island100-footer">
-            <span className="island100-muted" role="alert">{t("smart.status_offline")}</span>
-            <div className="island100-footer-actions">
-              <button type="button" className="island100-btn is-soft" onClick={onRetry}>
-                {t("text.retry")}
-              </button>
+          <div>
+            <div className="island100-result" style={{ fontSize: 14 }} role="alert">
+              {summary ?? t("smart.status_offline")}
             </div>
+            {doneSummary && <div className="island100-muted" style={{ marginTop: 4 }}>{doneSummary}</div>}
           </div>
         )}
 
         {status === "limit" && (
-          <div className="island100-muted" role="status">
-            {limitResetTime
-              ? t("smart.status_limit_until", { time: limitResetTime })
-              : t("smart.limit_reached")}
+          <div>
+            <div className="island100-result" style={{ fontSize: 14 }} role="status">
+              {limitMessage}
+            </div>
+            {doneSummary && <div className="island100-muted" style={{ marginTop: 4 }}>{doneSummary}</div>}
           </div>
         )}
 
-        {(status === "running" || status === "paused" || status === "done") && visibleSteps.length > 0 && (
-          <ul className="island100-steps">
-            {visibleSteps.map((step) => (
-              <li
-                key={step.id}
-                className={`island100-step${step.state === "current" ? " is-current" : ""}`}
-              >
-                <span className="island100-step-mark" aria-hidden="true">
-                  {step.state === "done" ? (
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  ) : step.state === "current" ? (
-                    <span className="island100-step-dot" />
-                  ) : (
-                    <span className="island100-step-circle" />
-                  )}
-                </span>
-                <span>{step.label}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {status === "running" && visibleSteps.length > 0 && renderStepsList()}
 
         {status === "running" && (
           <input
@@ -225,6 +278,22 @@ export default function SmartTaskCard({
             onChange={(e) => setRefineText(e.target.value)}
             onKeyDown={handleRefineKeyDown}
           />
+        )}
+
+        {isFinished && (
+          <div className="island100-footer">
+            <span className="island100-muted">{t("text.esc_close")}</span>
+            <div className="island100-footer-actions">
+              {(status === "failed" || status === "offline") && (
+                <button type="button" className="island100-btn is-soft" onClick={onRetry}>
+                  {t("text.retry")}
+                </button>
+              )}
+              <button type="button" className="island100-btn" onClick={onClose}>
+                {t("smart.close")}
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </div>

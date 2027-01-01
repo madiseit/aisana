@@ -14,16 +14,21 @@ export interface TextToolLangOption {
 }
 
 export interface TextToolPanelProps {
+  /** Session id matching PROTOCOL §11 `TextTool.id`. */
+  id?: string;
   source: string;
   onSourceChange?: (next: string) => void;
-  action: TextToolAction;
+  action?: TextToolAction;
   onActionChange?: (action: TextToolAction) => void;
   state: TextToolState;
+  /** Target language code matching PROTOCOL §11 `TextTool.lang`. */
   targetLang: string;
+  /** Language names in the current interface language (no declension needed after colon). */
   langOptions: readonly TextToolLangOption[];
   onTargetLangChange?: (code: string) => void;
   result?: string;
   errorText?: string;
+  errorKey?: string;
   /** True only when the text came from an editable field (enables Replace). */
   canReplace?: boolean;
   /** Download size label when `state === "no_smart"` (e.g. "2.6 GB"). */
@@ -182,14 +187,14 @@ export default function TextToolPanel({
                 <div className="island100-lang-row">
                   <select
                     className="island100-lang-select"
-                    aria-label={t("text.to_lang", { lang: activeLangLabel })}
+                    aria-label={t("text.translate_to", { lang: activeLangLabel })}
                     value={targetLang}
                     disabled={state === "working"}
                     onChange={(e) => onTargetLangChange?.(e.target.value)}
                   >
                     {langOptions.map((opt) => (
                       <option key={opt.code} value={opt.code}>
-                        {t("text.to_lang", { lang: opt.label })}
+                        {t("text.translate_to", { lang: opt.label })}
                       </option>
                     ))}
                   </select>

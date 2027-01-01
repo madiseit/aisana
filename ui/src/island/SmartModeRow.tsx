@@ -1,47 +1,57 @@
 import { useState } from "react";
 import { t } from "@aisana/shared";
 
-export type SmartProviderId = "off" | "chatgpt" | "claude";
+export type SmartModeUse = "off" | "chatgpt" | "claude";
+export type SmartChatgptState = "signed_out" | "signing_in" | "ready" | "sign_again" | "refused";
+export type SmartClaudeState = "missing" | "sign_in" | "ready";
 
-const PROVIDER_NAMES: Record<Exclude<SmartProviderId, "off">, string> = {
+const PROVIDER_NAMES = {
   chatgpt: "ChatGPT",
   claude: "Claude Code",
-};
-
-export interface SmartProviderState {
-  id: Exclude<SmartProviderId, "off">;
-  connected: boolean;
-}
+} as const;
 
 export interface SmartModeRowProps {
-  active: SmartProviderId;
-  providers: readonly SmartProviderState[];
+  /** Active provider matching PROTOCOL §11 `SmartMode.use`. */
+  use: SmartModeUse;
+  /** ChatGPT connection state matching PROTOCOL §11 `SmartMode.chatgpt`. */
+  chatgpt: SmartChatgptState;
+  /** Claude Code state matching PROTOCOL §11 `SmartMode.claude`. */
+  claude: SmartClaudeState;
   /** Hidden inside collapsed Advanced disclosure — never shown on the main row. */
   modelName?: string;
   effortLabel?: string;
   theme?: "dark" | "light";
-  onSelectProvider?: (id: SmartProviderId) => void;
-  onSignIn?: (id: Exclude<SmartProviderId, "off">) => void;
-  onSignOut?: (id: Exclude<SmartProviderId, "off">) => void;
+  onToggle?: (enabled: boolean) => void;
+  onSelectProvider?: (id: "chatgpt" | "claude") => void;
+  onSignIn?: () => void;
+  onSignInCancel?: () => void;
+  onSignOut?: () => void;
 }
 
 /**
- * T80.5: calm Smart mode settings card (props-only, not yet wired).
- * - One row per provider: name on the left, status or Sign in button on the right (no repetition).
- * - Model name and effort live only inside the collapsed Advanced disclosure.
+ * T80.5: calm Smart mode settings card aligned with PROTOCOL §11 `SmartMode`.
+ * - Right of "Smart mode": clear on/off toggle switch.
+ * - Single row per provider: ChatGPT has Sign in / Signing in… Cancel / Sign out / Sign in again.
+ * - Claude Code has NO Sign in / Sign out — only status: Connected / Not installed / Sign in to Claude Code.
+ * - Radio selection between connected providers.
+ * - Model name and effort stay inside collapsed Advanced disclosure.
  */
 export default function SmartModeRow({
-  active,
-  providers,
+  use,
+  chatgpt,
+  claude,
   modelName,
   effortLabel,
   theme = "dark",
+  onToggle,
   onSelectProvider,
   onSignIn,
+  onSignInCancel,
   onSignOut,
 }: SmartModeRowProps) {
   const [advOpen, setAdvOpen] = useState(false);
   const showAdvanced = Boolean(modelName || effortLabel);
+  const isOn = use !== "off";
 
   return (
     <div className="island100-card" data-theme={theme}>
@@ -50,52 +60,97 @@ export default function SmartModeRow({
           <div className="island100-title">{t("smart.mode_title")}</div>
           <div className="island100-muted" style={{ marginTop: 2 }}>{t("smart.mode_desc")}</div>
         </div>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flex: "none" }}>
-          <span className={`island100-status-dot${active !== "off" ? " is-accent" : ""}`} aria-hidden="true" />
-          <span className="island100-muted">
-            {active === "off"
-              ? t("smart.state_off")
-              : PROVIDER_NAMES[active]}
-          </span>
-        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isOn}
+          aria-label={t("smart.mode_title")}
+          className={`island100-switch${isOn ? " is-on" : ""}`}
+          onClick={() => onToggle?.(!isOn)}
+        />
       </div>
 
-      {providers.map((p) => {
-        const name = PROVIDER_NAMES[p.id];
-        const isCurrent = active === p.id;
-        return (
-          <div key={p.id} className="island100-setting-row">
-            <button
-              type="button"
-              className="island100-btn"
-              style={{
-                padding: "0 4px",
-                color: isCurrent ? "var(--island-text)" : "var(--island-muted)",
-                fontWeight: isCurrent ? 600 : 400,
-              }}
-              aria-pressed={isCurrent}
-              onClick={() => onSelectProvider?.(isCurrent ? "off" : p.id)}
-            >
-              {name}
+      {/* ChatGPT row (supports Sign in / Signing in… Cancel / Sign out / Sign in again) */}
+      <div className="island100-setting-row">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={use === "chatgpt"}
+          disabled={chatgpt !== "ready"}
+          className={`island100-radio${use === "chatgpt" ? " is-selected" : ""}`}
+          onClick={() => onSelectProvider?.("chatgpt")}
+        >
+          <span className="island100-radio-dot" aria-hidden="true" />
+          <span>{PROVIDER_NAMES.chatgpt}</span>
+        </button>
+
+        {chatgpt === "signed_out" && (
+          <button type="button" className="island100-btn is-soft" onClick={onSignIn}>
+            {t("smart.sign_in")}
+          </button>
+        )}
+        {chatgpt === "signing_in" && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span className="island100-muted">{t("smart.chatgpt_signing_in")}</span>
+            <button type="button" className="island100-btn" onClick={onSignInCancel}>
+              {t("smart.consent_cancel")}
             </button>
-            {p.connected ? (
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-                <span className="island100-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <span className={`island100-status-dot${isCurrent ? " is-accent" : ""}`} aria-hidden="true" />
-                  {t("smart.state_connected")}
-                </span>
-                <button type="button" className="island100-btn" onClick={() => onSignOut?.(p.id)}>
-                  {t("smart.sign_out")}
-                </button>
-              </div>
-            ) : (
-              <button type="button" className="island100-btn is-soft" onClick={() => onSignIn?.(p.id)}>
-                {t("smart.sign_in")}
-              </button>
-            )}
           </div>
-        );
-      })}
+        )}
+        {chatgpt === "ready" && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+            <span className="island100-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className={`island100-status-dot${use === "chatgpt" ? " is-accent" : ""}`} aria-hidden="true" />
+              {t("smart.state_connected")}
+            </span>
+            <button type="button" className="island100-btn" onClick={onSignOut}>
+              {t("smart.sign_out")}
+            </button>
+          </div>
+        )}
+        {chatgpt === "sign_again" && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span className="island100-muted">{t("smart.chatgpt_sign_again")}</span>
+            <button type="button" className="island100-btn is-soft" onClick={onSignIn}>
+              {t("smart.sign_in")}
+            </button>
+          </div>
+        )}
+        {chatgpt === "refused" && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span className="island100-muted">{t("smart.chatgpt_refused")}</span>
+            <button type="button" className="island100-btn is-soft" onClick={onSignIn}>
+              {t("smart.sign_in")}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Claude Code row (status only — Aisana does not sign in or out of Claude Code) */}
+      <div className="island100-setting-row">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={use === "claude"}
+          disabled={claude !== "ready"}
+          className={`island100-radio${use === "claude" ? " is-selected" : ""}`}
+          onClick={() => onSelectProvider?.("claude")}
+        >
+          <span className="island100-radio-dot" aria-hidden="true" />
+          <span>{PROVIDER_NAMES.claude}</span>
+        </button>
+
+        <span className="island100-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          {claude === "ready" && (
+            <>
+              <span className={`island100-status-dot${use === "claude" ? " is-accent" : ""}`} aria-hidden="true" />
+              <span>{t("smart.state_connected")}</span>
+            </>
+          )}
+          {claude === "missing" && <span>{t("smart.claude_missing")}</span>}
+          {claude === "sign_in" && <span>{t("smart.claude_sign_in")}</span>}
+        </span>
+      </div>
 
       {showAdvanced && (
         <div className="island100-setting-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>

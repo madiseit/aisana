@@ -289,12 +289,12 @@
   background: var(--island-active, rgba(255, 255, 255, 0.12));
 }
 
-/* Indeterminate 2 px hairline progress bar (unknown duration) */
+/* Indeterminate 3 px progress bar (clearly visible, unknown duration) */
 .island100-progress {
   position: relative;
-  height: 2px;
+  height: 3px;
   width: 100%;
-  background: var(--island-border, rgba(255, 255, 255, 0.08));
+  background: var(--island-active, rgba(255, 255, 255, 0.14));
   border-radius: 999px;
   overflow: hidden;
 }
@@ -303,7 +303,8 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 36%;
+  left: 0;
+  width: 42%;
   background: var(--island-accent, #7fd4ff);
   border-radius: 999px;
   animation: island100-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
@@ -311,7 +312,7 @@
 
 @keyframes island100-indeterminate {
   0% { transform: translateX(-105%); }
-  100% { transform: translateX(300%); }
+  100% { transform: translateX(250%); }
 }
 
 /* Smart task plan list (at most 5 visible rows) */
@@ -491,16 +492,90 @@
   white-space: nowrap;
 }
 
+.island100-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  border: 0;
+  padding: 3px;
+  background: var(--island-active, rgba(255, 255, 255, 0.16));
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 150ms ease;
+}
+
+.island100-switch::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(0);
+  transition: transform 150ms ease;
+}
+
+.island100-switch.is-on {
+  background: var(--island-accent, #7fd4ff);
+}
+
+.island100-switch.is-on::after {
+  transform: translateX(16px);
+}
+
+.island100-switch:focus-visible,
+.island100-radio:focus-visible {
+  outline: 2px solid var(--island-accent, #7fd4ff);
+  outline-offset: 2px;
+}
+
+.island100-radio {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--island-text, #eef1f7);
+  cursor: pointer;
+}
+
+.island100-radio:disabled {
+  cursor: default;
+  color: var(--island-muted, #9aa3b5);
+}
+
+.island100-radio-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--island-muted, #9aa3b5);
+  box-sizing: border-box;
+  flex: none;
+}
+
+.island100-radio.is-selected .island100-radio-dot {
+  border-color: var(--island-accent, #7fd4ff);
+  background: radial-gradient(circle, var(--island-accent, #7fd4ff) 44%, transparent 50%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .island100-progress-bar {
     animation: none;
     width: 100%;
-    opacity: 0.45;
+    opacity: 0.72;
     transform: none;
   }
   .island100-action,
   .island100-btn,
-  .island100-stop-btn {
+  .island100-stop-btn,
+  .island100-switch,
+  .island100-switch::after {
     transition: none;
   }
 }
