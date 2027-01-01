@@ -48,6 +48,8 @@ pub(crate) struct World {
     names: Mutex<Vec<&'static str>>,
     /// T80.7: how long a reading of the window takes.
     pub(crate) slow: Mutex<Duration>,
+    /// T80.7: what every element holds.
+    holds: Mutex<Option<&'static str>>,
     process: Mutex<String>,
     title: Mutex<String>,
     focused: Mutex<Focused>,
@@ -207,7 +209,7 @@ impl Screen for World {
         if *self.unreadable.lock().unwrap() {
             return None;
         }
-        Some(self.targets()?.elements.into_iter().map(|element| crate::voice::screenagent::Seen { password: element.name.starts_with('*'), element, value: None, enabled: true }).collect())
+        Some(self.targets()?.elements.into_iter().map(|element| crate::voice::screenagent::Seen { password: element.name.starts_with('*'), element, value: self.holds.lock().unwrap().map(String::from), enabled: true }).collect())
     }
     fn shot(&self, _: &[String]) -> Option<crate::voice::screenagent::Shot> {
         let appears = std::mem::take(&mut *self.appears.lock().unwrap());

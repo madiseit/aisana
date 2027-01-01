@@ -623,7 +623,9 @@ impl ScreenRun {
                     .iter()
                     .map(|s| {
                         let mut e = json!({ "id": s.element.id, "role": s.element.role, "name": s.element.name, "enabled": s.enabled });
-                        if let (Some(v), false) = (&s.value, s.password) {
+                        // T80.7: a password that is shown is an ordinary field to Windows; its words still tell.
+                        let secret = s.password || super::ui_snapshot::is_secret(&s.element.role, &s.element.name, &s.element.automation_id);
+                        if let (Some(v), false) = (&s.value, secret) {
                             e["value"] = json!(v);
                         }
                         e

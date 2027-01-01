@@ -137,3 +137,15 @@ async fn t807_no_picture_of_a_window_with_a_password() {
     *w.unreadable.lock().unwrap() = true;
     assert!(refused(&shot(&run).await));
 }
+
+/// A password that is shown is an ordinary field to Windows: its words still tell, and its value is not read out.
+#[tokio::test]
+async fn t807_the_value_of_a_shown_password_does_not_go_to_the_model() {
+    for (name, told) in [("Password", false), ("Пароль", false), ("Поле Ваше имя", true)] {
+        let (run, world, _dir) = up(&[name], "chrome.exe");
+        *world.role.lock().unwrap() = "edit".into();
+        *world.holds.lock().unwrap() = Some("hunter2");
+        let Ok(Reply::Data(read)) = run.agent_call(&Call::ReadWindow, &mut AgentView::default(), &[], &Counting::default(), PATIENCE).await else { panic!("not read") };
+        assert_eq!(read.to_string().contains("hunter2"), told, "{name}: {read}");
+    }
+}
