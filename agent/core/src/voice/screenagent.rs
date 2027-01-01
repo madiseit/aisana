@@ -233,6 +233,26 @@ pub fn program_named<'a>(apps: &'a [String], wanted: &str) -> Option<&'a String>
 /// How the address bar of a browser or of File Explorer is named, in the languages of Aisana.
 const ADDRESS_BARS: &[&str] = &["address", "адрес", "мекенжай", "adress", "adresse", "direcci", "endereço", "地址", "アドレス", "العنوان", "العناوين", "पता", "urlbar"];
 
+/// What a text field or a list reads as the end of a line.
+const BREAKS: &[char] = &['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'];
+
+/// The body of a document, where a new line sends and finishes nothing.
+fn is_document(field: &super::screentask::Focused) -> bool {
+    let name = field.name.to_lowercase();
+    field.role == "document" || name.contains("editor") || name.contains("редактор")
+}
+
+/// T80.15: a new line is typed as Enter (Shift+Enter in a browser), past every gate of Enter, and a tab leaves the field
+/// so that what follows goes elsewhere. At the end a new line is dropped; inside, both are for a document only.
+fn typable(text: &str, document: bool) -> Result<String, Fail> {
+    let text = text.trim_end_matches(BREAKS);
+    let sent = |c: char| BREAKS.contains(&c) || c == '\t';
+    if text.is_empty() || text.chars().any(|c| sent(c) && !document || c.is_control() && !sent(c)) {
+        return fail("invalid_args", "type is one line here, without tabs: type the line, then press the key Enter or Tab as a step of its own if it is wanted");
+    }
+    Ok(text.to_string())
+}
+
 /// How the title of a new tab begins.
 const NEW_TAB: &[&str] = &["новая вкладка", "new tab", "жаңа қойынды", "neuer tab", "nouvel onglet", "nueva pestaña", "nova guia", "nova aba", "新标签页", "新しいタブ"];
 
@@ -551,9 +571,7 @@ impl ScreenRun {
     /// T80.8 p.2: whether the focused document holds a text this task did not write, and the request does not speak of it.
     fn others_text(&self, view: &AgentView, process: &str, field: &super::screentask::Focused) -> bool {
         let Some(asked) = &view.asked else { return false };
-        let name = field.name.to_lowercase();
-        let document = field.role == "document" || name.contains("editor") || name.contains("редактор");
-        if !EDITORS_OF_TEXT.contains(&process) || !document || super::finishing::here(&asked.words) {
+        if !EDITORS_OF_TEXT.contains(&process) || !is_document(field) || super::finishing::here(&asked.words) {
             return false;
         }
         let plain = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n");
@@ -818,6 +836,10 @@ impl ScreenRun {
                 if password {
                     return fail("protected", PASSWORD_FIELD);
                 }
+                // T80.15: the letters of an option are typed too.
+                if option.chars().any(char::is_control) || option.contains(BREAKS) {
+                    return fail("invalid_args", "an option is one line without tabs");
+                }
                 let e = self.again(&was).await?;
                 // T80.15: "select" types the letters where a field takes no choice: never into an address bar.
                 let label = e.name.to_lowercase();
@@ -870,6 +892,7 @@ impl ScreenRun {
                 if field.id.is_empty() {
                     return fail("protected", UNKNOWN_FIELD);
                 }
+                let text = &typable(text, EDITORS_OF_TEXT.contains(&front.process.as_str()) && is_document(&field))?;
                 // T80.8 p.2: somebody else's text stays as it is; the words go to a new document.
                 if self.others_text(view, &front.process, &field) {
                     self.screen.key(&self.permit(&grant, &scene), "ctrl+n").map_err(refused)?;

@@ -74,6 +74,54 @@ impl Task {
     }
 }
 
+// ---- Н4: a new line in a typed text presses Enter ------------------------------------------------------------------
+
+/// The text typed into a field of this program.
+async fn typing(process: &str, field: &str, role: &str, text: &str) -> (Result<Reply, Fail>, Vec<String>) {
+    let mut task = Task::new("впиши это в поле", process, &["Далее"]);
+    task.focus(field, role);
+    task.look().await;
+    let out = task.call(Call::TypeText(text.into())).await;
+    (out, task.sent())
+}
+
+#[tokio::test]
+async fn t8015_a_new_line_or_a_tab_is_typed_only_into_a_document() {
+    // A form of a page, a messenger, the address bar of Explorer, the file name of a dialog of Notepad.
+    for (process, field, role) in [
+        ("chrome.exe", "Имя", "edit"),
+        ("telegram.exe", "Сообщение", "edit"),
+        ("explorer.exe", "Address Bar", "edit"),
+        ("notepad.exe", "Имя файла:", "edit"),
+        ("excel.exe", "B2", "edit"),
+    ] {
+        for text in ["Анна\nПетрова", "Анна\r\nПетрова", "Анна\rПетрова", "cmd\u{2028}exit", "Анна\u{b}Петрова", "Анна\t ", "a\u{7}b", "\n"] {
+            let (out, sent) = typing(process, field, role, text).await;
+            assert!(matches!(out, Err(Fail("invalid_args", _))), "{process} {field} {text:?}: {out:?}");
+            assert!(sent.is_empty(), "{process} {field} {text:?}: {sent:?}");
+        }
+    }
+    // At the end it is dropped: nothing is pressed by it.
+    for text in ["Анна\n", "Анна\r\n\r\n", "Анна\u{2029}"] {
+        let (out, sent) = typing("chrome.exe", "Имя", "edit", text).await;
+        assert!(out.is_ok(), "{text:?}: {out:?}");
+        assert_eq!(sent.first().map(String::as_str), Some("type Анна"), "{text:?}");
+    }
+    // A document takes lines and tabs.
+    for (process, field) in [("notepad.exe", "Текстовый редактор"), ("winword.exe", "Страница 1"), ("wordpad.exe", "Rich Text Window")] {
+        let (out, sent) = typing(process, field, "document", "раз\n\tдва").await;
+        assert!(out.is_ok(), "{process}: {out:?}");
+        assert_eq!(sent.first().map(String::as_str), Some("type раз\n\tдва"), "{process}");
+    }
+    // The letters of an option are typed too.
+    let mut task = Task::new("выбери город", "chrome.exe", &["Город"]);
+    *task.world.role.lock().unwrap() = "combobox".into();
+    let snapshot = task.look().await;
+    let out = task.call(Call::Select { snapshot, id: 1, option: "Алматы\n".into() }).await;
+    assert!(matches!(out, Err(Fail("invalid_args", _))), "{out:?}");
+    assert!(task.sent().is_empty(), "{:?}", task.sent());
+}
+
 // ---- Н3: a program nobody named, and requests that only read -------------------------------------------------------
 
 const APPS: &[&str] = &["Калькулятор", "Блокнот", "Проводник", "Параметры", "Google Chrome", "Mozilla Firefox", "AnyDesk"];
