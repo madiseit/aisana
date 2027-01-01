@@ -122,12 +122,32 @@ struct Asked {
     filled: bool,
     /// What the task typed: the rest of a document is not its own.
     mine: Vec<String>,
+    /// T80.8 p.10: what the plan says of the button it presses now, by its place or look.
+    pointed: String,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new() }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new() }), ..AgentView::default() }
+    }
+
+    /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
+    pub fn points(&mut self, what: &str) {
+        if let Some(asked) = &mut self.asked {
+            asked.pointed = what.to_string();
+        }
+    }
+
+    /// Whether the window at `popup` covers a field of the last reading that the task needs.
+    fn covers_a_needed_field(&self, popup: Rect, words: &str) -> bool {
+        let inside = |r: Rect| {
+            let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+            x >= popup.x && x < popup.x + popup.width && y >= popup.y && y < popup.y + popup.height
+        };
+        self.read.iter().flat_map(|r| &r.1).any(|(s, _)| {
+            matches!(s.element.role.as_str(), "edit" | "combobox" | "checkbox" | "radiobutton") && inside(s.element.rect) && super::finishing::needs(words, &s.element.name)
+        })
     }
 
     /// New words of the person about the task.
@@ -305,10 +325,22 @@ impl ScreenRun {
         }
         Ok(grant)
     }
-    /// T80.8 p.3: a button that sends or finishes a form is pressed only when the request asks for it.
-    fn held_press(&self, view: &AgentView, role: &str, name: &str) -> Result<(), Fail> {
-        match &view.asked {
-            Some(a) if !super::finishing::press(&a.words, a.filled, self.messenger(), role, name) => Err(not_asked(&format!("pressing \"{name}\""))),
+    /// T80.8 p.3: a button that sends or finishes a form is pressed only when the request asks for it. p.10: so is a button
+    /// without a name, and a close button of a window the browser itself put over the page. `at`: where the press goes.
+    fn held_press(&self, view: &AgentView, role: &str, name: &str, at: Option<Rect>) -> Result<(), Fail> {
+        let Some(asked) = &view.asked else { return Ok(()) };
+        if !super::finishing::press(&asked.words, asked.filled, self.messenger(), role, name, &asked.pointed) {
+            if super::finishing::unnamed(name) {
+                return fail("not_asked", "this button has no name. Press it only if the request asks for it, and then give the step a \"text\" that says what it is by its place or look; else finish without it");
+            }
+            return Err(not_asked(&format!("pressing \"{name}\"")));
+        }
+        let Some(at) = at else { return Ok(()) };
+        if !super::finishing::pressed(role) || !super::finishing::closes(name) || super::finishing::asks_to_close(&asked.words) || !super::shellguard::BROWSERS.contains(&self.screen.process().as_str()) {
+            return Ok(());
+        }
+        match self.screen.own_window_at(at.x + at.width / 2, at.y + at.height / 2) {
+            Some(popup) if !view.covers_a_needed_field(popup, &asked.words) => Err(not_asked("closing a window of the browser itself")),
             _ => Ok(()),
         }
     }
@@ -319,7 +351,10 @@ impl ScreenRun {
         let field = self.screen.focused();
         if !field.editable {
             // Enter on a focused button is a press of it.
-            return self.held_press(view, if field.role.is_empty() { "button" } else { &field.role }, &field.name);
+            if field.role.is_empty() && field.name.trim().is_empty() {
+                return Ok(());
+            }
+            return self.held_press(view, if field.role.is_empty() { "button" } else { &field.role }, &field.name, None);
         }
         let (process, name) = (self.screen.process(), field.name.to_lowercase());
         let free = field.password
@@ -449,7 +484,7 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
-                self.held_press(view, &e.role, &e.name)?;
+                self.held_press(view, &e.role, &e.name, Some(e.rect))?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let (_, under) = self.under(e.rect, &scene)?;
@@ -501,8 +536,9 @@ impl ScreenRun {
                     Some(e) => Planned::Click { step: RecipeStep::of(e), id: 0 },
                     None => Planned::ClickAt { rect: point, name: format!("{x}, {y}") },
                 };
-                if let Some(e) = &known {
-                    self.held_press(view, &e.role, &e.name)?;
+                // A button without a name under the point is held to the words too.
+                if let Some(e) = &under {
+                    self.held_press(view, &e.role, &e.name, Some(point))?;
                 }
                 let files = self.files_of(&planned);
                 let grant = self.allow(&planned, known.as_ref(), &front, view, grant, person).await?;
@@ -526,7 +562,7 @@ impl ScreenRun {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
                 // An option of a menu is a press of it: the same gates as for a button of that name.
-                self.held_press(view, "menuitem", option)?;
+                self.held_press(view, "menuitem", option, None)?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let planned = Planned::Click { step: RecipeStep { role: "menuitem".into(), name: option.clone(), automation_id: String::new() }, id: e.id };

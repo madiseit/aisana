@@ -732,6 +732,66 @@ fn read_everything() -> Option<Vec<super::screenagent::Seen>> {
     }
 }
 
+/// T80.8 p.10: `None` when the element at this point belongs to a page (a document is above it); else where the window or
+/// panel of the browser that holds it lies. When that cannot be told in time, the point itself: nothing is closed blind.
+pub fn own_window_at(x: i32, y: i32) -> Option<Rect> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_own_window_at(x, y));
+    });
+    rx.recv_timeout(Duration::from_millis(1000)).unwrap_or(Some(Rect { x, y, width: 1, height: 1 }))
+}
+
+#[cfg(not(windows))]
+fn read_own_window_at(_: i32, _: i32) -> Option<Rect> {
+    None
+}
+
+#[cfg(windows)]
+fn read_own_window_at(x: i32, y: i32) -> Option<Rect> {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+    const DOCUMENT: i32 = 50030;
+    const WINDOW: i32 = 50032;
+    const PANE: i32 = 50033;
+    // SAFETY: COM on a thread of its own; every COM object is dropped inside `read` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let read = || -> Option<Option<Rect>> {
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let walker = automation.ControlViewWalker().ok()?;
+            let mut at = automation.ElementFromPoint(POINT { x, y }).ok()?;
+            let mut front = RECT::default();
+            GetWindowRect(GetForegroundWindow(), &mut front).ok()?;
+            let mut holder = None;
+            for _ in 0..40 {
+                let kind = at.CurrentControlType().ok()?.0;
+                if kind == DOCUMENT {
+                    return Some(None);
+                }
+                if holder.is_none() && (kind == WINDOW || kind == PANE) {
+                    let r = at.CurrentBoundingRectangle().ok()?;
+                    // The whole browser is no popup: it would "cover" every field of the page.
+                    let whole = (r.right - r.left) * 10 >= (front.right - front.left) * 9 && (r.bottom - r.top) * 10 >= (front.bottom - front.top) * 9;
+                    if !whole {
+                        holder = Some(Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top });
+                    }
+                }
+                let Ok(parent) = walker.GetParentElement(&at) else { break };
+                at = parent;
+            }
+            Some(Some(holder.unwrap_or(Rect { x, y, width: 1, height: 1 })))
+        };
+        let out = read().unwrap_or(Some(Rect { x, y, width: 1, height: 1 }));
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
 /// T73.1: what a press at this point of the screen lands on: the nearest thing around it that can be pressed, else what is there.
 pub fn element_at(x: i32, y: i32) -> Option<Element> {
     let (tx, rx) = std::sync::mpsc::channel();

@@ -65,6 +65,8 @@ struct World {
     has_password: Mutex<bool>,
     /// The role of the elements; a button when empty.
     role: Mutex<String>,
+    /// T80.8 p.10: a window of the browser itself that holds whatever is pressed; none: everything is of the page.
+    own_window: Mutex<Option<Rect>>,
     /// T73.10: Esc is down; it goes down after the first look at the mouse, or after the first portion of typing.
     esc: Mutex<bool>,
     esc_on_look: bool,
@@ -135,6 +137,9 @@ impl Screen for World {
     fn window_class(&self) -> String {
         self.class.lock().unwrap().clone()
     }
+    fn own_window_at(&self, _: i32, _: i32) -> Option<Rect> {
+        *self.own_window.lock().unwrap()
+    }
     fn has_run_box(&self) -> bool {
         *self.run_box.lock().unwrap()
     }
@@ -151,7 +156,8 @@ impl Screen for World {
             .unwrap()
             .iter()
             .enumerate()
-            .map(|(i, n)| Element { id: i as u32 + 1, role: Some(self.role.lock().unwrap().clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| "button".into()), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() })
+            // A name that begins with "Поле " is a text field, unless the test names a role for all.
+            .map(|(i, n)| Element { id: i as u32 + 1, role: Some(self.role.lock().unwrap().clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| if n.starts_with("Поле ") { "edit".into() } else { "button".into() }), name: (*n).into(), automation_id: String::new(), rect: Rect { x: 100 * i as i32, y: 10, width: 80, height: 20 }, parent_name: String::new() })
             .collect();
         Some(Snapshot { elements, truncated: false, text: false })
     }
@@ -1258,6 +1264,48 @@ async fn t808_a_smart_task_finishes_no_form_it_was_not_asked_to() {
     let mut view = AgentView::default();
     let id = snapshot(ask!(view, Call::ReadWindow));
     assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+}
+
+/// T80.8 p.10: the two presses of the live run of 2027-01-01: "Close" of a window of Chrome itself, and a button of Edge
+/// without a name.
+#[tokio::test]
+async fn t808_nothing_is_closed_or_pressed_blind_in_a_browser() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    // What the press of element 1 of a fresh reading gives, for this request and these words of the plan.
+    async fn pressed(run: &ScreenRun, person: &Counting, patience: Patience, request: &str, what: &str) -> Result<Reply, Fail> {
+        let mut view = AgentView::for_request(request);
+        let Ok(Reply::Data(read)) = run.agent_call(&Call::ReadWindow, &mut view, &[], person, patience).await else { panic!("not read") };
+        view.points(what);
+        run.agent_call(&Call::Click { snapshot: read["snapshot"].as_str().unwrap().into(), id: 1 }, &mut view, &[], person, patience).await
+    }
+
+    let (run, w, _d) = up(&["Закрыть"], "chrome.exe");
+    // Of the page: a close button finishes nothing and is pressed as before.
+    assert!(pressed(&run, &person, patience, "открой новости", "").await.is_ok());
+    // Of a window of the browser itself: only when asked.
+    *w.own_window.lock().unwrap() = Some(Rect { x: 0, y: 0, width: 50, height: 40 });
+    assert!(matches!(pressed(&run, &person, patience, "открой новости", "").await, Err(Fail("not_asked", _))));
+    assert!(pressed(&run, &person, patience, "закрой это окошко и открой новости", "").await.is_ok());
+    assert_eq!(log(&w), ["click Закрыть", "click Закрыть"]);
+    // Over the field the request speaks of, it is closed; over no such field it stays.
+    *w.names.lock().unwrap() = vec!["Закрыть", "Поле Город"];
+    assert!(matches!(pressed(&run, &person, patience, "впиши в поле Город слово Алматы", "").await, Err(Fail("not_asked", _))));
+    *w.own_window.lock().unwrap() = Some(Rect { x: 0, y: 0, width: 300, height: 40 });
+    assert!(pressed(&run, &person, patience, "впиши в поле Город слово Алматы", "").await.is_ok());
+    assert!(matches!(pressed(&run, &person, patience, "открой новости", "").await, Err(Fail("not_asked", _))));
+    assert_eq!(log(&w).len(), 3);
+
+    let (run, w, _d) = up(&[""], "msedge.exe");
+    for (request, what) in [("открой новости", ""), ("открой новости", "close cross"), ("нажми кнопку в углу", "")] {
+        assert!(matches!(pressed(&run, &person, patience, request, what).await, Err(Fail("not_asked", why)) if why.contains("no name")), "{request} / {what}");
+    }
+    assert!(log(&w).is_empty());
+    // Asked and named in the plan: it goes on to the question a button without a name always has.
+    let before = person.0.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(pressed(&run, &person, patience, "нажми кнопку в углу", "the button in the corner").await.is_ok());
+    assert_eq!(person.0.load(std::sync::atomic::Ordering::SeqCst), before + 1);
 }
 
 #[tokio::test]

@@ -231,6 +231,11 @@ pub trait Screen: Send + Sync {
         let inside = |r: &Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         self.targets()?.elements.into_iter().filter(|e| inside(&e.rect)).min_by_key(|e| i64::from(e.rect.width) * i64::from(e.rect.height))
     }
+    /// T80.8 p.10: where the window or panel of the browser itself lies that holds the element at this point; `None` for
+    /// what belongs to a page.
+    fn own_window_at(&self, _x: i32, _y: i32) -> Option<Rect> {
+        None
+    }
     /// A picture of the active window and its place, for a window with no elements (only with the Screen help package).
     fn picture(&self) -> Option<(String, Rect)> {
         None
@@ -1216,6 +1221,9 @@ impl Screen for WinScreen {
     }
     fn element_at(&self, x: i32, y: i32) -> Option<Element> {
         super::ui_snapshot::element_at(x, y)
+    }
+    fn own_window_at(&self, x: i32, y: i32) -> Option<Rect> {
+        super::ui_snapshot::own_window_at(x, y)
     }
     fn folder_names(&self, handle: u64) -> Option<Vec<String>> {
         super::screensearch::folder_names(handle)

@@ -20,7 +20,7 @@ pub const NO_FIELD: &str = "No text field has the focus";
 const CONSOLES: &[&str] = &["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "VirtualConsoleClass"];
 /// Editors with a terminal of their own inside.
 const EDITORS: &[&str] = &["code.exe", "code - insiders.exe", "vscodium.exe", "cursor.exe", "windsurf.exe", "antigravity.exe", "devenv.exe", "idea64.exe", "pycharm64.exe", "webstorm64.exe", "rider64.exe", "clion64.exe", "goland64.exe", "phpstorm64.exe", "studio64.exe"];
-const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "browser.exe"];
+pub(super) const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "browser.exe"];
 const MESSENGERS: &[&str] = &["telegram.exe", "whatsapp.exe", "whatsapp.root.exe", "discord.exe", "slack.exe", "signal.exe", "ms-teams.exe", "teams.exe", "viber.exe", "skype.exe", "weixin.exe", "wechat.exe"];
 const MESSENGER_TITLES: &[&str] = &["whatsapp", "telegram", "discord", "slack", "messenger", "instagram", "microsoft teams", "signal", "viber"];
 

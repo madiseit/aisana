@@ -805,6 +805,10 @@ impl Hands for Screen {
         self.view.asked_more(words);
     }
 
+    fn points(&mut self, what: &str) {
+        self.view.points(what);
+    }
+
     fn waits_for_the_mouse(&mut self) {
         (self.tell)(said("voice.reply.smart_mouse", "You took the mouse, I am waiting. Say “continue”."));
     }
