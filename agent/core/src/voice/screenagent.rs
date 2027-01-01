@@ -134,12 +134,14 @@ struct Asked {
     fresh: bool,
     /// T80.7 p.1: addresses the person allowed by a "yes".
     allowed: Vec<String>,
+    /// T80.15: the model was told once that the PC asks about a payment itself.
+    sent_to_card: bool,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false, allowed: Vec::new() }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false, allowed: Vec::new(), sent_to_card: false }), ..AgentView::default() }
     }
 
     /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
@@ -1165,10 +1167,19 @@ impl ScreenRun {
                 tokio::time::sleep(Duration::from_millis(*ms)).await;
                 Ok(Reply::Data(json!({ "ok": true })))
             }
-            Call::AskUser(question) => match person.ask(question.clone()).await {
-                Some(answer) => Ok(Reply::Data(json!({ "answer": answer }))),
-                None => fail("denied", "the user did not answer"),
-            },
+            Call::AskUser(question) => {
+                // T80.15: one question for a payment, and it is the card's. A question that insists goes through.
+                if view.asked.as_ref().is_some_and(|a| !a.sent_to_card) && super::finishing::asks_to_pay(question) && super::finishing::payment_window(&self.shown_now().await) {
+                    if let Some(asked) = &mut view.asked {
+                        asked.sent_to_card = true;
+                    }
+                    return fail("not_asked", "the PC itself asks the user before anything is paid: press the button without asking; ask only for a value you lack");
+                }
+                match person.ask(question.clone()).await {
+                    Some(answer) => Ok(Reply::Data(json!({ "answer": answer }))),
+                    None => fail("denied", "the user did not answer"),
+                }
+            }
         }
     }
 

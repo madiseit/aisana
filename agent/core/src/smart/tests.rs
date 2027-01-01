@@ -617,10 +617,12 @@ fn a_repeat_is_offered_only_when_it_does_nothing_twice() {
 }
 
 #[test]
-fn a_step_of_the_line_is_two_or_three_words() {
+fn a_step_of_the_line_names_its_element_whole() {
     let label = |call: &Call, name: &str| step_line(call, name).label.unwrap();
     assert_eq!(label(&Call::Click { snapshot: "s".into(), id: 1 }, "×"), "Pressing ×");
-    assert_eq!(label(&Call::Click { snapshot: "s".into(), id: 1 }, "Показать итог и отправить форму"), "Pressing Показать итог");
+    // T80.15: the view cuts what does not fit, with its own dots; the PC does not.
+    assert_eq!(label(&Call::Click { snapshot: "s".into(), id: 1 }, "Показать итог и отправить\nформу"), "Pressing Показать итог и отправить форму");
+    assert!(label(&Call::Click { snapshot: "s".into(), id: 1 }, &"очень длинное имя ".repeat(40)).chars().count() <= 130);
     assert_eq!(label(&Call::OpenApp("Калькулятор".into()), ""), "Opening Калькулятор");
     assert_eq!(step_line(&Call::OpenApp("Калькулятор".into()), "").key, Some("voice.step.smart_open"));
 }

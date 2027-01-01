@@ -344,6 +344,14 @@
   font-weight: 500;
 }
 
+/* T80.15: the name of an element comes whole; what does not fit is cut here. */
+.island100-step-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .island100-step-mark {
   width: 14px;
   height: 14px;

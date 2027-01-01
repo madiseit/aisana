@@ -290,7 +290,7 @@ export default function SmartTaskCard({
               <span className="island100-step-circle" />
             )}
           </span>
-          <span>{step.label}</span>
+          <span className="island100-step-text">{step.label}</span>
         </li>
       ))}
     </ul>

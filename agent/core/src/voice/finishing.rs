@@ -661,6 +661,13 @@ pub(super) fn may_pay(role: &str, name: &str, at: Option<Rect>, seen: &[Seen]) -
     })
 }
 
+/// T80.15: a question of the model that asks leave to pay. The PC asks that itself, on its card, when the button is
+/// pressed.
+pub(super) fn asks_to_pay(question: &str) -> bool {
+    let words = plain(question);
+    ["оплат", "плати", "списат", "pay", "төле"].iter().any(|w| words.contains(w))
+}
+
 fn shows_payment(texts: [&str; 2]) -> bool {
     texts.iter().any(|t| {
         let words = plain(t);

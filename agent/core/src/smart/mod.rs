@@ -181,13 +181,14 @@ fn leaves_mark(call: &Call, role: &str) -> bool {
     }
 }
 
-/// The name of an element as the line of the island says it: two words at most.
+/// The name of an element as the line of the island says it: whole and on one line. The view cuts what does not fit
+/// (T80.15); the bound only keeps a whole paragraph of a page out of the card.
 fn short_name(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().take(2).collect();
-    words.join(" ").chars().take(24).collect()
+    let words: Vec<&str> = name.split_whitespace().collect();
+    words.join(" ").chars().take(120).collect()
 }
 
-/// A step of the card, in two or three words.
+/// A step of the card: what is done and to what.
 fn step_line(call: &Call, name: &str) -> Step {
     let target = short_name(name);
     let (key, arg, label): (_, Option<(&str, String)>, String) = match call {

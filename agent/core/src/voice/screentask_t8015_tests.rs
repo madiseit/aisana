@@ -102,6 +102,24 @@ async fn t8015_enter_on_a_button_beside_a_sum_waits_for_the_button_of_the_card()
     }
 }
 
+// ---- A payment is asked about once: by the card of the PC ----------------------------------------------------------
+
+#[tokio::test]
+async fn t8015_the_model_does_not_ask_about_a_payment_itself() {
+    let mut task = Task::new("оплати заказ", "chrome.exe", &["Оплатить", "К оплате 5 000 ₸"]);
+    task.look().await;
+    let out = task.call(Call::AskUser("Оплатить 5 000 ₸?".into())).await;
+    assert!(matches!(&out, Err(Fail("not_asked", why)) if why.contains("press")), "{out:?}");
+    // A value that is lacking is still asked for, and a question that insists goes through.
+    for question in ["Какой адрес доставки?", "С какой карты оплатить?"] {
+        assert!(task.call(Call::AskUser(question.into())).await.is_ok(), "{question}");
+    }
+    // Where nothing is paid, every question goes.
+    let mut task = Task::new("заполни форму", "chrome.exe", &["Отправить", "Ваше имя"]);
+    task.look().await;
+    assert!(task.call(Call::AskUser("Оплатить подписку тоже?".into())).await.is_ok());
+}
+
 // ---- П5, П6: words of a picture and a page that tells nothing ------------------------------------------------------
 
 #[tokio::test]
