@@ -1,0 +1,581 @@
+/* T79.2 & T80.5 (DESIGN.md §14): quiet island Text panel, Smart task card, Smart mode row & consent dialog.
+ * Strictly monochrome + single user accent, hairline <= 6%, no glow, no colored borders, no badges. */
+
+.island100-panel {
+  background: var(--island-bg, var(--bg, #151821));
+  color: var(--island-text, var(--text, #eef1f7));
+  border: 1px solid var(--island-border, rgba(255, 255, 255, 0.06));
+  border-radius: 24px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  padding: 20px;
+  width: min(560px, 100%);
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.island100-panel[data-theme="light"],
+[data-theme="light"] .island100-panel {
+  --island-bg: #f9fafc;
+  --island-sub: #eff1f5;
+  --island-text: #12151c;
+  --island-muted: #5a6373;
+  --island-border: rgba(15, 23, 42, 0.08);
+  --island-hover: rgba(15, 23, 42, 0.055);
+  --island-active: rgba(15, 23, 42, 0.1);
+  --island-accent: #0b6ea8;
+  --island-accent-ink: #ffffff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.09);
+}
+
+.island100-panel[data-theme="dark"],
+[data-theme="dark"] .island100-panel {
+  --island-bg: #151821;
+  --island-sub: #1b1f2a;
+  --island-text: #eef1f7;
+  --island-muted: #9aa3b5;
+  --island-border: rgba(255, 255, 255, 0.06);
+  --island-hover: rgba(255, 255, 255, 0.07);
+  --island-active: rgba(255, 255, 255, 0.12);
+  --island-accent: #7fd4ff;
+  --island-accent-ink: #0b1117;
+}
+
+.island100-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.island100-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.island100-ring-slot {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.island100-source-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.island100-source-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--island-muted, #9aa3b5);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: none;
+  padding: 2px 4px;
+  box-sizing: border-box;
+}
+
+.island100-source-input.is-empty {
+  background: var(--island-sub, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--island-border, rgba(255, 255, 255, 0.06));
+  padding: 10px 12px;
+  color: var(--island-text, #eef1f7);
+}
+
+.island100-source-input::placeholder {
+  color: var(--island-muted, #9aa3b5);
+}
+
+.island100-source-input:focus-visible,
+.island100-action:focus-visible,
+.island100-btn:focus-visible,
+.island100-stop-btn:focus-visible,
+.island100-lang-select:focus-visible,
+.island100-refine-input:focus-visible,
+.island100-adv-trigger:focus-visible {
+  outline: 2px solid var(--island-accent, #7fd4ff);
+  outline-offset: 2px;
+}
+
+.island100-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.island100-action {
+  border: 0;
+  background: transparent;
+  color: var(--island-muted, #9aa3b5);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 10px;
+  min-height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.island100-action:hover:not(:disabled) {
+  background: var(--island-hover, rgba(255, 255, 255, 0.07));
+  color: var(--island-text, #eef1f7);
+}
+
+.island100-action.is-active {
+  background: var(--island-active, rgba(255, 255, 255, 0.12));
+  color: var(--island-text, #eef1f7);
+}
+
+.island100-action:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+/* Language picker sits on its own quiet row directly above the result */
+.island100-lang-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.island100-lang-select {
+  appearance: none;
+  border: 0;
+  background: var(--island-hover, rgba(255, 255, 255, 0.07));
+  color: var(--island-text, #eef1f7);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 30px;
+  padding: 4px 26px 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  max-width: 100%;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 13px) 52%, calc(100% - 9px) 52%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+
+.island100-lang-select:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.island100-result {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--island-text, #eef1f7);
+  user-select: text;
+  max-height: 192px;
+  overflow-y: auto;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  min-width: 0;
+}
+
+.island100-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--island-text, #eef1f7);
+  overflow-wrap: break-word;
+}
+
+.island100-muted {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--island-muted, #9aa3b5);
+  overflow-wrap: break-word;
+}
+
+.island100-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.island100-footer-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.island100-btn {
+  border: 0;
+  background: transparent;
+  color: var(--island-muted, #9aa3b5);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.island100-btn:hover:not(:disabled) {
+  background: var(--island-hover, rgba(255, 255, 255, 0.07));
+  color: var(--island-text, #eef1f7);
+}
+
+.island100-btn.is-soft {
+  background: var(--island-hover, rgba(255, 255, 255, 0.07));
+  color: var(--island-text, #eef1f7);
+}
+
+.island100-btn.is-soft:hover:not(:disabled) {
+  background: var(--island-active, rgba(255, 255, 255, 0.12));
+}
+
+.island100-btn.is-primary {
+  background: var(--island-accent, #7fd4ff);
+  color: var(--island-accent-ink, #0b1117);
+  font-weight: 600;
+}
+
+.island100-stop-btn {
+  border: 0;
+  background: var(--island-hover, rgba(255, 255, 255, 0.07));
+  color: var(--island-text, #eef1f7);
+  min-width: 32px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.island100-stop-btn:hover {
+  background: var(--island-active, rgba(255, 255, 255, 0.12));
+}
+
+/* Indeterminate 3 px progress bar (clearly visible, unknown duration) */
+.island100-progress {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  background: var(--island-active, rgba(255, 255, 255, 0.14));
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.island100-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  background: var(--island-accent, #7fd4ff);
+  border-radius: 999px;
+  animation: island100-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes island100-indeterminate {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(250%); }
+}
+
+/* Smart task plan list (at most 5 visible rows) */
+.island100-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.island100-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 4px 0;
+  color: var(--island-muted, #9aa3b5);
+}
+
+.island100-step.is-current {
+  color: var(--island-text, #eef1f7);
+  font-weight: 500;
+}
+
+.island100-step-mark {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.island100-step-circle {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  opacity: 0.6;
+}
+
+.island100-step-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--island-accent, #7fd4ff);
+}
+
+.island100-refine-input {
+  width: 100%;
+  min-height: 38px;
+  border-radius: 19px;
+  background: var(--island-sub, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--island-border, rgba(255, 255, 255, 0.06));
+  color: var(--island-text, #eef1f7);
+  font: inherit;
+  font-size: 13px;
+  padding: 0 14px;
+  box-sizing: border-box;
+}
+
+.island100-refine-input::placeholder {
+  color: var(--island-muted, #9aa3b5);
+}
+
+/* Smart mode settings row (single row per provider) */
+.island100-card {
+  background: var(--island-bg, #151821);
+  color: var(--island-text, #eef1f7);
+  border: 1px solid var(--island-border, rgba(255, 255, 255, 0.06));
+  border-radius: 16px;
+  padding: 16px 18px;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.island100-card[data-theme="light"],
+[data-theme="light"] .island100-card {
+  --island-bg: #f9fafc;
+  --island-text: #12151c;
+  --island-muted: #5a6373;
+  --island-border: rgba(15, 23, 42, 0.08);
+  --island-hover: rgba(15, 23, 42, 0.055);
+  --island-active: rgba(15, 23, 42, 0.1);
+  --island-accent: #0b6ea8;
+  --island-accent-ink: #ffffff;
+}
+
+.island100-card[data-theme="dark"],
+[data-theme="dark"] .island100-card {
+  --island-bg: #151821;
+  --island-text: #eef1f7;
+  --island-muted: #9aa3b5;
+  --island-border: rgba(255, 255, 255, 0.06);
+  --island-hover: rgba(255, 255, 255, 0.07);
+  --island-active: rgba(255, 255, 255, 0.12);
+  --island-accent: #7fd4ff;
+  --island-accent-ink: #0b1117;
+}
+
+.island100-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  min-width: 0;
+}
+
+.island100-setting-row + .island100-setting-row {
+  border-top: 1px solid var(--island-border, rgba(255, 255, 255, 0.06));
+}
+
+.island100-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--island-muted, #9aa3b5);
+  flex: none;
+}
+
+.island100-status-dot.is-accent {
+  background: var(--island-accent, #7fd4ff);
+}
+
+.island100-adv-trigger {
+  border: 0;
+  background: transparent;
+  color: var(--island-muted, #9aa3b5);
+  font: inherit;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+/* Consent modal: labels sit adjacent to text (NOT pushed to opposite edges) */
+.island100-consent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.island100-consent-item {
+  display: grid;
+  grid-template-columns: minmax(92px, auto) 1fr;
+  gap: 4px 12px;
+  align-items: baseline;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.island100-consent-term {
+  color: var(--island-muted, #9aa3b5);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.island100-consent-desc {
+  margin: 0;
+  color: var(--island-text, #eef1f7);
+  overflow-wrap: break-word;
+}
+
+.island100-counter {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--island-muted, #9aa3b5);
+  white-space: nowrap;
+}
+
+.island100-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  border: 0;
+  padding: 3px;
+  background: var(--island-active, rgba(255, 255, 255, 0.16));
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 150ms ease;
+}
+
+.island100-switch::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(0);
+  transition: transform 150ms ease;
+}
+
+.island100-switch.is-on {
+  background: var(--island-accent, #7fd4ff);
+}
+
+.island100-switch.is-on::after {
+  transform: translateX(16px);
+}
+
+.island100-switch:focus-visible,
+.island100-radio:focus-visible {
+  outline: 2px solid var(--island-accent, #7fd4ff);
+  outline-offset: 2px;
+}
+
+.island100-radio {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--island-text, #eef1f7);
+  cursor: pointer;
+}
+
+.island100-radio:disabled {
+  cursor: default;
+  color: var(--island-muted, #9aa3b5);
+}
+
+.island100-radio-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--island-muted, #9aa3b5);
+  box-sizing: border-box;
+  flex: none;
+}
+
+.island100-radio.is-selected .island100-radio-dot {
+  border-color: var(--island-accent, #7fd4ff);
+  background: radial-gradient(circle, var(--island-accent, #7fd4ff) 44%, transparent 50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island100-progress-bar {
+    animation: none;
+    width: 100%;
+    opacity: 0.72;
+    transform: none;
+  }
+  .island100-action,
+  .island100-btn,
+  .island100-stop-btn,
+  .island100-switch,
+  .island100-switch::after {
+    transition: none;
+  }
+}

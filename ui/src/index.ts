@@ -2,6 +2,7 @@
 // Data and callbacks come in as props; nothing here knows about sockets, stores or the settings window.
 import "./deck.css";
 import "./island/island.css";
+import "./island/island100.css";
 import "./m27/m27.css";
 import "./theme/amoled.css";
 import "./theme/studio.css";
@@ -87,6 +88,34 @@ export {
   nextChoiceIndex,
 } from "./island/choiceModel";
 export { default as IslandTimers, type IslandTimersProps, type TimerOp } from "./island/IslandTimers";
+export {
+  default as TextToolPanel,
+  TEXT_TOOL_MAX_CHARS,
+  TEXT_TOOL_COUNTER_THRESHOLD,
+  type TextToolPanelProps,
+  type TextToolAction,
+  type TextToolState,
+  type TextToolLangOption,
+} from "./island/TextToolPanel";
+export {
+  default as SmartTaskCard,
+  SMART_TASK_MAX_VISIBLE_STEPS,
+  type SmartTaskCardProps,
+  type SmartTaskStatus,
+  type SmartTaskStep,
+  type SmartTaskConfirm,
+} from "./island/SmartTaskCard";
+export {
+  default as SmartModeRow,
+  type SmartModeRowProps,
+  type SmartModeUse,
+  type SmartChatgptState,
+  type SmartClaudeState,
+} from "./island/SmartModeRow";
+export {
+  default as SmartConsentModal,
+  type SmartConsentModalProps,
+} from "./island/SmartConsentModal";
 export {
   MAX_ISLAND_TIMER_ROWS,
   TIMER_SOON_SEC,
