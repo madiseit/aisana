@@ -67,6 +67,8 @@ struct World {
     role: Mutex<String>,
     /// T80.8 p.10: a window of the browser itself that holds whatever is pressed; none: everything is of the page.
     own_window: Mutex<Option<Rect>>,
+    /// T80.8 p.12: what UI Automation manages with the focused field; nothing when none.
+    selects: Mutex<Option<crate::voice::ui_snapshot::Cleared>>,
     /// T73.10: Esc is down; it goes down after the first look at the mouse, or after the first portion of typing.
     esc: Mutex<bool>,
     esc_on_look: bool,
@@ -139,6 +141,16 @@ impl Screen for World {
     }
     fn own_window_at(&self, _: i32, _: i32) -> Option<Rect> {
         *self.own_window.lock().unwrap()
+    }
+    fn select_all(&self, permit: &Permit) -> Result<crate::voice::ui_snapshot::Cleared, String> {
+        use crate::voice::ui_snapshot::Cleared;
+        self.gate(permit)?;
+        let does = self.selects.lock().unwrap().unwrap_or(Cleared::No);
+        if does == Cleared::Emptied {
+            self.log.lock().unwrap().push("empty".into());
+            self.focused.lock().unwrap().value = Some(String::new());
+        }
+        Ok(does)
     }
     fn has_run_box(&self) -> bool {
         *self.run_box.lock().unwrap()
@@ -1264,6 +1276,46 @@ async fn t808_a_smart_task_finishes_no_form_it_was_not_asked_to() {
     let mut view = AgentView::default();
     let id = snapshot(ask!(view, Call::ReadWindow));
     assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+}
+
+/// T80.8 p.12: a field where Ctrl+A does nothing is selected or emptied by the PC, and no text is erased letter by letter.
+#[tokio::test]
+async fn t808_a_field_is_cleared_without_the_help_of_ctrl_a() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
+    use crate::voice::ui_snapshot::Cleared;
+    let (run, w, _d) = up(&["Поле Имя"], "chrome.exe");
+    let field = |value: &str| *w.focused.lock().unwrap() = Focused { name: "Имя".into(), editable: true, role: "edit".into(), value: Some(value.into()), ..Focused::default() };
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let mut view = AgentView::for_request("очисти поле имя");
+    run.agent_call(&Call::ReadWindow, &mut view, &[], &person, patience).await.unwrap();
+    macro_rules! key {
+        ($name:literal) => {
+            run.agent_call(&Call::PressKey($name), &mut view, &[], &person, patience).await
+        };
+    }
+    let checked = |out: &Result<Reply, Fail>| matches!(out, Ok(Reply::Data(v)) if v.get("checked").is_some());
+    // Selected by UI Automation: no key is sent.
+    field("Старое");
+    *w.selects.lock().unwrap() = Some(Cleared::Selected);
+    assert!(!checked(&key!("Ctrl+A")));
+    assert!(log(&w).is_empty(), "{:?}", log(&w));
+    // Emptied: the PC says it saw that.
+    *w.selects.lock().unwrap() = Some(Cleared::Emptied);
+    assert!(checked(&key!("Ctrl+A")));
+    assert!(checked(&key!("Delete")));
+    assert_eq!(log(&w), ["empty", "key delete"]);
+    // Neither: the keys, as before; a field that still holds its text is not "done".
+    field("Старое");
+    *w.selects.lock().unwrap() = None;
+    assert!(!checked(&key!("Ctrl+A")));
+    for _ in 0..3 {
+        assert!(!checked(&key!("Backspace")));
+    }
+    // A look at the window does not begin the count anew.
+    run.agent_call(&Call::ReadWindow, &mut view, &[], &person, patience).await.unwrap();
+    assert!(matches!(key!("Backspace"), Err(Fail("invalid_args", why)) if why.contains("letter by letter")));
+    assert_eq!(log(&w)[2..], ["key ctrl+a", "key backspace", "key backspace", "key backspace"]);
 }
 
 /// T80.8 p.10: the two presses of the live run of 2027-01-01: "Close" of a window of Chrome itself, and a button of Edge

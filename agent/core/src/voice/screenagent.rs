@@ -13,7 +13,7 @@ use super::tools::Validated;
 use super::screenhelp::UiAction;
 use super::screenrun::{BoxFut, ScreenRun};
 use super::screentask::{is_protected, same_title, Planned};
-use super::ui_snapshot::{Element, Rect, Snapshot};
+use super::ui_snapshot::{Cleared, Element, Rect, Snapshot};
 
 /// Most elements `read_window` gives.
 pub const MAX_READ: usize = 400;
@@ -124,12 +124,14 @@ struct Asked {
     mine: Vec<String>,
     /// T80.8 p.10: what the plan says of the button it presses now, by its place or look.
     pointed: String,
+    /// T80.8 p.12: Delete and Backspace in a text, one after another.
+    erased: u8,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new() }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0 }), ..AgentView::default() }
     }
 
     /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
@@ -426,6 +428,12 @@ impl ScreenRun {
     }
     /// One call of an agent that has the consent. `apps`: the names of the installed programs.
     pub async fn agent_call(&self, call: &Call, view: &mut AgentView, apps: &[String], person: &dyn Person, patience: Patience) -> Result<Reply, Fail> {
+        // T80.8 p.12: anything else ends a row of erasing; a look at the window does not.
+        if !matches!(call, Call::ReadWindow | Call::Screenshot | Call::Wait(_) | Call::PressKey("Delete" | "Backspace")) {
+            if let Some(asked) = &mut view.asked {
+                asked.erased = 0;
+            }
+        }
         match call {
             Call::ReadWindow => {
                 let grant = self.grant();
@@ -577,7 +585,7 @@ impl ScreenRun {
                 if !plain(&shown).contains(&plain(option)) {
                     return fail("not_found", &format!("the list still shows \"{shown}\", not \"{option}\""));
                 }
-                Ok(Reply::Data(json!({ "ok": true, "shows": shown })))
+                Ok(Reply::Data(json!({ "ok": true, "shows": shown, "checked": format!("the list shows \"{shown}\"") })))
             }
             Call::TypeText(text) => {
                 let front = self.meant_for(view)?;
@@ -666,12 +674,36 @@ impl ScreenRun {
                 if matches!(code, "enter" | "delete" | "backspace" | "ctrl+a" | "ctrl+z") && self.others_text(view, &front.process, &self.screen.focused()) {
                     return fail("others_text", "this document holds a text this task did not write: do not change it; type your text, which goes to a new document");
                 }
+                let erases = matches!(code, "delete" | "backspace") && view.asked.is_some() && self.screen.focused().editable;
+                if erases && view.asked.as_ref().is_some_and(|a| a.erased >= 3) {
+                    return fail("invalid_args", "a text is not erased letter by letter: press Ctrl+A, then Delete, or type the new text over it");
+                }
                 let planned = Planned::Key { key: code.into() };
                 let files = self.files_of(&planned);
                 let grant = self.allow(&planned, None, &front, view, grant, person).await?;
                 self.meant_for(view)?;
-                self.screen.key(&self.permit(&grant, &scene).keeping(files), code).map_err(refused)?;
+                // T80.8 p.12: not every field knows Ctrl+A, so in a smart task the PC selects the text itself.
+                let mut cleared = Cleared::No;
+                if code == "ctrl+a" && view.asked.is_some() {
+                    let field = self.screen.focused();
+                    if field.editable && !field.password {
+                        cleared = self.screen.select_all(&self.permit(&grant, &scene)).map_err(refused)?;
+                    }
+                }
+                if cleared == Cleared::No {
+                    self.screen.key(&self.permit(&grant, &scene).keeping(files), code).map_err(refused)?;
+                }
                 let reply = self.after_step(if code == "enter" { self.settle * 8 } else { self.settle }).await;
+                if erases {
+                    if let Some(asked) = &mut view.asked {
+                        asked.erased = asked.erased.saturating_add(1);
+                    }
+                }
+                // The PC reads the field itself: an emptied one has no text the model could quote.
+                let empty = cleared == Cleared::Emptied || erases && self.screen.focused().value.is_some_and(|v| v.trim_end_matches(['\r', '\n']).is_empty());
+                if empty {
+                    return Ok(Reply::Data(json!({ "ok": true, "checked": "the field is empty now" })));
+                }
                 // A new or renamed thing that the window now lists under that name is there.
                 let name = view.typed.trim();
                 let listed = code == "enter"

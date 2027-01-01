@@ -1337,7 +1337,7 @@ export const hi: Dictionary = {
   "voice.reply.task_shown": "यहाँ दबाना है",
   "voice.reply.task_started": "कर रही हूँ",
   "voice.reply.smart_done": "हो गया",
-  "voice.reply.smart_check": "कर दिया, एक बार देख लें।",
+  "voice.reply.smart_check": "हो गया, लेकिन नतीजा पढ़ा नहीं जा सका।",
   "voice.reply.smart_offer": "समझ नहीं आया। ऐसी बातें स्मार्ट मोड कर सकता है: इसे सेटिंग्स में चालू करें।",
   "voice.reply.smart_say": "{text}",
   "voice.reply.smart_gave_up": "पूरा नहीं कर पाई, इसलिए रुक गई।",
