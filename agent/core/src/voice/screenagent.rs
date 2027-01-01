@@ -807,7 +807,7 @@ impl ScreenRun {
                 let files = self.files_of(&planned);
                 // T80.7 p.3: also what lies under the press: a label may change as the mouse comes.
                 let seen = self.shown_now().await;
-                let pays = std::iter::once(&e).chain(under.as_ref()).find(|b| super::finishing::may_pay(&b.role, &b.name, b.rect, &seen));
+                let pays = std::iter::once(&e).chain(under.as_ref()).find(|b| super::finishing::may_pay(&b.role, &b.name, Some(b.rect), &seen));
                 let paying = pays.map(|b| if b.name.trim().is_empty() { b.role.as_str() } else { b.name.as_str() });
                 let grant = self.allow(&planned, under.as_ref().or(Some(&e)), &front, view, grant, person, paying).await?;
                 if let Some((seen_in, _)) = view.read.as_ref() {
@@ -864,7 +864,7 @@ impl ScreenRun {
                 }
                 let files = self.files_of(&planned);
                 let seen = self.shown_now().await;
-                let paying = under.as_ref().filter(|b| super::finishing::may_pay(&b.role, &b.name, b.rect, &seen)).map(|b| b.name.as_str());
+                let paying = under.as_ref().filter(|b| super::finishing::may_pay(&b.role, &b.name, Some(b.rect), &seen)).map(|b| b.name.as_str());
                 // A point of a picture with nothing under it that Windows names: in a window of payment it is by hand too.
                 let paying = paying.or_else(|| (under.is_none() && super::finishing::payment_window(&seen)).then_some(""));
                 let grant = self.allow(&planned, known.as_ref(), &front, view, grant, person, paying).await?;
@@ -1059,7 +1059,12 @@ impl ScreenRun {
                 let paying = match form {
                     Some(f) => {
                         let seen = self.shown_now().await;
-                        f.editable && super::finishing::payment_window(&seen) || !f.editable && super::finishing::may_pay(&f.role, &f.label, Rect::default(), &seen)
+                        // T80.15: a focused button is judged at its own place, as a pressed one is.
+                        let mut places = seen.iter().filter(|s| s.element.role == f.role && s.element.name.trim() == f.label).map(|s| Some(s.element.rect)).collect::<Vec<_>>();
+                        if places.is_empty() {
+                            places.push(None);
+                        }
+                        f.editable && super::finishing::payment_window(&seen) || !f.editable && places.into_iter().any(|at| super::finishing::may_pay(&f.role, &f.label, at, &seen))
                     }
                     None => false,
                 };
@@ -1178,6 +1183,11 @@ impl ScreenRun {
     /// Claims the screen for one call of an agent; `None` while a task or a guide of Aisana runs.
     pub fn claim_for_agent(self: &std::sync::Arc<Self>) -> Option<Claim> {
         (!self.is_guiding() && self.claim_task()).then(|| Claim(self.clone()))
+    }
+
+    /// T80.15: what was already let through does nothing more, even while it runs on this very thread of the executor.
+    pub fn cut(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
     }
 
     /// "Stop" was said while the call ran.

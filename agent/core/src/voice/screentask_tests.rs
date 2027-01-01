@@ -46,6 +46,8 @@ enum Keeps {
 pub(crate) struct World {
     behind: std::sync::atomic::AtomicBool,
     names: Mutex<Vec<&'static str>>,
+    /// T80.15: how long a list takes to open before its option is picked.
+    pub(crate) slow_choose: Mutex<Duration>,
     /// T80.7: how long a reading of the window takes.
     pub(crate) slow: Mutex<Duration>,
     /// T80.7: what every element holds.
@@ -149,6 +151,8 @@ impl World {
 impl Screen for World {
     /// The list takes what is chosen, except one named "Сломано": it keeps what it had.
     fn choose(&self, permit: &Permit, _: &Permit, _: Rect, option: &str) -> Result<String, String> {
+        let slow = *self.slow_choose.lock().unwrap();
+        std::thread::sleep(slow);
         self.gate(permit)?;
         self.log.lock().unwrap().push(format!("choose {option}"));
         Ok(if option == "Сломано" { "Астана".into() } else { option.into() })

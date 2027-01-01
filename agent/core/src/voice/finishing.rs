@@ -638,7 +638,7 @@ fn sum(text: &str) -> bool {
 
 /// Whether a press of this button may pay: the window shows a payment. `button`: its role, name and place; `seen`: what the
 /// window holds. A button that closes, goes back or searches pays nothing; a name that says nothing of its action counts.
-pub(super) fn may_pay(role: &str, name: &str, at: Rect, seen: &[Seen]) -> bool {
+pub(super) fn may_pay(role: &str, name: &str, at: Option<Rect>, seen: &[Seen]) -> bool {
     if !pressed(role) || cross(name) || closes(name) || any(&plain(name), HARMLESS) {
         return false;
     }
@@ -647,10 +647,13 @@ pub(super) fn may_pay(role: &str, name: &str, at: Rect, seen: &[Seen]) -> bool {
     if !matches!(role, "button" | "splitbutton") && !onward {
         return false;
     }
+    // A button whose place is not known counts as beside every sum.
     let near = |r: Rect| {
         let centre = |r: Rect| (r.x + r.width / 2, r.y + r.height / 2);
-        let ((x, y), (bx, by)) = (centre(r), centre(at));
-        (x - bx).abs() <= 480 && (y - by).abs() <= 160
+        at.is_none_or(|at| {
+            let ((x, y), (bx, by)) = (centre(r), centre(at));
+            (x - bx).abs() <= 480 && (y - by).abs() <= 160
+        })
     };
     seen.iter().any(|s| {
         let texts = [s.element.name.as_str(), s.value.as_deref().unwrap_or_default()];

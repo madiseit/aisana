@@ -939,6 +939,44 @@ async fn t807_stop_does_not_wait_for_a_window_that_is_slow_to_read() {
         assert!(after < Duration::from_millis(300), "{how:?}: {after:?}");
     }
 }
+/// T80.15 (П3): the button of the card and Esc twice cut a choice in a list too, as the word does.
+#[tokio::test(flavor = "multi_thread")]
+async fn t8015_stop_cuts_a_choice_in_a_list() {
+    for how in STOPS {
+        let (mut hands, hub, world, _dir) = real("выбери Алматы");
+        *world.slow_choose.lock().unwrap() = Duration::from_millis(900);
+        let (running, screen, pressed) = (hands.running.clone(), hands.own.desk.screen.clone(), world.clone());
+        let control = running.control.clone();
+        let stop = tokio::spawn(async move {
+            let wait = |ms| tokio::time::sleep(Duration::from_millis(ms));
+            wait(300).await;
+            match how {
+                How::Button => assert!(hub.stop("c1")),
+                How::EscTwice => {
+                    for down in [true, false, true] {
+                        wait(80).await;
+                        *pressed.esc.lock().unwrap() = down;
+                    }
+                    wait(80).await;
+                    *pressed.esc.lock().unwrap() = false;
+                }
+                How::Voice => {
+                    running.control.stop();
+                    screen.stop_task();
+                }
+            }
+            hub
+        });
+        let model = Scripted::new(&[r#"{"steps":[{"do":"select","id":1,"text":"Алматы"}],"done":false}"#]);
+        let report = tokio::time::timeout(Duration::from_secs(5), run::run(model, &mut hands, control, "выбери Алматы", "", Limits::default())).await.expect("the task never ended");
+        assert_eq!(report.end, End::Cancelled, "{how:?}");
+        let _hub = stop.await.unwrap();
+        // The list that was still opening picks nothing afterwards.
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert!(world.log.lock().unwrap().is_empty(), "{how:?}: {:?}", world.log.lock().unwrap());
+    }
+}
+
 /// T80.7 p.2: a question of the model is its own words. A "yes" to it gives none of them any right.
 #[tokio::test]
 async fn t807_a_yes_to_the_model_gives_its_words_no_right() {

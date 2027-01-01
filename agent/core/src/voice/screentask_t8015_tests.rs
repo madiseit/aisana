@@ -74,6 +74,34 @@ impl Task {
     }
 }
 
+// ---- П1: Enter on a button beside a sum ----------------------------------------------------------------------------
+
+#[tokio::test]
+async fn t8015_enter_on_a_button_beside_a_sum_waits_for_the_button_of_the_card() {
+    /// Keeps, for each question, whether only a press by hand may answer it.
+    struct Kept(std::sync::Mutex<Vec<bool>>);
+    impl Person for Kept {
+        fn confirm(&self, question: crate::voice::tools::Validated) -> BoxFut<bool> {
+            self.0.lock().unwrap().push(crate::voice::pipeline::press_only(&question.call));
+            Box::pin(async { false })
+        }
+        fn ask(&self, _: String) -> BoxFut<Option<String>> {
+            Box::pin(async { None })
+        }
+    }
+    // Far from the corner of the screen; the second window does not list the focused button at all.
+    for names in [&["a", "b", "c", "d", "e", "f", "g", "Далее", "12 000 ₸"][..], &["a", "b", "c", "d", "e", "f", "g", "h", "12 000 ₸"][..]] {
+        let mut task = Task::new("нажми enter", "chrome.exe", names);
+        *task.world.focused.lock().unwrap() = Focused { name: "Далее ".into(), label: "Далее".into(), role: "button".into(), ..Focused::default() };
+        task.look().await;
+        let person = Kept(Default::default());
+        let out = task.run.agent_call(&Call::PressKey("Enter"), &mut task.view, &task.apps, &person, PATIENCE).await;
+        assert!(matches!(out, Err(Fail("denied", _))), "{names:?}: {out:?}");
+        assert_eq!(*person.0.lock().unwrap(), [true], "{names:?}");
+        assert!(task.sent().is_empty(), "{:?}", task.sent());
+    }
+}
+
 // ---- П5, П6: words of a picture and a page that tells nothing ------------------------------------------------------
 
 #[tokio::test]

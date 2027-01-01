@@ -270,8 +270,14 @@ impl Hub {
     fn end(&self, state: &'static str) {
         let gone = self.state.lock().unwrap().consent.take();
         if let Some(c) = gone {
+            let desk = self.desk.lock().unwrap().clone();
+            // T80.15: "Stop" and Esc twice cut what is going on at once, as the word does: a list that is still opening
+            // picks nothing.
+            if let Some(desk) = desk.as_ref().filter(|_| state == "cancelled") {
+                desk.screen.cut();
+            }
             c.over.send_replace(true);
-            if let Some(desk) = self.desk.lock().unwrap().clone() {
+            if let Some(desk) = desk {
                 desk.tasks.agent_end(&c.card, state);
             }
         }
