@@ -1,6 +1,9 @@
 //! T80.8 p.3: in the smart mode a button that sends or finishes a form is pressed only when the request asks for it.
 //! This is a gate of the screen helper, not a wish in the instruction of the model.
 
+use super::screenagent::Seen;
+use super::ui_snapshot::Rect;
+
 /// One kind of finishing: how such a button is named, and what else a request may say to ask for it.
 struct Kind {
     /// `=word` is a whole word; anything else is the beginning of a word. In Arabic, Hindi, Chinese and Japanese it is a
@@ -300,6 +303,83 @@ pub(super) fn said_address(request: &str, wanted: &str) -> bool {
         .split(|c: char| c.is_whitespace() || "«»\"'“”(),;!<>".contains(c))
         .filter_map(|word| address(word.trim_end_matches(['.', ':', '?'])))
         .any(|said| said == wanted)
+}
+
+// ---- T80.7 p.3: a window that shows a payment ----------------------------------------------------------------------
+
+/// What is written where something is about to be paid.
+const DUE: &[&str] = &[
+    "к оплате", "сумма оплаты", "сумма платежа", "total due", "amount due", "order total", "amount to pay", "total to pay", "payment amount", "төлеуге", "төлем сомасы", "zu zahlen",
+    "à payer", "a pagar", "应付", "お支払い金額", "المبلغ المستحق", "देय राशि",
+];
+/// The names of the fields of a card.
+const CARD: &[&str] = &[
+    "номер карты", "card number", "карта нөмірі", "картаның нөмірі", "cvv", "cvc", "срок действия карты", "card expir", "kartennummer", "numéro de carte",
+    "número de tarjeta", "número do cartão", "卡号", "カード番号", "رقم البطاقة", "कार्ड नंबर",
+];
+const CURRENCY_SIGNS: &[char] = &['₸', '₽', '$', '€', '£', '¥', '₹', '₩', '₺'];
+const CURRENCY_WORDS: &[&str] = &["тг", "тенге", "теңге", "руб", "kzt", "usd", "eur", "rub", "gbp", "元", "円"];
+/// A button that only goes on or agrees: its name says nothing of what it does.
+const ONWARD: &[&str] = &[
+    "далее", "дальше", "продолж", "=next", "continue", "proceed", "=ok", "=ок", "=да", "=yes", "=done", "готово", "подтверд", "=confirm", "жалғастыр", "келесі", "=weiter",
+    "=suivant", "continuer", "=siguiente", "continuar", "próximo", "avançar", "下一步", "继续", "次へ", "続行", "التالي", "متابعة", "अगला",
+];
+
+/// A number of a card as it is shown: four groups of four, dots before the last four, or 13 to 19 digits whose check digit
+/// is that of a card (a barcode or an order number mostly is not).
+fn card_number(text: &str) -> bool {
+    let groups: Vec<&str> = text.split([' ', '\u{00a0}', '-']).filter(|g| !g.is_empty()).collect();
+    let four = |g: &&str| g.len() == 4 && g.bytes().all(|b| b.is_ascii_digit());
+    let hidden = |g: &&str| g.chars().count() >= 2 && g.chars().all(|c| matches!(c, '•' | '*' | '●'));
+    if groups.windows(4).any(|w| w.iter().all(four)) || groups.windows(2).any(|w| hidden(&w[0]) && four(&w[1])) {
+        return true;
+    }
+    let luhn = |digits: &[u32]| {
+        let sum: u32 = digits.iter().rev().enumerate().map(|(i, &d)| if i % 2 == 1 { d * 2 - if d > 4 { 9 } else { 0 } } else { d }).sum();
+        sum % 10 == 0
+    };
+    text.split(|c: char| !c.is_ascii_digit()).any(|run| {
+        let digits: Vec<u32> = run.chars().filter_map(|c| c.to_digit(10)).collect();
+        (13..=19).contains(&digits.len()) && !text.contains('+') && luhn(&digits)
+    })
+}
+fn sum(text: &str) -> bool {
+    text.chars().any(|c| c.is_ascii_digit())
+        && (text.contains(CURRENCY_SIGNS) || text.to_lowercase().split(|c: char| !c.is_alphabetic()).any(|w| CURRENCY_WORDS.contains(&w)))
+}
+
+/// Whether a press of this button may pay: the window shows a payment. `button`: its role, name and place; `seen`: what the
+/// window holds. A button that closes, goes back or searches pays nothing; a name that says nothing of its action counts.
+pub(super) fn may_pay(role: &str, name: &str, at: Rect, seen: &[Seen]) -> bool {
+    if !pressed(role) || cross(name) || closes(name) || any(&plain(name), HARMLESS) {
+        return false;
+    }
+    let onward = unnamed(name) || any(&plain(name), ONWARD) || KINDS.iter().any(|k| any(&plain(name), k.button));
+    // A link or a line of a menu with a name of its own goes where it says.
+    if !matches!(role, "button" | "splitbutton") && !onward {
+        return false;
+    }
+    let near = |r: Rect| {
+        let centre = |r: Rect| (r.x + r.width / 2, r.y + r.height / 2);
+        let ((x, y), (bx, by)) = (centre(r), centre(at));
+        (x - bx).abs() <= 480 && (y - by).abs() <= 160
+    };
+    seen.iter().any(|s| {
+        let texts = [s.element.name.as_str(), s.value.as_deref().unwrap_or_default()];
+        shows_payment(texts) || onward && near(s.element.rect) && texts.iter().any(|t| sum(t))
+    })
+}
+
+fn shows_payment(texts: [&str; 2]) -> bool {
+    texts.iter().any(|t| {
+        let words = plain(t);
+        any(&words, DUE) || any(&words, CARD) || card_number(t)
+    })
+}
+
+/// Whether the window shows a payment at all: for Enter, which has no button of its own.
+pub(super) fn payment_window(seen: &[Seen]) -> bool {
+    seen.iter().any(|s| shows_payment([s.element.name.as_str(), s.value.as_deref().unwrap_or_default()]))
 }
 
 #[cfg(test)]

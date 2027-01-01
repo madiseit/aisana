@@ -340,20 +340,27 @@ impl ScreenRun {
     }
 
     /// Asks when the step needs it; the grant the step goes on with: a "yes" is a new request of the person (T73.18).
-    async fn allow(&self, planned: &Planned, under: Option<&Element>, front: &Front, view: &mut AgentView, grant: Grant, person: &dyn Person) -> Result<Grant, Fail> {
+    /// `paying`: the window shows a payment and this is what would be pressed in it; only a press by hand allows that.
+    #[allow(clippy::too_many_arguments)]
+    async fn allow(&self, planned: &Planned, under: Option<&Element>, front: &Front, view: &mut AgentView, grant: Grant, person: &dyn Person, paying: Option<&str>) -> Result<Grant, Fail> {
+        let by_hand = |ask: Option<super::screentask::Ask>| match (paying, ask) {
+            (Some(_), Some(ask)) => Some(super::screentask::Ask { press_only: true, ..ask }),
+            (Some(what), None) => Some(super::screentask::Ask { kind: "press", what: what.chars().take(80).collect(), place: self.place(), press_only: true, slot: 0 }),
+            (None, ask) => ask,
+        };
         // T73.6: what would give a command line is never done, with or without a "yes".
         let beneath = under.map(|e| Planned::Click { step: RecipeStep::of(e), id: 0 });
         if let Some(why) = self.refusal(planned).or_else(|| beneath.as_ref().filter(|_| !matches!(planned, Planned::Key { .. })).and_then(|p| self.refusal(p))) {
             return fail("protected", why);
         }
-        if self.question(planned, under, view, None).is_none() {
+        if by_hand(self.question(planned, under, view, None)).is_none() {
             return Ok(grant);
         }
         let (mark, chat) = self.mark_of(planned);
         if mark.is_none() {
             return fail("stale", "it cannot be read where the message goes, so it is not sent; ask the user to send it");
         }
-        let Some(ask) = self.question(planned, under, view, chat.as_ref()) else { return fail("stale", STALE) };
+        let Some(ask) = by_hand(self.question(planned, under, view, chat.as_ref())) else { return fail("stale", STALE) };
         if !super::screentask::says_what_is_there(&ask, chat.as_ref()) {
             return fail("stale", STALE);
         }
@@ -385,6 +392,11 @@ impl ScreenRun {
         }
         Ok(grant)
     }
+    /// T80.7 p.3: what the window holds now, for the gate of payments; nothing when it cannot be read.
+    fn shown_now(&self) -> Vec<Seen> {
+        self.guarded_read(|| self.screen.read()).ok().flatten().unwrap_or_default()
+    }
+
     /// T80.8 p.3: a button that sends or finishes a form is pressed only when the request asks for it. p.10: so is a button
     /// without a name, and a close button of a window the browser itself put over the page. `at`: where the press goes.
     fn held_press(&self, view: &AgentView, role: &str, name: &str, at: Option<Rect>) -> Result<(), Fail> {
@@ -655,7 +667,11 @@ impl ScreenRun {
                 let named = !e.name.trim().is_empty();
                 let planned = if named { Planned::Click { step: RecipeStep::of(&e), id: e.id } } else { Planned::ClickAt { rect: e.rect, name: e.role.clone() } };
                 let files = self.files_of(&planned);
-                let grant = self.allow(&planned, under.as_ref().or(Some(&e)), &front, view, grant, person).await?;
+                // T80.7 p.3: also what lies under the press: a label may change as the mouse comes.
+                let seen = self.shown_now();
+                let pays = std::iter::once(&e).chain(under.as_ref()).find(|b| super::finishing::may_pay(&b.role, &b.name, b.rect, &seen));
+                let paying = pays.map(|b| if b.name.trim().is_empty() { b.role.as_str() } else { b.name.as_str() });
+                let grant = self.allow(&planned, under.as_ref().or(Some(&e)), &front, view, grant, person, paying).await?;
                 if let Some((seen_in, _)) = view.read.as_ref() {
                     self.same_view(seen_in, None)?;
                 }
@@ -705,7 +721,11 @@ impl ScreenRun {
                     self.held_press(view, &e.role, &e.name, Some(point))?;
                 }
                 let files = self.files_of(&planned);
-                let grant = self.allow(&planned, known.as_ref(), &front, view, grant, person).await?;
+                let seen = self.shown_now();
+                let paying = under.as_ref().filter(|b| super::finishing::may_pay(&b.role, &b.name, b.rect, &seen)).map(|b| b.name.as_str());
+                // A point of a picture with nothing under it that Windows names: in a window of payment it is by hand too.
+                let paying = paying.or_else(|| (under.is_none() && super::finishing::payment_window(&seen)).then_some(""));
+                let grant = self.allow(&planned, known.as_ref(), &front, view, grant, person, paying).await?;
                 if let Some((seen_in, ..)) = view.shot.as_ref() {
                     self.same_view(seen_in, None)?;
                 }
@@ -734,7 +754,7 @@ impl ScreenRun {
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let planned = Planned::Click { step: RecipeStep { role: "menuitem".into(), name: option.clone(), automation_id: String::new() }, id: e.id };
-                let grant = self.allow(&planned, None, &front, view, grant, person).await?;
+                let grant = self.allow(&planned, None, &front, view, grant, person, None).await?;
                 let e = self.again(&was)?;
                 let (aim, _) = self.under(e.rect, &scene)?;
                 let shown = self.screen.choose(&self.permit(&grant, &scene).on(aim), &self.permit(&grant, &scene), e.rect, option).map_err(refused)?;
@@ -870,7 +890,14 @@ impl ScreenRun {
                 }
                 let planned = Planned::Key { key: code.into() };
                 let files = self.files_of(&planned);
-                let grant = self.allow(&planned, None, &front, view, grant, person).await?;
+                // T80.7 p.3: Enter sends the form of a payment; a search and a document stay as they were.
+                let field = (code == "enter").then(|| self.screen.focused());
+                let paying = field.filter(|f| {
+                    let label = f.name.to_lowercase();
+                    let free = DOCUMENTS.contains(&front.process.as_str()) || f.editable && SEARCHES.iter().chain(ADDRESS_BARS).any(|w| label.contains(w));
+                    !free && (f.editable && super::finishing::payment_window(&self.shown_now()) || !f.editable && super::finishing::may_pay(&f.role, &f.label, Rect::default(), &self.shown_now()))
+                });
+                let grant = self.allow(&planned, None, &front, view, grant, person, paying.as_ref().map(|_| "Enter")).await?;
                 self.meant_for(view)?;
                 // The field the key was decided on: the permit looks again right before the key goes.
                 let held = changes.then(|| self.screen.focused());
