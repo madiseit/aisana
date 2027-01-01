@@ -1,0 +1,188 @@
+//! T80.8 p.3: in the smart mode a button that sends or finishes a form is pressed only when the request asks for it.
+//! This is a gate of the screen helper, not a wish in the instruction of the model.
+
+/// One kind of finishing: how such a button is named, and what else a request may say to ask for it.
+struct Kind {
+    /// `=word` is a whole word; anything else is the beginning of a word. In Arabic, Hindi, Chinese and Japanese it is a
+    /// part of the text.
+    button: &'static [&'static str],
+    asked: &'static [&'static str],
+}
+
+const SEND: Kind = Kind {
+    button: &["=send", "=submit", "=post", "=publish", "=share", "отправ", "опублик", "жібер", "=senden", "absenden", "=envoyer", "=enviar", "publier", "publicar", "提交", "发送", "发布", "送信", "投稿", "إرسال", "أرسل", "نشر", "सबमिट", "भेज"],
+    asked: &["send", "submit", "publish", "share", "отошл", "пошли", "запост", "envoi", "envoy", "envie", "envia", "publi", "发", "送", "ارسل", "انشر"],
+};
+const SAVE: Kind = Kind {
+    button: &["=save", "сохран", "сақта", "=speichern", "enregistrer", "=guardar", "=salvar", "保存", "حفظ", "सहेज"],
+    asked: &["save", "speicher", "enregistr", "guard", "salv", "احفظ"],
+};
+const DONE: Kind = Kind {
+    button: &["=done", "=finish", "готово", "заверш", "=дайын", "=fertig", "=terminer", "=listo", "finalizar", "concluir", "完成", "完了", "पूर्ण"],
+    asked: &["done", "finish", "complete", "готов", "законч", "дайын", "termin", "finaliz", "conclu", "أنه", "पूरा"],
+};
+const CONFIRM: Kind = Kind {
+    button: &["=confirm", "подтверд", "растау", "bestätigen", "confirmer", "confirmar", "确认", "確認", "تأكيد", "पुष्टि"],
+    asked: &["confirm", "подтверж", "bestätig", "确定"],
+};
+const BUY: Kind = Kind {
+    button: &["=order", "=buy", "=pay", "checkout", "purchase", "заказ", "оформ", "купить", "оплат", "тапсырыс", "сатып", "төле", "bestellen", "kaufen", "bezahlen", "commander", "acheter", "=payer", "comprar", "pagar", "下单", "购买", "支付", "注文", "購入", "支払", "شراء", "دفع", "खरीद", "भुगतान"],
+    asked: &["order", "buy", "pay", "check out", "куп", "покуп", "bestell", "kauf", "bezahl", "command", "achet", "paie", "compr", "pague", "paga", "اشتر", "ادفع"],
+};
+const REGISTER: Kind = Kind {
+    button: &["=register", "sign up", "=signup", "=book", "регистр", "зарегистр", "записат", "тіркел", "registrieren", "inscrire", "registrar", "inscrever", "cadastr", "预订", "注册", "登録", "予約", "تسجيل", "पंजीकरण"],
+    asked: &["register", "book", "запиш", "заброни", "бронир", "inscri", "regist"],
+};
+const APPLY: Kind = Kind {
+    button: &["=apply", "примен", "қолдан", "anwenden", "appliquer", "aplicar", "应用", "適用", "تطبيق", "लागू"],
+    asked: &["apply", "anwend", "appliqu", "aplic", "apliqu"],
+};
+const TOTAL: Kind = Kind {
+    button: &["итог", "=calculate", "рассчитать", "посчитать", "есепте", "berechnen", "calculer", "calcular", "计算", "計算"],
+    asked: &["посчита", "рассчит", "подсчит", "вычисл", "calculat", "total", "berechn", "calcul"],
+};
+const KINDS: &[&Kind] = &[&SEND, &SAVE, &DONE, &CONFIRM, &BUY, &REGISTER, &APPLY, &TOTAL];
+
+/// Buttons that only close, go back, search or open something: pressing them finishes no form.
+const HARMLESS: &[&str] = &[
+    "=close", "=cancel", "=back", "=x", "=open", "=menu", "=more", "=search", "=find", "options", "закры", "отмен", "назад", "открыть", "раскры", "развер",
+    "=меню", "=еще", "поиск", "найти", "параметр", "бас тарт", "=жабу", "артқа", "іздеу", "schließen", "=abbrechen", "zurück", "suchen", "fermer", "annuler",
+    "=retour", "rechercher", "=cerrar", "cancelar", "atrás", "buscar", "fechar", "voltar", "pesquisar", "关闭", "取消", "返回", "搜索", "閉じる", "キャンセル", "戻る",
+    "検索", "إغلاق", "إلغاء", "رجوع", "بحث", "बंद", "रद्द", "वापस", "खोज",
+];
+
+/// What asks for Enter in a form besides the words of finishing: Enter itself, a search, and names given to new things.
+const ENTER: &[&str] = &[
+    "enter", "энтер", "интер", "=ok", "=ок", "найди", "найти", "поиск", "поищи", "ищи", "search", "find", "look up", "созда", "переимен", "назови", "create",
+    "rename",
+];
+
+/// Lower case, "ё" as "е", words parted by one space, with a space at both ends.
+fn plain(text: &str) -> String {
+    let lower = text.to_lowercase().replace('ё', "е");
+    let mut out = String::from(" ");
+    for c in lower.chars() {
+        // Marks of the Indic and Arabic scripts are parts of their words.
+        if c.is_alphanumeric() || ('\u{0300}'..'\u{2000}').contains(&c) {
+            out.push(c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    if !out.ends_with(' ') {
+        out.push(' ');
+    }
+    out
+}
+
+/// Whether the text (made `plain`) has this stem.
+fn has(text: &str, stem: &str) -> bool {
+    let (whole, stem) = match stem.strip_prefix('=') {
+        Some(stem) => (true, stem),
+        None => (false, stem),
+    };
+    let stem = stem.replace('ё', "е");
+    if stem.chars().any(|c| c >= '\u{0600}') {
+        return text.contains(&stem);
+    }
+    text.contains(&if whole { format!(" {stem} ") } else { format!(" {stem}") })
+}
+
+fn any(text: &str, stems: &[&str]) -> bool {
+    stems.iter().any(|s| has(text, s))
+}
+
+/// Every word of the button is in the request, by its beginning: "Добавить" and "добавь хлеб".
+fn named(request: &str, name: &str) -> bool {
+    let words: Vec<&str> = name.split_whitespace().filter(|w| w.chars().count() >= 3 && !["the", "and", "для", "все"].contains(w)).collect();
+    !words.is_empty()
+        && words.iter().all(|w| {
+            let long = w.chars().count();
+            let stem: String = w.chars().take(if long <= 4 { long } else { (long * 2 / 3).max(4) }).collect();
+            has(request, &stem)
+        })
+}
+
+fn asked_for(request: &str, name: &str) -> bool {
+    named(request, name) || KINDS.iter().any(|k| any(name, k.button) && (any(request, k.button) || any(request, k.asked)))
+}
+
+/// Whether a press of this element was asked for. `filled`: the task has filled a form, so any button may be the one that
+/// sends it. `chat`: a messenger, where every sending has a question of its own.
+pub(super) fn press(request: &str, filled: bool, chat: bool, role: &str, name: &str) -> bool {
+    let button = matches!(role, "button" | "splitbutton");
+    if !button && !matches!(role, "link" | "menuitem") {
+        return true;
+    }
+    let (request, name) = (plain(request), plain(name));
+    // A picture on a button ("+", "×") says nothing; an unnamed one is asked about elsewhere.
+    if name.trim().is_empty() || asked_for(&request, &name) || chat && any(&name, SEND.button) {
+        return true;
+    }
+    if KINDS.iter().any(|k| any(&name, k.button)) {
+        return false;
+    }
+    !(button && filled) || any(&name, HARMLESS)
+}
+
+/// Whether the request asks for what Enter does in a field of a form.
+pub(super) fn enter(request: &str) -> bool {
+    let request = plain(request);
+    any(&request, ENTER) || [&SEND, &SAVE, &DONE, &CONFIRM, &BUY, &REGISTER].iter().any(|k| any(&request, k.button) || any(&request, k.asked))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{enter, press};
+
+    #[test]
+    fn t808_a_button_that_finishes_a_form_needs_the_word_of_the_request() {
+        // The live run of 2027-01-01: the task chose a city and a box, and pressed "Show the total" on its own.
+        let asked = "выбери город Алматы и поставь галочку согласен";
+        for name in ["Показать итог", "Готово", "Сохранить", "Отправить", "Submit", "OK", "Далее"] {
+            assert!(!press(asked, true, false, "button", name), "{name}");
+        }
+        for name in ["Отмена", "Закрыть", "×", "Назад"] {
+            assert!(press(asked, true, false, "button", name), "{name}");
+        }
+        // Nothing was filled: an ordinary button is pressed, a finishing one is not.
+        assert!(press("включи следующий трек", false, false, "button", "Далее"));
+        assert!(press("закрой это сообщение", false, false, "button", "OK"));
+        assert!(!press("открой настройки", false, false, "button", "Сохранить"));
+        assert!(!press("открой настройки", false, false, "link", "Отправить заявку"));
+    }
+
+    #[test]
+    fn t808_what_the_request_asks_for_is_pressed() {
+        for (request, name) in [
+            ("нажми показать итог", "Показать итог"),
+            ("посчитай, что вышло", "Показать итог"),
+            ("заполни форму и отправь", "Отправить"),
+            ("fill the form and submit it", "Submit"),
+            ("впиши имя и сохрани", "Сохранить"),
+            ("напиши хлеб в поле и нажми добавить", "Добавить"),
+            ("добавь хлеб в список", "Добавить"),
+            ("type hello and press Send", "Send"),
+            ("закрой без сохранения", "Не сохранять"),
+            ("заполни и нажми готово", "Готово"),
+            ("填写表格并提交", "提交"),
+            ("املأ النموذج ثم أرسل", "أرسل"),
+            ("fülle das aus und speichere", "Speichern"),
+        ] {
+            assert!(press(request, true, false, "button", name), "{request} / {name}");
+        }
+        // Words that only begin like a finishing word.
+        assert!(press("открой закладки", false, false, "menuitem", "Bookmarks"));
+        assert!(press("напиши Асету привет", false, true, "button", "Отправить"));
+    }
+
+    #[test]
+    fn t808_enter_in_a_form_needs_a_word_too() {
+        for yes in ["впиши имя и нажми Enter", "найди в поле слово хлеб", "заполни и отправь", "создай здесь папку Архив"] {
+            assert!(enter(yes), "{yes}");
+        }
+        for no in ["впиши в поле Ваше имя слово Проба", "выбери город Алматы и поставь галочку согласен", "type my name into the field"] {
+            assert!(!enter(no), "{no}");
+        }
+    }
+}

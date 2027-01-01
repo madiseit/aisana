@@ -160,10 +160,13 @@ impl ScreenRun {
     }
 
     /// Whether the window in front is a chat, as far as can be told: a messenger, or a window with a Send button.
-    pub(super) fn chat_like(&self) -> bool {
+    pub(super) fn messenger(&self) -> bool {
         let title = self.screen.title().to_lowercase();
-        has(MESSENGERS, &self.screen.process())
-            || MESSENGER_TITLES.iter().any(|t| title.contains(t))
+        has(MESSENGERS, &self.screen.process()) || MESSENGER_TITLES.iter().any(|t| title.contains(t))
+    }
+
+    pub(super) fn chat_like(&self) -> bool {
+        self.messenger()
             || self.screen.send_buttons().is_some_and(|s| !s.elements.is_empty())
     }
 

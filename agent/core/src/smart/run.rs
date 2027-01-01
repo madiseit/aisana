@@ -60,6 +60,8 @@ pub trait Hands: Send + Sync {
     fn picture(&mut self) -> Option<Arc<str>> {
         None
     }
+    /// The person said more about the task: what they ask for counts from now on.
+    fn asked_more(&mut self, _words: &str) {}
     /// The person took the mouse: the task waits for "go on", and they are told so.
     fn waits_for_the_mouse(&mut self) {}
 }
@@ -235,6 +237,7 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Cont
             }
             waited += paused_at.elapsed();
             let changes = control.take();
+            changes.iter().for_each(|c| hands.asked_more(c));
             let words = if changes.is_empty() {
                 "The user made you wait and now says to go on.".to_string()
             } else {

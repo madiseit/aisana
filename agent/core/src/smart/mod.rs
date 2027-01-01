@@ -614,7 +614,7 @@ impl Smart {
             desk.screen.back_to(front).await;
         }
         let before = self.memory.lock().unwrap().before();
-        let mut screen = Screen { hub: hub.clone(), own, view: AgentView::default(), picture: None, running: ticket.running.clone(), tell };
+        let mut screen = Screen { hub: hub.clone(), own, view: AgentView::for_request(request), picture: None, running: ticket.running.clone(), tell };
         let report = run::run(model.clone(), &mut screen, ticket.running.control.clone(), request, &before, Limits::default()).await;
         let first = report.first_action.map_or_else(|| "-".to_string(), |d| format!("{}", d.as_millis()));
         self.note(&format!("{}: {} steps, {} plans, first action {first} ms, end {}", model.name(), report.steps, report.plans, match &report.end {
@@ -638,6 +638,9 @@ impl Smart {
         (words, state)
     }
 }
+
+/// A whole answer that says yes, for the question of the model itself.
+const YES: &[&str] = &["да", "ага", "ок", "yes", "ok", "иә", "ja", "oui", "sí", "si", "sim", "是", "好", "はい", "نعم", "हाँ", "हां"];
 
 /// The screen for the loop: the tools of an agent, on a card of its own.
 struct Screen {
@@ -686,6 +689,14 @@ impl Hands for Screen {
             if shown {
                 desk.tasks.agent_step_done(&self.own.card, done.is_ok());
             }
+            if let (Call::AskUser(question), Ok(Reply::Data(data))) = (&call, &done) {
+                let answer = data.get("answer").and_then(Value::as_str).unwrap_or_default();
+                self.view.asked_more(answer);
+                // A "yes" is the person's word for what the question names.
+                if YES.contains(&answer.trim().trim_end_matches(['.', '!']).to_lowercase().as_str()) {
+                    self.view.asked_more(question);
+                }
+            }
             done.map(|reply| match reply {
                 Reply::Data(data) => data,
                 Reply::Picture { png, about } => {
@@ -702,6 +713,10 @@ impl Hands for Screen {
 
     fn picture(&mut self) -> Option<Arc<str>> {
         self.picture.take()
+    }
+
+    fn asked_more(&mut self, words: &str) {
+        self.view.asked_more(words);
     }
 
     fn waits_for_the_mouse(&mut self) {

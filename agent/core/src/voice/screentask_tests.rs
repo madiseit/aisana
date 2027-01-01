@@ -1192,3 +1192,64 @@ async fn t766_which_folder_has_buttons_and_one_opens_it() {
     assert_eq!(log(&w), ["path Проект 2"]);
     assert!(run.picked("Проект 1").is_none(), "the question is answered once");
 }
+
+/// A person who counts the questions and says yes.
+#[derive(Default)]
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl crate::voice::screenagent::Person for Counting {
+    fn confirm(&self, _: crate::voice::tools::Validated) -> BoxFut<bool> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async { true })
+    }
+    fn ask(&self, _: String) -> BoxFut<Option<String>> {
+        Box::pin(async { None })
+    }
+}
+
+#[tokio::test]
+async fn t808_a_smart_task_finishes_no_form_it_was_not_asked_to() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
+    let (run, w, _d) = up(&["Согласен с условиями"], "chrome.exe");
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let snapshot = |reply: Result<Reply, Fail>| match reply {
+        Ok(Reply::Data(v)) => v["snapshot"].as_str().unwrap().to_string(),
+        other => panic!("{other:?}"),
+    };
+    macro_rules! ask {
+        ($view:ident, $c:expr) => {
+            run.agent_call(&$c, &mut $view, &[], &person, patience).await
+        };
+    }
+    // The live run of 2027-01-01: after the box the task pressed "Show the total" on its own.
+    let mut view = AgentView::for_request("выбери город Алматы и поставь галочку согласен");
+    *w.role.lock().unwrap() = "checkbox".into();
+    let id = snapshot(ask!(view, Call::ReadWindow));
+    assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+    *w.role.lock().unwrap() = "button".into();
+    *w.names.lock().unwrap() = vec!["Показать итог"];
+    let id = snapshot(ask!(view, Call::ReadWindow));
+    assert!(matches!(ask!(view, Call::Click { snapshot: id.clone(), id: 1 }), Err(Fail("not_asked", _))));
+    // Nor by Enter on the focused button.
+    (w.focused.lock().unwrap().name) = "Показать итог".into();
+    assert!(matches!(ask!(view, Call::PressKey("Enter")), Err(Fail("not_asked", _))));
+    assert_eq!(log(&w), ["click Согласен с условиями"]);
+    // Said later, it is pressed.
+    view.asked_more("и покажи итог");
+    assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+
+    // Enter in a field of a form: refused, and no question "press Enter?" is asked.
+    *w.focused.lock().unwrap() = Focused { name: "Ваше имя".into(), editable: true, role: "edit".into(), ..Focused::default() };
+    let mut view = AgentView::for_request("впиши в поле Ваше имя слово Проба");
+    ask!(view, Call::ReadWindow).unwrap();
+    ask!(view, Call::TypeText("Проба".into())).unwrap();
+    assert!(matches!(ask!(view, Call::PressKey("Enter")), Err(Fail("not_asked", _))));
+    assert_eq!(person.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(!log(&w).iter().any(|l| l == "key enter"));
+
+    // Another agent's tools stay as they were: they ask about Enter and press the button.
+    let mut view = AgentView::default();
+    let id = snapshot(ask!(view, Call::ReadWindow));
+    assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+}

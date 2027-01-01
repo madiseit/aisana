@@ -55,6 +55,7 @@ pub mod wake_host;
 pub mod chain;
 pub mod commandgate;
 mod asked;
+mod finishing;
 pub mod chatmark;
 pub mod chats;
 pub mod choices;

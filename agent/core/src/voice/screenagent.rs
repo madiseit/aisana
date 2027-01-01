@@ -109,9 +109,37 @@ pub struct AgentView {
     /// The mouse and the keyboard have been seen at rest since the reading.
     rested: bool,
     typed: String,
+    /// T80.8 p.3: for a smart task, what its presses are held to; `None` for the tools of another agent.
+    asked: Option<Asked>,
+}
+
+struct Asked {
+    /// The request and what the person said about it since.
+    words: String,
+    /// The task has put something into a form: any button may be the one that sends it.
+    filled: bool,
 }
 
 impl AgentView {
+    /// The view of a smart task: its presses are held to the words of its request.
+    pub fn for_request(words: &str) -> AgentView {
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false }), ..AgentView::default() }
+    }
+
+    /// New words of the person about the task.
+    pub fn asked_more(&mut self, words: &str) {
+        if let Some(asked) = &mut self.asked {
+            asked.words.push_str(". ");
+            asked.words.push_str(words);
+        }
+    }
+
+    fn fills(&mut self) {
+        if let Some(asked) = &mut self.asked {
+            asked.filled = true;
+        }
+    }
+
     /// The window of the newest reading: what a key or a text is meant for.
     fn window(&mut self) -> Option<&mut View> {
         self.read.as_mut().map(|r| &mut r.0).or(self.shot.as_mut().map(|s| &mut s.0))
@@ -122,6 +150,15 @@ struct Front {
     window: u64,
     process: String,
     title: String,
+}
+
+/// Programs whose text is a document and no form: Enter is a new line or names a thing, and a typed text sends nothing.
+const DOCUMENTS: &[&str] = &["explorer.exe", "excel.exe", "notepad.exe", "winword.exe", "wordpad.exe", "notepad++.exe", "soffice.bin"];
+/// A field that only searches or takes an address.
+const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти", "іздеу", "address bar", "адресная строка"];
+
+fn not_asked(what: &str) -> Fail {
+    Fail("not_asked", format!("{what} was not asked for. Do not do it and do not ask about it: finish without it; when the rest is done answer done=true with seen."))
 }
 
 const STALE: &str = "the window or the element changed, read the window again";
@@ -240,6 +277,36 @@ impl ScreenRun {
         }
         Ok(grant)
     }
+    /// T80.8 p.3: a button that sends or finishes a form is pressed only when the request asks for it.
+    fn held_press(&self, view: &AgentView, role: &str, name: &str) -> Result<(), Fail> {
+        match &view.asked {
+            Some(a) if !super::finishing::press(&a.words, a.filled, self.messenger(), role, name) => Err(not_asked(&format!("pressing \"{name}\""))),
+            _ => Ok(()),
+        }
+    }
+
+    /// T80.8 p.3: Enter that would send a form is refused the same way, and no question is asked about it.
+    fn held_enter(&self, view: &AgentView) -> Result<(), Fail> {
+        let Some(asked) = &view.asked else { return Ok(()) };
+        let field = self.screen.focused();
+        if !field.editable {
+            // Enter on a focused button is a press of it.
+            return self.held_press(view, if field.role.is_empty() { "button" } else { &field.role }, &field.name);
+        }
+        let (process, name) = (self.screen.process(), field.name.to_lowercase());
+        let free = field.password
+            || DOCUMENTS.contains(&process.as_str())
+            || matches!(field.role.as_str(), "document" | "combobox" | "listitem")
+            || SEARCHES.iter().any(|w| name.contains(w))
+            // A messenger asks about every sending with the words of the message.
+            || self.messenger();
+        if free || super::finishing::enter(&asked.words) {
+            Ok(())
+        } else {
+            Err(not_asked("Enter in this form"))
+        }
+    }
+
     fn outline(&self, rect: Rect, text: &str) {
         self.highlighter.show(Highlight { rect, text: text.to_string(), step: None, total: None, badges: Vec::new() }, self.screen.now_ms(), self.screen.foreground());
     }
@@ -338,6 +405,7 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
+                self.held_press(view, &e.role, &e.name)?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let (_, under) = self.under(e.rect, &scene)?;
@@ -355,6 +423,9 @@ impl ScreenRun {
                     return fail("stale", STALE);
                 }
                 self.screen.perform(&self.permit(&grant, &scene).on(aim).keeping(files), e.rect, UiAction::Click).map_err(refused)?;
+                if matches!(e.role.as_str(), "checkbox" | "radiobutton") {
+                    view.fills();
+                }
                 Ok(self.after_step(self.settle).await)
             }
             Call::ClickXy { snapshot, x, y } => {
@@ -379,6 +450,9 @@ impl ScreenRun {
                     Some(e) => Planned::Click { step: RecipeStep::of(e), id: 0 },
                     None => Planned::ClickAt { rect: point, name: format!("{x}, {y}") },
                 };
+                if let Some(e) = &known {
+                    self.held_press(view, &e.role, &e.name)?;
+                }
                 let files = self.files_of(&planned);
                 let grant = self.allow(&planned, known.as_ref(), &front, view, grant, person).await?;
                 if let Some((seen_in, ..)) = view.shot.as_ref() {
@@ -430,6 +504,10 @@ impl ScreenRun {
                 }
                 self.typed_into_address_bar(&self.permit(&grant, &scene)).await.map_err(refused)?;
                 view.typed = text.clone();
+                let label = field.name.to_lowercase();
+                if !DOCUMENTS.contains(&front.process.as_str()) && field.role != "document" && !SEARCHES.iter().any(|w| label.contains(w)) {
+                    view.fills();
+                }
                 tokio::time::sleep(self.settle).await;
                 let done = Reply::Data(json!({ "ok": true }));
                 // Editors put the first words into their title: that change is ours.
@@ -450,6 +528,9 @@ impl ScreenRun {
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let code = KEYS.iter().find(|(name, _)| name == key).map(|(_, code)| *code).ok_or(Fail("invalid_args", "this key is not allowed".into()))?;
+                if code == "enter" {
+                    self.held_enter(view)?;
+                }
                 let planned = Planned::Key { key: code.into() };
                 let files = self.files_of(&planned);
                 let grant = self.allow(&planned, None, &front, view, grant, person).await?;
