@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::plan::{Listing, PlanStream, Step, Verdict};
+use super::plan::{holds, Listing, PlanStream, Step, Verdict};
 use crate::voice::screenagent::{Call, Fail};
 
 pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -274,6 +274,9 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
         first.push('\n');
     }
     first.push_str(&format!("Request: {request}\n{window}"));
+    // T80.7: what the window said before the task, and right before its latest change in it, with the program.
+    let before_task = listing.texts();
+    let mut before_change: Option<(Vec<String>, String)> = None;
     // The last turn is always one of the user that the model has not heard yet.
     let mut turns = vec![Turn { user: true, text: first, picture: None }];
     let mut idle = 0;
@@ -402,6 +405,9 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                 // These change nothing in the window: what was checked before them stays so.
                 let reads = looks || matches!(call, Call::Wait(_) | Call::Scroll { .. } | Call::AskUser(_) | Call::PressKey("F5"));
                 let waiting = matches!(call, Call::Wait(_) | Call::AskUser(_));
+                // What these write or press may change what the window holds; opening and moving around show what was there.
+                let changes = matches!(call, Call::Click { .. } | Call::ClickXy { .. } | Call::Select { .. } | Call::TypeText(_) | Call::PressKey("Enter" | "Backspace" | "Delete" | "Ctrl+Z"));
+                let held = changes.then(|| (listing.texts(), listing.program().to_string()));
                 let start = Instant::now();
                 let result = act(hands, &control, call).await;
                 let elapsed = start.elapsed();
@@ -415,6 +421,7 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                 match result {
                     Ok(reply) => {
                         done_now += 1;
+                        before_change = held.or(before_change);
                         if let Some(seen) = reply.get("checked").and_then(Value::as_str) {
                             notes.push(format!("The PC checked: {seen}."));
                             checked = true;
@@ -540,7 +547,11 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
         };
         // A delayed change can supply the missing proof on the reading we already make.
         if let Some((seen, say)) = recheck {
-            if !hands.stopped() && !control.news() && seen.iter().all(|quote| listing.shows(quote)) {
+            // T80.7: only words that the task's own change put there: not ones the window said before.
+            let own = before_change.as_ref().is_some_and(|(then, program)| {
+                listing.program() == program && seen.iter().all(|quote| listing.shows(quote) && !holds(then, quote) && !holds(&before_task, quote))
+            });
+            if own && !hands.stopped() && !control.news() {
                 report.end = End::Done(say.clone());
                 return;
             }

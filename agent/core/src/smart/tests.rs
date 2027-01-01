@@ -751,3 +751,24 @@ async fn t807_stop_interrupts_wait_and_summary() {
     );
     assert_eq!(report.expect("step stopped in time").end, End::Cancelled);
 }
+
+/// T80.7: the early finish is for a change of this task. What the window said before it proves nothing.
+#[tokio::test]
+async fn t807_words_that_were_there_before_the_task_do_not_finish_it_early() {
+    let seen = r#"{"steps":[],"done":true,"say":"saved","seen":["Saved"]}"#;
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false}"#, seen, seen]);
+    // "Saved" was there at the start, is gone after the press and comes back.
+    let mut screen = Played { screens: vec![vec!["Save", "Saved"], vec![], vec!["Save"], vec!["Save", "Saved"]], advance_on_read: true, ..Default::default() };
+    let report = run_of(model, &mut screen, "save", "").await;
+    assert_eq!((report.end, report.plans), (End::Done("saved".into()), 3), "the model looks at it itself");
+}
+
+#[tokio::test]
+async fn t807_a_task_that_changed_nothing_has_no_early_finish() {
+    let seen = r#"{"steps":[],"done":true,"say":"saved","seen":["Saved"]}"#;
+    let model = Scripted::new(&[seen, seen]);
+    // The words come by themselves.
+    let mut screen = Played { screens: vec![vec!["Save"], vec!["Save", "Saved"]], advance_on_read: true, ..Default::default() };
+    let report = run_of(model, &mut screen, "save", "").await;
+    assert_eq!((report.end, report.plans), (End::Done("saved".into()), 2));
+}

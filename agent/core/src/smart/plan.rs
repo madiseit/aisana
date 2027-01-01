@@ -183,6 +183,12 @@ fn plain(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().trim_end_matches('…').to_string()
 }
 
+/// Whether one of the texts of a reading holds `quote`.
+pub fn holds(texts: &[String], quote: &str) -> bool {
+    let quote = plain(quote);
+    !quote.is_empty() && texts.iter().any(|t| t.contains(&quote))
+}
+
 fn short(text: &str, most: usize) -> String {
     let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() <= most {
@@ -204,8 +210,17 @@ impl Listing {
 
     /// T80.1: whether the newest reading holds `quote`: the title, or a name or a value of an element.
     pub fn shows(&self, quote: &str) -> bool {
-        let quote = plain(quote);
-        !quote.is_empty() && self.texts.iter().any(|t| t.contains(&quote))
+        holds(&self.texts, quote)
+    }
+
+    /// Every text of the newest reading, to be asked later what the window said then.
+    pub fn texts(&self) -> Vec<String> {
+        self.texts.clone()
+    }
+
+    /// The program of the newest reading.
+    pub fn program(&self) -> &str {
+        self.window.as_ref().map_or("", |w| w.0.as_str())
     }
 
     /// Takes a reading of `read_window`; the words for the model and whether anything differs from the reading before.
