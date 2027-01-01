@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, tVoice, type FaceInfo, type IslandEvent, type LanguageSetting, type ShowState, type VoiceTimer } from "@aisana/shared";
 import { createLevels, DictationOrb, GuidePanel, Island, useApplyLanguage, type GuideStepEvent, type Levels } from "@aisana/ui";
 import { applyAccent } from "./accent";
-import { IslandSmartTask, IslandTextTool, smartStatus, useSmartTasks, useTextTool } from "./IslandPanels";
+import { IslandSmartTask, IslandTextTool, smartStatus, useSmartMode, useTextTool } from "./IslandPanels";
 import { call, listen, onFace, onShowState } from "./ipc";
 import { applyWindowStyle, normalizeWindowStyle, WINDOW_STYLE_STORAGE_KEY } from "./windowStyle";
 import { WINDOW_THEME_STORAGE_KEY } from "./windowTheme";
@@ -216,19 +216,15 @@ export default function IslandApp() {
 
   // T80.5, T79.3: the card of the smart task and the "Text" window take the place of the panel of the island.
   const textTool = useTextTool();
-  const smart = useSmartTasks();
+  const smartMode = useSmartMode();
+  // The line that was closed: its card and the state it was closed in, so that the end of the task is shown again.
   const [closedCard, setClosedCard] = useState("");
 
   const shown = localized(event);
-  // A task that ended keeps its card while the island says its answer.
-  const said = shown.voice?.phase === "done" || shown.voice?.phase === "error" ? shown.voice : null;
-  const ended =
-    smart.card && said && said.replyKey === smart.card.replyKey && JSON.stringify(said.replyArgs ?? {}) === JSON.stringify(smart.card.replyArgs ?? {}) && smart.card.state !== "working"
-      ? smart.card
-      : null;
-  const taskCard = event.smartTask ?? ended;
-  // A card that draws nothing (cancelled) leaves the panel to the island.
-  const panel = event.textTool && textTool ? "text" : taskCard && taskCard.id !== closedCard && smartStatus(taskCard) ? "task" : null;
+  const taskCard = event.smartTask ?? null;
+  const taskLine = taskCard ? `${taskCard.id} ${taskCard.state}` : "";
+  // A card that draws nothing (a question, a task given up) leaves the panel to the island.
+  const panel = event.textTool && textTool ? "text" : taskCard && taskLine !== closedCard && smartStatus(taskCard) ? "task" : null;
   // T29.8: an answer that appears is handed to the PC to be spoken; the PC decides whether it is.
   const answer = shown.voice?.phase === "done" || shown.voice?.phase === "error" ? (shown.voice.reply ?? "") : "";
   // T73.16: a question of a chat is said short; the example under it is only on the screen.
@@ -265,17 +261,19 @@ export default function IslandApp() {
       {panel === "text" && textTool && <IslandTextTool tool={textTool} theme={theme} />}
       {panel === "task" && taskCard && (
         <IslandSmartTask
+          key={taskCard.id}
           card={taskCard}
-          mode={smart.mode}
+          mode={smartMode}
           theme={theme}
+          pointer={!!event.pointer}
           onClose={() => {
-            setClosedCard(taskCard.id);
-            void call("voice_cancel").catch(() => {});
+            setClosedCard(taskLine);
+            if (taskCard.state === "done" || taskCard.state === "failed") void call("island_smart_done", { id: taskCard.id }).catch(() => {});
           }}
         />
       )}
       <Island
-        event={panel ? { ...shown, mode: "hidden", voice: null } : shown}
+        event={panel || event.smartSaid ? { ...shown, mode: "hidden", voice: null } : shown}
         face={face}
         levels={levels}
         theme={theme}

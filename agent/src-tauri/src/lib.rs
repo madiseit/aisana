@@ -235,6 +235,7 @@ pub fn run() {
             commands::task_stop,
             commands::task_refine,
             commands::island_keyboard,
+            commands::island_smart_done,
             commands::text_tool_get,
             commands::text_tool_open,
             commands::text_tool_run,

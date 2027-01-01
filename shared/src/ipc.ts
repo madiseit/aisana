@@ -202,6 +202,10 @@ export interface TaskCard {
   steps: { label?: string; key?: string; args?: Record<string, string>; state: "pending" | "running" | "done" | "failed" | "skipped" }[];
   /** T80: a task of the smart mode. Its steps come as the plan does, with no total; eply holds how it ended. */
   smart?: boolean;
+  /** T80.9: a smart task that did not finish: what was done before it stopped. */
+  done?: string;
+  /** T80.9: asking again is safe and may help; absent = no "Retry". */
+  retry?: boolean;
   startedAt: number;
   endedAt?: number;
 }
@@ -469,6 +473,7 @@ export interface IpcCommands {
   assist_get(): AssistInfo;                                   // T72.6: "Only show" (memory only) and "Do not touch" (`config.assist.blockedApps`); then the event `assist_changed` (AssistInfo)
   assist_set(args: { showOnly?: boolean; blockedApps?: string[] }): void; // blockedApps: <= 50 names of exe, each <= 64, no path; else `invalid_args`
   island_keyboard(args: { on: boolean }): void;                 // T79.3: the island takes the keyboard while a field of it is typed into
+  island_smart_done(args: { id: string }): void;               // T80.9: the line of a smart task that ended is closed or its time is up
   text_tool_get(): TextTool | null;                             // T79.3 (PROTOCOL 11); then the event `aisana://text_tool`
   text_tool_open(): TextTool;                                   // over the selection; nothing selected: `empty`
   text_tool_run(args: { id: string; action: NonNullable<TextTool["action"]>; lang?: string; source?: string }): void; // source <= 6000, lang only for translate

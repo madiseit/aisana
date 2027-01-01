@@ -159,6 +159,10 @@ export interface IslandEvent {
   timer?: IslandTimer;
   /** T80.5: the card of the smart task that runs; the island shows it instead of `voice`. PC only. */
   smartTask?: TaskCard;
+  /** T80.9, with `smartTask`: the mouse is over the line (the page hears nothing where the window lets clicks through). */
+  pointer?: boolean;
+  /** T80.9: `voice` is the answer of a smart task: it is spoken, and shown by the line, not by a panel of its own. */
+  smartSaid?: boolean;
   /** T79.3: the "Text" window is open; its content is `text_tool_get` and the event `aisana://text_tool`. PC only. */
   textTool?: boolean;
 }

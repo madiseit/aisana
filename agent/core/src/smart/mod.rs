@@ -21,6 +21,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use crate::mcp::{Hub, Own};
+use crate::voice::tasks::Step;
 use crate::model::{SmartConfig, SmartEffort, SmartUse};
 use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
 use run::{Control, End, Fut, Hands, Limits, Model, ModelError, Reset};
@@ -129,6 +130,78 @@ fn said(key: &'static str, text: &str) -> Said {
 
 fn said_with(key: &'static str, name: &str, value: &str, text: String) -> Said {
     Said { key, args: [(name.to_string(), value.to_string())].into(), text }
+}
+
+/// T80.9: how one task ended: the words that are said, the state of the card, and what the line of the island shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    pub said: Said,
+    pub state: &'static str,
+    /// The card: a short reason when it did not finish, else the words that are said.
+    pub line: Said,
+    /// What was done before it stopped.
+    pub done: Option<String>,
+    /// Asking again is safe and may help.
+    pub retry: bool,
+}
+
+impl Ended {
+    /// A task that never began.
+    fn not_begun(said: Said) -> Ended {
+        Ended { line: said.clone(), said, state: "failed", done: None, retry: false }
+    }
+}
+
+/// `marked`: the task may have sent, deleted, made or written something, so a repeat would do it twice.
+fn ended(end: &End, model: &str, marked: bool) -> Ended {
+    let (words, state) = ending(end, model);
+    let state = if state == "error" { "failed" } else { state };
+    let (line, done) = match end {
+        End::Failed(say) | End::GaveUp(say) => (said("voice.reply.smart_short_failed", "It did not work"), (!say.is_empty()).then(|| say.clone())),
+        End::Model(ModelError::Offline) => (said("voice.reply.smart_short_offline", "No internet"), None),
+        End::Model(ModelError::SignIn) => (said("voice.reply.smart_short_sign_in", "Sign in again"), None),
+        End::Model(ModelError::Limit(_)) => (words.clone(), None),
+        End::Model(_) => (said("voice.reply.smart_short_model", "The model did not answer"), None),
+        End::Blocked(_) if state == "failed" => (said("voice.reply.smart_short_blocked", "I need your help"), None),
+        _ => (words.clone(), None),
+    };
+    // Neither a used up plan nor a sign-in that is over changes by asking again.
+    let retry = state == "failed" && !marked && !matches!(end, End::Model(ModelError::Limit(_) | ModelError::SignIn));
+    Ended { said: words, state, line, done, retry }
+}
+
+/// Whether this step may have sent, deleted, made or written something. `role`: of the element that was pressed.
+fn leaves_mark(call: &Call, role: &str) -> bool {
+    match call {
+        Call::TypeText(_) | Call::ClickXy { .. } => true,
+        Call::PressKey(key) => matches!(*key, "Enter" | "Delete" | "Backspace" | "Ctrl+Z"),
+        // Going to another page, tab or item changes nothing.
+        Call::Click { .. } => !matches!(role, "link" | "tab" | "listitem" | "treeitem" | "combobox" | "edit" | "document"),
+        _ => false,
+    }
+}
+
+/// The name of an element as the line of the island says it: two words at most.
+fn short_name(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().take(2).collect();
+    words.join(" ").chars().take(24).collect()
+}
+
+/// A step of the card, in two or three words.
+fn step_line(call: &Call, name: &str) -> Step {
+    let target = short_name(name);
+    let (key, arg, label): (_, Option<(&str, String)>, String) = match call {
+        Call::Click { .. } | Call::ClickXy { .. } if target.is_empty() => ("voice.step.smart_press", None, "Pressing".into()),
+        Call::Click { .. } | Call::ClickXy { .. } => ("voice.step.smart_click", Some(("target", target.clone())), format!("Pressing {target}")),
+        Call::TypeText(_) => ("voice.step.smart_type", None, "Typing".into()),
+        Call::PressKey(key) => ("voice.step.smart_key", Some(("key", key.to_string())), format!("Pressing {key}")),
+        Call::Scroll { .. } => ("voice.step.smart_scroll", None, "Scrolling".into()),
+        Call::OpenApp(app) => ("voice.step.smart_open", Some(("name", short_name(app))), format!("Opening {}", short_name(app))),
+        Call::Wait(_) => ("voice.step.smart_wait", None, "Waiting".into()),
+        Call::AskUser(_) => ("voice.step.smart_ask", None, "Asking you".into()),
+        Call::ReadWindow | Call::Screenshot => ("voice.step.smart_look", None, "Looking".into()),
+    };
+    Step { label: Some(label), key: Some(key), args: arg.map(|(k, v)| (k.to_string(), v)).into_iter().collect(), state: "running" }
 }
 
 /// The words of the end and the state of its card. `model`: the name of the one that was asked.
@@ -592,7 +665,7 @@ impl Smart {
     /// One request from its first reading to its end, on the card `card`: its words and its state (`done`, `failed` or
     /// `cancelled`). `front`: the window that was in front when the phrase began. `tell`: words for the island while the
     /// task goes on.
-    pub async fn task(&self, ticket: Ticket, card: &str, request: &str, hub: Arc<Hub>, front: Option<u64>, tell: Box<dyn Fn(Said) + Send + Sync>) -> (Said, &'static str) {
+    pub async fn task(&self, ticket: Ticket, card: &str, request: &str, hub: Arc<Hub>, front: Option<u64>, tell: Box<dyn Fn(Said) + Send + Sync>) -> Ended {
         let config = (self.settings)();
         let provider = config.active();
         let Some(model) = self.model(&config) else {
@@ -602,11 +675,11 @@ impl Smart {
             } else {
                 said("voice.reply.smart_sign_in", "Sign in to ChatGPT first.")
             };
-            return (words, "failed");
+            return Ended::not_begun(words);
         };
         // The screen is held for the whole task: "stop" reaches it, and nothing else works with it meanwhile.
-        let busy = || (said("voice.reply.task_busy", "A task is already running"), "failed");
-        let Some(desk) = hub.desk() else { return (said("voice.reply.task_not_ready", "The screen help is not ready"), "failed") };
+        let busy = || Ended::not_begun(said("voice.reply.task_busy", "A task is already running"));
+        let Some(desk) = hub.desk() else { return Ended::not_begun(said("voice.reply.task_not_ready", "The screen help is not ready")) };
         let Some(_claim) = desk.screen.claim_for_agent() else { return busy() };
         let Some(own) = hub.own_begin(card, request) else { return busy() };
         *ticket.running.card.lock().unwrap() = own.card.clone();
@@ -614,7 +687,7 @@ impl Smart {
             desk.screen.back_to(front).await;
         }
         let before = self.memory.lock().unwrap().before();
-        let mut screen = Screen { hub: hub.clone(), own, view: AgentView::for_request(request), picture: None, running: ticket.running.clone(), tell };
+        let mut screen = Screen { own, view: AgentView::for_request(request), picture: None, running: ticket.running.clone(), tell, marked: false };
         let report = run::run(model.clone(), &mut screen, ticket.running.control.clone(), request, &before, Limits::default()).await;
         let first = report.first_action.map_or_else(|| "-".to_string(), |d| format!("{}", d.as_millis()));
         self.note(&format!("{}: {} steps, {} plans, first action {first} ms, end {}", model.name(), report.steps, report.plans, match &report.end {
@@ -631,11 +704,10 @@ impl Smart {
             self.note(&format!("{} failed: {why:?}", model.name()));
         }
         self.learn(provider, &report.end);
-        let (words, state) = ending(&report.end, model.name());
-        let state = if state == "error" { "failed" } else { state };
-        hub.own_end(&screen.own.card, state);
-        self.memory.lock().unwrap().add(request, &words.text);
-        (words, state)
+        let ended = ended(&report.end, model.name(), screen.marked);
+        hub.own_end(&screen.own.card, ended.state);
+        self.memory.lock().unwrap().add(request, &ended.said.text);
+        ended
     }
 }
 
@@ -644,13 +716,14 @@ const YES: &[&str] = &["да", "ага", "ок", "yes", "ok", "иә", "ja", "oui
 
 /// The screen for the loop: the tools of an agent, on a card of its own.
 struct Screen {
-    hub: Arc<Hub>,
     own: Own,
     view: AgentView,
     /// The picture of the last `look`, until the loop takes it.
     picture: Option<Arc<str>>,
     running: Arc<Running>,
     tell: Box<dyn Fn(Said) + Send + Sync>,
+    /// Something may have been sent, deleted, made or written.
+    marked: bool,
 }
 
 async fn over(mut over: watch::Receiver<bool>) {
@@ -676,8 +749,12 @@ impl Hands for Screen {
             };
             // The readings are no news on the card.
             let shown = !matches!(call, Call::ReadWindow);
+            let (role, name) = match &call {
+                Call::Click { id, .. } => self.view.element(*id).map(|(r, n)| (r.to_string(), n.to_string())).unwrap_or_default(),
+                _ => Default::default(),
+            };
             if shown {
-                self.hub.own_step(&self.own, &call);
+                desk.tasks.agent_step(&self.own.card, step_line(&call, &name));
             }
             let patience = Patience { quiet: QUIET, busy: Duration::from_secs(60) };
             let done = tokio::select! {
@@ -685,6 +762,9 @@ impl Hands for Screen {
                 () = over(self.own.over.clone()) => Err(stopped()),
                 done = desk.screen.agent_call(&call, &mut self.view, &names, self.own.person.as_ref(), patience) => done,
             };
+            // A typing that broke off has written a part.
+            let partly = matches!((&call, &done), (Call::TypeText(_), Err(Fail("stale" | "paused" | "stopped", _))));
+            self.marked |= (done.is_ok() || partly) && leaves_mark(&call, &role);
             let done = if desk.screen.stop_said() { Err(stopped()) } else { done };
             if shown {
                 desk.tasks.agent_step_done(&self.own.card, done.is_ok());

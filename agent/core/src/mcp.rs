@@ -302,7 +302,9 @@ impl Hub {
     pub fn confirm_asked(&self, id: &str, yes: bool, ask: Option<&str>) -> bool {
         let mine = self.owns(id);
         if mine {
-            self.give(id, ask, if yes { Answer::Yes } else { Answer::No });
+            // The panel of the island has a "Yes" for every question: for one of the smart mode that wants words it is a word.
+            let word = yes && self.asks(id) && self.state.lock().unwrap().consent.as_ref().is_some_and(|c| c.session == OWN_SESSION);
+            self.give(id, ask, if word { Answer::Text("yes".into()) } else if yes { Answer::Yes } else { Answer::No });
         }
         mine
     }
@@ -401,11 +403,6 @@ impl Hub {
         self.watch(card.clone(), desk.clone(), limits.idle);
         let person = Box::new(Asker { hub: self.me.clone(), desk: desk.clone(), card: card.clone() });
         Some(Own { card, desk, over: ended, person })
-    }
-
-    /// The line of the card for a step.
-    pub(crate) fn own_step(&self, own: &Own, call: &Call) {
-        own.desk.tasks.agent_step(&own.card, step_of(call));
     }
 
     /// Ends the card `id`, when "Stop" has not ended it already.

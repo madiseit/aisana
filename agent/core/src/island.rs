@@ -281,6 +281,12 @@ pub fn voice_view(payload: Option<&Value>, slow: Option<Progress>, download: Opt
     (input, Some(v))
 }
 
+/// T80.9: the question of a smart task, as a payload of a request: the island shows every question in the same panel.
+pub fn question_payload(card: &crate::voice::tasks::TaskCard) -> Option<Value> {
+    let confirm = card.confirm.as_ref().filter(|_| card.smart && card.state == "confirm")?;
+    Some(json!({ "state": "confirm", "id": card.id, "source": "pc", "confirm": confirm }))
+}
+
 /// T63.1: the short answer of the island after a `windows_layout` that did not find `missing` windows (the page translates
 /// `replyKey` with `count`, so every language gets its own plural form).
 pub fn windows_missing_payload(missing: usize) -> Value {

@@ -76,6 +76,12 @@ pub struct TaskCard {
     /// T80: a task of the smart mode; its steps come as the plan does, with no total.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub smart: bool,
+    /// T80.9: a smart task that did not finish: what was done before it stopped, in the words of the model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done: Option<String>,
+    /// T80.9: asking again is safe and may help.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub retry: bool,
     pub started_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<u64>,
@@ -116,6 +122,12 @@ impl Cards {
             self.list.remove(at);
         }
     }
+}
+
+/// T80.9: whether the island may still show how this smart task ended. `over`: the card the island has closed. The
+/// island times its line itself; ten minutes are the end of it whatever happens.
+pub fn line_kept(card: &TaskCard, over: &str, now: u64) -> bool {
+    card.id != over && card.ended_at.is_some_and(|at| now.saturating_sub(at) < 600_000)
 }
 
 type Notify = Arc<dyn Fn(TaskCard) + Send + Sync>;
@@ -284,6 +296,7 @@ impl Tasks {
             (inner.held, inner.own_steps) = (true, true);
             if let Some(c) = inner.card.as_mut() {
                 (c.smart, c.state, c.ended_at, c.confirm) = (true, "working", None, None);
+                (c.done, c.retry) = (None, false);
                 c.heard = cut(request);
                 c.steps.clear();
             }
@@ -295,7 +308,7 @@ impl Tasks {
     }
 
     /// The task of the smart mode is over: how it ended and in which words.
-    pub fn smart_end(&self, id: &str, state: &'static str, reply: &str, key: &'static str, args: BTreeMap<String, String>) {
+    pub fn smart_end(&self, id: &str, state: &'static str, reply: &str, key: &'static str, args: BTreeMap<String, String>, done: Option<String>, retry: bool) {
         let changed = {
             let mut cards = self.cards.lock().unwrap();
             let Some(i) = cards.list.iter_mut().find(|i| i.card.as_ref().is_some_and(|c| c.id == id && c.smart)) else { return };
@@ -303,6 +316,7 @@ impl Tasks {
             if let Some(c) = i.card.as_mut() {
                 (c.state, c.confirm, c.ended_at) = (state, None, c.ended_at.or_else(|| Some(now_ms())));
                 (c.reply, c.reply_key, c.reply_args) = (Some(reply.to_string()), Some(key), args);
+                (c.done, c.retry) = (done, retry);
                 for s in c.steps.iter_mut().filter(|s| s.state == "running") {
                     s.state = if state == "done" { "done" } else { "skipped" };
                 }
@@ -461,6 +475,8 @@ impl TaskCard {
             choices: None,
             steps: Vec::new(),
             smart: false,
+            done: None,
+            retry: false,
             started_at: now_ms(),
             ended_at: None,
         }

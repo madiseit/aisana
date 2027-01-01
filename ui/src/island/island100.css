@@ -658,8 +658,6 @@
 }
 
 .island100-ring-slot.is-compact > * {
-  transform: scale(0.7);
-  transform-origin: center;
   flex: none;
 }
 

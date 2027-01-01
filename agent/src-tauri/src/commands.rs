@@ -929,6 +929,13 @@ pub fn task_stop(app: AppHandle, id: String) -> Result<(), String> {
     voice_host(&app)?.task_stop(&id)
 }
 
+/// T80.9: the island is done with the line of a smart task that ended: it was closed or its time is up.
+#[tauri::command]
+pub fn island_smart_done(app: AppHandle, id: String) -> Result<(), String> {
+    voice_host(&app)?.smart_done(&id);
+    Ok(())
+}
+
 /// T80 (PROTOCOL.md 11): the field "say more" of a smart task.
 #[tauri::command]
 pub fn task_refine(app: AppHandle, id: String, text: String) -> Result<(), String> {

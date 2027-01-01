@@ -134,6 +134,12 @@ impl AgentView {
         }
     }
 
+    /// The role and the name of an element of the newest reading.
+    pub fn element(&self, id: u32) -> Option<(&str, &str)> {
+        let (_, list) = self.read.as_ref()?;
+        list.iter().find(|s| s.0.element.id == id).map(|s| (s.0.element.role.as_str(), s.0.element.name.as_str()))
+    }
+
     fn fills(&mut self) {
         if let Some(asked) = &mut self.asked {
             asked.filled = true;

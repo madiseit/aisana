@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aisana_core::island::{add_speaking_part, add_stop_hint, voice_view, Align, Inputs, Keep, Machine, Mode, Reopen, Settings, TimerWatch, VoiceInput};
+use aisana_core::island::{add_speaking_part, add_stop_hint, question_payload, voice_view, Align, Inputs, Keep, Machine, Mode, Reopen, Settings, TimerWatch, VoiceInput};
 use aisana_core::lyrics_overlay::{foreground_is_fullscreen, island_lyrics, ms_until_first_line, previous_line, song_stays, synced_lines, two_lines, visible, Inputs as LyricsInputs, Words};
 use aisana_core::model::MediaInfo;
 use aisana_core::overlay;
@@ -606,8 +606,14 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             // T29.4: a dictation is the orb at the caret, not the panel.
             let orb = host.as_ref().and_then(|h| h.orb());
             let level = loop_shared.voice.lock().unwrap().as_ref().and_then(|p| p.get("level").and_then(Value::as_f64)).unwrap_or(0.0);
+            // T80.9: a question of a smart task is shown by the panel of questions, unless a request is being said.
+            let mut smart = host.as_ref().and_then(|h| h.smart_card());
             let (voice, mut voice_json, request) = {
-                let payload = loop_shared.voice.lock().unwrap().clone().filter(|_| orb.is_none());
+                let mut payload = loop_shared.voice.lock().unwrap().clone().filter(|_| orb.is_none());
+                let busy = payload.as_ref().and_then(|p| p.get("state").and_then(Value::as_str)).is_some_and(|s| matches!(s, "listening" | "loading" | "recognizing" | "thinking" | "confirm"));
+                if let Some(question) = smart.as_ref().filter(|_| orb.is_none() && !busy).and_then(question_payload) {
+                    payload = Some(question);
+                }
                 let chips = host.as_ref().map(|h| h.context_chips()).unwrap_or_default();
                 let request = payload.as_ref().and_then(|p| p.get("id").and_then(Value::as_str)).map(str::to_string);
                 let (voice, json) = voice_view(payload.as_ref(), slow, host.as_ref().and_then(|h| h.download_progress()), host.as_ref().and_then(|h| h.loading_eta_sec()), &chips);
@@ -617,6 +623,11 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             let ended = host.as_ref().map_or(0, |h| h.dismissals());
             if std::mem::replace(&mut dismissals, ended) != ended {
                 keep.forget();
+                // Esc, "cancel" and "thanks" close the line of a task that is over too.
+                if let Some((host, card)) = host.as_ref().zip(smart.as_ref()).filter(|(_, c)| matches!(c.state, "done" | "failed")) {
+                    host.smart_done(&card.id);
+                    smart = None;
+                }
             }
             // T73.17: a task on pause and an answer under the pointer stay on show after the host has taken them away.
             let (voice, kept_json) = keep.step(voice, voice_json, request.as_deref(), on_panel, live_mode == Mode::Expanded && !timers.open(), |card| host.as_ref().is_some_and(|h| h.card_waits(card)));
@@ -659,7 +670,11 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             // T80.5, T79.3: the card of a smart task and the "Text" window keep the island open; while words are being
             // said, or a question waits, the island shows those instead.
             let quiet = orb.is_none() && voice != VoiceInput::Active;
-            let smart_card = host.as_ref().filter(|_| quiet).and_then(|h| h.smart_card());
+            // The answer of a smart task that is over is said by the page and shown by the line, not by a panel of its own.
+            let over = smart.as_ref().filter(|c| matches!(c.state, "done" | "failed"));
+            let smart_said = over.is_some_and(|c| request.as_deref() == Some(c.id.as_str()));
+            let line_of_over = over.is_some();
+            let smart_card = smart.take().filter(|c| quiet && c.state != "confirm");
             let text_tool = quiet && host.as_ref().is_some_and(|h| h.text_tool_shown());
             let panel = smart_card.is_some() || text_tool;
             let island = if panel { Mode::Expanded } else { island };
@@ -784,7 +799,7 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             let mut event = json!({
                 "mode": mode,
                 "lyrics": if voice == VoiceInput::Idle || sampled.visible { sampled.lyrics.clone() } else { None },
-                "voice": voice_json.filter(|_| timer.is_none() && !panel),
+                "voice": voice_json.filter(|_| timer.is_none() && (!panel || line_of_over)),
                 "playing": sampled.playing,
                 "lyricsMode": sampled.mode.as_str(),
                 "muted": sampled.muted,
@@ -800,6 +815,11 @@ pub fn setup(app: &AppHandle, agent: &Agent) -> Arc<Shared> {
             }
             if let Some(card) = smart_card {
                 event["smartTask"] = json!(card);
+                // Where the window lets clicks through the page hears nothing of the mouse: this says where it is.
+                event["pointer"] = json!(on_panel);
+            }
+            if smart_said {
+                event["smartSaid"] = json!(true);
             }
             if text_tool {
                 event["textTool"] = json!(true);

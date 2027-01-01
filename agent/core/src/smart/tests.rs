@@ -540,3 +540,65 @@ async fn the_settings_are_kept_and_the_consent_never_travels() {
     let (restored, _) = crate::backup::merge_config(&agent.config(), agent.config());
     assert_eq!(restored.assist.and_then(|a| a.smart), Some(SmartConfig { model: Some("opus".into()), effort: Some(SmartEffort::Low), ..Default::default() }));
 }
+
+/// T80.9: no "Retry" after something was sent, deleted, made or written: asking again would do it twice.
+#[test]
+fn a_repeat_is_offered_only_when_it_does_nothing_twice() {
+    let click = Call::Click { snapshot: "s".into(), id: 1 };
+    for (call, role) in [
+        (Call::TypeText("x".into()), ""),
+        (Call::PressKey("Enter"), ""),
+        (Call::PressKey("Delete"), ""),
+        (Call::ClickXy { snapshot: "s".into(), x: 1, y: 1 }, ""),
+        (click.clone(), "button"),
+        (click.clone(), "menuitem"),
+        (click.clone(), "checkbox"),
+    ] {
+        assert!(leaves_mark(&call, role), "{call:?} {role}");
+    }
+    for (call, role) in [(click.clone(), "link"), (click.clone(), "tab"), (click, "listitem"), (Call::PressKey("Esc"), ""), (Call::OpenApp("a".into()), ""), (Call::Wait(1), "")] {
+        assert!(!leaves_mark(&call, role), "{call:?} {role}");
+    }
+    let failed = End::Failed("Typed the name, the button did not answer.".into());
+    let clean = ended(&failed, "Scripted", false);
+    assert_eq!((clean.state, clean.retry, clean.line.key), ("failed", true, "voice.reply.smart_short_failed"));
+    assert_eq!(clean.done.as_deref(), Some("Typed the name, the button did not answer."));
+    // The words that are said stay whole; the line of the island is short.
+    assert!(clean.said.text.contains("Typed the name") && clean.line.text.chars().count() <= 40);
+    assert!(!ended(&failed, "Scripted", true).retry);
+    for end in [End::Model(ModelError::Limit(None)), End::Model(ModelError::SignIn), End::Done(String::new()), End::Cancelled] {
+        assert!(!ended(&end, "Scripted", false).retry, "{end:?}");
+    }
+    assert!(ended(&End::Model(ModelError::Offline), "Scripted", false).retry);
+}
+
+#[test]
+fn a_step_of_the_line_is_two_or_three_words() {
+    let label = |call: &Call, name: &str| step_line(call, name).label.unwrap();
+    assert_eq!(label(&Call::Click { snapshot: "s".into(), id: 1 }, "×"), "Pressing ×");
+    assert_eq!(label(&Call::Click { snapshot: "s".into(), id: 1 }, "Показать итог и отправить форму"), "Pressing Показать итог");
+    assert_eq!(label(&Call::OpenApp("Калькулятор".into()), ""), "Opening Калькулятор");
+    assert_eq!(step_line(&Call::OpenApp("Калькулятор".into()), "").key, Some("voice.step.smart_open"));
+}
+
+/// T80.9: the question of a smart task goes to the panel of questions as it is, and the line of an ended task has an end.
+#[test]
+fn a_question_goes_to_the_panel_of_questions() {
+    use crate::voice::tasks::{line_kept, Confirm, Tasks};
+    let tasks = Tasks::default();
+    tasks.smart_begin("c1", "fill the form");
+    let card = || tasks.recent().into_iter().next().unwrap();
+    assert!(crate::island::question_payload(&card()).is_none());
+    let asked = Confirm { ask: "a1".into(), text: Some("Press Enter?".into()), key: Some("voice.confirm.screen_enter_form"), args: Default::default(), physical_only: true, voice: false, answer: false };
+    tasks.agent_confirm("c1", Some(asked));
+    let payload = crate::island::question_payload(&card()).unwrap();
+    assert_eq!((payload["state"].as_str(), payload["id"].as_str(), payload["confirm"]["key"].as_str(), payload["confirm"]["ask"].as_str()), (Some("confirm"), Some("c1"), Some("voice.confirm.screen_enter_form"), Some("a1")));
+    assert_eq!(payload["confirm"]["physicalOnly"], true);
+    tasks.agent_confirm("c1", None);
+    tasks.smart_end("c1", "failed", "It did not work", "voice.reply.smart_short_failed", Default::default(), Some("Typed.".into()), true);
+    let ended = card();
+    let at = ended.ended_at.unwrap();
+    assert_eq!((ended.done.as_deref(), ended.retry), (Some("Typed."), true));
+    assert!(line_kept(&ended, "", at + 1000));
+    assert!(!line_kept(&ended, "c1", at + 1000) && !line_kept(&ended, "", at + 600_000));
+}

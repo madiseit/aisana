@@ -30,25 +30,20 @@ function Panel({ children }: { children: ReactNode }) {
   );
 }
 
-/** The state of the smart mode and the cards of the tasks: both come as events. */
-export function useSmartTasks() {
+/** The state of the smart mode: it comes as an event. The cards of the tasks come with the state of the island. */
+export function useSmartMode() {
   const [mode, setMode] = useState<SmartMode | null>(null);
-  const [card, setCard] = useState<TaskCard | null>(null);
   useEffect(() => {
     let live = true;
-    const offs: (() => void)[] = [];
-    const keep = (off: () => void) => (live ? offs.push(off) : off());
+    let off: (() => void) | undefined;
     call("smart_get").then((m) => live && setMode(m), () => {});
-    void listen<SmartMode>("aisana://smart", (e) => live && setMode(e.payload)).then(keep, () => {});
-    void listen<TaskCard>("task_changed", (e) => {
-      if (live && e.payload.smart) setCard(e.payload);
-    }).then(keep, () => {});
+    void listen<SmartMode>("aisana://smart", (e) => live && setMode(e.payload)).then((fn) => (live ? (off = fn) : fn()), () => {});
     return () => {
       live = false;
-      offs.forEach((off) => off());
+      off?.();
     };
   }, []);
-  return { mode, card };
+  return mode;
 }
 
 /** The state of the card of PROTOCOL 11 that the smart card of the island draws; `null`: it draws none. */
@@ -56,10 +51,26 @@ export function smartStatus(card: TaskCard): SmartTaskStatus | null {
   if (card.state === "working") return "running";
   if (card.state === "paused") return "paused";
   if (card.state === "done") return "done";
+  // A question is not drawn by this card: the panel of questions of the island shows it (T80.9).
   if (card.state !== "failed") return null;
   if (card.replyKey?.startsWith("voice.reply.smart_limit")) return "limit";
-  return card.replyKey === "voice.reply.smart_offline" ? "offline" : "failed";
+  return card.replyKey === "voice.reply.smart_short_offline" ? "offline" : "failed";
 }
+
+/** What the line of an ended task says; "done" without an answer is a check mark. */
+export function smartSummary(card: TaskCard): string {
+  if (card.replyKey === "voice.reply.smart_done") return "";
+  return tVoice(card.replyKey, card.replyArgs, card.reply) ?? "";
+}
+
+/** DESIGN §14 p.20: how long the line of a task that ended stays, in ms; `null`: as long as the task. */
+export function lineMs(status: SmartTaskStatus, summary: string): number | null {
+  if (status === "done") return !summary ? 1500 : summary.includes("\n") || summary.length > 44 ? 12000 : 5000;
+  return status === "failed" || status === "offline" || status === "limit" ? 8000 : null;
+}
+
+/** How long after the mouse has left an open card closes (DESIGN §14 p.20). */
+const CLOSE_MS = 400;
 
 export function smartSteps(card: TaskCard): SmartTaskStep[] {
   return card.steps.flatMap((step, i) =>
@@ -69,21 +80,62 @@ export function smartSteps(card: TaskCard): SmartTaskStep[] {
   );
 }
 
-export function IslandSmartTask({ card, mode, theme, onClose }: { card: TaskCard; mode: SmartMode | null; theme: "light" | "dark"; onClose: () => void }) {
+interface SmartTaskProps {
+  card: TaskCard;
+  mode: SmartMode | null;
+  theme: "light" | "dark";
+  /** Whether the mouse is over the line, as the agent sees it. */
+  pointer: boolean;
+  /** The line is closed, or its time is up. */
+  onClose: () => void;
+}
+
+export function IslandSmartTask({ card, mode, theme, pointer, onClose }: SmartTaskProps) {
   const status = smartStatus(card);
+  const summary = smartSummary(card);
+  const [expanded, setExpanded] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const held = pointer || expanded || typing;
+
+  // The mouse that leaves through a see-through part of the window is not told to the page: the agent says it.
+  const was = useRef(pointer);
+  useEffect(() => {
+    const left = was.current && !pointer;
+    was.current = pointer;
+    if (!left || typing) return;
+    const timer = window.setTimeout(() => setExpanded(false), CLOSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pointer, typing]);
+
+  // The line of a task that ended goes by itself; the mouse over it and an open card hold it.
+  useEffect(() => {
+    const ms = status && lineMs(status, summary);
+    if (!ms || held) return;
+    const timer = window.setTimeout(() => close.current(), ms);
+    return () => window.clearTimeout(timer);
+  }, [card.id, status, summary, held]);
+
   if (!status) return null;
+  const field = (target: EventTarget) => (target as HTMLElement).matches?.("input, textarea");
   return (
     <Panel>
+      <div style={{ display: "contents" }} onFocus={(e) => field(e.target) && setTyping(true)} onBlur={(e) => field(e.target) && setTyping(false)}>
       <SmartTaskCard
         id={card.id}
         request={card.heard}
         status={status}
         steps={smartSteps(card)}
-        summary={tVoice(card.replyKey, card.replyArgs, card.reply)}
+        summary={summary}
+        doneSummary={card.done}
+        canRetry={!!card.retry}
+        expanded={expanded}
+        onExpandedChange={setExpanded}
         provider={mode?.use === "claude" ? "claude" : "chatgpt"}
         limitResetTime={card.replyArgs?.time}
         theme={theme}
-        ringSlot={<RingFace state={status === "running" ? "think" : "idle"} variant="mini" size={40} theme={theme} />}
+        ringSlot={<RingFace state={status === "running" ? "think" : "idle"} variant="mini" size={expanded ? 40 : 28} theme={theme} />}
         onStop={() => void call("task_stop", { id: card.id }).catch(() => {})}
         onResume={() => void call("voice_confirm", { id: card.id, yes: true, ask: card.confirm?.ask }).catch(() => {})}
         onRefineSubmit={(text) => {
@@ -92,8 +144,12 @@ export function IslandSmartTask({ card, mode, theme, onClose }: { card: TaskCard
           void call("task_refine", { id: card.id, text }).catch(() => {});
         }}
         onRetry={() => void call("voice_text", { text: card.heard }).catch(() => {})}
-        onClose={onClose}
+        onClose={() => {
+          keyboard(false);
+          onClose();
+        }}
       />
+      </div>
     </Panel>
   );
 }

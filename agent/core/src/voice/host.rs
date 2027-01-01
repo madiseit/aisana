@@ -1519,6 +1519,8 @@ struct Inner {
     changes: Arc<AtomicU64>,
     /// T73.25: how many conversations the user has ended; the island forgets its answer when this moves.
     dismissals: AtomicU64,
+    /// T80.9: the card whose line the island has closed.
+    smart_over: Mutex<String>,
     /// T78.10: the request that did its work without an answer: it is done as it goes, not given up.
     quiet_done: Arc<Mutex<Option<String>>>,
     /// M27: the screen help (find, press, guide), once the application has given it a window to highlight in.
@@ -1658,6 +1660,7 @@ impl Host {
             follow_turns: Default::default(),
             changes: Arc::new(AtomicU64::new(0)),
             dismissals: AtomicU64::new(0),
+            smart_over: Default::default(),
             quiet_done: Arc::default(),
             screen: OnceLock::new(),
             checking: AtomicBool::new(false),
@@ -2632,8 +2635,17 @@ impl Host {
     /// T80.5: the card of the smart task that runs or waits on pause: the island shows it. A question of the task is not
     /// here: the island shows it as a question.
     pub fn smart_card(&self) -> Option<super::tasks::TaskCard> {
-        self.inner.smart.running()?;
-        self.inner.tasks.recent().into_iter().find(|c| c.smart && matches!(c.state, "working" | "paused"))
+        let card = self.inner.tasks.recent().into_iter().find(|c| c.smart)?;
+        match card.state {
+            "working" | "paused" | "confirm" => self.inner.smart.running().map(|_| card),
+            "done" | "failed" => super::tasks::line_kept(&card, &self.inner.smart_over.lock().unwrap(), crate::auth::now_ms()).then_some(card),
+            _ => None,
+        }
+    }
+
+    /// T80.9: the island is done with the line of the task that ended.
+    pub fn smart_done(&self, id: &str) {
+        *self.inner.smart_over.lock().unwrap() = id.to_string();
     }
 
     /// T79.3: whether the "Text" window is open; unlike `text_tool_get` it says nothing about who listens.
@@ -3126,13 +3138,13 @@ fn start_smart(smart: Arc<crate::smart::Smart>, request: String, question: bool,
     });
     handle.spawn(async move {
         let began = Instant::now();
-        let (said, state) = smart.task(ticket, &card, &request, hub, front, tell).await;
+        let ended = smart.task(ticket, &card, &request, hub, front, tell).await;
         // One that ends at once would come before the end of its own request.
         tokio::time::sleep(Duration::from_millis(300).saturating_sub(began.elapsed())).await;
         tasks.hold(&card, false);
-        let key = ReplyKey { key: said.key, args: said.args.clone().into_iter().collect() };
-        driver.handle_event(Event::Announce { id: card.clone(), text: said.text.clone(), key, offer: None });
-        tasks.smart_end(&card, state, &said.text, said.key, said.args);
+        let key = ReplyKey { key: ended.said.key, args: ended.said.args.clone().into_iter().collect() };
+        driver.handle_event(Event::Announce { id: card.clone(), text: ended.said.text, key, offer: None });
+        tasks.smart_end(&card, ended.state, &ended.line.text, ended.line.key, ended.line.args, ended.done, ended.retry);
     });
     Ok(super::status::encode(&answer("voice.reply.task_started", None, "Working on it")))
 }
