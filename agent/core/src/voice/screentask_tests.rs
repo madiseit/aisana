@@ -69,6 +69,8 @@ struct World {
     own_window: Mutex<Option<Rect>>,
     /// T80.8 p.12: what UI Automation manages with the focused field; nothing when none.
     selects: Mutex<Option<crate::voice::ui_snapshot::Cleared>>,
+    /// T80.8 p.13: the window in front; 1 unless a test says another.
+    front: std::sync::atomic::AtomicU64,
     /// T73.10: Esc is down; it goes down after the first look at the mouse, or after the first portion of typing.
     esc: Mutex<bool>,
     esc_on_look: bool,
@@ -214,7 +216,7 @@ impl Screen for World {
         self.process.lock().unwrap().clone()
     }
     fn foreground(&self) -> u64 {
-        1
+        self.front.load(std::sync::atomic::Ordering::SeqCst).max(1)
     }
     fn chat_rows(&self) -> Vec<crate::voice::chats::Row> {
         let Some(m) = &self.messenger else { return Vec::new() };
@@ -1276,6 +1278,43 @@ async fn t808_a_smart_task_finishes_no_form_it_was_not_asked_to() {
     let mut view = AgentView::default();
     let id = snapshot(ask!(view, Call::ReadWindow));
     assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+}
+
+/// T80.8 p.13: after a program is opened the first look waits for its window and the first press for the element, at
+/// most a second; a later press does not wait.
+#[tokio::test]
+async fn t808_the_first_press_after_opening_waits_for_the_window_and_the_element() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience};
+    let (run, w, _d) = up(&["Пуск"], "chrome.exe");
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let apps = vec!["Google Chrome".to_string()];
+    let mut view = AgentView::for_request("открой хром и нажми пуск");
+    run.agent_call(&Call::OpenApp("Google Chrome".into()), &mut view, &apps, &person, patience).await.unwrap();
+    let later = |ms: u64, change: fn(&World)| {
+        let w = w.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            change(&w);
+        })
+    };
+    // Its window comes to the front a moment later.
+    later(200, |w| w.front.store(2, std::sync::atomic::Ordering::SeqCst));
+    let began = std::time::Instant::now();
+    let Ok(crate::voice::screenagent::Reply::Data(read)) = run.agent_call(&Call::ReadWindow, &mut view, &apps, &person, patience).await else { panic!("not read") };
+    assert!(began.elapsed() >= Duration::from_millis(200) && began.elapsed() < Duration::from_millis(900), "{:?}", began.elapsed());
+    let click = Call::Click { snapshot: read["snapshot"].as_str().unwrap().into(), id: 1 };
+    // The button is not there yet when the press is asked for.
+    w.names.lock().unwrap().clear();
+    later(200, |w| *w.names.lock().unwrap() = vec!["Пуск"]);
+    let out = run.agent_call(&click, &mut view, &apps, &person, patience).await;
+    assert!(out.is_ok(), "{out:?}");
+    assert_eq!(log(&w).last().map(String::as_str), Some("click Пуск"));
+    // Not the first press any more: nothing is waited for.
+    w.names.lock().unwrap().clear();
+    let began = std::time::Instant::now();
+    assert!(matches!(run.agent_call(&click, &mut view, &apps, &person, patience).await, Err(Fail("stale", _))));
+    assert!(began.elapsed() < Duration::from_millis(500), "{:?}", began.elapsed());
 }
 
 /// T80.8 p.12: a field where Ctrl+A does nothing is selected or emptied by the PC, and no text is erased letter by letter.

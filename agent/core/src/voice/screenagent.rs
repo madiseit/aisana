@@ -19,6 +19,8 @@ use super::ui_snapshot::{Cleared, Element, Rect, Snapshot};
 pub const MAX_READ: usize = 400;
 /// Characters typed between two looks at the window and the field.
 const CHUNK: usize = 40;
+/// T80.8 p.13: the longest the first look and the first press after opening a program wait for it.
+const JUST_OPENED: Duration = Duration::from_secs(1);
 
 /// An element with what only the agent is told: its value, whether it can be used, whether it holds a password.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,12 +128,16 @@ struct Asked {
     pointed: String,
     /// T80.8 p.12: Delete and Backspace in a text, one after another.
     erased: u8,
+    /// T80.8 p.13: a program was opened: the window that was in front before, until it has been looked for.
+    opened: Option<u64>,
+    /// T80.8 p.13: nothing was pressed or typed since a program was opened.
+    fresh: bool,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0 }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false }), ..AgentView::default() }
     }
 
     /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
@@ -164,6 +170,11 @@ impl AgentView {
     pub fn element(&self, id: u32) -> Option<(&str, &str)> {
         let (_, list) = self.read.as_ref()?;
         list.iter().find(|s| s.0.element.id == id).map(|s| (s.0.element.role.as_str(), s.0.element.name.as_str()))
+    }
+
+    /// Whether this is the first press or typing since a program was opened.
+    fn first_since_opening(&mut self) -> bool {
+        self.asked.as_mut().is_some_and(|a| std::mem::take(&mut a.fresh))
     }
 
     fn fills(&mut self) {
@@ -422,6 +433,14 @@ impl ScreenRun {
         Ok((aim, self.screen.element_at(rect.x + rect.width / 2, rect.y + rect.height / 2)))
     }
 
+    /// T80.8 p.13: looks until `ready`, for a second at most: a program that was just opened is not pressed blind.
+    async fn until_ready(&self, ready: impl Fn() -> bool) {
+        let until = std::time::Instant::now() + JUST_OPENED;
+        while !ready() && std::time::Instant::now() < until && !self.stop_said() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     async fn after_step(&self, wait: Duration) -> Reply {
         tokio::time::sleep(wait).await;
         Reply::Data(json!({ "ok": true }))
@@ -436,6 +455,9 @@ impl ScreenRun {
         }
         match call {
             Call::ReadWindow => {
+                if let Some(before) = view.asked.as_mut().and_then(|a| a.opened.take()) {
+                    self.until_ready(|| ![0, before].contains(&self.screen.foreground())).await;
+                }
                 let grant = self.grant();
                 let front = self.front()?;
                 let scene = self.scene();
@@ -484,7 +506,12 @@ impl ScreenRun {
                 Ok(Reply::Picture { png: shot.png, about })
             }
             Call::Click { snapshot, id } => {
+                let fresh = view.first_since_opening();
                 let Some((seen_in, list)) = view.read.as_ref() else { return fail("stale", "read the window first") };
+                // T80.8 p.13: the window may still be on its way to the front, and the element not yet usable.
+                if let Some((s, _)) = list.iter().find(|s| fresh && s.0.element.id == *id) {
+                    self.until_ready(|| self.same_view(seen_in, Some(snapshot)).is_ok() && self.again(&s.element).is_ok()).await;
+                }
                 let front = self.same_view(seen_in, Some(snapshot))?;
                 let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
                 let (was, from) = list.iter().find(|s| s.0.element.id == *id).map(|s| (s.0.element.clone(), s.1)).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
@@ -595,6 +622,9 @@ impl ScreenRun {
                 let (scene, grant) = view.window().map(|v| (v.scene.clone(), v.grant)).ok_or(Fail("stale", STALE.into()))?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
+                if view.first_since_opening() {
+                    self.until_ready(|| self.screen.focused().editable).await;
+                }
                 let field = self.screen.focused();
                 if field.password {
                     return fail("protected", "the focus is in a password field, or it cannot be told; the user types passwords");
@@ -674,6 +704,7 @@ impl ScreenRun {
                 if matches!(code, "enter" | "delete" | "backspace" | "ctrl+a" | "ctrl+z") && self.others_text(view, &front.process, &self.screen.focused()) {
                     return fail("others_text", "this document holds a text this task did not write: do not change it; type your text, which goes to a new document");
                 }
+                view.first_since_opening();
                 let erases = matches!(code, "delete" | "backspace") && view.asked.is_some() && self.screen.focused().editable;
                 if erases && view.asked.as_ref().is_some_and(|a| a.erased >= 3) {
                     return fail("invalid_args", "a text is not erased letter by letter: press Ctrl+A, then Delete, or type the new text over it");
@@ -750,7 +781,11 @@ impl ScreenRun {
                     return self.only_shown(None);
                 }
                 self.rest(&grant, patience, false).await?;
+                let before = self.screen.foreground();
                 self.screen.open_app(&self.permit(&grant, &scene), app).map_err(refused)?;
+                if let Some(asked) = &mut view.asked {
+                    (asked.opened, asked.fresh) = (Some(before), true);
+                }
                 self.browser_ready(app).await;
                 (view.read, view.shot) = (None, None);
                 Ok(self.after_step(self.settle * 10).await)
