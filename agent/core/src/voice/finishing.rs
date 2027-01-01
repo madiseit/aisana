@@ -581,7 +581,7 @@ pub(super) fn named_site(request: &str, wanted: &str) -> bool {
         return false;
     }
     let tail = tail.trim_matches('/');
-    let short = tail.chars().count() <= 12 && !tail.contains(['?', '#', '=', '&', '%']);
+    let short = tail.chars().count() <= 12 && !tail.contains(['?', '#', '=', '&', '%', '.']);
     let said = plain(request);
     let spoken = || tail.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).all(|w| said.contains(&format!(" {w} ")));
     if !short && !spoken() {

@@ -235,6 +235,9 @@ pub fn program_named<'a>(apps: &'a [String], wanted: &str) -> Option<&'a String>
 /// How the address bar of a browser or of File Explorer is named, in the languages of Aisana.
 const ADDRESS_BARS: &[&str] = &["address", "адрес", "мекенжай", "adress", "adresse", "direcci", "endereço", "地址", "アドレス", "العنوان", "العناوين", "पता", "urlbar"];
 
+/// How the button of Firefox that opens what the address bar holds begins.
+const GO_BUTTONS: &[&str] = &["go to the address", "перейти по адресу"];
+
 /// What a text field or a list reads as the end of a line.
 const BREAKS: &[char] = &['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'];
 
@@ -471,9 +474,11 @@ impl ScreenRun {
         }
     }
 
-    /// T80.15: a suggestion under the address bar goes where its words say, past the question about an address.
-    fn no_suggestion(&self, view: &AgentView, process: &str, role: &str) -> Result<(), Fail> {
-        if view.asked.is_some() && role == "listitem" && super::shellguard::BROWSERS.contains(&process) && self.in_address_bar(process, &self.screen.focused()) {
+    /// T80.15: a suggestion under the address bar goes where its words say, past the question about an address; so does
+    /// the button of Firefox that goes where the bar says.
+    fn no_suggestion(&self, view: &AgentView, process: &str, role: &str, name: &str) -> Result<(), Fail> {
+        let suggests = role == "listitem" || role == "button" && GO_BUTTONS.iter().any(|w| name.to_lowercase().starts_with(w));
+        if view.asked.is_some() && suggests && super::shellguard::BROWSERS.contains(&process) && self.in_address_bar(process, &self.screen.focused()) {
             return fail("not_asked", "a suggestion under the address bar is not pressed: press Enter for what the bar holds");
         }
         Ok(())
@@ -509,11 +514,12 @@ impl ScreenRun {
     fn in_address_bar(&self, process: &str, field: &super::screentask::Focused) -> bool {
         let label = field.name.to_lowercase();
         let browser = super::shellguard::BROWSERS.contains(&process);
-        let new_tab = || {
-            let title = self.screen.title().to_lowercase();
-            NEW_TAB.iter().any(|w| title.starts_with(w))
-        };
-        field.editable && (browser || process == "explorer.exe") && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox") || browser && new_tab())
+        field.editable && (browser || process == "explorer.exe") && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox") || browser && self.new_tab())
+    }
+
+    fn new_tab(&self) -> bool {
+        let title = self.screen.title().to_lowercase();
+        NEW_TAB.iter().any(|w| title.starts_with(w))
     }
 
     /// T80.15: a field that was a password field once stays one, shown or not: by its words, and by its id while it lives.
@@ -799,7 +805,7 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(Some((e.rect, &e.name)));
                 }
-                self.no_suggestion(view, &front.process, &e.role)?;
+                self.no_suggestion(view, &front.process, &e.role, &e.name)?;
                 self.held_press(view, &e.role, &e.name, Some(e.rect))?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
@@ -861,7 +867,7 @@ impl ScreenRun {
                 };
                 // A button without a name under the point is held to the words too.
                 if let Some(e) = &under {
-                    self.no_suggestion(view, &front.process, &e.role)?;
+                    self.no_suggestion(view, &front.process, &e.role, &e.name)?;
                     self.held_press(view, &e.role, &e.name, Some(point))?;
                 }
                 let files = self.files_of(&planned);
@@ -896,7 +902,8 @@ impl ScreenRun {
                 let e = self.again(&was).await?;
                 // T80.15: "select" types the letters where a field takes no choice: never into an address bar.
                 let label = e.name.to_lowercase();
-                if (super::shellguard::BROWSERS.contains(&front.process.as_str()) || front.process == "explorer.exe") && ADDRESS_BARS.iter().any(|w| label.contains(w)) {
+                let browser = super::shellguard::BROWSERS.contains(&front.process.as_str());
+                if (browser || front.process == "explorer.exe") && ADDRESS_BARS.iter().any(|w| label.contains(w)) || browser && matches!(e.role.as_str(), "combobox" | "edit") && self.new_tab() {
                     return fail("not_found", "select is for drop-down lists; this is the address bar: type into it");
                 }
                 if self.show_only() {
@@ -1020,6 +1027,10 @@ impl ScreenRun {
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let code = KEYS.iter().find(|(name, _)| name == key).map(|(_, code)| *code).ok_or(Fail("invalid_args", "this key is not allowed".into()))?;
+                // T80.15: Enter on a suggestion goes where its words say, and the focus may move to it unseen.
+                if view.asked.is_some() && matches!(code, "up" | "down" | "tab" | "shift+tab" | "page_up" | "page_down") && super::shellguard::BROWSERS.contains(&front.process.as_str()) && self.in_address_bar(&front.process, &self.screen.focused()) {
+                    return fail("not_asked", "the suggestions under the address bar are not walked: press Enter for what the bar holds, or click in the page");
+                }
                 let mut grant = grant;
                 if code == "enter" {
                     self.held_enter(view)?;

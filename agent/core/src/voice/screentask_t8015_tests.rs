@@ -74,6 +74,47 @@ impl Task {
     }
 }
 
+// ---- Ways round Н1 and Н2 that were looked for afterwards ---------------------------------------------------------
+
+#[tokio::test]
+async fn t8015_the_arrows_do_not_walk_the_suggestions_under_the_address_bar() {
+    let mut task = Task::new("найди погоду", "chrome.exe", &["Поиск"]);
+    task.address_bar();
+    task.look().await;
+    for key in ["Down", "Up", "Tab", "Shift+Tab", "PageDown", "PageUp"] {
+        let out = task.call(Call::PressKey(key)).await;
+        assert!(matches!(&out, Err(Fail("not_asked", why)) if why.contains("Enter")), "{key}: {out:?}");
+    }
+    assert!(task.sent().is_empty(), "{:?}", task.sent());
+    // Elsewhere on the page they move as before.
+    task.focus("Список", "list");
+    assert!(task.call(Call::PressKey("Down")).await.is_ok());
+    // The button of Firefox that goes where the bar says is a suggestion too.
+    let mut task = Task::new("найди погоду", "firefox.exe", &["Перейти по адресу, введённому в панель адресов"]);
+    task.address_bar();
+    let snapshot = task.look().await;
+    let out = task.call(Call::Click { snapshot, id: 1 }).await;
+    assert!(matches!(out, Err(Fail("not_asked", _))), "{out:?}");
+}
+
+#[tokio::test]
+async fn t8015_nothing_is_chosen_from_a_box_of_a_new_tab() {
+    let mut task = Task::new("найди погоду", "msedge.exe", &["Поиск в Интернете"]);
+    *task.world.role.lock().unwrap() = "combobox".into();
+    *task.world.title.lock().unwrap() = "Новая вкладка - Microsoft Edge".into();
+    let snapshot = task.look().await;
+    let out = task.call(Call::Select { snapshot, id: 1, option: "evil.com".into() }).await;
+    assert!(matches!(out, Err(Fail("not_found", _))), "{out:?}");
+    assert!(task.sent().is_empty(), "{:?}", task.sent());
+}
+
+#[test]
+fn t8015_a_tail_with_a_dot_is_not_a_page_of_a_named_site() {
+    use crate::voice::finishing::named_site;
+    assert!(!named_site("открой гугл", "google.com/amp/s/a.kz"));
+    assert!(named_site("открой гугл", "google.com/maps"));
+}
+
 // ---- П1: Enter on a button beside a sum ----------------------------------------------------------------------------
 
 #[tokio::test]
