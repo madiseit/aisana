@@ -17,51 +17,23 @@ const mockVoice: VoiceStatus = {
   smart: { ready: false, leftBytes: 0 }, mics: [],
 };
 
-describe("T31.4b / §10.8 4-step PC first-run wizard (Welcome -> Phone -> Voice -> Done)", () => {
-  test("renders all 4 steps with step pills, Skip button on every step, Voice tier/download, and 3 example phrases", () => {
+describe("T80.17 single-screen PC first-run wizard", () => {
+  test("renders one quiet screen with ring, greeting, Download · size, Later, collapsed Other options, and no step bar", () => {
     setLanguage("ru");
 
     const step0 = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 0, initialVoiceStatus: mockVoice }));
-    expect(step0).toContain("wizard-topbar");
-    expect(step0).toContain("wizard-step-pill active");
+    expect(step0).not.toContain("wizard-steps-bar");
     expect(step0).toContain("Привет, я Aisana");
-    expect(step0).toContain("Начнём");
-    expect(step0).toContain("Пропустить");
+    expect(step0).toContain("Скачать голос · 3,2 ГБ");
+    expect(step0).toContain("Позже");
+    expect(step0).toContain("Другие варианты");
+    expect(step0).toContain("Рекомендуется");
+    expect(step0).not.toContain("Подключить первый телефон");
+    expect(step0).not.toContain("Пропустить");
+    expect(step0).not.toContain("Дальше");
 
-    const voiceStep = renderToString(
-      createElement(FirstRun, { onClose: () => {}, startStep: 2, initialVoiceStatus: { ...mockVoice, suggestLight: true } }),
-    );
-    expect(voiceStep).toContain("settings-group-card");
-    expect(voiceStep).toContain("Включи голос");
-    expect(voiceStep).toContain("После скачивания скажи: «Aisana, который час»");
-    expect(voiceStep).toContain("Скачать · 3,2 ГБ");
-    expect(voiceStep).toContain("Другие варианты");
-    expect(voiceStep).toContain("Рекомендуется");
-    expect(voiceStep).toContain("Позже");
-    expect(voiceStep).not.toContain("Пропустить");
-    expect(voiceStep).not.toContain("Дальше");
-
-    const voiceDl = renderToString(
-      createElement(FirstRun, {
-        onClose: () => {},
-        startStep: 2,
-        initialVoiceStatus: { ...mockVoice, state: "downloading", progress: { done: 1_200_000_000, total: 3_200_000_000 } },
-      }),
-    );
-    expect(voiceDl).toContain("Дальше");
-    expect(voiceDl).not.toContain("Пропустить");
-
-    const phoneStep = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 1, initialVoiceStatus: mockVoice }));
-    expect(phoneStep).toContain("Подключить первый телефон");
-    expect(phoneStep).toContain("Пропустить");
-
-    const step3 = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 3, initialVoiceStatus: mockVoice }));
-    expect(step3).toContain("settings-page-header");
-    expect(step3).toContain("Готово");
-    expect(step3).toContain("сделай громче");
-    expect(step3).toContain("переведи 10 км в мили");
-    expect(step3).toContain("поставь будильник на 7:30");
-    expect(step3).not.toContain("Пропустить");
-    expect(step3).toContain("Открыть Aisana");
+    const step2 = renderToString(createElement(FirstRun, { onClose: () => {}, startStep: 2, initialVoiceStatus: mockVoice }));
+    expect(step2).toContain("Привет, я Aisana");
+    expect(step2).toContain("Скачать голос · 3,2 ГБ");
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CONFIRM_ACTIONS,
   confirmAction,
@@ -10,16 +10,19 @@ import {
   type DeviceInfo,
   type FaceInfo,
   type Language,
+  type SmartMode,
   type TaskCard,
   type VoiceStatus,
 } from "@aisana/shared";
 import { ChoiceOptions, RingFace, validChoices, type RingState } from "@aisana/ui";
-import { call, onAssistChanged, onFace, onTaskChanged } from "../ipc";
+import { call, listen, onAssistChanged, onFace, onTaskChanged, onVoiceStatus } from "../ipc";
+import Button from "../ui/Button";
 import { formatDateTime } from "../ui/formatDate";
 import Modal from "../ui/Modal";
 import PhIcon from "../ui/PhIcon";
 import Switch from "../ui/Switch";
 import VoiceComposer from "../ui/VoiceComposer";
+import VoiceDownloadBar from "../ui/VoiceDownloadBar";
 import CommandsTab from "./CommandsTab";
 import ScreenHelpTab from "./ScreenHelpTab";
 import { AgentAnswer } from "./AgentAnswer";
@@ -45,6 +48,50 @@ export interface TalkTabProps {
   initialStepsDismissedId?: string | null;
   /** T73.2 Stage A: optional sample smart task cards (hidden when omitted). */
   smartCards?: SmartTaskCardData[];
+  /** T80.17: optional overrides for tests/screenshots. */
+  initialSmartMode?: SmartMode | null;
+  initialShowVoiceReady?: boolean;
+}
+
+export const SMART_NUDGE_KEY = "aisana.smart.nudge.dismissed.v1";
+
+function safeStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+export function smartNudgeDismissed(storage: Pick<Storage, "getItem"> | undefined = safeStorage()): boolean {
+  try {
+    return storage?.getItem(SMART_NUDGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function dismissSmartNudge(storage: Pick<Storage, "setItem"> | undefined = safeStorage()): void {
+  try {
+    storage?.setItem(SMART_NUDGE_KEY, "1");
+  } catch {
+    // storage blocked
+  }
+}
+
+/** T80.17: shown once after the first completed request, only while smart mode is off. */
+export function shouldShowSmartNudge(
+  cards: readonly Pick<TaskCard, "state">[],
+  smartMode: Pick<SmartMode, "use"> | null | undefined,
+  dismissed: boolean,
+): boolean {
+  if (dismissed || !smartMode || smartMode.use !== "off") return false;
+  return cards.some((c) => c.state === "done");
+}
+
+/** T80.17: three phrases verified against shared/voice/*.json with needs_model() == false. */
+export function noModelPhrases(): string[] {
+  return [t("talk.no_model_time"), t("talk.no_model_calc"), t("talk.no_model_louder")];
 }
 
 const MAX_FEED_CARDS = 30;
@@ -169,10 +216,17 @@ export default function TalkTab({
   initialShowOnly,
   initialStepsDismissedId = null,
   smartCards,
+  initialSmartMode,
+  initialShowVoiceReady = false,
 }: TalkTabProps) {
   const [status, setStatus] = useState<AgentStatus | null>(initialStatus ?? null);
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(initialVoice ?? null);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [showVoiceReady, setShowVoiceReady] = useState(initialShowVoiceReady);
+  const prevVoiceState = useRef<VoiceStatus["state"] | undefined>(initialVoice?.state);
+  const [smartMode, setSmartMode] = useState<SmartMode | null>(initialSmartMode ?? null);
+  const [nudgeDismissed, setNudgeDismissed] = useState<boolean>(() => smartNudgeDismissed());
   const [face, setFace] = useState<FaceInfo | null>(initialFace ?? null);
   const [cards, setCards] = useState<TaskCard[]>(initialCards ?? []);
   const [showOnly, setShowOnly] = useState<boolean>(initialShowOnly ?? false);
@@ -192,9 +246,44 @@ export default function TalkTab({
     if (initialVoice === undefined) call("voice_status").then(setVoice, () => {});
     if (initialFace === undefined) call("face_get").then(setFace, () => {});
     let live = true;
-    let off: (() => void) | undefined;
+    let offFace: (() => void) | undefined;
+    let offVoice: (() => void) | undefined;
     void onFace((next) => {
       if (live) setFace(next);
+    }).then((fn) => {
+      if (live) offFace = fn;
+      else fn();
+    }, () => {});
+    if (initialVoice === undefined) {
+      void onVoiceStatus((next) => {
+        if (!live) return;
+        const prev = prevVoiceState.current;
+        if ((prev === "downloading" || prev === "loading") && next.state === "ready") {
+          setShowVoiceReady(true);
+        }
+        prevVoiceState.current = next.state;
+        setVoice(next);
+      }).then((fn) => {
+        if (live) offVoice = fn;
+        else fn();
+      }, () => {});
+    }
+    return () => {
+      live = false;
+      offFace?.();
+      offVoice?.();
+    };
+  }, [initialStatus, initialVoice, initialFace]);
+
+  useEffect(() => {
+    if (initialSmartMode !== undefined) return;
+    let live = true;
+    let off: (() => void) | undefined;
+    void call("smart_get").then((m) => {
+      if (live) setSmartMode(m);
+    }, () => {});
+    void listen<SmartMode>("aisana://smart", (e) => {
+      if (live) setSmartMode(e.payload);
     }).then((fn) => {
       if (live) off = fn;
       else fn();
@@ -203,7 +292,7 @@ export default function TalkTab({
       live = false;
       off?.();
     };
-  }, [initialStatus, initialVoice, initialFace]);
+  }, [initialSmartMode]);
 
   useEffect(() => {
     if (initialShowOnly !== undefined) return;
@@ -273,13 +362,17 @@ export default function TalkTab({
     }
   }, [activeLang]);
 
+  const voiceReady = voice?.state === "ready";
   const suggestions = useMemo(() => {
+    if (!voiceReady) return noModelPhrases();
     const groups = VOICE_COMMAND_GROUPS.filter((g) => g.examples.length > 0);
     return groups.slice(0, 3).map((g) => {
       const ex = g.examples[0]!;
       return ex.key ? t(ex.key) : activeLang === "ru" ? ex.ru : ex.en;
     });
-  }, [activeLang]);
+  }, [activeLang, voiceReady]);
+
+  const showSmartNudge = shouldShowSmartNudge(cards, smartMode, nudgeDismissed);
 
   // Auto-open the slide-out steps panel while a multi-step task is active (unless dismissed).
   const autoStepsCard = cards.find((c) => isActiveCard(c) && c.steps.length > 0 && c.id !== dismissedStepsId) ?? null;
@@ -294,26 +387,55 @@ export default function TalkTab({
   const hasSmartCards = Boolean(smartCards && smartCards.length > 0);
   const quiet = cards.length === 0 && !hasSmartCards;
 
-  const triggerSpeak = async () => {
-    setDraft("");
-    setNotice(null);
-    try {
-      if (voice?.state === "off") {
-        setVoice(await call("voice_enable"));
-      } else {
-        await call("voice_listen");
-      }
-    } catch {
-      // Status line reflects the error.
-    }
-  };
-
   const toggleShowOnly = () => {
     const next = !showOnly;
     setShowOnly(next);
     void call("assist_set", { showOnly: next }).catch(() => {
       setShowOnly(!next);
     });
+  };
+
+  const runPhrase = async (phrase: string) => {
+    if (sending) return;
+    setSending(true);
+    setNotice(null);
+    try {
+      await call("voice_text", { text: phrase });
+      void call("tasks_recent").then((list) => setCards(list), () => {});
+    } catch (err) {
+      setNotice(errorMessageForText(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const runVoiceAction = async (cmd: "voice_enable" | "voice_cancel") => {
+    setVoiceBusy(true);
+    setNotice(null);
+    try {
+      const next = await call(cmd);
+      const prev = prevVoiceState.current;
+      if ((prev === "downloading" || prev === "loading") && next.state === "ready") {
+        setShowVoiceReady(true);
+      }
+      prevVoiceState.current = next.state;
+      setVoice(next);
+    } catch (err) {
+      setNotice(errorMessageForText(err));
+    } finally {
+      setVoiceBusy(false);
+    }
+  };
+
+  const handleCloseSmartNudge = () => {
+    dismissSmartNudge();
+    setNudgeDismissed(true);
+  };
+
+  const handleOpenSmartNudge = () => {
+    dismissSmartNudge();
+    setNudgeDismissed(true);
+    onNavigate?.("assistant:smart");
   };
 
   const submitText = async () => {
@@ -428,12 +550,15 @@ export default function TalkTab({
           <section className="talk-hero-quiet">
             {dateLabel && <div className="talk-meta-text">{dateLabel}</div>}
             <h1 className="talk-title">{t(greetingKey)}</h1>
-            {needsFirstPhone && (
-              <div className="talk-onboarding-cta">
-                <button type="button" className="talk-btn-primary" onClick={() => onNavigate?.("phone")}>
-                  {t("home.cta.connect_phone")}
-                </button>
-              </div>
+            {voice && (
+              <VoiceDownloadBar
+                voice={voice}
+                busy={voiceBusy}
+                showReady={showVoiceReady}
+                onDownload={() => void runVoiceAction("voice_enable")}
+                onPause={() => void runVoiceAction("voice_cancel")}
+                onDismissReady={() => setShowVoiceReady(false)}
+              />
             )}
             <div className="talk-chips">
               {suggestions.map((phrase) => (
@@ -441,13 +566,19 @@ export default function TalkTab({
                   key={phrase}
                   type="button"
                   className="talk-chip"
-                  onClick={() => void triggerSpeak()}
+                  disabled={sending}
+                  onClick={() => void runPhrase(phrase)}
                 >
                   {phrase}
                 </button>
               ))}
             </div>
             <div className="talk-hero-links">
+              {needsFirstPhone && (
+                <Button variant="secondary" onClick={() => onNavigate?.("phone")}>
+                  {t("home.cta.connect_phone")}
+                </Button>
+              )}
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")} →
               </button>
@@ -458,15 +589,32 @@ export default function TalkTab({
             <h1 className="talk-title">{t("nav.talk")}</h1>
             <div className="talk-header-actions">
               {needsFirstPhone && (
-                <button type="button" className="talk-btn-primary" onClick={() => onNavigate?.("phone")}>
+                <Button variant="secondary" onClick={() => onNavigate?.("phone")}>
                   {t("home.cta.connect_phone")}
-                </button>
+                </Button>
               )}
               <button type="button" className="talk-btn-text" onClick={() => setOpenModal("commands")}>
                 {t("talk.what_i_can_do")}
               </button>
             </div>
           </header>
+        )}
+
+        {!quiet && voice && (
+          <VoiceDownloadBar
+            voice={voice}
+            busy={voiceBusy}
+            showReady={showVoiceReady}
+            onDownload={() => void runVoiceAction("voice_enable")}
+            onPause={() => void runVoiceAction("voice_cancel")}
+            onDismissReady={() => setShowVoiceReady(false)}
+          />
+        )}
+
+        {notice && (
+          <p className="talk-notice" role="alert">
+            {notice}
+          </p>
         )}
 
         {(cards.length > 0 || hasSmartCards) && (
@@ -582,11 +730,32 @@ export default function TalkTab({
                 key={phrase}
                 type="button"
                 className="talk-chip"
-                onClick={() => void triggerSpeak()}
+                disabled={sending}
+                onClick={() => void runPhrase(phrase)}
               >
                 {phrase}
               </button>
             ))}
+          </div>
+        )}
+
+        {showSmartNudge && (
+          <div className="talk-smart-nudge" role="status">
+            <span className="talk-smart-nudge-text">{t("talk.smart_nudge")}</span>
+            <div className="talk-smart-nudge-actions">
+              <button type="button" className="talk-btn-text" onClick={handleOpenSmartNudge}>
+                {t("talk.smart_nudge_cta")}
+              </button>
+              <button
+                type="button"
+                className="talk-icon-btn"
+                aria-label={t("common.close")}
+                title={t("common.close")}
+                onClick={handleCloseSmartNudge}
+              >
+                <PhIcon name="x" size={16} />
+              </button>
+            </div>
           </div>
         )}
 
