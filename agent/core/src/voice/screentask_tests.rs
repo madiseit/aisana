@@ -51,6 +51,8 @@ pub(crate) struct World {
     /// T80.7: what every element holds.
     holds: Mutex<Option<&'static str>>,
     process: Mutex<String>,
+    /// T80.15: the exe of the browser of this PC; empty when none is set.
+    default_browser: Mutex<String>,
     title: Mutex<String>,
     focused: Mutex<Focused>,
     pub(crate) log: Mutex<Vec<String>>,
@@ -157,6 +159,9 @@ impl Screen for World {
     }
     fn own_window_at(&self, _: i32, _: i32) -> Option<Rect> {
         *self.own_window.lock().unwrap()
+    }
+    fn default_browser(&self) -> Option<String> {
+        Some(self.default_browser.lock().unwrap().clone()).filter(|b| !b.is_empty())
     }
     fn select_all(&self, permit: &Permit) -> Result<crate::voice::ui_snapshot::Cleared, String> {
         use crate::voice::ui_snapshot::Cleared;

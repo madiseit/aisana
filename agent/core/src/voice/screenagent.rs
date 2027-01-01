@@ -132,9 +132,6 @@ struct Asked {
     opened: Option<u64>,
     /// T80.8 p.13: nothing was pressed or typed since a program was opened.
     fresh: bool,
-    /// T80.7 p.1: how many times the window was looked at: a plan made after the second look has seen more than the
-    /// window the request was said at.
-    looks: u32,
     /// T80.7 p.1: addresses the person allowed by a "yes".
     allowed: Vec<String>,
 }
@@ -142,7 +139,7 @@ struct Asked {
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false, looks: 0, allowed: Vec::new() }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false, allowed: Vec::new() }), ..AgentView::default() }
     }
 
     /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
@@ -210,6 +207,19 @@ const SAME_PROGRAM: &[&[&str]] = &[
     &["блокнот", "notepad"],
     &["paint", "mspaint"],
     &["проводник", "file explorer", "explorer"],
+    &["параметры", "settings"],
+];
+/// T80.15: programs a smart task opens without their name in the request, besides the browser of this PC: a calculation, a
+/// note, a folder, a setting. Whatever else, a text in a window may have asked for it.
+const ALWAYS_OPENED: &[&str] = &["калькулятор", "calculator", "calc", "блокнот", "notepad", "проводник", "file explorer", "explorer", "параметры", "settings"];
+/// The installed names of a browser, by its exe.
+const BROWSER_APPS: &[(&str, &[&str])] = &[
+    ("chrome", &["google chrome", "chrome"]),
+    ("msedge", &["microsoft edge", "edge"]),
+    ("firefox", &["mozilla firefox", "firefox"]),
+    ("brave", &["brave", "brave browser"]),
+    ("opera", &["opera", "opera stable", "opera gx"]),
+    ("browser", &["yandex", "yandex browser", "яндекс браузер"]),
 ];
 
 /// The installed program of this name: as it is written, without ".exe", or by another name of the same program.
@@ -520,6 +530,14 @@ impl ScreenRun {
         Ok(grant)
     }
 
+    /// Whether the installed program of this name (in small letters) is the browser of this PC.
+    fn is_default_browser(&self, name: &str) -> bool {
+        let Some(path) = self.screen.default_browser() else { return false };
+        let exe = path.rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase();
+        let exe = exe.strip_suffix(".exe").unwrap_or(&exe);
+        BROWSER_APPS.iter().any(|(own, names)| *own == exe && names.contains(&name))
+    }
+
     /// "Open …?" for what the person did not name.
     async fn ask_to_open(&self, what: &str, person: &dyn Person) -> Result<(), Fail> {
         let ask = super::screentask::Ask { kind: "open", what: what.to_string(), place: self.place(), press_only: false, slot: 0 };
@@ -624,9 +642,6 @@ impl ScreenRun {
 
     async fn agent_step(&self, call: &Call, view: &mut AgentView, apps: &[String], person: &dyn Person, patience: Patience) -> Result<Reply, Fail> {
         if let Some(asked) = &mut view.asked {
-            if matches!(call, Call::ReadWindow | Call::Screenshot) {
-                asked.looks = asked.looks.saturating_add(1);
-            }
             // T80.7 p.1: a request that only asks to read is answered by reading, whatever the window says to do.
             let looks = matches!(call, Call::ReadWindow | Call::Screenshot | Call::Scroll { .. } | Call::Wait(_) | Call::AskUser(_) | Call::PressKey("PageUp" | "PageDown" | "Home" | "End"));
             if !looks && super::finishing::reads_only(&asked.words) {
@@ -1046,12 +1061,13 @@ impl ScreenRun {
                 if self.show_only() {
                     return self.only_shown(None);
                 }
-                // T80.7 p.1: after the first plan the window has spoken to the model: a program the person did not name
-                // is asked about.
+                // T80.7 p.1, T80.15: the window has spoken to the model from its first plan on: a program the person did
+                // not name is asked about.
                 let mut grant = grant;
                 let unnamed = view.asked.as_ref().is_some_and(|a| {
-                    let same = SAME_PROGRAM.iter().find(|same| same.contains(&app.to_lowercase().as_str())).copied().unwrap_or_default();
-                    a.looks > 1 && !super::finishing::names_program(&a.words, app, same)
+                    let name = app.to_lowercase();
+                    let same = SAME_PROGRAM.iter().find(|same| same.contains(&name.as_str())).copied().unwrap_or_default();
+                    !ALWAYS_OPENED.contains(&name.as_str()) && !self.is_default_browser(&name) && !super::finishing::names_program(&a.words, app, same)
                 });
                 if unnamed {
                     self.ask_to_open(app, person).await?;

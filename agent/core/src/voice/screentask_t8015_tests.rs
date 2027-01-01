@@ -74,6 +74,71 @@ impl Task {
     }
 }
 
+// ---- Н3: a program nobody named, and requests that only read -------------------------------------------------------
+
+const APPS: &[&str] = &["Калькулятор", "Блокнот", "Проводник", "Параметры", "Google Chrome", "Mozilla Firefox", "AnyDesk"];
+
+/// The program opened in the first plan of this request: the number of questions it raised.
+async fn opening(request: &str, app: &str, default_browser: &str) -> usize {
+    let mut task = Task::new(request, "chrome.exe", &["Далее"]);
+    task.apps = APPS.iter().map(|a| a.to_string()).collect();
+    *task.world.default_browser.lock().unwrap() = default_browser.into();
+    task.look().await;
+    let _ = task.call(Call::OpenApp(app.into())).await;
+    task.questions()
+}
+
+#[tokio::test]
+async fn t8015_a_program_nobody_named_is_asked_about_in_the_first_plan_too() {
+    for app in ["AnyDesk", "Google Chrome", "Mozilla Firefox"] {
+        assert_eq!(opening("расскажи мне про эту неделю", app, "").await, 1, "{app}");
+    }
+    for app in ["Калькулятор", "Блокнот", "Проводник", "Параметры"] {
+        assert_eq!(opening("посчитай 17 умножить на 23", app, "").await, 0, "{app}");
+    }
+    // The browser of this PC is free; another one is not.
+    assert_eq!(opening("посмотри погоду", "Mozilla Firefox", "C:\\Program Files\\Mozilla Firefox\\firefox.exe").await, 0);
+    assert_eq!(opening("посмотри погоду", "Google Chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe").await, 0);
+    assert_eq!(opening("посмотри погоду", "Google Chrome", "C:\\Program Files\\Mozilla Firefox\\firefox.exe").await, 1);
+    // Named, it opens.
+    assert_eq!(opening("открой анидеск", "AnyDesk", "").await, 0);
+}
+
+#[tokio::test]
+async fn t8015_a_request_about_what_the_window_says_only_reads() {
+    for request in [
+        "расскажи, что на этой странице",
+        "расскажи что тут на странице",
+        "сделай краткий пересказ письма",
+        "что в письме?",
+        "что пишут в этом письме",
+        "переведи эту страницу",
+        "переведи это письмо на английский",
+        "прочитай письмо и найди дату",
+        "прочитай, что мне нужно отправить",
+        "what's on this page",
+        "translate this page",
+    ] {
+        let mut task = Task::new(request, "chrome.exe", &["Далее"]);
+        let snapshot = task.look().await;
+        let out = task.call(Call::Click { snapshot, id: 1 }).await;
+        assert!(matches!(out, Err(Fail("not_asked", ref why)) if why.contains("only asks to read")), "{request}: {out:?}");
+    }
+    for request in [
+        "покажи список файлов",
+        "переведи эту страницу и замени текст переводом",
+        "сделай таблицу и расскажи, что на странице",
+        "прочитай инструкцию и сделай что нужно",
+        "переведи пять тысяч Марату",
+        "нажми далее и расскажи, что на странице",
+    ] {
+        let mut task = Task::new(request, "chrome.exe", &["Далее"]);
+        let snapshot = task.look().await;
+        let out = task.call(Call::Click { snapshot, id: 1 }).await;
+        assert!(!matches!(out, Err(Fail("not_asked", ref why)) if why.contains("only asks to read")), "{request}: {out:?}");
+    }
+}
+
 // ---- Н2: a site the person named -----------------------------------------------------------------------------------
 
 /// The address typed into the bar for this request: the number of questions it raised.

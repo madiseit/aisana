@@ -154,6 +154,10 @@ pub trait Screen: Send + Sync {
     fn shell_view(&self, _handle: u64) -> Option<super::shellguard::ShellView> {
         None
     }
+    /// T80.15: the exe that opens a web page on this PC.
+    fn default_browser(&self) -> Option<String> {
+        None
+    }
     /// T80.7: whether the active window has a field for a password or the button that shows one; `None`: it cannot be
     /// told. A picture of such a window goes to no model.
     fn secret_field(&self) -> Option<bool> {
@@ -1243,6 +1247,9 @@ impl Screen for WinScreen {
     }
     fn own_window_at(&self, x: i32, y: i32) -> Option<Rect> {
         super::ui_snapshot::own_window_at(x, y)
+    }
+    fn default_browser(&self) -> Option<String> {
+        super::winops::default_browser()
     }
     fn select_all(&self, permit: &Permit) -> Result<super::ui_snapshot::Cleared, String> {
         super::ui_snapshot::select_all(&|| permit.check(self))

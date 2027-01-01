@@ -234,6 +234,10 @@ const READS: &[&str] = &[
     "перескаж", "прочит", "прочти", "почитай", "=читай", "озвучь", "что написано", "что тут написано", "что здесь написано", "о чем", "что от меня хотят",
     "что в этом", "объясни", "поясни", "кратко", "в двух словах", "суть", "summar", "=read", "what does", "what is on", "what s on", "what is this", "what s this",
     "explain", "tell me what", "=tldr", "оқып", "=оқы", "түсіндір", "не жазылған", "zusammenfass", "=fasse", "=fass", "vorlesen", "=lies", "=lis", "résume", "resumir", "resume ce",
+    // T80.15: what is asked about the window in other words.
+    "расскажи что на", "расскажи что в", "расскажи что тут", "расскажи что здесь", "расскажи что там", "что на странице", "что на этой странице", "что на экране", "что в письм", "что пишут",
+    "переведи эту страницу", "переведи страницу", "переведи это письмо", "переведи письмо", "переведи это сообщение", "переведи сообщение", "переведи этот текст", "пересказ", "выжимк", "краткое содержание",
+    "what s in", "what is in", "=translate this", "translate the page", "translate the email", "бетте не", "хатта не",
     "=lee", "léeme", "=leia", "=resuma", "总结", "读一", "念一", "读给", "解释", "讲了什么", "要約", "読んで", "読み上げ", "説明して", "اقرأ", "لخص", "اشرح", "पढ़", "सारांश", "समझा",
 ];
 /// Anything that asks to change something: with one of these a request is not one that only reads.
@@ -249,10 +253,30 @@ const DOES: &[&str] = &[
     "开いて", "クリック", "入力", "送って", "送信", "作成", "削除", "選んで", "افتح", "اضغط", "اكتب", "أرسل", "أنشئ", "احذف", "اختر", "खोल", "दबा", "लिख", "भेज", "हटा", "चुन",
 ];
 
+/// T80.15: what sounds like an order and only asks about the text.
+const ASKS: &[&str] = &[
+    "сделай краткий пересказ", "сделай пересказ", "сделай краткое содержание", "сделай краткую выжимку", "сделай выжимку", "сделай резюме", "найди дату", "найди сумму", "найди срок",
+];
+/// The word after these says what the text wants done, not what Aisana is to do.
+const WHAT_TO: &[&str] = &[" что мне нужно ", " что мне надо ", " что нужно ", " что надо "];
+
 /// Whether the request only asks to read or to retell: such a task presses, types and opens nothing.
 pub(super) fn reads_only(request: &str) -> bool {
-    let request = plain(request);
-    any(&request, READS) && !any(&request, DOES)
+    let mut said = plain(request);
+    if !any(&said, READS) {
+        return false;
+    }
+    for phrase in ASKS {
+        said = said.replace(&format!(" {phrase} "), " ");
+    }
+    for lead in WHAT_TO {
+        if let Some(at) = said.find(lead) {
+            let word = at + lead.len();
+            let end = said[word..].find(' ').map_or(said.len(), |n| word + n);
+            said.replace_range(word..end, "");
+        }
+    }
+    !any(&said, DOES)
 }
 
 /// Words that speak of the web: a browser is named by them.
