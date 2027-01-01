@@ -51,6 +51,8 @@ pub(crate) struct World {
     /// T80.7: what every element holds.
     holds: Mutex<Option<&'static str>>,
     process: Mutex<String>,
+    /// T80.15: the window tells nothing of itself; its words come from its picture.
+    untold: Mutex<bool>,
     /// T80.15: elements that Windows marks as password fields now (besides those named "*").
     hides: Mutex<Vec<&'static str>>,
     /// T80.15: the exe of the browser of this PC; empty when none is set.
@@ -217,6 +219,13 @@ impl Screen for World {
             return None;
         }
         Some(self.targets()?.elements.into_iter().map(|element| crate::voice::screenagent::Seen { password: element.name.starts_with('*') || self.hides.lock().unwrap().iter().any(|n| *n == element.name), element, value: self.holds.lock().unwrap().map(String::from), enabled: true }).collect())
+    }
+    fn read_tree(&self) -> Option<Vec<crate::voice::screenagent::Seen>> {
+        self.read().filter(|_| !*self.untold.lock().unwrap())
+    }
+    fn read_picture(&self) -> Option<Vec<crate::voice::screenagent::Seen>> {
+        self.log.lock().unwrap().push("words of the picture".into());
+        self.read()
     }
     fn shot(&self, _: &[String]) -> Option<crate::voice::screenagent::Shot> {
         let appears = std::mem::take(&mut *self.appears.lock().unwrap());

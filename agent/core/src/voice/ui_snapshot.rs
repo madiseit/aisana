@@ -617,6 +617,12 @@ pub fn is_secret(role: &str, name: &str, automation_id: &str) -> bool {
     }
 }
 
+/// T80.15: what the fields and buttons of a window say of a password; `None`: it cannot be told, as for a browser whose
+/// page told nothing (`page`: a document was among what was found).
+pub fn password_verdict(browser: bool, told: usize, page: bool, secret: bool) -> Option<bool> {
+    (secret || !browser || told > 0 && page).then_some(secret)
+}
+
 /// T80.7: every field and button of the active window is asked whether it is a password, without the limit of
 /// `everything`; `None`: it cannot be told.
 pub fn secret_field() -> Option<bool> {
@@ -641,8 +647,8 @@ fn read_secret_field() -> Option<bool> {
         UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_NamePropertyId,
     };
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    // Button, CheckBox, ComboBox, Edit, SplitButton.
-    const KINDS: [i32; 5] = [50000, 50002, 50003, 50004, 50031];
+    // Button, CheckBox, ComboBox, Edit, SplitButton; and a Document, which only says that a page was told.
+    const KINDS: [i32; 6] = [50000, 50002, 50003, 50004, 50031, 50030];
 
     // SAFETY: COM on this thread; every object is dropped inside `look` before `CoUninitialize`.
     unsafe {
@@ -664,20 +670,26 @@ fn read_secret_field() -> Option<bool> {
             for property in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_IsPasswordPropertyId] {
                 cache.AddProperty(property).ok()?;
             }
+            let browser = super::shellguard::BROWSERS.contains(&crate::collectors::focus::foreground_app().unwrap_or_default().to_lowercase().as_str());
+            let (mut told, mut page) = (0usize, false);
             for root in roots(&automation, hwnd)? {
                 let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).ok()?;
                 for i in 0..found.Length().ok()? {
                     let e = found.GetElement(i).ok()?;
                     let text = |s: windows::core::Result<windows::core::BSTR>| s.map(|s| s.to_string()).unwrap_or_default();
+                    let kind = e.CachedControlType().map_or(0, |t| t.0);
+                    if kind == 50030 {
+                        page = true;
+                        continue;
+                    }
+                    told += 1;
                     // Not told: it counts as a password.
-                    if e.CachedIsPassword().map_or(true, |p| p.as_bool())
-                        || is_secret(role_of(e.CachedControlType().map_or(0, |t| t.0)), &text(e.CachedName()), &text(e.CachedAutomationId()))
-                    {
-                        return Some(true);
+                    if e.CachedIsPassword().map_or(true, |p| p.as_bool()) || is_secret(role_of(kind), &text(e.CachedName()), &text(e.CachedAutomationId())) {
+                        return password_verdict(browser, told, page, true);
                     }
                 }
             }
-            Some(false)
+            password_verdict(browser, told, page, false)
         };
         let out = look();
         if initialised {

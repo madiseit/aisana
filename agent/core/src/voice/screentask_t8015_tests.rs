@@ -74,6 +74,44 @@ impl Task {
     }
 }
 
+// ---- П5, П6: words of a picture and a page that tells nothing ------------------------------------------------------
+
+#[tokio::test]
+async fn t8015_words_of_a_picture_are_read_only_where_there_is_certainly_no_password() {
+    // A password field is there, or it cannot be told.
+    for (names, unreadable) in [(&["*Поле", "Далее"][..], false), (&["Пароль", "Далее"][..], false), (&["Далее"][..], true)] {
+        let mut task = Task::new("прочитай окно", "app.exe", names);
+        *task.world.role.lock().unwrap() = "edit".into();
+        *task.world.untold.lock().unwrap() = true;
+        *task.world.unreadable.lock().unwrap() = unreadable;
+        let out = task.call(Call::ReadWindow).await;
+        assert!(out.is_err(), "{names:?}: {out:?}");
+        assert!(task.sent().is_empty(), "{names:?}: {:?}", task.sent());
+    }
+    let mut task = Task::new("прочитай окно", "app.exe", &["Далее"]);
+    *task.world.untold.lock().unwrap() = true;
+    task.look().await;
+    assert_eq!(task.sent(), ["words of the picture"]);
+}
+
+#[test]
+fn t8015_a_browser_that_tells_no_page_has_no_picture() {
+    use crate::voice::ui_snapshot::password_verdict;
+    // (browser, fields and buttons, a page, a password among them)
+    for (browser, told, page, secret, out) in [
+        (true, 0, true, false, None),
+        (true, 0, false, false, None),
+        (true, 12, false, false, None),
+        (true, 12, true, false, Some(false)),
+        (true, 12, false, true, Some(true)),
+        (false, 0, false, false, Some(false)),
+        (false, 3, false, false, Some(false)),
+        (false, 3, false, true, Some(true)),
+    ] {
+        assert_eq!(password_verdict(browser, told, page, secret), out, "{browser} {told} {page} {secret}");
+    }
+}
+
 // ---- П4, П9: a password that is shown ------------------------------------------------------------------------------
 
 #[tokio::test]

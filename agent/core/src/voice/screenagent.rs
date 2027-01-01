@@ -267,6 +267,7 @@ const NO_SCHEME: &str = "only web pages (http, https) are opened by an address; 
 const SEARCHES: &[&str] = &["search", "url", "find", "поиск", "найти", "іздеу", "address bar", "адресная строка"];
 
 /// T80.7: what the model is told when nothing may be typed or changed at the focus.
+const UNTOLD_WINDOW: &str = "this window tells nothing of itself, and it cannot be told that it has no password field, so its picture is not read; the user does this";
 const PASSWORD_FIELD: &str = "the focus is in a password field, or it cannot be told; the user types passwords";
 const UNKNOWN_FIELD: &str = "this field cannot be told from the others, so its text is not typed into or changed; the user does it";
 
@@ -718,7 +719,16 @@ impl ScreenRun {
                 let scene = self.scene();
                 let content = self.screen.content(front.window);
                 let screen = self.screen.clone();
-                let mut seen = tokio::task::spawn_blocking(move || screen.read()).await.ok().flatten().ok_or(Fail("not_found", "this window cannot be read, take a screenshot".into()))?;
+                let told = tokio::task::spawn_blocking(move || screen.read_tree()).await.ok().flatten();
+                let mut seen = match told {
+                    Some(seen) => seen,
+                    // T80.15: the words of its picture go to a model only where a picture of it would.
+                    None => {
+                        self.no_password_in(&front).await.map_err(|_| Fail("protected", UNTOLD_WINDOW.into()))?;
+                        let screen = self.screen.clone();
+                        tokio::task::spawn_blocking(move || screen.read_picture()).await.ok().flatten().ok_or(Fail("not_found", "this window cannot be read, take a screenshot".into()))?
+                    }
+                };
                 let now = self.front()?;
                 if now.window != front.window || now.process != front.process || same_title(&now.title) != same_title(&front.title) || self.screen.content(now.window) != content || scene.front.handle != front.window {
                     return fail("stale", STALE);

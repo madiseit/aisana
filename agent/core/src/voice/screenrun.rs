@@ -154,6 +154,14 @@ pub trait Screen: Send + Sync {
     fn shell_view(&self, _handle: u64) -> Option<super::shellguard::ShellView> {
         None
     }
+    /// T80.15: a reading of what the window itself tells; `None`: it tells nothing.
+    fn read_tree(&self) -> Option<Vec<Seen>> {
+        self.read()
+    }
+    /// T80.15: the words of the picture of a window that tells nothing.
+    fn read_picture(&self) -> Option<Vec<Seen>> {
+        None
+    }
     /// T80.15: the exe that opens a web page on this PC.
     fn default_browser(&self) -> Option<String> {
         None
@@ -1133,6 +1141,11 @@ fn or_picture(found: Option<Snapshot>) -> Option<Snapshot> {
     found
 }
 
+/// Elements with no values of their own.
+fn as_seen(elements: Vec<Element>) -> Vec<Seen> {
+    elements.into_iter().map(|element| Seen { element, value: None, enabled: true, password: false }).collect()
+}
+
 impl Screen for WinScreen {
     fn send_buttons(&self) -> Option<Snapshot> {
         super::ui_snapshot::send_buttons()
@@ -1231,7 +1244,14 @@ impl Screen for WinScreen {
         super::ui_snapshot::chat_field(false)
     }
     fn read(&self) -> Option<Vec<Seen>> {
-        super::ui_snapshot::everything().or_else(|| Some(self.targets()?.elements.into_iter().map(|element| Seen { element, value: None, enabled: true, password: false }).collect()))
+        // T80.15: words are recognised in a picture only where it is certain that no field takes a password.
+        self.read_tree().or_else(|| self.secret_field().filter(|secret| !secret).and_then(|_| self.read_picture()))
+    }
+    fn read_tree(&self) -> Option<Vec<Seen>> {
+        super::ui_snapshot::everything().or_else(|| super::ui_snapshot::pressable().filter(|s| s.elements.len() >= super::ocr::FEW).map(|s| as_seen(s.elements)))
+    }
+    fn read_picture(&self) -> Option<Vec<Seen>> {
+        or_picture(super::ui_snapshot::active_window_once()).map(|s| as_seen(s.elements))
     }
     fn shot(&self, blocked: &[String]) -> Option<Shot> {
         super::screen::shot(blocked)
