@@ -505,7 +505,8 @@ impl ScreenRun {
 
     /// The question with the address; after "yes" the window is in front again and the step goes on with a new grant.
     async fn ask_address(&self, view: &mut AgentView, address: String, front: &Front, person: &dyn Person) -> Result<Grant, Fail> {
-        self.ask_to_open(&address, person).await?;
+        // T80.15: the question holds the whole address, not its first letters.
+        self.ask_to_open(&super::screentask::message_shown(&address), person).await?;
         if let Some(asked) = &mut view.asked {
             asked.allowed.push(address);
         }
@@ -521,7 +522,7 @@ impl ScreenRun {
 
     /// "Open …?" for what the person did not name.
     async fn ask_to_open(&self, what: &str, person: &dyn Person) -> Result<(), Fail> {
-        let ask = super::screentask::Ask { kind: "open", what: what.chars().take(80).collect(), place: self.place(), press_only: false, slot: 0 };
+        let ask = super::screentask::Ask { kind: "open", what: what.to_string(), place: self.place(), press_only: false, slot: 0 };
         if person.confirm(screen_question(&ask)).await {
             Ok(())
         } else {

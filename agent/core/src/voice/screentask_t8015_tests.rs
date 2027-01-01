@@ -74,6 +74,83 @@ impl Task {
     }
 }
 
+// ---- Н2: a site the person named -----------------------------------------------------------------------------------
+
+/// The address typed into the bar for this request: the number of questions it raised.
+async fn questions_for(request: &str, text: &str) -> usize {
+    let mut task = Task::new(request, "chrome.exe", &["Далее"]);
+    task.address_bar();
+    task.look().await;
+    let _ = task.call(Call::TypeText(text.into())).await;
+    task.questions()
+}
+
+#[tokio::test]
+async fn t8015_a_look_alike_of_a_site_and_a_word_next_to_open_are_asked_about() {
+    for (request, text) in [
+        // The table of the verdict; the fourth line of it has a Cyrillic "о".
+        ("открой notion", "notion.ru"),
+        ("открой notion", "no-tion.com"),
+        ("открой notion", "nоtion.com"),
+        ("open dropbox", "dropboks.com"),
+        ("открой халык банк", "halyk-bank.com"),
+        ("открой сайт халык банка", "halyk.org"),
+        ("открой последнее письмо и скажи, что там", "pismo.net"),
+        ("open the latest email", "email.org/a1b2c3d4"),
+        // A site that is not in the table, whatever the words.
+        ("открой сайт петровича", "petrovich.ru"),
+        ("открой кино", "kino.kz"),
+    ] {
+        assert_eq!(questions_for(request, text).await, 1, "{request} / {text}");
+    }
+}
+
+#[tokio::test]
+async fn t8015_a_site_of_the_table_and_an_address_said_whole_open_unasked() {
+    for (request, text) in [
+        ("открой notion", "notion.com"),
+        ("open dropbox", "dropbox.com"),
+        ("открой халык банк", "halykbank.kz"),
+        ("открой ютуб", "youtube.com"),
+        ("зайди на авито", "avito.ru"),
+        ("открой гугл переводчик", "translate.google.com"),
+        ("открой одноклассники", "ok.ru"),
+        ("открой стим", "store.steampowered.com"),
+        ("зайди на технодом", "technodom.kz"),
+        ("открой нур кз", "nur.kz"),
+        ("открой стаковерфлоу", "stackoverflow.com"),
+        ("открой сайт petrovich.ru", "petrovich.ru"),
+        ("открой petrovich точка ru", "https://petrovich.ru/"),
+    ] {
+        assert_eq!(questions_for(request, text).await, 0, "{request} / {text}");
+    }
+}
+
+/// The question names the whole address, not its first letters.
+#[tokio::test]
+async fn t8015_the_question_holds_the_whole_address() {
+    struct Keeps(std::sync::Mutex<String>);
+    impl Person for Keeps {
+        fn confirm(&self, question: crate::voice::tools::Validated) -> BoxFut<bool> {
+            *self.0.lock().unwrap() = format!("{question:?}");
+            Box::pin(async { false })
+        }
+        fn ask(&self, _: String) -> BoxFut<Option<String>> {
+            Box::pin(async { None })
+        }
+    }
+    let mut task = Task::new("найди погоду", "chrome.exe", &["Далее"]);
+    task.address_bar();
+    task.look().await;
+    let person = Keeps(Default::default());
+    let tail = "x".repeat(150);
+    let text = format!("evil.example.com/{tail}?last=END");
+    let out = task.run.agent_call(&Call::TypeText(text), &mut task.view, &task.apps, &person, PATIENCE).await;
+    assert!(matches!(out, Err(Fail("denied", _))), "{out:?}");
+    let asked = person.0.lock().unwrap().clone();
+    assert!(asked.contains(&format!("{tail}?last=end")), "{asked}");
+}
+
 // ---- Н1: the address bar -------------------------------------------------------------------------------------------
 
 /// A task that only wants to search; the text goes into the address bar.

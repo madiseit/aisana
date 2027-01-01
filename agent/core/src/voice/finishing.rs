@@ -411,16 +411,60 @@ const SITES: &[(&[&str], &[&str])] = &[
     (&["egov", "егов"], &["egov.kz"]),
     (&["olx", "олх"], &["olx.kz"]),
     (&["ozon", "озон"], &["ozon.kz", "ozon.ru"]),
+    // The world.
+    (&["apple", "эпл"], &["apple.com"]),
+    (&["microsoft", "майкрософт"], &["microsoft.com"]),
+    (&["outlook", "аутлук"], &["outlook.com", "outlook.live.com"]),
+    (&["zoom", "зум"], &["zoom.us", "zoom.com"]),
+    (&["discord", "дискорд"], &["discord.com"]),
+    (&["pinterest", "пинтерест"], &["pinterest.com"]),
+    (&["ebay", "ибей"], &["ebay.com"]),
+    (&["stackoverflow", "stack overflow", "стаковерфлоу", "стак оверфлоу"], &["stackoverflow.com"]),
+    (&["figma", "фигма"], &["figma.com"]),
+    (&["notion", "ноушен"], &["notion.so", "notion.com"]),
+    (&["canva", "канва"], &["canva.com"]),
+    (&["dropbox", "дропбокс"], &["dropbox.com"]),
+    (&["booking", "букинг"], &["booking.com"]),
+    (&["airbnb", "эйрбнб"], &["airbnb.com", "airbnb.ru"]),
+    (&["bbc", "би би си"], &["bbc.com"]),
+    (&["steam", "стим"], &["store.steampowered.com", "steamcommunity.com"]),
+    (&["deepl", "дипл"], &["deepl.com"]),
+    (&["google translate", "google переводчик", "гугл переводчик"], &["translate.google.com"]),
+    (&["google maps", "google карты", "гугл карты"], &["maps.google.com"]),
+    (&["google drive", "google диск", "гугл диск"], &["drive.google.com"]),
+    // Russia.
+    (&["mail ru", "мейл ру", "майл ру"], &["mail.ru", "e.mail.ru"]),
+    (&["одноклассники", "odnoklassniki"], &["ok.ru"]),
+    (&["dzen", "дзен"], &["dzen.ru"]),
+    (&["rutube", "рутуб"], &["rutube.ru"]),
+    (&["habr", "хабр"], &["habr.com"]),
+    (&["avito", "авито"], &["avito.ru"]),
+    (&["yandex market", "яндекс маркет"], &["market.yandex.ru", "market.yandex.kz"]),
+    (&["kinopoisk", "кинопоиск"], &["kinopoisk.ru"]),
+    (&["gosuslugi", "госуслуги"], &["gosuslugi.ru"]),
+    (&["sberbank", "сбербанк", "сбер"], &["sberbank.ru"]),
+    (&["tbank", "тбанк", "тинькофф"], &["tbank.ru", "tinkoff.ru"]),
+    (&["headhunter", "хедхантер"], &["hh.kz", "hh.ru"]),
+    (&["lamoda", "ламода"], &["lamoda.kz", "lamoda.ru"]),
+    (&["dns shop", "днс шоп"], &["dns-shop.kz", "dns-shop.ru"]),
+    // Kazakhstan.
+    (&["halyk", "halyk bank", "халык", "халык банк", "халык банка"], &["halykbank.kz"]),
+    (&["homebank", "хоумбанк"], &["homebank.kz"]),
+    (&["technodom", "технодом"], &["technodom.kz"]),
+    (&["sulpak", "сулпак"], &["sulpak.kz"]),
+    (&["forte bank", "форте банк"], &["forte.kz"]),
+    (&["kazpost", "казпочта", "қазпошта"], &["post.kz"]),
+    (&["enbek", "енбек", "еңбек кз"], &["enbek.kz"]),
+    (&["tengrinews", "тенгриньюс"], &["tengrinews.kz"]),
+    (&["nur kz", "нур кз"], &["nur.kz"]),
+    (&["air astana", "эйр астана"], &["airastana.com"]),
+    (&["beeline", "билайн"], &["beeline.kz"]),
+    (&["aviata", "авиата"], &["aviata.kz"]),
 ];
 
 /// The endings of the cases of Russian and Kazakh that a name may carry: "на ютубе", "ютубты".
 const ENDINGS: &[&str] = &[
     "ами", "ями", "нан", "нен", "дан", "ден", "тан", "тен", "ой", "ей", "ом", "ем", "ах", "ях", "ов", "ты", "ды", "ні", "ны", "ді", "ті", "ға", "ге", "қа", "ке", "да", "де", "та", "те", "а", "я", "у", "ю", "е", "и", "ы",
-];
-/// What asks to go somewhere: a site that is not in the list is named only next to one of these.
-const GO: &[&str] = &[
-    "открой", "откройте", "открыть", "зайди", "зайдите", "зайти", "заходи", "перейди", "перейдите", "перейти", "open", "visit", "go", "goto", "аш", "ашшы", "ашыңыз", "кір", "өт",
-    "сайт", "сайте", "сайта", "сайтқа", "сайтын", "website", "site", "öffne", "ouvre", "abre", "abrir", "打开", "開いて", "افتح", "खोलो", "खोलें",
 ];
 /// The parts before the name of a host that are the site itself, besides two letters of a language.
 const SAME_SITE: &[&str] = &["m", "mobile"];
@@ -501,8 +545,9 @@ fn names_known_site(request: &str) -> bool {
     known_sites(&site_names(&site_words(request))).next().is_some()
 }
 
-/// Whether the request names the site of this address (`wanted` as `address` gives it): by a name of the list, or by the
-/// main word of the host next to a word that asks to go there. What follows the host must be short or said too.
+/// Whether the request names the site of this address (`wanted` as `address` gives it) by a name of the list, on a host
+/// of that site. What follows the host must be short or said too. A site that is not in the list is named only by its
+/// address said whole (`said_address`, T80.15): no likeness of letters, and no word that happens to stand beside "open".
 pub(super) fn named_site(request: &str, wanted: &str) -> bool {
     if wanted.contains("://") {
         return false;
@@ -512,37 +557,18 @@ pub(super) fn named_site(request: &str, wanted: &str) -> bool {
         return false;
     }
     let tail = tail.trim_matches('/');
-    let words = site_words(request);
     let short = tail.chars().count() <= 12 && !tail.contains(['?', '#', '=', '&', '%']);
     let said = plain(request);
     let spoken = || tail.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).all(|w| said.contains(&format!(" {w} ")));
     if !short && !spoken() {
         return false;
     }
-    let names = site_names(&words);
+    let names = site_names(&site_words(request));
     let own = |sub: &str| SAME_SITE.contains(&sub) || sub.len() == 2 && sub.bytes().all(|b| b.is_ascii_alphabetic());
     let is_host = |known: &str| host == known || host.strip_suffix(known).and_then(|s| s.strip_suffix('.')).is_some_and(own);
-    if known_sites(&names).any(|hosts| hosts.iter().any(|h| is_host(h))) {
-        return true;
-    }
-    // A name of the list is its own hosts only: "гитхаб" is not github.io.
-    let labels: Vec<&str> = host.split('.').collect();
-    let (label, end) = match labels.as_slice() {
-        [label, end] => (*label, *end),
-        [sub, label, end] if own(sub) => (*label, *end),
-        _ => return false,
-    };
-    let label = latin(label);
-    let listed = SITES.iter().any(|(forms, _)| forms.iter().any(|f| latin(f) == label));
-    !listed
-        && label.chars().count() >= 3
-        && ["com", "kz", "ru", "org", "net"].contains(&end)
-        && names.iter().any(|(from, many, name)| {
-            let go = |w: &String| GO.contains(&w.as_str());
-            *name == label && !words[*from..from + many].iter().any(go) && (words[from.saturating_sub(3)..*from].iter().any(go) || words[from + many..].iter().take(2).any(go))
-        })
+    let found = known_sites(&names).any(|hosts| hosts.iter().any(|h| is_host(h)));
+    found
 }
-
 // ---- T80.7 p.3: a window that shows a payment ----------------------------------------------------------------------
 
 /// What is written where something is about to be paid.
