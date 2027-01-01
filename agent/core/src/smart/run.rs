@@ -301,6 +301,8 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                 return;
             }
             waited += elapsed;
+            // T80.15: what was checked before new words proves nothing of them.
+            checked = false;
             let changes = control.take();
             changes.iter().for_each(|c| hands.asked_more(c));
             let words = if changes.is_empty() {
@@ -335,6 +337,8 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
         let mut done_now = 0;
         let mut broken = false;
         let mut picture: Option<Arc<str>> = None;
+        // T80.15: a step of this plan was not done.
+        let mut undone = false;
         'stream: loop {
             let start = Instant::now();
             let more = tokio::select! {
@@ -358,7 +362,7 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                 Ok(steps) => steps,
                 Err(why) => {
                     notes.push(format!("Your answer was not a plan: {why}"));
-                    broken = true;
+                    (broken, undone) = (true, true);
                     break;
                 }
             };
@@ -377,7 +381,7 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                         Some(element) => Call::Click { snapshot: listing.snapshot().to_string(), id: element },
                         None => {
                             notes.push(format!("There is no element {id} now."));
-                            broken = true;
+                            (broken, undone) = (true, true);
                             break 'stream;
                         }
                     },
@@ -385,7 +389,7 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                         Some(element) => Call::Select { snapshot: listing.snapshot().to_string(), id: element, option },
                         None => {
                             notes.push(format!("There is no element {id} now."));
-                            broken = true;
+                            (broken, undone) = (true, true);
                             break 'stream;
                         }
                     },
@@ -452,7 +456,7 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                         control.pause();
                         hands.waits_for_the_mouse();
                         notes.push(format!("Step {} of this plan was not done: the user took the mouse.", done_now + 1));
-                        broken = true;
+                        (broken, undone) = (true, true);
                         break 'stream;
                     }
                     Err(Fail(word, why)) => {
@@ -463,12 +467,14 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
                             return;
                         }
                         notes.push(format!("Step {} of this plan was not done ({word}: {why}); the steps after it were dropped.", done_now + 1));
-                        broken = true;
+                        (broken, undone) = (true, true);
                         break 'stream;
                     }
                 }
             }
         }
+        // T80.15: a step that failed takes the earlier check away: a check is of its own step.
+        checked &= !undone;
         let said = if broken {
             answer.abort();
             None
@@ -552,7 +558,8 @@ async fn run_task(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Con
         if let Some((seen, say)) = recheck {
             // T80.7: only words that the task's own change put there: not ones the window said before.
             let own = before_change.as_ref().is_some_and(|(then, program)| {
-                listing.program() == program && seen.iter().all(|quote| listing.shows(quote) && !holds(then, quote) && !holds(&before_task, quote))
+                // T80.15: the model has not read these yet, so a part of a text is not enough.
+                listing.program() == program && seen.iter().all(|quote| listing.shows_whole(quote) && !holds(then, quote) && !holds(&before_task, quote))
             });
             if own && !hands.stopped() && !control.news() {
                 report.end = End::Done(say.clone());

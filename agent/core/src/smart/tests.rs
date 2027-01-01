@@ -677,6 +677,48 @@ async fn a_change_the_pc_checked_is_done() {
     let model = Scripted::new(&[r#"{"steps":[{"do":"type","text":"Проба"},{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"ok"}"#, r#"{"steps":[],"done":true,"failed":true,"say":"no"}"#]);
     assert_eq!(run_of(model, &mut Checked, "впиши имя", "").await.end, End::Failed("no".into()));
 }
+/// Typing that the PC checks, and a press of "Send" that is not done.
+struct SendFails;
+
+impl Hands for SendFails {
+    fn act<'a>(&'a mut self, call: Call) -> Fut<'a, Result<Value, Fail>> {
+        Box::pin(async move {
+            match call {
+                Call::ReadWindow => Ok(json!({ "snapshot": "a", "program": "a.exe", "title": "A", "elements": [{ "id": 1, "role": "button", "name": "Send" }] })),
+                Call::TypeText(_) => Ok(json!({ "ok": true, "checked": "the field holds the typed text" })),
+                _ => Err(Fail("stale", "the window changed".into())),
+            }
+        })
+    }
+
+    fn stopped(&self) -> bool {
+        false
+    }
+}
+
+/// T80.15 (П7): a step that was not done takes the earlier check away: "done" needs its proof again.
+#[tokio::test]
+async fn t8015_a_step_that_failed_takes_the_confirmation_away() {
+    for second in [r#"{"do":"click","id":1}"#, r#"{"do":"click","id":9}"#] {
+        let plan = format!(r#"{{"steps":[{{"do":"type","text":"Проба"}},{second}],"done":false}}"#);
+        let model = Scripted::new(&[&plan, r#"{"steps":[],"done":true,"say":"Отправила."}"#, r#"{"steps":[],"done":true,"failed":true,"say":"no"}"#]);
+        assert_eq!(run_of(model, &mut SendFails, "впиши и отправь", "").await.end, End::Failed("no".into()), "{second}");
+    }
+}
+
+/// T80.15 (П8): the early finish needs the whole text of an element: "sent" is not "Message not sent".
+#[tokio::test]
+async fn t8015_the_early_finish_takes_whole_texts_only() {
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"Отправила.","seen":["Sent"]}"#, r#"{"steps":[],"done":true,"failed":true,"say":"no"}"#]);
+    let mut screen = Played { screens: vec![vec!["Send"], vec!["Send"], vec!["Send"], vec!["Send", "Message not sent"]], advance_on_read: true, ..Default::default() };
+    assert_eq!(run_of(model, &mut screen, "send it", "").await.end, End::Failed("no".into()));
+    // The whole text is still the early finish.
+    let model = Scripted::new(&[r#"{"steps":[{"do":"click","id":1}],"done":false}"#, r#"{"steps":[],"done":true,"say":"Отправила.","seen":["Sent"]}"#]);
+    let mut screen = Played { screens: vec![vec!["Send"], vec!["Send"], vec!["Send"], vec!["Send", "Sent"]], advance_on_read: true, ..Default::default() };
+    let report = run_of(model, &mut screen, "send it", "").await;
+    assert_eq!((report.end, report.plans), (End::Done("Отправила.".into()), 2));
+}
+
 /// A press that is refused while new words arrive: the question closed, the task goes on with the words.
 struct Refused(Arc<Control>, Vec<Call>);
 

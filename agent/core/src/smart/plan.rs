@@ -189,6 +189,12 @@ pub fn holds(texts: &[String], quote: &str) -> bool {
     !quote.is_empty() && texts.iter().any(|t| t.contains(&quote))
 }
 
+/// T80.15: whether one of the texts of a reading is `quote`, whole.
+fn holds_whole(texts: &[String], quote: &str) -> bool {
+    let quote = plain(quote);
+    !quote.is_empty() && texts.contains(&quote)
+}
+
 fn short(text: &str, most: usize) -> String {
     let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() <= most {
@@ -211,6 +217,11 @@ impl Listing {
     /// T80.1: whether the newest reading holds `quote`: the title, or a name or a value of an element.
     pub fn shows(&self, quote: &str) -> bool {
         holds(&self.texts, quote)
+    }
+
+    /// T80.15: whether the title, a name or a value of the newest reading is `quote`, whole.
+    pub fn shows_whole(&self, quote: &str) -> bool {
+        holds_whole(&self.texts, quote)
     }
 
     /// Every text of the newest reading, to be asked later what the window said then.
