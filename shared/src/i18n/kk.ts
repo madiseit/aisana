@@ -1327,6 +1327,7 @@ export const kk: Dictionary = {
   "voice.step.smart_wait": "Күтіп тұрмын",
   "voice.step.smart_ask": "Сұрап тұрмын",
   "voice.step.smart_look": "Қарап жатырмын",
+  "voice.step.smart_select": "Таңдап жатырмын: {option}",
   "voice.did.task": "экрандағы тапсырма",
   "voice.reply.show_only_on": "Тек көрсетемін, ештеңе баспаймын",
   "voice.reply.show_only_off": "Енді өзім басамын",

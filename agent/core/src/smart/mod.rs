@@ -173,7 +173,7 @@ fn ended(end: &End, model: &str, marked: bool) -> Ended {
 /// Whether this step may have sent, deleted, made or written something. `role`: of the element that was pressed.
 fn leaves_mark(call: &Call, role: &str) -> bool {
     match call {
-        Call::TypeText(_) | Call::ClickXy { .. } => true,
+        Call::TypeText(_) | Call::ClickXy { .. } | Call::Select { .. } => true,
         Call::PressKey(key) => matches!(*key, "Enter" | "Delete" | "Backspace" | "Ctrl+Z"),
         // Going to another page, tab or item changes nothing.
         Call::Click { .. } => !matches!(role, "link" | "tab" | "listitem" | "treeitem" | "combobox" | "edit" | "document"),
@@ -194,6 +194,7 @@ fn step_line(call: &Call, name: &str) -> Step {
         Call::Click { .. } | Call::ClickXy { .. } if target.is_empty() => ("voice.step.smart_press", None, "Pressing".into()),
         Call::Click { .. } | Call::ClickXy { .. } => ("voice.step.smart_click", Some(("target", target.clone())), format!("Pressing {target}")),
         Call::TypeText(_) => ("voice.step.smart_type", None, "Typing".into()),
+        Call::Select { option, .. } => ("voice.step.smart_select", Some(("option", short_name(option))), format!("Choosing {}", short_name(option))),
         Call::PressKey(key) => ("voice.step.smart_key", Some(("key", key.to_string())), format!("Pressing {key}")),
         Call::Scroll { .. } => ("voice.step.smart_scroll", None, "Scrolling".into()),
         Call::OpenApp(app) => ("voice.step.smart_open", Some(("name", short_name(app))), format!("Opening {}", short_name(app))),

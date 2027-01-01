@@ -1320,6 +1320,7 @@ export const hi: Dictionary = {
   "voice.step.smart_wait": "रुकी हूँ",
   "voice.step.smart_ask": "पूछ रही हूँ",
   "voice.step.smart_look": "देख रही हूँ",
+  "voice.step.smart_select": "{option} चुन रही हूँ",
   "voice.did.task": "a task on the screen",
   "voice.reply.show_only_on": "I will only show and press nothing",
   "voice.reply.show_only_off": "I may press again",

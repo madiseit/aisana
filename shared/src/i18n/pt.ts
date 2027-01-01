@@ -1320,6 +1320,7 @@ export const pt: Dictionary = {
   "voice.step.smart_wait": "Esperando",
   "voice.step.smart_ask": "Perguntando",
   "voice.step.smart_look": "Olhando",
+  "voice.step.smart_select": "Escolhendo {option}",
   "voice.did.task": "a task on the screen",
   "voice.reply.show_only_on": "I will only show and press nothing",
   "voice.reply.show_only_off": "I may press again",

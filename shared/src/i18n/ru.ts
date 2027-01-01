@@ -1357,6 +1357,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.step.smart_wait": "Жду",
   "voice.step.smart_ask": "Спрашиваю",
   "voice.step.smart_look": "Смотрю",
+  "voice.step.smart_select": "Выбираю {option}",
   "voice.did.task": "задача на экране",
   "voice.reply.show_only_on": "Буду только показывать, ничего не нажимаю",
   "voice.reply.show_only_off": "Снова нажимаю сама",

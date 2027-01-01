@@ -987,6 +987,155 @@ pub fn perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
     }
 }
 
+/// Names as they are compared: lower case, "ё" as "е", one space between words.
+fn as_named(name: &str) -> String {
+    name.to_lowercase().replace('ё', "е").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The option that is meant: the one of that name, else the only one that begins with it, else the only one that has it.
+fn option_of(names: &[String], option: &str) -> Option<usize> {
+    let wanted = as_named(option);
+    let names: Vec<String> = names.iter().map(|n| as_named(n)).collect();
+    let only = |fits: &dyn Fn(&str) -> bool| {
+        let mut found = names.iter().enumerate().filter(|(_, n)| fits(n)).map(|(i, _)| i);
+        found.next().filter(|_| found.next().is_none())
+    };
+    names.iter().position(|n| *n == wanted).or_else(|| only(&|n| n.starts_with(&wanted))).or_else(|| only(&|n| n.contains(&wanted))).filter(|_| !wanted.is_empty())
+}
+
+/// T80.8 p.4: chooses `option` in the drop-down list at `rect`: opens it, selects by name, closes it, and tells what the
+/// list shows then. Through UI Automation (the list of a browser, of a program and of a script), by the keyboard when the
+/// list did not take it. `open` is asked before it is opened, `pick` before each thing after that.
+pub fn choose(rect: Rect, option: &str, open: &dyn Fn() -> Result<(), String>, pick: &dyn Fn() -> Result<(), String>) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        win_choose(rect, option, open, pick)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (rect, option, open, pick);
+        Err("unsupported platform".into())
+    }
+}
+
+#[cfg(windows)]
+fn win_choose(rect: Rect, option: &str, open: &dyn Fn() -> Result<(), String>, pick: &dyn Fn() -> Result<(), String>) -> Result<String, String> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationScrollItemPattern,
+        IUIAutomationSelectionItemPattern, IUIAutomationSelectionPattern, IUIAutomationValuePattern, TreeScope_Descendants, UIA_ControlTypePropertyId,
+        UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_ScrollItemPatternId, UIA_SelectionItemPatternId, UIA_SelectionPatternId, UIA_ValuePatternId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    const COMBOBOX: i32 = 50003;
+    const LIST_ITEM: i32 = 50007;
+    const MENU_ITEM: i32 = 50011;
+    let pause = |ms| std::thread::sleep(Duration::from_millis(ms));
+    let name_of = |e: &IUIAutomationElement| unsafe { e.CurrentName() }.map(|n| n.to_string()).unwrap_or_default().trim().to_string();
+
+    // SAFETY: COM on this thread; every object is dropped inside `run` before `CoUninitialize`.
+    unsafe {
+        let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let run = || -> Result<String, String> {
+            let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+            let walker = automation.ControlViewWalker().map_err(|e| e.to_string())?;
+            let at = automation.ElementFromPoint(POINT { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }).map_err(|_| "there is no list at that place".to_string())?;
+            let opens = |e: &IUIAutomationElement| e.CurrentControlType().is_ok_and(|t| t.0 == COMBOBOX) || e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId).is_ok();
+            // The point may be on a text inside the field.
+            let mut list = at.clone();
+            for _ in 0..4 {
+                if opens(&list) {
+                    break;
+                }
+                let Ok(parent) = walker.GetParentElement(&list) else { break };
+                list = parent;
+            }
+            if !opens(&list) {
+                list = at;
+            }
+            // What the list says is chosen: its value, its selection, or, for a button that shows it, its name.
+            let shown = || -> String {
+                let value = list.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentValue().ok()).map(|v| v.to_string()).filter(|v| !v.is_empty());
+                let selected = || {
+                    let all = list.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId).ok()?.GetCurrentSelection().ok()?;
+                    (all.Length().ok()? > 0).then(|| all.GetElement(0).ok()).flatten().map(|e| name_of(&e))
+                };
+                value.or_else(selected).unwrap_or_else(|| name_of(&list))
+            };
+            if as_named(&shown()) == as_named(option) {
+                return Ok(shown());
+            }
+            let expand = list.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId).ok();
+            open()?;
+            if expand.as_ref().is_none_or(|e| e.Expand().is_err()) {
+                if let Ok(invoke) = list.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                    let _ = invoke.Invoke();
+                } else {
+                    press(Press::Left, (rect.x + rect.width / 2, rect.y + rect.height / 2), open)?;
+                }
+            }
+            pause(300);
+            let items = |root: &IUIAutomationElement| -> Vec<IUIAutomationElement> {
+                let kind = |id: i32| automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id)).ok();
+                let (Some(list), Some(menu)) = (kind(LIST_ITEM), kind(MENU_ITEM)) else { return Vec::new() };
+                let Ok(either) = automation.CreateOrCondition(&list, &menu) else { return Vec::new() };
+                let Ok(found) = root.FindAll(TreeScope_Descendants, &either) else { return Vec::new() };
+                (0..found.Length().unwrap_or(0).min(500)).filter_map(|i| found.GetElement(i).ok()).collect()
+            };
+            // The options of a list of a program or a page are inside it; those of a script may lie beside it.
+            let mut options = items(&list);
+            let mut names: Vec<String> = options.iter().map(name_of).collect();
+            if option_of(&names, option).is_none() {
+                for root in roots(&automation, GetForegroundWindow()).unwrap_or_default() {
+                    options.extend(items(&root));
+                }
+                names = options.iter().map(name_of).collect();
+            }
+            let chosen = option_of(&names, option).map(|i| options[i].clone());
+            if let Some(item) = &chosen {
+                if let Ok(scroll) = item.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId) {
+                    let _ = scroll.ScrollIntoView();
+                }
+                pick()?;
+                let selected = item.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).ok().is_some_and(|p| p.Select().is_ok());
+                let invoked = item.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).ok().is_some_and(|p| p.Invoke().is_ok());
+                if !selected && !invoked {
+                    let r = item.CurrentBoundingRectangle().unwrap_or_default();
+                    press(Press::Left, ((r.left + r.right) / 2, (r.top + r.bottom) / 2), pick)?;
+                }
+                pause(150);
+            }
+            if let Some(expand) = &expand {
+                let _ = expand.Collapse();
+            }
+            pause(150);
+            let mut now = shown();
+            if chosen.is_some() && as_named(&now) != as_named(option) {
+                // A list that does not take a selection takes the letters of the name while it has the focus.
+                if list.SetFocus().is_ok() && automation.GetFocusedElement().ok().is_some_and(|f| automation.CompareElements(&f, &list).is_ok_and(|b| b.as_bool())) {
+                    super::winops::type_text_checked(option, &|_| pick())?;
+                    pause(300);
+                    now = shown();
+                }
+            }
+            if chosen.is_none() && as_named(&now) != as_named(option) {
+                let mut have: Vec<&str> = names.iter().map(String::as_str).filter(|n| !n.is_empty()).collect();
+                have.dedup();
+                have.truncate(30);
+                return Err(format!("no such option; the list has: {}", have.join(", ")));
+            }
+            Ok(now)
+        };
+        let out = run();
+        if initialised {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
 #[cfg(windows)]
 fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() -> Result<(), String>) -> Result<String, String> {
     use super::screenhelp::UiAction;
@@ -1044,6 +1193,18 @@ fn win_perform(rect: Rect, action: super::screenhelp::UiAction, gate: &dyn Fn() 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t808_an_option_is_found_by_its_name() {
+        let names: Vec<String> = ["Выберите город", "Караганда", "Алматы", "Астана", "Артём", "Алматинская область"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(option_of(&names, "алматы"), Some(2));
+        assert_eq!(option_of(&names, "Караг"), Some(1));
+        assert_eq!(option_of(&names, "артем"), Some(4));
+        // Two begin with it: none is taken for it.
+        assert_eq!(option_of(&names, "Алма"), None);
+        assert_eq!(option_of(&names, "Шымкент"), None);
+        assert_eq!(option_of(&names, ""), None);
+    }
 
     /// T76.4: an error from a press is no proof that nothing was pressed.
     #[cfg(windows)]

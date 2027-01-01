@@ -307,6 +307,14 @@ pub async fn run(model: Arc<dyn Model>, hands: &mut dyn Hands, control: Arc<Cont
                             break 'stream;
                         }
                     },
+                    Step::Select(id, option) => match listing.element(id) {
+                        Some(element) => Call::Select { snapshot: listing.snapshot().to_string(), id: element, option },
+                        None => {
+                            notes.push(format!("There is no element {id} now."));
+                            broken = true;
+                            break 'stream;
+                        }
+                    },
                     Step::Type(text) => Call::TypeText(text),
                     Step::Key(key) => Call::PressKey(key),
                     Step::Scroll { down, amount } => Call::Scroll { down, amount },

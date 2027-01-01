@@ -1329,6 +1329,7 @@ export const en = {
   "voice.step.smart_wait": "Waiting",
   "voice.step.smart_ask": "Asking you",
   "voice.step.smart_look": "Looking",
+  "voice.step.smart_select": "Choosing {option}",
   "voice.did.task": "a task on the screen",
   "voice.reply.show_only_on": "I will only show and press nothing",
   "voice.reply.show_only_off": "I may press again",

@@ -1320,6 +1320,7 @@ export const zh: Dictionary = {
   "voice.step.smart_wait": "正在等待",
   "voice.step.smart_ask": "正在问你",
   "voice.step.smart_look": "正在查看",
+  "voice.step.smart_select": "正在选择{option}",
   "voice.did.task": "a task on the screen",
   "voice.reply.show_only_on": "I will only show and press nothing",
   "voice.reply.show_only_off": "I may press again",

@@ -1320,6 +1320,7 @@ export const ja: Dictionary = {
   "voice.step.smart_wait": "待っています",
   "voice.step.smart_ask": "確認しています",
   "voice.step.smart_look": "見ています",
+  "voice.step.smart_select": "{option}を選んでいます",
   "voice.did.task": "a task on the screen",
   "voice.reply.show_only_on": "I will only show and press nothing",
   "voice.reply.show_only_off": "I may press again",

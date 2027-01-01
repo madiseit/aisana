@@ -49,6 +49,11 @@ pub trait Screen: Send + Sync {
     fn foreground(&self) -> u64;
     /// T73.18: everything that types, presses or opens takes a permit and calls `permit.check(self)` as its last step.
     fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String>;
+    /// T80.8: chooses `option` in the drop-down list at `rect`; what the list shows then. `open` is the permit for the list,
+    /// `pick` for its options, which may lie over the place of the list.
+    fn choose(&self, _open: &Permit, _pick: &Permit, _rect: Rect, _option: &str) -> Result<String, String> {
+        Err("unsupported".into())
+    }
     /// A click in the middle of a block of text (T30.6): there is no element to invoke.
     fn click_text(&self, permit: &Permit, rect: Rect) -> Result<String, String> {
         self.perform(permit, rect, UiAction::Click)
@@ -1131,6 +1136,9 @@ impl Screen for WinScreen {
     }
     fn perform(&self, permit: &Permit, rect: Rect, action: UiAction) -> Result<String, String> {
         super::ui_snapshot::perform(rect, action, &|| permit.check(self))
+    }
+    fn choose(&self, open: &Permit, pick: &Permit, rect: Rect, option: &str) -> Result<String, String> {
+        super::ui_snapshot::choose(rect, option, &|| open.check(self), &|| pick.check(self))
     }
     fn identity(&self, handle: u64) -> WindowId {
         super::winops::window_identity(handle)

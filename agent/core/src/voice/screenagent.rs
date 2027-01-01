@@ -52,6 +52,8 @@ pub enum Call {
     Screenshot,
     Click { snapshot: String, id: u32 },
     ClickXy { snapshot: String, x: i32, y: i32 },
+    /// T80.8: an option of a drop-down list, by its name (the smart mode; no tool of other agents).
+    Select { snapshot: String, id: u32, option: String },
     TypeText(String),
     /// The name of `KEYS` (the first column).
     PressKey(&'static str),
@@ -470,6 +472,33 @@ impl ScreenRun {
                 }
                 self.screen.perform(&self.permit(&grant, &scene).on(aim).keeping(files), point, UiAction::Click).map_err(refused)?;
                 Ok(self.after_step(self.settle).await)
+            }
+            Call::Select { snapshot, id, option } => {
+                let Some((seen_in, list)) = view.read.as_ref() else { return fail("stale", "read the window first") };
+                let front = self.same_view(seen_in, Some(snapshot))?;
+                let (scene, grant) = (seen_in.scene.clone(), seen_in.grant);
+                let was = list.iter().find(|s| s.0.element.id == *id).map(|s| s.0.element.clone()).ok_or(Fail("not_found", "there is no such id in this snapshot".into()))?;
+                let e = self.again(&was)?;
+                if self.show_only() {
+                    return self.only_shown(Some((e.rect, &e.name)));
+                }
+                // An option of a menu is a press of it: the same gates as for a button of that name.
+                self.held_press(view, "menuitem", option)?;
+                self.rest(&grant, patience, view.rested).await?;
+                view.rested = true;
+                let planned = Planned::Click { step: RecipeStep { role: "menuitem".into(), name: option.clone(), automation_id: String::new() }, id: e.id };
+                let grant = self.allow(&planned, None, &front, view, grant, person).await?;
+                let e = self.again(&was)?;
+                let (aim, _) = self.under(e.rect, &scene)?;
+                let shown = self.screen.choose(&self.permit(&grant, &scene).on(aim), &self.permit(&grant, &scene), e.rect, option).map_err(refused)?;
+                view.fills();
+                tokio::time::sleep(self.settle).await;
+                // "Done" only when the field shows what was asked for.
+                let plain = |s: &str| s.to_lowercase().replace('ё', "е");
+                if !plain(&shown).contains(&plain(option)) {
+                    return fail("not_found", &format!("the list still shows \"{shown}\", not \"{option}\""));
+                }
+                Ok(Reply::Data(json!({ "ok": true, "shows": shown })))
             }
             Call::TypeText(text) => {
                 let front = self.meant_for(view)?;

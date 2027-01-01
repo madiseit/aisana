@@ -1372,6 +1372,7 @@ export const ar: Dictionary = {
   "voice.step.smart_wait": "أنتظر",
   "voice.step.smart_ask": "أسألك",
   "voice.step.smart_look": "أنظر",
+  "voice.step.smart_select": "أختار {option}",
   "voice.did.task": "a task on the screen",
   "voice.reply.show_only_on": "I will only show and press nothing",
   "voice.reply.show_only_off": "I may press again",

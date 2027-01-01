@@ -709,7 +709,7 @@ fn step_of(call: &Call) -> Step {
     let (key, arg, label) = match call {
         Call::ReadWindow => ("voice.step.agent_read", None, "Reads the window".to_string()),
         Call::Screenshot => ("voice.step.agent_shot", None, "Looks at the window".into()),
-        Call::Click { .. } | Call::ClickXy { .. } => ("voice.step.agent_click", None, "Presses".into()),
+        Call::Click { .. } | Call::ClickXy { .. } | Call::Select { .. } => ("voice.step.agent_click", None, "Presses".into()),
         Call::TypeText(_) => ("voice.step.agent_type", None, "Types".into()),
         Call::PressKey(key) => ("voice.step.agent_key", Some(("key", key.to_string())), format!("Presses {key}")),
         Call::Scroll { .. } => ("voice.step.agent_scroll", None, "Scrolls".into()),

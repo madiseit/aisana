@@ -121,6 +121,12 @@ impl World {
 }
 
 impl Screen for World {
+    /// The list takes what is chosen, except one named "Сломано": it keeps what it had.
+    fn choose(&self, permit: &Permit, _: &Permit, _: Rect, option: &str) -> Result<String, String> {
+        self.gate(permit)?;
+        self.log.lock().unwrap().push(format!("choose {option}"));
+        Ok(if option == "Сломано" { "Астана".into() } else { option.into() })
+    }
     fn open_path(&self, permit: &Permit, path: &std::path::Path) -> Result<bool, String> {
         self.gate(permit)?;
         self.log.lock().unwrap().push(format!("path {}", path.file_name().unwrap().to_string_lossy()));
@@ -1252,4 +1258,27 @@ async fn t808_a_smart_task_finishes_no_form_it_was_not_asked_to() {
     let mut view = AgentView::default();
     let id = snapshot(ask!(view, Call::ReadWindow));
     assert!(ask!(view, Call::Click { snapshot: id, id: 1 }).is_ok());
+}
+
+#[tokio::test]
+async fn t808_an_option_of_a_list_is_chosen_by_name_and_read_back() {
+    use crate::voice::screenagent::{AgentView, Call, Fail, Patience, Reply};
+    let (run, w, _d) = up(&["Город"], "chrome.exe");
+    *w.role.lock().unwrap() = "combobox".into();
+    let person = Counting::default();
+    let patience = Patience { quiet: Duration::ZERO, busy: Duration::from_millis(20) };
+    let mut view = AgentView::for_request("выбери город Алматы");
+    let read = run.agent_call(&Call::ReadWindow, &mut view, &[], &person, patience).await;
+    let Ok(Reply::Data(read)) = read else { panic!("{read:?}") };
+    let select = |option: &str| Call::Select { snapshot: read["snapshot"].as_str().unwrap().into(), id: 1, option: option.into() };
+    match run.agent_call(&select("Алматы"), &mut view, &[], &person, patience).await {
+        Ok(Reply::Data(v)) => assert_eq!(v["shows"], "Алматы"),
+        other => panic!("{other:?}"),
+    }
+    // Chosen only when the field says so.
+    assert!(matches!(run.agent_call(&select("Сломано"), &mut view, &[], &person, patience).await, Err(Fail("not_found", why)) if why.contains("Астана")));
+    assert_eq!(log(&w), ["choose Алматы", "choose Сломано"]);
+    // An option that deletes is asked about like a button of that name.
+    assert!(run.agent_call(&select("Удалить аккаунт"), &mut view, &[], &person, patience).await.is_ok());
+    assert_eq!(person.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
