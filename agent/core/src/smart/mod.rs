@@ -800,9 +800,6 @@ impl Smart {
     }
 }
 
-/// A whole answer that says yes, for the question of the model itself.
-const YES: &[&str] = &["да", "ага", "ок", "yes", "ok", "иә", "ja", "oui", "sí", "si", "sim", "是", "好", "はい", "نعم", "हाँ", "हां"];
-
 /// The screen for the loop: the tools of an agent, on a card of its own.
 struct Screen {
     own: Own,
@@ -863,13 +860,10 @@ impl Hands for Screen {
             if shown {
                 desk.tasks.agent_step_done(&self.own.card, done.is_ok());
             }
-            if let (Call::AskUser(question), Ok(Reply::Data(data))) = (&call, &done) {
-                let answer = data.get("answer").and_then(Value::as_str).unwrap_or_default();
-                self.view.asked_more(answer);
-                // A "yes" is the person's word for what the question names.
-                if YES.contains(&answer.trim().trim_end_matches(['.', '!']).to_lowercase().as_str()) {
-                    self.view.asked_more(question);
-                }
+            if let (Call::AskUser(_), Ok(Reply::Data(data))) = (&call, &done) {
+                // T80.7 p.2: the person's own words, never the model's question: a "yes" allows nothing by itself, what
+                // is dangerous is asked about by the gates.
+                self.view.asked_more(data.get("answer").and_then(Value::as_str).unwrap_or_default());
             }
             done.map(|reply| match reply {
                 Reply::Data(data) => data,

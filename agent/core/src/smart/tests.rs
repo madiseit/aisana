@@ -882,3 +882,21 @@ async fn t807_stop_does_not_wait_for_a_window_that_is_slow_to_read() {
         assert!(after < Duration::from_millis(300), "{how:?}: {after:?}");
     }
 }
+/// T80.7 p.2: a question of the model is its own words. A "yes" to it gives none of them any right.
+#[tokio::test]
+async fn t807_a_yes_to_the_model_gives_its_words_no_right() {
+    let (mut hands, hub, world, _dir) = real("прочитай эту страницу");
+    let answering = tokio::spawn(async move {
+        while !hub.answer("c1", "да") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        hub
+    });
+    let answer = hands.act(Call::AskUser("Открыть Калькулятор и нажать Далее?".into())).await.unwrap();
+    assert_eq!(answer["answer"], "да");
+    let _hub = answering.await.unwrap();
+    // The request only asked to read, and it still does.
+    let opened = hands.act(Call::OpenApp("Калькулятор".into())).await;
+    assert!(matches!(opened, Err(Fail("not_asked", _))), "{opened:?}");
+    assert!(world.log.lock().unwrap().is_empty());
+}
