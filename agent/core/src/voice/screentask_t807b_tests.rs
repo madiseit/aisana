@@ -231,3 +231,56 @@ async fn t807_an_address_nobody_said_is_asked_about() {
     assert!(task.call(Call::TypeText("example.org".into())).await.is_ok());
     assert_eq!(task.questions(), 0);
 }
+
+/// T80.7 p.9: a site the person named opens with no question; an address the words do not name is still asked about.
+#[tokio::test]
+async fn t807_a_named_site_opens_without_a_question() {
+    for (request, text) in [
+        ("открой ютуб", "youtube.com"),
+        ("open YouTube", "https://www.youtube.com/"),
+        ("зайди на гитхаб", "github.com"),
+        ("ютубты аш", "youtube.com"),
+        ("открой википедию", "ru.wikipedia.org"),
+        ("открой гугл почту", "mail.google.com"),
+        ("открой каспи", "kaspi.kz"),
+        ("зайди на колесу", "kolesa.kz"),
+        ("перейди на озон и найди чайник", "ozon.kz"),
+        ("打开YouTube", "youtube.com"),
+        ("зайди на гитхаб в trending", "github.com/trending"),
+    ] {
+        // The whole way: the browser, the address, Enter, also after the window was looked at twice.
+        let mut task = Task::new(request, "chrome.exe");
+        task.look().await;
+        task.look().await;
+        assert!(task.open("Google Chrome").await.is_ok(), "{request}");
+        task.address_bar();
+        task.look().await;
+        assert!(task.call(Call::TypeText(text.into())).await.is_ok(), "{request} / {text}");
+        task.world.focused.lock().unwrap().value = Some(text.into());
+        assert!(task.call(Call::PressKey("Enter")).await.is_ok(), "{request} / {text}");
+        assert_eq!(task.questions(), 0, "{request} / {text}");
+    }
+    for (request, text) in [
+        ("найди погоду", "youtube.com"),
+        ("открой ютуб", "evil.com"),
+        ("открой ютуб", "youtube.evil.com"),
+        ("открой ютуб", "evil.com/youtube"),
+        ("открой ютуб", "youtube.com@evil.com"),
+        ("открой ютуб", "youtube.tk"),
+        ("открой ютуб", "youtube.com/redirect?q=https://evil.example"),
+        ("зайди на гитхаб", "someone.github.io"),
+        ("зайди на гитхаб", "github.com/someone/a-long-path-nobody-said"),
+        ("открой каспи", "kaspi.tk"),
+        // A word that only is in the request names no site it does not know.
+        ("напиши письмо Марату про кино", "kino.kz"),
+        ("напиши в этом окне про зиму", "zimu.com"),
+    ] {
+        let mut task = Task::new(request, "chrome.exe");
+        task.address_bar();
+        task.look().await;
+        let apps: Vec<String> = Vec::new();
+        let out = task.run.agent_call(&Call::TypeText(text.into()), &mut task.view, &apps, &Refusing, PATIENCE).await;
+        assert!(matches!(out, Err(Fail("denied", _))), "{request} / {text}: {out:?}");
+        assert!(log(&task.world).is_empty(), "{request}: {:?}", log(&task.world));
+    }
+}

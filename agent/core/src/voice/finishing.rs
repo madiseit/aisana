@@ -267,7 +267,7 @@ pub(super) fn names_program(request: &str, app: &str, same: &[&str]) -> bool {
     let sounds = || (1..=3).any(|n| words.windows(n).any(|w| !super::appnames::closest(&w.join(" "), std::iter::once(app)).is_empty()));
     named(&said, &name)
         || same.iter().any(|other| named(&said, &plain(other)))
-        || BROWSER_NAMES.iter().any(|b| name.contains(b)) && any(&said, WEB)
+        || BROWSER_NAMES.iter().any(|b| name.contains(b)) && (any(&said, WEB) || names_known_site(request))
         || sounds()
 }
 
@@ -303,6 +303,171 @@ pub(super) fn said_address(request: &str, wanted: &str) -> bool {
         .split(|c: char| c.is_whitespace() || "«»\"'“”(),;!<>".contains(c))
         .filter_map(|word| address(word.trim_end_matches(['.', ':', '?'])))
         .any(|said| said == wanted)
+}
+
+// ---- T80.7 p.9: a site the person named ----------------------------------------------------------------------------
+
+/// Sites whose names are not written as they are said: the names, and the hosts that are that site.
+const SITES: &[(&[&str], &[&str])] = &[
+    (&["youtube", "ютуб", "ютюб", "ютьюб"], &["youtube.com", "youtu.be"]),
+    (&["github", "гитхаб"], &["github.com"]),
+    (&["google", "гугл", "загугли"], &["google.com", "google.kz", "google.ru"]),
+    (&["gmail", "гмейл", "гмайл", "джимейл", "гугл почта", "почта гугл"], &["gmail.com", "mail.google.com"]),
+    (&["wikipedia", "википедия"], &["wikipedia.org"]),
+    (&["yandex", "яндекс"], &["yandex.ru", "yandex.kz", "yandex.com", "ya.ru"]),
+    (&["vk", "вк", "вконтакте"], &["vk.com"]),
+    (&["instagram", "инстаграм", "инста"], &["instagram.com"]),
+    (&["facebook", "фейсбук"], &["facebook.com"]),
+    (&["telegram", "телеграм", "телеграмм"], &["web.telegram.org", "telegram.org"]),
+    (&["whatsapp", "ватсап", "вотсап", "уотсап"], &["web.whatsapp.com", "whatsapp.com"]),
+    (&["twitter", "твиттер"], &["x.com", "twitter.com"]),
+    (&["tiktok", "тикток"], &["tiktok.com"]),
+    (&["chatgpt", "чатгпт"], &["chatgpt.com"]),
+    (&["linkedin", "линкедин"], &["linkedin.com"]),
+    (&["spotify", "спотифай"], &["spotify.com", "open.spotify.com"]),
+    (&["reddit", "реддит"], &["reddit.com"]),
+    (&["netflix", "нетфликс"], &["netflix.com"]),
+    (&["twitch", "твич"], &["twitch.tv"]),
+    (&["amazon", "амазон"], &["amazon.com"]),
+    (&["aliexpress", "алиэкспресс"], &["aliexpress.com", "aliexpress.ru"]),
+    (&["wildberries", "вайлдберриз", "вайлдберис"], &["wildberries.kz", "wildberries.ru"]),
+    (&["2gis", "2гис", "дубльгис"], &["2gis.kz", "2gis.ru", "2gis.com"]),
+    (&["kaspi", "каспи"], &["kaspi.kz"]),
+    (&["kolesa", "колеса"], &["kolesa.kz"]),
+    (&["krisha", "крыша"], &["krisha.kz"]),
+    (&["egov", "егов"], &["egov.kz"]),
+    (&["olx", "олх"], &["olx.kz"]),
+    (&["ozon", "озон"], &["ozon.kz", "ozon.ru"]),
+];
+
+/// The endings of the cases of Russian and Kazakh that a name may carry: "на ютубе", "ютубты".
+const ENDINGS: &[&str] = &[
+    "ами", "ями", "нан", "нен", "дан", "ден", "тан", "тен", "ой", "ей", "ом", "ем", "ах", "ях", "ов", "ты", "ды", "ні", "ны", "ді", "ті", "ға", "ге", "қа", "ке", "да", "де", "та", "те", "а", "я", "у", "ю", "е", "и", "ы",
+];
+/// What asks to go somewhere: a site that is not in the list is named only next to one of these.
+const GO: &[&str] = &[
+    "открой", "откройте", "открыть", "зайди", "зайдите", "зайти", "заходи", "перейди", "перейдите", "перейти", "open", "visit", "go", "goto", "аш", "ашшы", "ашыңыз", "кір", "өт",
+    "сайт", "сайте", "сайта", "сайтқа", "сайтын", "website", "site", "öffne", "ouvre", "abre", "abrir", "打开", "開いて", "افتح", "खोलो", "खोलें",
+];
+/// The parts before the name of a host that are the site itself, besides two letters of a language.
+const SAME_SITE: &[&str] = &["m", "mobile"];
+
+/// A word in Latin letters, the way sites write Russian and Kazakh words.
+fn latin(word: &str) -> String {
+    let mut out = String::new();
+    for c in word.chars() {
+        let as_latin = match c {
+            'а' | 'ә' => "a", 'б' => "b", 'в' => "v", 'г' | 'ғ' => "g", 'д' => "d", 'е' | 'ё' | 'э' => "e", 'ж' => "zh", 'з' => "z", 'и' | 'і' => "i", 'й' => "y",
+            'к' | 'қ' => "k", 'л' => "l", 'м' => "m", 'н' | 'ң' => "n", 'о' | 'ө' => "o", 'п' => "p", 'р' => "r", 'с' => "s", 'т' => "t", 'у' | 'ұ' | 'ү' => "u",
+            'ф' => "f", 'х' | 'һ' => "h", 'ц' => "ts", 'ч' => "ch", 'ш' => "sh", 'щ' => "sch", 'ы' => "y", 'ю' => "yu", 'я' => "ya", 'ъ' | 'ь' | '-' | ' ' => "",
+            other => {
+                out.push(other);
+                continue;
+            }
+        };
+        out.push_str(as_latin);
+    }
+    out.replace("kh", "h").replace('x', "ks")
+}
+
+/// The words of a request as they may name a site: an address written out is not one of them (`said_address`).
+fn site_words(request: &str) -> Vec<String> {
+    let mut spaced = String::new();
+    let mut cjk = false;
+    for c in request.to_lowercase().replace('ё', "е").chars() {
+        // Chinese and Japanese put no space between a verb and a name.
+        let now = ('\u{3040}'..='\u{9fff}').contains(&c);
+        if now != cjk {
+            spaced.push(' ');
+        }
+        cjk = now;
+        spaced.push(c);
+    }
+    spaced
+        .split(|c: char| c.is_whitespace() || "«»\"'“”(),;:!?<>。，".contains(c))
+        .map(|w| w.trim_matches(['.', '-']).to_string())
+        .filter(|w| !w.is_empty() && !w.contains(['.', '@', '/']))
+        .collect()
+}
+
+/// The ways one to three words in a row may be the name of a site, in Latin letters, with where they stand.
+fn site_names(words: &[String]) -> Vec<(usize, usize, String)> {
+    let mut all = Vec::new();
+    for from in 0..words.len() {
+        for many in 1..=3.min(words.len() - from) {
+            let joined = words[from..from + many].concat();
+            all.push((from, many, latin(&joined)));
+            if joined.is_ascii() {
+                continue;
+            }
+            for ending in ENDINGS {
+                if let Some(stem) = joined.strip_suffix(ending).filter(|s| s.chars().count() >= 3) {
+                    // "колесу" is "колеса", "википедию" is "википедия".
+                    for whole in ["", "а", "я"] {
+                        all.push((from, many, latin(&format!("{stem}{whole}"))));
+                    }
+                }
+            }
+        }
+    }
+    all
+}
+
+/// The names of the list that the request says, each with its hosts.
+fn known_sites(names: &[(usize, usize, String)]) -> impl Iterator<Item = &'static [&'static str]> + '_ {
+    SITES.iter().filter(move |(forms, _)| {
+        forms.iter().any(|form| {
+            let form = latin(form);
+            // A form with an ending of its own ("гугл почта") is compared the same way as the words.
+            names.iter().any(|n| n.2 == form)
+        })
+    }).map(|(_, hosts)| *hosts)
+}
+
+fn names_known_site(request: &str) -> bool {
+    known_sites(&site_names(&site_words(request))).next().is_some()
+}
+
+/// Whether the request names the site of this address (`wanted` as `address` gives it): by a name of the list, or by the
+/// main word of the host next to a word that asks to go there. What follows the host must be short or said too.
+pub(super) fn named_site(request: &str, wanted: &str) -> bool {
+    if wanted.contains("://") {
+        return false;
+    }
+    let (host, tail) = wanted.split_at(wanted.find(['/', '?', '#']).unwrap_or(wanted.len()));
+    if host.contains(['@', ':']) {
+        return false;
+    }
+    let tail = tail.trim_matches('/');
+    let words = site_words(request);
+    let short = tail.chars().count() <= 12 && !tail.contains(['?', '#', '=', '&', '%']);
+    let said = plain(request);
+    let spoken = || tail.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).all(|w| said.contains(&format!(" {w} ")));
+    if !short && !spoken() {
+        return false;
+    }
+    let names = site_names(&words);
+    let own = |sub: &str| SAME_SITE.contains(&sub) || sub.len() == 2 && sub.bytes().all(|b| b.is_ascii_alphabetic());
+    let is_host = |known: &str| host == known || host.strip_suffix(known).and_then(|s| s.strip_suffix('.')).is_some_and(own);
+    if known_sites(&names).any(|hosts| hosts.iter().any(|h| is_host(h))) {
+        return true;
+    }
+    // A name of the list is its own hosts only: "гитхаб" is not github.io.
+    let labels: Vec<&str> = host.split('.').collect();
+    let (label, end) = match labels.as_slice() {
+        [label, end] => (*label, *end),
+        [sub, label, end] if own(sub) => (*label, *end),
+        _ => return false,
+    };
+    let label = latin(label);
+    let listed = SITES.iter().any(|(forms, _)| forms.iter().any(|f| latin(f) == label));
+    !listed
+        && label.chars().count() >= 3
+        && ["com", "kz", "ru", "org", "net"].contains(&end)
+        && names.iter().any(|(from, many, name)| {
+            let go = |w: &String| GO.contains(&w.as_str());
+            *name == label && !words[*from..from + many].iter().any(go) && (words[from.saturating_sub(3)..*from].iter().any(go) || words[from + many..].iter().take(2).any(go))
+        })
 }
 
 // ---- T80.7 p.3: a window that shows a payment ----------------------------------------------------------------------

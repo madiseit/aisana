@@ -461,7 +461,7 @@ impl ScreenRun {
             && (super::shellguard::BROWSERS.contains(&process) || process == "explorer.exe")
             && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox"));
         let address = super::finishing::address(text).filter(|_| bar)?;
-        (!asked.allowed.contains(&address) && !super::finishing::said_address(&asked.words, &address)).then_some(address)
+        (!asked.allowed.contains(&address) && !super::finishing::said_address(&asked.words, &address) && !super::finishing::named_site(&asked.words, &address)).then_some(address)
     }
 
     /// The question with the address; after "yes" the window is in front again and the step goes on with a new grant.
