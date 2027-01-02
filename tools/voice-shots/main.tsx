@@ -578,7 +578,16 @@ if (scene === "deck" || scene === "settings") {
                 : q.get("voiceState") === "downloading"
                   ? { state: "downloading", progress: { done: 1_200_000_000, total: 3_200_000_000 }, hardware: { ramGb: 32 }, model: "standard", downloadGb: 3.2, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: ["Microphone (USB)"] }
                   : { state: "ready", hardware: { ramGb: 32 }, model: "standard", downloadGb: 3.2, hotkey: ["ctrl", "alt", "space"], keepLoaded: false, unloadAfterMin: 10, speak: false, speechPercent: 105, phoneButton: true, mics: ["Microphone (USB)"] };
-        return { ...base, ...smartField };
+        // T80.19: `upgrade=offer|downloading`: the better recognition of Russian, offered or coming.
+        const upgrade = q.get("upgrade");
+        const upgradeField = upgrade
+          ? {
+              speechLangs: ["ru"],
+              recognitionUpgradeBytes: 247_400_177,
+              ...(upgrade === "downloading" ? { recognitionUpgradeProgress: { done: 100_000_000, total: 247_400_177, langs: ["ru"] } } : {}),
+            }
+          : {};
+        return { ...base, ...smartField, ...upgradeField };
       })(),
       voice_train_status: { trained: false, at: null, keptRecordings: 0 },
       // Home (DESIGN §10.4): the recent requests of this run; empty shows "Your requests will appear here".
