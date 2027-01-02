@@ -266,7 +266,8 @@ pub struct SherpaStt {
     pub tokens: PathBuf,
     /// T80.19: the folder of GigaAM v4, when its files are there and a language of speech it hears is chosen.
     pub gigaam: Option<PathBuf>,
-    /// T80.19: Kazakh is a language of speech: `stt-kkru` hears first. Without it GigaAM hears alone.
+    /// T80.19: Kazakh is a language of speech: `stt-kkru` hears first also in free speech, and its words with a Kazakh
+    /// letter stay.
     pub kazakh: bool,
 }
 
@@ -450,6 +451,8 @@ impl Drop for Starting<'_> {
 
 /// Told the model file that runs on the processor only because the card could not take it.
 pub type CpuFallbackHook = Arc<dyn Fn(&Path) + Send + Sync>;
+/// T80.20: told that the worker of sherpa-onnx holds no GigaAM though it was given one.
+pub type GigaamLostHook = Arc<dyn Fn() + Send + Sync>;
 
 struct Inner {
     job: Job,
@@ -470,6 +473,7 @@ struct Inner {
     llm_used_ms: Mutex<u64>,
     state: watch::Sender<SupState>,
     on_cpu_fallback: Mutex<Option<CpuFallbackHook>>,
+    on_gigaam_lost: Mutex<Option<GigaamLostHook>>,
     t0: Instant,
     last_used_ms: Mutex<u64>,
     /// `START_SILENCE`, `START_LIMIT`, `RETRY_GAP`.
@@ -532,6 +536,7 @@ impl Supervisor {
                 llm_used_ms: Mutex::new(0),
                 state: watch::channel(SupState::Idle).0,
                 on_cpu_fallback: Mutex::new(None),
+                on_gigaam_lost: Mutex::new(None),
                 t0: Instant::now(),
                 last_used_ms: Mutex::new(0),
                 limits: Mutex::new(Limits { silence: START_SILENCE, total: START_LIMIT, gap: RETRY_GAP }),
@@ -722,6 +727,24 @@ impl Supervisor {
         *self.inner.on_cpu_fallback.lock().unwrap() = Some(hook);
     }
 
+    /// T80.20: told when the worker of sherpa-onnx runs without the GigaAM it was given.
+    pub fn set_gigaam_lost_hook(&self, hook: GigaamLostHook) {
+        *self.inner.on_gigaam_lost.lock().unwrap() = Some(hook);
+    }
+
+    fn gigaam_lost(&self) {
+        let hook = self.inner.on_gigaam_lost.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    /// T80.20: the worker of sherpa-onnx is let go, the next phrase starts one with the files that are there now.
+    pub async fn reload_sherpa(&self) {
+        Self::unload(&self.inner.kkru).await;
+        self.publish();
+    }
+
     /// T70.4: the quiet time of `stt-kkru` (`set_unload_after` is shorter when only commands are recognized).
     pub fn set_recognition_after(&self, ms: u64) {
         self.inner.recognition_after_ms.store(ms, Ordering::SeqCst);
@@ -910,7 +933,7 @@ impl Supervisor {
             Proc::Kkru => {
                 let Some(s) = cfg.sherpa.as_ref() else { return Err(plain_failure(server, NOT_INSTALLED)) };
                 let spec = |gigaam: Option<PathBuf>| {
-                    let args = crate::voice::stt_engine::WorkerArgs { library: s.library.clone(), model: s.model.clone(), tokens: s.tokens.clone(), port, threads: physical_cores().min(4) as i32, gigaam, kazakh: s.kazakh };
+                    let args = crate::voice::stt_engine::WorkerArgs { library: s.library.clone(), model: s.model.clone(), tokens: s.tokens.clone(), port, threads: physical_cores().min(4) as i32, gigaam };
                     Spec { server, exe: s.exe.clone(), args: args.to_args(), port, health: "/" }
                 };
                 match self.start_server(&spec(s.gigaam.clone())).await {
@@ -918,7 +941,13 @@ impl Supervisor {
                     // before serves, and the person hears of nothing.
                     Err(why) if s.gigaam.is_some() => {
                         tracing::warn!(target: "voice", "recognition with GigaAM did not start, without it: {}", why.detail);
-                        self.start_server(&spec(None)).await
+                        let running = self.start_server(&spec(None)).await?;
+                        self.gigaam_lost();
+                        Ok(running)
+                    }
+                    Ok(running) if s.gigaam.is_some() && without_gigaam(port).await => {
+                        self.gigaam_lost();
+                        Ok(running)
                     }
                     started => started,
                 }
@@ -1382,6 +1411,20 @@ async fn warm_llama(port: u16, key: &str, limit: Duration) {
 }
 
 /// One second of silence through `/inference`; failures are ignored (a real request reports its own).
+/// T80.20: a whole phrase of the closed list of Kazakh commands, said once or repeated.
+fn listed_kk(text: &str) -> bool {
+    static PHRASES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    let phrases = PHRASES.get_or_init(|| crate::voice::kk_grammar::phrases(crate::voice::host::table_text("kk")).into_iter().collect());
+    phrases.contains(text) || phrases.contains(&crate::voice::transcript::collapse_command(text))
+}
+
+/// T80.20: whether the worker of sherpa-onnx says it holds no GigaAM: its file did not open.
+async fn without_gigaam(port: u16) -> bool {
+    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(10)).build() else { return false };
+    let Ok(answer) = client.get(format!("http://127.0.0.1:{port}/")).send().await else { return false };
+    answer.text().await.is_ok_and(|body| body.contains("\"gigaam\":false"))
+}
+
 async fn warm_whisper(port: u16) {
     let wav = crate::voice::audio::encode_wav_pcm16(&vec![0i16; 16_000], 16_000);
     let boundary = format!("aisana{}", new_key());
@@ -1403,36 +1446,89 @@ impl Supervisor {
 
     /// `transcribe` with a prompt for whisper (the dictionary of a dictation).
     pub async fn transcribe_prompted(&self, pcm: &[u8], language: &str, prompt: Option<&str>) -> Result<String, String> {
-        self.recognise(pcm, language, prompt, None).await
+        self.recognise_free(pcm, language, prompt, None).await
     }
 
     /// `transcribe` of a long piece (a meeting note): on a processor 30 s of sound take far longer than a spoken phrase.
     pub async fn transcribe_long(&self, pcm: &[u8], language: &str) -> Result<String, String> {
-        self.recognise(pcm, language, None, Some(Duration::from_secs(300))).await
+        self.recognise_free(pcm, language, None, Some(Duration::from_secs(300))).await
     }
 
-    /// M51, M56 (DATA_MODEL.md 12.2, 12.4b): a phrase of a speaker of up to three languages. All of one recognition:
+    /// T80.20: the words of free speech (a dictation, a meeting, an answer in one's own words). Where sherpa-onnx hears
+    /// the language and GigaAM is there, GigaAM hears at once. With Kazakh among the languages `stt-kkru` hears first:
+    /// its words with a Kazakh letter stay, and only the others are heard again.
+    async fn recognise_free(&self, pcm: &[u8], language: &str, prompt: Option<&str>, limit: Option<Duration>) -> Result<String, String> {
+        if !self.gigaam_for(language) {
+            return self.recognise(pcm, language, prompt, limit).await;
+        }
+        if self.kazakh() {
+            let first = self.recognise(pcm, language, prompt, limit).await?;
+            return Ok(self.again(pcm, first, limit).await);
+        }
+        match self.gigaam(pcm, limit).await {
+            Ok(text) => Ok(text),
+            // A worker without it: the words of `stt-kkru`.
+            Err(_) => self.recognise(pcm, language, prompt, limit).await,
+        }
+    }
+
+    /// T80.20: the words of a phrase `stt-kkru` heard as `first` that are no command of the tables: GigaAM's. Nothing
+    /// heard stays nothing (GigaAM makes words of noise), Kazakh words stay, and so do the first ones when GigaAM is not
+    /// there or hears nothing.
+    async fn again(&self, pcm: &[u8], first: String, limit: Option<Duration>) -> String {
+        if first.trim().is_empty() || self.kazakh() && crate::voice::stt_engine::kazakh(&first) {
+            return first;
+        }
+        match self.gigaam(pcm, limit).await {
+            Ok(text) if !text.trim().is_empty() => text,
+            _ => first,
+        }
+    }
+
+    fn gigaam_for(&self, language: &str) -> bool {
+        self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.sherpa_for(language) && c.sherpa.as_ref().is_some_and(|s| s.gigaam.is_some()))
+    }
+
+    fn kazakh(&self) -> bool {
+        self.inner.cfg.lock().unwrap().as_ref().and_then(|c| c.sherpa.as_ref()).is_some_and(|s| s.kazakh)
+    }
+
+    async fn gigaam(&self, pcm: &[u8], limit: Option<Duration>) -> Result<String, String> {
+        let (port, gpu) = self.stt_of(Proc::Kkru).await.map_err(|f| crate::voice::pipeline::failure_msg(f.reason).to_string())?;
+        let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let wav = crate::voice::audio::encode_wav_pcm16(&samples, 16_000);
+        let limit = limit.unwrap_or_else(|| stt_timeout(gpu, samples.len() as f64 / 16_000.0));
+        parse_whisper_response(&self.post_to(port, "/gigaam", None, wav, limit).await?)
+    }
+
+    /// M51, M56 (DATA_MODEL.md 12.2, 12.4b): free speech of a speaker of up to three languages. All of one recognition:
     /// whisper finds the language itself (one that is not among them, or found with a probability under one half, is
-    /// recognised again in the main one); sherpa-onnx needs none. Two recognitions, the cascade: `stt-kkru` hears first,
-    /// and a command of Russian or Kazakh (`command(text, language)`) is done; else whisper hears the same sound and
-    /// `second_hearing` says whose words count.
+    /// recognised again in the main one); sherpa-onnx needs none (T80.20: GigaAM at once). Two recognitions, the
+    /// cascade: sherpa-onnx hears first, and a command of Russian or Kazakh (`command(text, language)`) is done; else
+    /// whisper hears the same sound and `second_hearing` says whose words count.
     pub async fn transcribe_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync)) -> Result<Recognised, String> {
-        self.among(pcm, main, others, prompt, command, false).await
+        self.among(pcm, main, others, prompt, command, true, false).await
     }
 
-    /// `transcribe_among` of a spoken command (not a dictation): a phrase of Kazakh is heard by Vosk as well, which knows
-    /// the closed list of Kazakh commands (T64.5, D-57). A phrase it is sure of (`vosk_engine::MIN_CONFIDENCE`) is the
-    /// command; below that the words of the usual recognition stay and a phrase that is none is asked for again.
+    /// A spoken command, not a dictation. T80.20: `stt-kkru` hears first and a command of the tables is done; only other
+    /// words are heard again by GigaAM. A phrase of Kazakh is heard by Vosk as well, which knows the closed list of
+    /// Kazakh commands (T64.5, D-57). A phrase it is sure of (`vosk_engine::MIN_CONFIDENCE`) is the command; below that
+    /// the words of the usual recognition stay and a phrase that is none is asked for again.
     pub async fn transcribe_command_among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync)) -> Result<Recognised, String> {
-        self.among(pcm, main, others, prompt, command, true).await
+        self.among(pcm, main, others, prompt, command, false, true).await
+    }
+
+    /// T80.20: one phrase of one language heard the way a command is, without Vosk: for the voice training.
+    pub async fn transcribe_as_command(&self, pcm: &[u8], language: &str, prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync)) -> Result<String, String> {
+        Ok(self.among(pcm, language, &[], prompt, command, false, false).await?.text)
     }
 
     /// T67.2: a quick first hearing of a phrase that may still go on: the first recognition alone, without the cascade,
-    /// Vosk or a prompt. `(text, language)`; `None` when it did not answer.
+    /// GigaAM, Vosk or a prompt. `(text, language)`; `None` when it did not answer.
     pub async fn hear_first(&self, pcm: &[u8], main: &str, others: &[String]) -> Option<(String, String)> {
         let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
         let first = all.iter().find(|l| self.sherpa_for(l)).copied();
-        let text = self.transcribe_prompted(pcm, first.unwrap_or(main), None).await.ok()?;
+        let text = self.recognise(pcm, first.unwrap_or(main), None, None).await.ok()?;
         let language = first.and_then(|_| sherpa_language(&text, &all, self.sherpa_english())).unwrap_or(main);
         Some((text, language.to_string()))
     }
@@ -1443,7 +1539,9 @@ impl Supervisor {
     }
 
     /// T64.5: the phrase of the closed list of Kazakh commands Vosk heard with enough confidence; `None` when it is
-    /// not sure, did not start or did not answer (its failure is in the log, the usual words stay).
+    /// not sure, did not start or did not answer (its failure is in the log, the usual words stay). T80.20: only a whole
+    /// phrase of the list counts: over Russian speech Vosk is sure of strings of the list's words that are no phrase of
+    /// it (95 of 100 sentences of FLEURS).
     pub async fn hear_kk_command(&self, pcm: &[u8]) -> Option<String> {
         let (port, _) = self.ensure(Proc::Vosk).await.ok()?;
         let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
@@ -1452,23 +1550,31 @@ impl Supervisor {
         let value: serde_json::Value = serde_json::from_str(&body).ok()?;
         let text = value.get("text").and_then(|t| t.as_str()).unwrap_or_default();
         let conf = value.get("conf").and_then(|c| c.as_f64()).unwrap_or(0.0) as f32;
-        let phrase = crate::voice::vosk_engine::confident(text, conf);
+        let phrase = crate::voice::vosk_engine::confident(text, conf).filter(|p| listed_kk(p));
         tracing::debug!(target: "voice", "vosk heard {text:?} ({conf:.2}), {}", if phrase.is_some() { "taken" } else { "asked again" });
         phrase
     }
 
-    async fn among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync), commands: bool) -> Result<Recognised, String> {
+    #[allow(clippy::too_many_arguments)]
+    async fn among(&self, pcm: &[u8], main: &str, others: &[String], prompt: Option<&str>, command: &(dyn Fn(&str, &str) -> bool + Send + Sync), free: bool, commands: bool) -> Result<Recognised, String> {
         let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
         let whisper: Vec<&str> = all.iter().filter(|l| !self.sherpa_for(l)).copied().collect();
         let said = |text: String, language: &str| Recognised { text, language: language.to_string(), prompted: prompt.is_some() && !self.sherpa_for(language) };
         if whisper.is_empty() {
-            let text = self.transcribe_prompted(pcm, main, prompt).await?;
-            let language = sherpa_language(&text, &all, self.sherpa_english()).unwrap_or(main);
-            if language == "kk" && self.vosk_for(commands, &all) {
+            let mut text = if free { self.recognise_free(pcm, main, prompt, None).await? } else { self.recognise(pcm, main, prompt, None).await? };
+            let heard_as = sherpa_language(&text, &all, self.sherpa_english()).unwrap_or(main);
+            let done = !free && command(&text, heard_as);
+            // T64.5: Vosk knows the Kazakh commands. T80.20: also of a phrase that is no command and has no Kazakh
+            // letter: `stt-kkru` writes most of them so.
+            if self.vosk_for(commands, &all) && (heard_as == "kk" || !done && !text.trim().is_empty()) {
                 if let Some(phrase) = self.hear_kk_command(pcm).await {
                     return Ok(said(phrase, "kk"));
                 }
             }
+            if !free && !done && self.gigaam_for(main) {
+                text = self.again(pcm, text, None).await;
+            }
+            let language = sherpa_language(&text, &all, self.sherpa_english()).unwrap_or(main);
             return Ok(said(text, language));
         }
         if all.len() == 1 {
@@ -1483,7 +1589,7 @@ impl Supervisor {
             };
         }
         let sherpa = all.iter().find(|l| self.sherpa_for(l)).copied().unwrap_or(main);
-        let first = self.transcribe_prompted(pcm, sherpa, None).await;
+        let first = if free { self.recognise_free(pcm, sherpa, None, None).await } else { self.recognise(pcm, sherpa, None, None).await };
         let first_language = first.as_ref().ok().and_then(|t| sherpa_language(t, &all, self.sherpa_english())).unwrap_or(sherpa);
         if let Ok(text) = &first {
             if command(text, first_language) {
@@ -1505,16 +1611,26 @@ impl Supervisor {
         }
         // Without the second recognition the words of the first one still count.
         match first {
+            // T80.20: a Russian phrase that is no command: the words are GigaAM's (in free speech they are already).
+            Ok(text) if !free && self.gigaam_for(first_language) => {
+                let text = self.again(pcm, text, None).await;
+                let language = sherpa_language(&text, &all, self.sherpa_english()).unwrap_or(first_language);
+                Ok(said(text, language))
+            }
             Ok(text) => Ok(said(text, first_language)),
             Err(why) => Err(body.err().unwrap_or(why)),
         }
     }
 
     async fn post(&self, port: u16, boundary: Option<&str>, body: Vec<u8>, limit: Duration) -> Result<String, String> {
+        self.post_to(port, "/inference", boundary, body, limit).await
+    }
+
+    async fn post_to(&self, port: u16, path: &str, boundary: Option<&str>, body: Vec<u8>, limit: Duration) -> Result<String, String> {
         let client = reqwest::Client::builder().timeout(limit).build().map_err(|e| e.to_string())?;
         let kind = boundary.map_or_else(|| "audio/wav".to_string(), |b| format!("multipart/form-data; boundary={b}"));
         let answer = client
-            .post(format!("http://127.0.0.1:{port}/inference"))
+            .post(format!("http://127.0.0.1:{port}{path}"))
             .header("Content-Type", kind)
             .body(body)
             .send()
@@ -1556,6 +1672,12 @@ impl Supervisor {
 impl Supervisor {
     pub(crate) fn set_limits(&self, ready: Duration, gap: Duration) {
         *self.inner.limits.lock().unwrap() = Limits { silence: ready, total: ready, gap };
+    }
+
+    /// The recognition stopped with this line in its output.
+    pub(crate) fn fail_recognition(&self, line: &str) {
+        let failure = crate::ai::failure::classify(Server::Stt, crate::ai::failure::stronger(None, line), Some(2), line, "exited");
+        self.slot(self.first_speech()).fail(failure);
     }
 
     pub(crate) fn set_start_limits(&self, silence: Duration, total: Duration, gap: Duration) {
@@ -1631,6 +1753,43 @@ pub(crate) mod stand_in {
         pub(crate) fn remembered(&self) -> usize {
             self.remembered.load(Ordering::SeqCst)
         }
+    }
+
+    /// T80.20: the worker of sherpa-onnx and whisper stood in for, each answering by the path asked. `answer(who, path)`
+    /// gives the body, `None` for 404; `who` is "sherpa" or "whisper". What was asked is listed as "who path".
+    pub(crate) fn recognitions(sup: &Supervisor, answer: impl Fn(&str, &str) -> Option<String> + Send + Sync + 'static) -> Arc<Mutex<Vec<String>>> {
+        let (asked, answer) = (Arc::new(Mutex::new(Vec::new())), Arc::new(answer));
+        let seen = asked.clone();
+        *sup.inner.stand_in.lock().unwrap() = Some(Arc::new(move |_, port, args: &[String]| {
+            let who = match args.first().map(String::as_str) { Some("--stt-worker") => "sherpa", Some(crate::voice::vosk_engine::FLAG) => "vosk", _ => "whisper" };
+            let (seen, answer) = (seen.clone(), answer.clone());
+            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).expect("the port of the stand-in");
+            std::thread::spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let (mut request, mut buffer) = (Vec::new(), [0u8; 4096]);
+                    while let Ok(n @ 1..) = stream.read(&mut buffer) {
+                        request.extend_from_slice(&buffer[..n]);
+                        let Some(head_end) = request.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                        let head = String::from_utf8_lossy(&request[..head_end]).to_ascii_lowercase();
+                        let length = head.lines().find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()));
+                        if request.len() >= head_end + 4 + length.unwrap_or(0) {
+                            break;
+                        }
+                    }
+                    let line = String::from_utf8_lossy(&request).lines().next().unwrap_or_default().to_string();
+                    let path = line.split(' ').nth(1).unwrap_or_default();
+                    if line.starts_with("POST") {
+                        seen.lock().unwrap().push(format!("{who} {path}"));
+                    }
+                    let (status, body) = answer(who, path).map_or(("404 Not Found", "{}".to_string()), |b| ("200 OK", b));
+                    let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                }
+            });
+            let mut command = std::process::Command::new("ping.exe");
+            command.args(["-n", "120", "127.0.0.1"]);
+            command
+        }));
+        asked
     }
 
     fn serve(port: u16, after: Duration, answer: &'static str) {
@@ -2066,6 +2225,140 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(!sup.is_up(Server::Stt));
+    }
+
+    // ---- T80.20: `stt-kkru` hears the commands, GigaAM the free speech -----------------------------------------------
+
+    const PHRASE: [u8; 32_000] = [0; 32_000];
+
+    /// A PC that hears with sherpa-onnx and GigaAM, and whisper when `english`: what each would write, and what was asked.
+    async fn both(kazakh: bool, english: Option<&'static str>, fast: &'static str, accurate: Option<&'static str>) -> (Supervisor, Arc<Mutex<Vec<String>>>) {
+        let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+        let sherpa = SherpaStt { kazakh, ..sherpa(Some("g")) };
+        let whisper = if english.is_some() { PathBuf::from("ggml.bin") } else { PathBuf::new() };
+        sup.configure(Some(SupervisorConfig { sherpa: Some(sherpa), whisper_model: whisper.clone(), whisper_exe: whisper, ..card() }));
+        let text = |t: &str| serde_json::json!({ "text": t }).to_string();
+        let asked = stand_in::recognitions(&sup, move |who, path| match (who, path) {
+            ("whisper", "/inference") => {
+                let (said, en) = english.map_or(("", 0.0), |said| (said, if said.is_ascii() { 0.9 } else { 0.01 }));
+                Some(serde_json::json!({ "text": said, "language_probabilities": { "en": en, "ru": 0.9 - en } }).to_string())
+            }
+            (_, "/inference") => Some(text(fast)),
+            (_, "/gigaam") => accurate.map(text),
+            _ => Some("{}".into()),
+        });
+        (sup, asked)
+    }
+
+    fn command(text: &str, _: &str) -> bool {
+        text == "сделай громче" || text == "open notepad"
+    }
+
+    async fn spoken(sup: &Supervisor, others: &[&str]) -> (String, String) {
+        let others: Vec<String> = others.iter().map(|l| l.to_string()).collect();
+        let said = sup.transcribe_command_among(&PHRASE, "ru", &others, None, &command).await.expect("heard");
+        (said.text, said.language)
+    }
+
+    fn took(asked: &Mutex<Vec<String>>) -> Vec<String> {
+        std::mem::take(&mut *asked.lock().unwrap())
+    }
+
+    #[tokio::test]
+    async fn t8020_a_command_of_the_tables_is_done_by_stt_kkru_alone() {
+        let (sup, asked) = both(false, None, "сделай громче", Some("Сделай громче.")).await;
+        assert_eq!(spoken(&sup, &[]).await.0, "сделай громче");
+        assert_eq!(took(&asked), ["sherpa /inference"]);
+        // The first look at a phrase that may go on asks the same one only.
+        assert_eq!(sup.hear_first(&PHRASE, "ru", &[]).await.map(|h| h.0).as_deref(), Some("сделай громче"));
+        assert_eq!(took(&asked), ["sherpa /inference"]);
+    }
+
+    #[tokio::test]
+    async fn t8020_other_words_are_heard_again_by_gigaam() {
+        let (sup, asked) = both(false, None, "раскажи а погоде", Some("Расскажи о погоде.")).await;
+        assert_eq!(spoken(&sup, &[]).await.0, "Расскажи о погоде.");
+        assert_eq!(took(&asked), ["sherpa /inference", "sherpa /gigaam"]);
+        // A worker without GigaAM, and one whose GigaAM hears nothing: the words of `stt-kkru` stay.
+        for accurate in [None, Some("")] {
+            let (sup, _) = both(false, None, "раскажи а погоде", accurate).await;
+            assert_eq!(spoken(&sup, &[]).await.0, "раскажи а погоде");
+        }
+    }
+
+    #[tokio::test]
+    async fn t8020_silence_and_noise_are_not_given_to_gigaam() {
+        let (sup, asked) = both(false, None, "", Some("Да.")).await;
+        assert_eq!(spoken(&sup, &[]).await.0, "");
+        assert_eq!(took(&asked), ["sherpa /inference"]);
+    }
+
+    #[tokio::test]
+    async fn t8020_free_speech_goes_to_gigaam_at_once() {
+        let (sup, asked) = both(false, None, "раскажи а погоде", Some("Расскажи о погоде.")).await;
+        // A dictation, a meeting note, an answer in one's own words.
+        assert_eq!(sup.transcribe_prompted(&PHRASE, "ru", None).await.unwrap(), "Расскажи о погоде.");
+        assert_eq!(sup.transcribe_long(&PHRASE, "ru").await.unwrap(), "Расскажи о погоде.");
+        assert_eq!(sup.transcribe_among(&PHRASE, "ru", &[], None, &|_, _| false).await.unwrap().text, "Расскажи о погоде.");
+        assert_eq!(took(&asked), ["sherpa /gigaam"; 3]);
+        let (sup, asked) = both(false, None, "раскажи а погоде", None).await;
+        assert_eq!(sup.transcribe_prompted(&PHRASE, "ru", None).await.unwrap(), "раскажи а погоде");
+        assert_eq!(took(&asked), ["sherpa /gigaam", "sherpa /inference"]);
+    }
+
+    #[tokio::test]
+    async fn t8020_kazakh_words_stay_with_stt_kkru() {
+        let (sup, asked) = both(true, None, "дыбысты өшір", Some("Дыбысты ошир.")).await;
+        assert_eq!(spoken(&sup, &["kk"]).await, ("дыбысты өшір".into(), "kk".into()));
+        assert_eq!(sup.transcribe_prompted(&PHRASE, "ru", None).await.unwrap(), "дыбысты өшір");
+        assert_eq!(took(&asked), ["sherpa /inference"; 2]);
+        // Russian of a speaker of both: free speech is heard by `stt-kkru` first.
+        let (sup, asked) = both(true, None, "раскажи а погоде", Some("Расскажи о погоде.")).await;
+        assert_eq!(sup.transcribe_prompted(&PHRASE, "ru", None).await.unwrap(), "Расскажи о погоде.");
+        assert_eq!(spoken(&sup, &["kk"]).await, ("Расскажи о погоде.".into(), "ru".into()));
+        assert_eq!(took(&asked), ["sherpa /inference", "sherpa /gigaam", "sherpa /inference", "sherpa /gigaam"]);
+    }
+
+    /// Over Russian speech Vosk is sure of strings of words of its list: only a whole phrase of the list counts.
+    #[tokio::test]
+    async fn t8020_kazakh_commands_are_found_and_strings_of_their_words_are_not() {
+        for (heard, vosk, want, runs) in [
+            ("дбысты ошир", "дыбысты өшір", ("дыбысты өшір", "kk"), vec!["sherpa /inference", "vosk /inference"]),
+            ("раскажи а погоде", "кідіртіп қытай пайызға он екі", ("Расскажи о погоде.", "ru"), vec!["sherpa /inference", "vosk /inference", "sherpa /gigaam"]),
+        ] {
+            let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+            let recognizer = SherpaStt { kazakh: true, ..sherpa(Some("g")) };
+            let grammar = VoskStt { exe: "v.exe".into(), library: "v.dll".into(), model: "m".into(), grammar: "g.json".into() };
+            sup.configure(Some(SupervisorConfig { sherpa: Some(recognizer), vosk: Some(grammar), whisper_model: PathBuf::new(), whisper_exe: PathBuf::new(), ..card() }));
+            let text = |t: &str| serde_json::json!({ "text": t }).to_string();
+            let asked = stand_in::recognitions(&sup, move |who, path| match (who, path) {
+                ("vosk", "/inference") => Some(serde_json::json!({ "text": vosk, "conf": 0.93 }).to_string()),
+                (_, "/inference") => Some(text(heard)),
+                (_, "/gigaam") => Some(text("Расскажи о погоде.")),
+                _ => Some("{}".into()),
+            });
+            assert_eq!(spoken(&sup, &["kk"]).await, (want.0.to_string(), want.1.to_string()));
+            assert_eq!(took(&asked), runs, "{heard}");
+        }
+    }
+
+    #[tokio::test]
+    async fn t8020_russian_beside_english_keeps_the_rule_of_the_language() {
+        // A command: one run.
+        let (sup, asked) = both(false, Some("turn it up"), "сделай громче", Some("Сделай громче.")).await;
+        assert_eq!(spoken(&sup, &["en"]).await.1, "ru");
+        assert_eq!(took(&asked), ["sherpa /inference"]);
+        // English: two, GigaAM is not asked.
+        let (sup, asked) = both(false, Some("tell me a story"), "тел ми э стори", Some("Tell me.")).await;
+        assert_eq!(spoken(&sup, &["en"]).await, ("tell me a story".into(), "en".into()));
+        assert_eq!(took(&asked), ["sherpa /inference", "whisper /inference"]);
+        // Russian that is no command: whisper says it is not English, then GigaAM.
+        let (sup, asked) = both(false, Some("про погоду"), "раскажи а погоде", Some("Расскажи о погоде.")).await;
+        assert_eq!(spoken(&sup, &["en"]).await, ("Расскажи о погоде.".into(), "ru".into()));
+        assert_eq!(took(&asked), ["sherpa /inference", "whisper /inference", "sherpa /gigaam"]);
+        // Free speech in Russian: GigaAM and the question of the language, no third run.
+        assert_eq!(sup.transcribe_among(&PHRASE, "ru", &["en".into()], None, &|_, _| false).await.unwrap().text, "Расскажи о погоде.");
+        assert_eq!(took(&asked), ["sherpa /gigaam", "whisper /inference"]);
     }
 
     /// M49: in commands-only mode the model is refused without a start and without a failure; the recognition starts.

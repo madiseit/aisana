@@ -2256,13 +2256,16 @@ impl Host {
         let sup = inner.service.supervisor().clone();
         sup.ensure_stt().await.map_err(|f| super::pipeline::failure_msg(f.reason).to_string())?;
         let prompt = inner.command_prompt(lang);
+        let table = inner.table(lang);
+        let ctx = build_context(lang, &inner.agent.actions(), &inner.agent.layout(), &inner.installed.lock().unwrap().clone());
+        // T80.20: heard the way a command is, so that the corrections are of what a command sounds like.
+        let command = |text: &str, _: &str| is_command(&table, &ctx, &super::transcript::collapse_command(text));
         let mut heard: Vec<(TrainPhrase, String)> = Vec::new();
         for (id, pcm, _) in &takes {
             let Some(phrase) = phrases.iter().find(|p| p.id == *id) else { continue };
-            let text = sup.transcribe_prompted(pcm, lang, Some(&prompt)).await.map(|t| super::transcript::collapse_command(&t))?;
+            let text = sup.transcribe_as_command(pcm, lang, Some(&prompt), &command).await.map(|t| super::transcript::collapse_command(&t))?;
             heard.push((phrase.clone(), text));
         }
-        let table = inner.table(lang);
         let previous = inner.service.settings().profile;
         let old: Vec<Correction> = previous.as_ref().map(|p| p.corrections.clone()).unwrap_or_default();
         let before = training::score(&table, lang, &heard, &old);
@@ -3968,6 +3971,30 @@ impl CheckPorts for HostCheck {
     }
 }
 
+/// T80.20: the answer the PC waits for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Expected {
+    /// No question: a phrase is a command until it is none.
+    Nothing,
+    /// "Yes", "no" or the word of a button of the card with this key.
+    YesNo(Option<&'static str>),
+    /// A question with buttons ("which one?", "in the morning or in the evening?"): a short answer.
+    Choice,
+    /// An answer in one's own words ("what to write?", "to whom?").
+    Words,
+}
+
+impl Expected {
+    /// Whether these words of `stt-kkru` are the answer as they stand, so that GigaAM is not asked.
+    fn takes(self, heard: &str, tables: &[(String, Arc<Table>)], ui_lang: &str) -> bool {
+        match self {
+            Expected::YesNo(key) => tables.iter().any(|(lang, table)| super::pipeline::is_yes_or_no(key, table, [ui_lang, lang], heard)),
+            Expected::Choice => (1..=2).contains(&heard.split_whitespace().count()),
+            Expected::Nothing | Expected::Words => false,
+        }
+    }
+}
+
 /// M51 (DATA_MODEL.md 12.4b): the language a phrase is understood in: the one it was recognised in when its table
 /// knows the phrase, else the first other language of speech whose table knows it, else the one found (for the model).
 /// M56: the words are a command as they stand: a template of the table, or the name of an action, a button or a
@@ -4056,6 +4083,22 @@ pub fn weak_verdict(said: &str, command: &str, forms: &[String], table: &Table, 
 }
 
 impl Inner {
+    /// T80.20: what kind of answer the PC waits for: it decides which recognition hears it.
+    fn expected_answer(&self, state: &super::pipeline::State) -> Expected {
+        if let super::pipeline::Phase::Confirming { call, .. } = &state.phase {
+            return Expected::YesNo(call.key);
+        }
+        if state.offer.as_ref().is_some_and(|o| Instant::now() < o.until) || schedule_talk::reminder_waits(&self.schedule_asked) {
+            return Expected::Choice;
+        }
+        match self.agent.mcp().open_question() {
+            Some(q) if q.words => Expected::Words,
+            Some(q) => Expected::YesNo(q.key),
+            None if self.screen.get().is_some_and(|s| s.chat_waits() || s.pick_waits()) || schedule_talk::waits(&self.schedule_asked) => Expected::Words,
+            None => Expected::Nothing,
+        }
+    }
+
     /// T76.9: whether anything asked by the PC waits for its answer.
     fn question_waits(&self, state: &super::pipeline::State) -> bool {
         state.offer.is_some() || self.screen.get().is_some_and(|s| s.chat_waits() || s.pick_waits()) || schedule_talk::waits(&self.schedule_asked)
@@ -4301,13 +4344,14 @@ impl Ports for Inner {
         // T70.12: a request of a weak form of the name does a command of the tables or nothing.
         let weak = hushed_request(&self.hush, &driver.state());
         let hush = self.hush.clone();
-        // M56: what the cascade needs to tell a command of each language.
-        let contexts: Vec<(String, Context)> = if others.is_empty() && !weak {
-            Vec::new()
-        } else {
+        // M56: what the cascade needs to tell a command of each language (T80.20: also of one language, GigaAM is asked
+        // only for what is none).
+        let contexts: Vec<(String, Context)> = {
             let (actions, layout, installed, ha) = (self.agent.actions(), self.agent.layout(), self.installed.lock().unwrap().clone(), self.agent.ha_voice_entities());
             tables.iter().map(|(l, _)| (l.clone(), Context { ha: ha.clone(), ..build_context(l, &actions, &layout, &installed) })).collect()
         };
+        let expected = self.expected_answer(&driver.state());
+        let ui_lang = self.language().to_string();
         Box::pin(async move {
             let lang = lang.as_str();
             // T70.12b: a test copy with the flag keeps the sound of the phrases in which the name was heard.
@@ -4334,18 +4378,26 @@ impl Ports for Inner {
                         None => Some(heard),
                     };
                     let found = heard.is_some_and(|heard| {
+                        if expected.takes(&heard, &tables, &ui_lang) {
+                            return true;
+                        }
                         let (heard, language) = translit(&heard, &tables, named.is_some()).unwrap_or_else(|| (heard, language.to_string()));
                         let language = language.as_str();
                         let fixed = super::training::apply(&corrections, language, &heard);
                         tables.iter().find(|t| t.0 == language).zip(contexts.iter().find(|c| c.0 == language)).is_some_and(|(t, c)| is_command(&t.1, &c.1, &fixed))
                     });
                     // The second recognition may still be on its way into the memory: the request waits for it.
-                    if !found && !sup.second_is_up() {
+                    if !found && sup.cascade() && !sup.second_is_up() {
                         driver.handle_event(Event::ModelLoading);
                     }
                     found
                 };
-                let said = sup.transcribe_command_among(&pcm, &main, &others, Some(&words), &command).await.map_err(reason)?;
+                // T80.20: an answer in one's own words is free speech: GigaAM hears it at once.
+                let said = if matches!(expected, Expected::Words) {
+                    sup.transcribe_among(&pcm, &main, &others, Some(&words), &command).await.map_err(reason)?
+                } else {
+                    sup.transcribe_command_among(&pcm, &main, &others, Some(&words), &command).await.map_err(reason)?
+                };
                 let found = said.language;
                 let heard = super::transcript::collapse_command(&said.text);
                 // T56.3: a recognition that is told no words cannot say them back.
@@ -6243,5 +6295,22 @@ mod t808_timer_tests {
         left.set(1);
         tell_timer(false, busy, || log.lock().unwrap().push("show"), Some(|| log.lock().unwrap().push("say")));
         assert_eq!(*log.lock().unwrap(), ["show", "busy", "free", "say"]);
+    }
+}
+
+#[cfg(test)]
+mod t8020_tests {
+    use super::*;
+
+    /// T80.20: which words of `stt-kkru` are the answer a question waits for, so that GigaAM is not asked.
+    #[test]
+    fn t8020_a_known_answer_is_taken_and_free_words_are_not() {
+        let tables = vec![("ru".to_string(), Arc::new(Table::parse(table_text("ru")).unwrap()))];
+        let takes = |expected: Expected, words: &str| expected.takes(words, &tables, "ru");
+        assert!(takes(Expected::YesNo(None), "да") && takes(Expected::YesNo(None), "нет"));
+        assert!(!takes(Expected::YesNo(None), "напиши ему что я задержусь"));
+        assert!(takes(Expected::Choice, "вечером") && takes(Expected::Choice, "второй") && takes(Expected::Choice, "давай вечером"));
+        assert!(!takes(Expected::Choice, "а что у меня завтра"));
+        assert!(!takes(Expected::Choice, "") && !takes(Expected::Words, "да") && !takes(Expected::Nothing, "да"));
     }
 }

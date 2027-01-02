@@ -61,11 +61,9 @@ pub struct WorkerArgs {
     pub tokens: PathBuf,
     pub port: u16,
     pub threads: i32,
-    /// T80.19: the folder of GigaAM v4 (MIT), which hears Russian.
+    /// T80.19: the folder of GigaAM v4 (MIT), which hears Russian. T80.20: at `/gigaam`, when the agent asks for it;
+    /// `/inference` is `stt-kkru`.
     pub gigaam: Option<PathBuf>,
-    /// T80.19: Kazakh is a language of speech: `stt-kkru` hears first, and only what has no Kazakh letter is heard
-    /// again by GigaAM.
-    pub kazakh: bool,
 }
 
 impl WorkerArgs {
@@ -77,9 +75,6 @@ impl WorkerArgs {
         ];
         if let Some(dir) = &self.gigaam {
             args.extend(["--gigaam".into(), path(dir)]);
-        }
-        if self.kazakh {
-            args.push("--kazakh".into());
         }
         args
     }
@@ -96,7 +91,6 @@ impl WorkerArgs {
             port: value("--port")?.parse().ok()?,
             threads: value("--threads")?.parse().ok()?,
             gigaam: value("--gigaam").map(Into::into),
-            kazakh: args.iter().any(|a| a == "--kazakh"),
         })
     }
 }
@@ -385,8 +379,11 @@ mod engine {
         }
     }
 
-    /// One request of the agent: `GET /`, or `POST /inference` with a WAV as the body.
-    fn serve(stream: std::net::TcpStream, hear: &dyn Fn(&[f32], i32) -> String) -> std::io::Result<()> {
+    type Hear<'a> = &'a dyn Fn(&[f32], i32) -> String;
+
+    /// One request of the agent: `GET /`, or `POST /inference` or `POST /gigaam` with a WAV as the body. T80.20:
+    /// `/gigaam` is not there when the worker holds one recognition only; the words of `/inference` then count.
+    fn serve(stream: std::net::TcpStream, hear: Hear, gigaam: Option<Hear>, health: &str) -> std::io::Result<()> {
         let limit = Some(std::time::Duration::from_secs(10));
         stream.set_read_timeout(limit)?;
         stream.set_write_timeout(limit)?;
@@ -404,9 +401,10 @@ mod engine {
                 }
             }
         }
+        let asked = if request.starts_with("POST /inference ") { Some(hear) } else if request.starts_with("POST /gigaam ") { gigaam } else { None };
         let (status, answer) = if request.starts_with("GET / ") {
-            ("200 OK", "{}".to_string())
-        } else if request.starts_with("POST /inference ") && length <= MAX_BODY {
+            ("200 OK", health.to_string())
+        } else if let Some(hear) = asked.filter(|_| length <= MAX_BODY) {
             let mut body = vec![0u8; length];
             reader.read_exact(&mut body)?;
             match wav_samples(&body) {
@@ -440,26 +438,21 @@ mod engine {
             let kind = Kind::Parakeet { encoder: &encoder, decoder: &decoder, joiner: &joiner, hotwords: None };
             Recognizer::open(&args.library, &kind, &dir.join("tokens.txt"), args.threads).map_err(|e| eprintln!("error: GigaAM: {e}")).ok()
         });
-        // `stt-kkru` is loaded only for Kazakh, or to hear in place of GigaAM.
-        let kkru = if args.kazakh || gigaam.is_none() {
-            match Recognizer::open(&args.library, &Kind::NemoCtc { model: &args.model }, &args.tokens, args.threads) {
-                Ok(r) => Some(r),
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return 2;
-                }
+        // T80.20: `stt-kkru` hears the commands.
+        let kkru = match Recognizer::open(&args.library, &Kind::NemoCtc { model: &args.model }, &args.tokens, args.threads) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return 2;
             }
-        } else {
-            None
         };
-        let hear = |samples: &[f32], rate: i32| match (&kkru, &gigaam) {
-            (Some(kkru), Some(gigaam)) => Some(kkru.hear(samples, rate)).filter(|t| super::kazakh(t)).unwrap_or_else(|| gigaam.hear(samples, rate)),
-            (Some(one), None) | (None, Some(one)) => one.hear(samples, rate),
-            (None, None) => String::new(),
-        };
+        let hear = |samples: &[f32], rate: i32| kkru.hear(samples, rate);
+        let accurate = gigaam.as_ref().map(|gigaam| move |samples: &[f32], rate: i32| gigaam.hear(samples, rate));
+        // T80.20: the agent offers a lost GigaAM for download again.
+        let health = if args.gigaam.is_some() && gigaam.is_none() { r#"{"gigaam":false}"# } else { "{}" };
         println!("recognition model loaded");
         for stream in listener.incoming().flatten() {
-            if let Err(e) = serve(stream, &hear) {
+            if let Err(e) = serve(stream, &hear, accurate.as_ref().map(|a| a as Hear), health) {
                 eprintln!("request: {e}");
             }
         }
@@ -514,9 +507,9 @@ mod tests {
 
     #[test]
     fn the_arguments_come_back_as_they_were_sent() {
-        let a = WorkerArgs { library: "C:\\a b\\x.dll".into(), model: "C:\\m.onnx".into(), tokens: "C:\\t.txt".into(), port: 1234, threads: 4, gigaam: None, kazakh: false };
+        let a = WorkerArgs { library: "C:\\a b\\x.dll".into(), model: "C:\\m.onnx".into(), tokens: "C:\\t.txt".into(), port: 1234, threads: 4, gigaam: None };
         assert_eq!(WorkerArgs::parse(&a.to_args()), Some(a.clone()));
-        let with = WorkerArgs { gigaam: Some("C:\\a b\\gigaam-v4".into()), kazakh: true, ..a };
+        let with = WorkerArgs { gigaam: Some("C:\\a b\\gigaam-v4".into()), ..a };
         assert_eq!(WorkerArgs::parse(&with.to_args()), Some(with));
     }
 }

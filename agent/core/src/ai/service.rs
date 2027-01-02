@@ -555,6 +555,17 @@ fn is_present(root: &Path, e: &ManifestEntry) -> bool {
     }
 }
 
+/// T80.20: a model file that is there and is not what was published. The model of ru and kk has its metadata appended
+/// after the download: only the published length is compared.
+fn is_damaged(root: &Path, e: &ManifestEntry) -> bool {
+    let path = target_of(root, e);
+    path.is_file() && super::download::sha256_start(&path, e.size).map_or(true, |found| found != e.sha256.to_ascii_lowercase())
+}
+
+fn remove_model(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path).or_else(|err| if err.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(err.to_string()) })
+}
+
 /// Where a file of the manifest is downloaded to; an archive is unpacked from there into `target_of`.
 fn download_file(root: &Path, e: &ManifestEntry) -> PathBuf {
     if is_archive(e) {
@@ -772,6 +783,15 @@ impl VoiceService {
             let Some(inner) = weak.upgrade() else { return };
             let hw = inner.hardware_cache.get_or_init(|| inner.hardware.probe());
             inner.layers.save(Some(GpuLayers { model: file_name(model), gpu: gpu_key(hw), layers: 0 }));
+        }));
+        // T80.20: a file of GigaAM that does not open is removed when it is not what was published: the recognition of
+        // the commands works on, and the download is offered again.
+        let weak = Arc::downgrade(&svc.inner);
+        let handle = svc.handle.clone();
+        svc.inner.supervisor.set_gigaam_lost_hook(Arc::new(move || {
+            let Some(inner) = weak.upgrade() else { return };
+            let svc = VoiceService { inner, handle: handle.clone() };
+            handle.spawn_blocking(move || svc.drop_damaged_gigaam());
         }));
         if moved {
             svc.save_settings();
@@ -1174,25 +1194,25 @@ impl VoiceService {
             return Err("No damaged model file".into());
         }
         self.inner.supervisor.stop().await;
-        let files: Vec<ManifestEntry> = self.files().into_iter().cloned().collect();
-        if files.len() != 4 {
+        if !self.listed() {
             return Err("The voice package list is incomplete".into());
         }
         let had_smart = self.smart_ready();
         let mut vision = false;
         for failure in &broken {
             let line = failure.detail.to_ascii_lowercase();
-            let entry = match failure.server {
+            // T80.20: the files are found by what they are for: their number depends on the languages of speech.
+            let entries = match failure.server {
                 // The projector of Screen help names itself in the line; anything else is the model.
                 Server::Llm if ["mmproj", "multimodal", "clip"].iter().any(|n| line.contains(n)) => {
                     vision = true;
-                    self.vision_entry().cloned()
+                    self.vision_entry().cloned().into_iter().collect()
                 }
-                Server::Llm => Some(files[2].clone()),
-                Server::Stt => Some(files[3].clone()),
+                Server::Llm => self.files().into_iter().find(|e| e.kind == "llm").cloned().into_iter().collect(),
+                Server::Stt => self.broken_speech_files().await,
             };
-            if let Some(e) = entry {
-                std::fs::remove_file(target_of(&self.inner.root, &e)).or_else(|err| if err.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(err.to_string()) })?;
+            for e in entries {
+                remove_model(&target_of(&self.inner.root, &e))?;
             }
         }
         self.inner.supervisor.retry().await;
@@ -1210,6 +1230,36 @@ impl VoiceService {
             return Ok(self.status());
         }
         Ok(self.enable())
+    }
+
+    /// T80.20: the files to fetch again after the recognition failed on a model: of the recognition that hears first,
+    /// and of GigaAM, those that are not what was published; none found so, the model of that recognition.
+    async fn broken_speech_files(&self) -> Vec<ManifestEntry> {
+        let first: Vec<ManifestEntry> = match self.sherpa_entries() {
+            Some([_, model, tokens]) => vec![model.clone(), tokens.clone()],
+            None => self.files().into_iter().filter(|e| e.kind == "stt").cloned().collect(),
+        };
+        let all: Vec<ManifestEntry> = first.iter().cloned().chain(self.gigaam_entries().into_iter().flatten().cloned()).collect();
+        let root = self.inner.root.clone();
+        let mut broken = self.handle.spawn_blocking(move || all.into_iter().filter(|e| is_damaged(&root, e)).collect::<Vec<_>>()).await.unwrap_or_default();
+        if !broken.iter().any(|e| first.iter().any(|f| f.id == e.id)) {
+            broken.extend(first.into_iter().take(1));
+        }
+        broken
+    }
+
+    /// T80.20: removes the files of GigaAM that are there and are not what was published: the worker could not open
+    /// one of them.
+    fn drop_damaged_gigaam(&self) {
+        let root = &self.inner.root;
+        let mut removed = false;
+        for e in self.gigaam_entries().into_iter().flatten().filter(|e| is_damaged(root, e)) {
+            tracing::warn!(target: "voice", "a file of GigaAM is damaged, it is offered for download again: {}", e.id);
+            removed |= remove_model(&target_of(root, e)).is_ok();
+        }
+        if removed {
+            self.emit();
+        }
     }
 
     /// The projector of the optional Screen help package for the chosen model (DATA_MODEL.md 13.3).
@@ -1567,6 +1617,8 @@ impl VoiceService {
         }
         if result.is_ok() && !self.inner.removing.load(Ordering::Relaxed) {
             self.configure_supervisor();
+            // T80.20: after a damaged file came again the paths are the same, and the running worker still lacks it.
+            self.inner.supervisor.reload_sherpa().await;
         }
         self.emit();
     }

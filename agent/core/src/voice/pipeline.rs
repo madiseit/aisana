@@ -1262,6 +1262,11 @@ fn card_answer(key: Option<&str>, env: &Env, text: &str) -> Option<bool> {
     env.table.answer(text).or_else(|| button_answer(key, [&env.ctx.ui_lang, &env.ctx.lang], text))
 }
 
+/// T80.20: whether the phrase is a "yes" or a "no" to the card `key`.
+pub(crate) fn is_yes_or_no(key: Option<&str>, table: &Table, langs: [&str; 2], text: &str) -> bool {
+    table.answer(text).or_else(|| button_answer(key, langs, text)).is_some()
+}
+
 /// T75.7: the label of the card's "yes" button or a form of it, or the same of "Cancel", said as the whole phrase
 /// ("please" may go with it). The words are those of the dictionaries the window reads.
 fn button_answer(key: Option<&str>, langs: [&str; 2], text: &str) -> Option<bool> {

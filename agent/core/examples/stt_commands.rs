@@ -18,7 +18,10 @@
 //! languages (`Supervisor::transcribe_among`: the model of each language, the language by the first second) and
 //! counts the phrases whose language was told wrong. Without `--whisper` only sherpa-onnx is there.
 //!
-//! T80.19: `--gigaam <folder>` adds GigaAM v4, which hears Russian; `--no-kazakh` lets it hear alone.
+//! T80.19: `--gigaam <folder>` adds GigaAM v4, which hears Russian; `--no-kazakh` says Kazakh is no language of speech.
+//!
+//! T80.20: with `--langs`, `--rows` prints a line per phrase without its words: the verdict (ok, wrong: another
+//! command, miss: none), how many runs of sherpa-onnx, Vosk and whisper aside, the phrase took, and the time.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -300,6 +303,20 @@ async fn score(list: &[Value], verbose: bool, sup: Option<&Supervisor>, written:
         };
         let took = given.unwrap_or_else(|| t.elapsed());
         let (ok, got) = understood(table, &ctx, &heard, item);
+        if std::env::args().any(|a| a == "--rows") {
+            // GigaAM hears a second time what `stt-kkru` heard, unless that is a command, nothing or Kazakh.
+            let sup = sup.expect("--rows with a recognition");
+            let (main, others) = langs.split_first().expect("--rows with --langs");
+            let pcm = pcm16k(std::path::Path::new(item["wav"].as_str().expect("wav")));
+            let (first, told) = sup.hear_first(&pcm, main, others).await.expect("heard");
+            let first = aisana_core::voice::transcript::collapse_command(&first);
+            let of = Table::parse(table_text(&told)).expect("the phrase table parses");
+            let of_ctx = aisana_core::voice::tools::Context { lang: told.clone(), ..eval_context() };
+            let once = first.trim().is_empty() || aisana_core::voice::stt_engine::kazakh(&first) || is_command(&of, &of_ctx, &first);
+            let verdict = if ok { "ok" } else if got.is_some() { "wrong" } else { "miss" };
+            let number = std::path::Path::new(item["wav"].as_str().unwrap_or_default()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            println!("row {lang} {number} {verdict} {} {:.0}", if once { 1 } else { 2 }, took.as_secs_f64() * 1000.0);
+        }
         if show_all() {
             println!("[{lang}] {}{} | {said:?} -> {heard:?} | {}", if ok { "ok" } else { "MISS" }, if in_ceiling { "" } else { " (not a table phrase)" }, got.as_deref().unwrap_or("-"));
         } else if !ok && verbose {

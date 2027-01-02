@@ -604,3 +604,57 @@ async fn t8019_the_recognition_follows_the_language_of_the_interface() {
     assert_eq!(svc.inner.state.lock().unwrap().heard_as, ["kk"]);
     assert!(sherpa_of(&svc).kazakh);
 }
+
+// ---- T80.20: a damaged model is found by what it is for ------------------------------------------------------------
+
+/// The files as they were published (`put` writes zeros: a damaged one).
+fn published(svc: &VoiceService, web: &Web, files: &[(&str, &str)]) {
+    for (id, name) in files {
+        put(svc, &[id]);
+        let e = svc.entry(id).unwrap().clone();
+        let target = target_of(&svc.inner.root, &e);
+        std::fs::write(&target, &web.bodies[*name]).unwrap();
+        if *id == "stt-kkru" {
+            crate::voice::stt_engine::complete_model(&target, e.size).unwrap();
+        }
+    }
+}
+
+const ALL_OF_RUSSIAN: [(&str, &str); 6] = [("stt-kkru", "model.int8.onnx"), ("stt-kkru-tokens", "vocab.txt"), (BETTER[0], GIGAAM[0]), (BETTER[1], GIGAAM[1]), (BETTER[2], GIGAAM[2]), (BETTER[3], GIGAAM[3])];
+
+#[tokio::test]
+async fn t8020_download_again_fetches_the_damaged_files_with_russian_and_kazakh() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    let svc = speaker_of_russian(dir.path(), &web);
+    svc.set(VoiceSetArgs { speech_langs: Some(vec!["ru".into(), "kk".into()]), ..Default::default() }).unwrap();
+    put(&svc, &["wake-runtime"]);
+    published(&svc, &web, &ALL_OF_RUSSIAN);
+    // `stt-kkru` and the joiner of GigaAM are damaged.
+    put(&svc, &["stt-kkru", BETTER[2]]);
+    svc.supervisor().fail_recognition("c-api.cc: Failed to create OfflineRecognizer: Load model from C:\\x\\model.int8.onnx failed:Protobuf parsing failed.");
+    assert_eq!(svc.supervisor().failure_of(Server::Stt).map(|f| f.reason), Some(Reason::ModelFile));
+    svc.redownload().await.unwrap();
+    until("the files are there again", || svc.status().state == VoiceState::Ready && svc.status().recognition_upgrade_bytes.is_none()).await;
+    assert_eq!(web.files_asked(), ["model.int8.onnx", GIGAAM[2]]);
+    assert!(sherpa_of(&svc).gigaam.is_some());
+}
+
+#[tokio::test]
+async fn t8020_a_damaged_gigaam_leaves_the_voice_on_and_is_offered_again() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    let svc = speaker_of_russian(dir.path(), &web);
+    put(&svc, &["wake-runtime"]);
+    published(&svc, &web, &ALL_OF_RUSSIAN);
+    put(&svc, &[BETTER[2]]);
+    // The worker starts and says it holds no GigaAM.
+    let _asked = crate::ai::supervisor::stand_in::recognitions(svc.supervisor(), |_, path| Some(if path == "/" { r#"{"gigaam":false}"#.into() } else { "{}".into() }));
+    svc.supervisor().ensure_stt().await.expect("the commands are heard");
+    let size = web.bodies[GIGAAM[2]].len() as u64;
+    until("it is offered", || svc.status().recognition_upgrade_bytes == Some(size)).await;
+    let s = svc.status();
+    assert_eq!((s.state, s.error), (VoiceState::Ready, None));
+    assert!(svc.there(BETTER[0]).is_some(), "the good files stay");
+    svc.enable();
+    until("GigaAM is there again", || svc.status().recognition_upgrade_bytes.is_none() && svc.status().recognition_upgrade_progress.is_none()).await;
+    assert_eq!(web.files_asked(), [GIGAAM[2]]);
+}

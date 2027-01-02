@@ -102,7 +102,12 @@ pub fn host_allowed<S: AsRef<str>>(url: &str, hosts: &[S], allow_http: bool) -> 
 }
 
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
+    sha256_start(path, u64::MAX)
+}
+
+/// The hash of the first `length` bytes of a file.
+pub(crate) fn sha256_start(path: &Path, length: u64) -> std::io::Result<String> {
+    let mut file = std::fs::File::open(path)?.take(length);
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {

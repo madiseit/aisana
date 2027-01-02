@@ -70,7 +70,10 @@ fn rank(reason: Reason) -> u8 {
 pub fn line_hint(line: &str) -> Option<Reason> {
     let l = line.to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| l.contains(n));
-    if has(&["erroroutofdevicememory", "error_out_of_device_memory", "out of device memory", "failed to allocate vulkan", "unable to allocate vulkan", "cuda error: out of memory", "cudamalloc failed", "failed to allocate cuda"])
+    // T80.20: the recognition works without GigaAM: its lines say nothing about a failure of the recognition.
+    if l.contains("gigaam") {
+        None
+    } else if has(&["erroroutofdevicememory", "error_out_of_device_memory", "out of device memory", "failed to allocate vulkan", "unable to allocate vulkan", "cuda error: out of memory", "cudamalloc failed", "failed to allocate cuda"])
         || (l.contains("device memory allocation") && l.contains("failed"))
     {
         Some(Reason::Vram)
@@ -78,7 +81,7 @@ pub fn line_hint(line: &str) -> Option<Reason> {
         Some(Reason::Ram)
     } else if has(&["couldn't bind", "could not bind", "failed to bind", "address already in use", "only one usage of each socket address"]) {
         Some(Reason::Port)
-    } else if has(&["failed to load model", "error loading model", "invalid magic", "bad magic", "wrong magic", "failed to open gguf", "failed to read magic", "gguf_init_from_file", "not within the file bounds", "corrupted", "unknown model architecture", "failed to load mmproj", "failed to load multimodal", "failed to initialize whisper context"]) {
+    } else if has(&["failed to load model", "error loading model", "invalid magic", "bad magic", "wrong magic", "failed to open gguf", "failed to read magic", "gguf_init_from_file", "not within the file bounds", "corrupted", "unknown model architecture", "failed to load mmproj", "failed to load multimodal", "failed to initialize whisper context", "protobuf parsing failed", "the recognition model did not load"]) {
         Some(Reason::ModelFile)
     } else {
         None
@@ -149,6 +152,15 @@ mod tests {
         assert_eq!(read(Server::Stt, &[], None).reason, Reason::Stt);
         assert_eq!(read(Server::Stt, &[], None).detail, "whisper-server: exited");
         assert_eq!(serde_json::to_value(Reason::ModelFile).unwrap(), "model_file");
+    }
+
+    /// T80.20: what sherpa-onnx prints over a damaged model; a line about GigaAM says nothing about the recognition.
+    #[test]
+    fn a_damaged_model_of_sherpa_is_a_model_file() {
+        let lines = ["c-api.cc: Failed to create OfflineRecognizer: Load model from C:\\m\\stt-kkru\\model.int8.onnx failed:Protobuf parsing failed.", "error: the recognition model did not load"];
+        assert_eq!(read(Server::Stt, &lines, Some(2)).reason, Reason::ModelFile);
+        let giga = ["Load model from C:\\m\\gigaam-v4\\joiner.onnx failed:Protobuf parsing failed.", "error: GigaAM: the recognition model did not load"];
+        assert_eq!(read(Server::Stt, &giga, Some(1)).reason, Reason::Stt);
     }
 
     #[test]
