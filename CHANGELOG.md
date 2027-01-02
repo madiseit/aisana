@@ -35,6 +35,8 @@ All notable changes to Aisana (called Decka before 0.80.0). The format follows [
 - A translation request without a target language uses the interface language. If the text is already in that language, Aisana uses the last target language or English. It offers a download when local smart answers are needed.
 - When Aisana cannot restart itself after a second window crash, a Windows notification lets you reopen it. It mentions RivaTuner if it is running.
 - A timer that ends during dictation, a recording or a reply waits until you finish. Timers that end together are announced in order. A busy timers file no longer holds up the island.
+- With Kazakh chosen beside Russian or English, Russian speech is no longer turned into Kazakh words, and more Kazakh commands are understood beside Russian.
+- **Download again** now also repairs a damaged speech model when Russian or Kazakh is chosen.
 - **Answer aloud** now reflects the selected voice. **Commands only** still shows what is installed, and settings search finds **Wait for a follow-up** and **Bar position**.
 
 ## 0.99.0 — 2026-12-30
