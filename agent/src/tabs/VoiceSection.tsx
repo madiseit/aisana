@@ -460,7 +460,7 @@ export default function VoiceSection({
                   </Button>
                 </div>
                 <p className="muted" style={{ fontSize: 13, margin: "4px 0 0" }}>
-                  {t("voice.local_offline")}
+                  {t("wizard.voice_local")}
                 </p>
                 <div className="voice-off-langs">
                   <span>{t("voice.langs_inline", { langs: chosenLangs })}</span>
