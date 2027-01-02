@@ -1,5 +1,6 @@
 ﻿# Gives an agent the owner's screen for a live check without asking in the chat.
 #   powershell -ExecutionPolicy Bypass -File tools\screen-slot.ps1 -Minutes 5 -What "..."   waits for a free screen, warns, exit 0 = begin
+#   ... -IdleMinutes 0   the owner has just said "the screen is free": only the countdown is left
 #   ... -Status   before every check: exit 0 = go on, 5 = the owner pressed Stop or the time is over
 #   ... -Done     at the end: the screen is free again
 # It closes nothing of the owner's: what stands in the way is named in the notice, and the countdown waits for it.
@@ -164,10 +165,14 @@ function Show-Warning {
 if ($Preview) { [void](Show-Warning); exit 0 }
 
 $until = (Get-Date).AddMinutes($WaitMinutes)
+$told = $false
 while ((Get-Date) -lt $until) {
   $end = Get-SlotEnd
   $taken = $end -and (Get-Date) -lt $end
-  if (-not $taken -and [SlotWin]::Desktop() -and [SlotWin]::Idle() -ge $IdleMinutes * 60) {
+  # What stands in the way is said at once, while the owner is still here to close it.
+  $early = -not $told -and @(Get-Blockers).Count
+  if (-not $taken -and [SlotWin]::Desktop() -and ($early -or [SlotWin]::Idle() -ge $IdleMinutes * 60)) {
+    $told = $true
     if ((Show-Warning) -eq "go") {
       if (Test-Path $stop) { Remove-Item $stop }
       Set-Content $slot (Get-Date).AddMinutes($Minutes).ToString("s", [cultureinfo]::InvariantCulture)
