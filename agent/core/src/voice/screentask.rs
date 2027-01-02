@@ -1641,7 +1641,7 @@ impl ScreenRun {
                     // T72.11: Enter in a sheet only moves to a cell or fills one: nothing leaves the PC.
                     // T72.10: nothing is sent from File Explorer: Enter names a folder, runs a search or opens an item.
                     None
-                } else if SEARCH_WORDS.iter().any(|w| lower.contains(w)) {
+                } else if SEARCH_WORDS.iter().any(|w| lower.contains(w)) && !self.address_of_a_form(&field) {
                     None
                 } else if self.chat_like() {
                     message("enter", chat.map(|c| c.draft.trim()).filter(|d| !d.is_empty()).unwrap_or(typed), pays_goal)
@@ -1654,6 +1654,16 @@ impl ScreenRun {
             Planned::Key { key } if key == "delete" && !self.screen.focused().editable => ask("press", "Delete", false),
             _ => None,
         }
+    }
+
+    /// T80.18: a field of a page of a browser that asks for an address ("delivery address", "email address"): a field of a
+    /// form, neither the address bar nor a search.
+    fn address_of_a_form(&self, field: &Focused) -> bool {
+        let name = field.name.to_lowercase();
+        browser_exe_of_process(&self.screen.process())
+            && ADDRESS_WORDS.iter().any(|w| name.contains(w))
+            && !SEARCH_WORDS.iter().any(|w| !ADDRESS_WORDS.contains(w) && name.contains(w))
+            && self.screen.in_page(&field.id) == Some(true)
     }
 
     /// Waits (up to `open_wait`, in steps of a wait) until the browser is the active program and its address bar is in the tree.

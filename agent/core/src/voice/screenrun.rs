@@ -101,6 +101,14 @@ pub trait Screen: Send + Sync {
     fn focused(&self) -> Focused {
         Focused::default()
     }
+    /// T80.18: whether the focused field of this id is inside a page; `None`: it cannot be told.
+    fn in_page(&self, _field: &str) -> Option<bool> {
+        None
+    }
+    /// T80.18: the same for what lies at a point of the screen.
+    fn page_at(&self, _x: i32, _y: i32) -> Option<bool> {
+        None
+    }
     fn type_text(&self, _permit: &Permit, _text: &str) -> Result<(), String> {
         Err("unsupported".into())
     }
@@ -1282,6 +1290,12 @@ impl Screen for WinScreen {
     }
     fn focused(&self) -> Focused {
         super::screenkeys::focused()
+    }
+    fn in_page(&self, field: &str) -> Option<bool> {
+        super::screenkeys::in_page(super::screenkeys::Spot::Focus(field))
+    }
+    fn page_at(&self, x: i32, y: i32) -> Option<bool> {
+        super::screenkeys::in_page(super::screenkeys::Spot::Point(x, y))
     }
     fn type_text(&self, permit: &Permit, text: &str) -> Result<(), String> {
         super::winops::type_text_checked(text, &|first| if first { permit.check(self) } else { permit.check_again(self) })

@@ -136,12 +136,14 @@ struct Asked {
     allowed: Vec<String>,
     /// T80.15: the model was told once that the PC asks about a payment itself.
     sent_to_card: bool,
+    /// T80.18: the answer to the one question about a change in the settings of Windows.
+    settings: Option<bool>,
 }
 
 impl AgentView {
     /// The view of a smart task: its presses are held to the words of its request.
     pub fn for_request(words: &str) -> AgentView {
-        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false, allowed: Vec::new(), sent_to_card: false }), ..AgentView::default() }
+        AgentView { asked: Some(Asked { words: words.to_string(), filled: false, mine: Vec::new(), pointed: String::new(), erased: 0, opened: None, fresh: false, allowed: Vec::new(), sent_to_card: false, settings: None }), ..AgentView::default() }
     }
 
     /// T80.8 p.10: what the plan says of the button it presses next; empty for a step that says nothing of it.
@@ -209,7 +211,7 @@ const SAME_PROGRAM: &[&[&str]] = &[
     &["блокнот", "notepad"],
     &["paint", "mspaint"],
     &["проводник", "file explorer", "explorer"],
-    &["параметры", "settings"],
+    &["параметры", "settings", "настройки", "настройки windows"],
 ];
 /// T80.15: programs a smart task opens without their name in the request, besides the browser of this PC: a calculation, a
 /// note, a folder, a setting. Whatever else, a text in a window may have asked for it.
@@ -234,6 +236,16 @@ pub fn program_named<'a>(apps: &'a [String], wanted: &str) -> Option<&'a String>
 
 /// How the address bar of a browser or of File Explorer is named, in the languages of Aisana.
 const ADDRESS_BARS: &[&str] = &["address", "адрес", "мекенжай", "adress", "adresse", "direcci", "endereço", "地址", "アドレス", "العنوان", "العناوين", "पता", "urlbar"];
+
+/// T80.18: the classes of the address bar itself, of Chromium and of Firefox.
+fn bar_class(class: &str) -> bool {
+    class.contains("Omnibox") || class.contains("urlbar")
+}
+
+/// T80.18: the keys that may change a setting where the focus is: a switch, a choice, a slider, a text.
+const CHANGING_KEYS: &[&str] = &["enter", "up", "down", "left", "right", "home", "end", "page_up", "page_down", "delete", "backspace", "ctrl+z"];
+
+const NO_SETTINGS: &str = "the user did not allow changing the settings: change and press nothing more in them; finish without it";
 
 /// How the button of Firefox that opens what the address bar holds begins.
 const GO_BUTTONS: &[&str] = &["go to the address", "перейти по адресу"];
@@ -478,7 +490,7 @@ impl ScreenRun {
     /// the button of Firefox that goes where the bar says.
     fn no_suggestion(&self, view: &AgentView, process: &str, role: &str, name: &str) -> Result<(), Fail> {
         let suggests = role == "listitem" || role == "button" && GO_BUTTONS.iter().any(|w| name.to_lowercase().starts_with(w));
-        if view.asked.is_some() && suggests && super::shellguard::BROWSERS.contains(&process) && self.in_address_bar(process, &self.screen.focused()) {
+        if view.asked.is_some() && suggests && self.by_the_address_bar(process) {
             return fail("not_asked", "a suggestion under the address bar is not pressed: press Enter for what the bar holds");
         }
         Ok(())
@@ -514,7 +526,58 @@ impl ScreenRun {
     fn in_address_bar(&self, process: &str, field: &super::screentask::Focused) -> bool {
         let label = field.name.to_lowercase();
         let browser = super::shellguard::BROWSERS.contains(&process);
-        field.editable && (browser || process == "explorer.exe") && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || field.class.contains("Omnibox") || browser && self.new_tab())
+        field.editable && (browser || process == "explorer.exe") && (ADDRESS_BARS.iter().any(|w| label.contains(w)) || bar_class(&field.class) || browser && self.new_tab())
+    }
+
+    /// T80.18: whether the focus is at the address bar of a browser, for the suggestions under it, the arrows and Tab:
+    /// a field of a page is none, however it is named.
+    fn by_the_address_bar(&self, process: &str) -> bool {
+        if !super::shellguard::BROWSERS.contains(&process) {
+            return false;
+        }
+        let field = self.screen.focused();
+        self.in_address_bar(process, &field) && self.screen.in_page(&field.id) != Some(true)
+    }
+
+    /// T80.18: whether the field is certainly the address bar itself, where Enter pays nothing. Where it cannot be told
+    /// whether it is in a page, only the class of the bar says so.
+    fn real_address_bar(&self, process: &str, field: &super::screentask::Focused) -> bool {
+        super::shellguard::BROWSERS.contains(&process)
+            && self.in_address_bar(process, field)
+            && self.screen.in_page(&field.id).map_or_else(|| bar_class(&field.class), |page| !page)
+    }
+
+    /// T80.18: the settings of Windows open unasked, but a change in them that the request does not speak of is asked
+    /// about: once for a task, with the name of the element. After a "no" nothing more is changed there.
+    async fn settings_gate(&self, view: &mut AgentView, front: &Front, element: &str, grant: Grant, person: &dyn Person) -> Result<Grant, Fail> {
+        let Some(asked) = view.asked.as_ref().filter(|_| front.process == "systemsettings.exe") else { return Ok(grant) };
+        match asked.settings {
+            Some(true) => return Ok(grant),
+            Some(false) => return fail("denied", NO_SETTINGS),
+            None => {}
+        }
+        if super::finishing::names_settings(&asked.words) || super::finishing::names_element(&asked.words, element) {
+            return Ok(grant);
+        }
+        let ask = super::screentask::Ask { kind: "press", what: element.chars().take(80).collect(), place: self.place(), press_only: false, slot: 0 };
+        let yes = person.confirm(screen_question(&ask)).await;
+        if let Some(asked) = &mut view.asked {
+            asked.settings = Some(yes);
+        }
+        if !yes {
+            return fail("denied", NO_SETTINGS);
+        }
+        let grant = self.grant();
+        if self.screen.foreground() != front.window {
+            // The "yes" was pressed in the window of Aisana.
+            self.screen.focus_window(&self.permit(&grant, &self.scene()), front.window).map_err(refused)?;
+            tokio::time::sleep(self.settle).await;
+        }
+        if self.show_only() {
+            return fail("show_only", "the user switched pressing off");
+        }
+        self.meant_for(view)?;
+        Ok(grant)
     }
 
     fn new_tab(&self) -> bool {
@@ -807,6 +870,7 @@ impl ScreenRun {
                 }
                 self.no_suggestion(view, &front.process, &e.role, &e.name)?;
                 self.held_press(view, &e.role, &e.name, Some(e.rect))?;
+                let grant = self.settings_gate(view, &front, if e.name.trim().is_empty() { &e.role } else { &e.name }, grant, person).await?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let (_, under) = self.under(e.rect, &scene)?;
@@ -870,6 +934,8 @@ impl ScreenRun {
                     self.no_suggestion(view, &front.process, &e.role, &e.name)?;
                     self.held_press(view, &e.role, &e.name, Some(point))?;
                 }
+                let there = under.as_ref().map(|e| e.name.trim()).filter(|n| !n.is_empty()).map_or_else(|| format!("{x}, {y}"), str::to_string);
+                let grant = self.settings_gate(view, &front, &there, grant, person).await?;
                 let files = self.files_of(&planned);
                 let seen = self.shown_now().await;
                 let paying = under.as_ref().filter(|b| super::finishing::may_pay(&b.role, &b.name, Some(b.rect), &seen)).map(|b| b.name.as_str());
@@ -903,7 +969,9 @@ impl ScreenRun {
                 // T80.15: "select" types the letters where a field takes no choice: never into an address bar.
                 let label = e.name.to_lowercase();
                 let browser = super::shellguard::BROWSERS.contains(&front.process.as_str());
-                if (browser || front.process == "explorer.exe") && ADDRESS_BARS.iter().any(|w| label.contains(w)) || browser && matches!(e.role.as_str(), "combobox" | "edit") && self.new_tab() {
+                // T80.18: a list of a page is not the bar, whatever its name.
+                let bar = (browser || front.process == "explorer.exe") && ADDRESS_BARS.iter().any(|w| label.contains(w)) && !(browser && self.screen.page_at(e.rect.x + e.rect.width / 2, e.rect.y + e.rect.height / 2) == Some(true));
+                if bar || browser && matches!(e.role.as_str(), "combobox" | "edit") && self.new_tab() {
                     return fail("not_found", "select is for drop-down lists; this is the address bar: type into it");
                 }
                 if self.show_only() {
@@ -911,6 +979,7 @@ impl ScreenRun {
                 }
                 // An option of a menu is a press of it: the same gates as for a button of that name.
                 self.held_press(view, "menuitem", option, None)?;
+                let grant = self.settings_gate(view, &front, if e.name.trim().is_empty() { option } else { &e.name }, grant, person).await?;
                 self.rest(&grant, patience, view.rested).await?;
                 view.rested = true;
                 let planned = Planned::Click { step: RecipeStep { role: "menuitem".into(), name: option.clone(), automation_id: String::new() }, id: e.id };
@@ -966,6 +1035,7 @@ impl ScreenRun {
                         Fail("new_document", "nothing was typed: the window held a text this task did not write, so a new empty document is open now; type into it".into())
                     });
                 }
+                let grant = self.settings_gate(view, &front, if field.label.trim().is_empty() { &field.role } else { &field.label }, grant, person).await?;
                 // T73.7: a name alone never goes into an address bar: the full path of that folder does.
                 let words = self.address_words(text).map_err(|why| Fail("not_found", why))?.unwrap_or_else(|| text.clone());
                 // T80.7 p.1: an address the person did not say is asked about, with the address.
@@ -1029,7 +1099,7 @@ impl ScreenRun {
                 view.rested = true;
                 let code = KEYS.iter().find(|(name, _)| name == key).map(|(_, code)| *code).ok_or(Fail("invalid_args", "this key is not allowed".into()))?;
                 // T80.15: Enter on a suggestion goes where its words say, and the focus may move to it unseen.
-                if view.asked.is_some() && matches!(code, "up" | "down" | "tab" | "shift+tab" | "page_up" | "page_down") && super::shellguard::BROWSERS.contains(&front.process.as_str()) && self.in_address_bar(&front.process, &self.screen.focused()) {
+                if view.asked.is_some() && matches!(code, "up" | "down" | "tab" | "shift+tab" | "page_up" | "page_down") && self.by_the_address_bar(&front.process) {
                     return fail("not_asked", "the suggestions under the address bar are not walked: press Enter for what the bar holds, or click in the page");
                 }
                 let mut grant = grant;
@@ -1041,6 +1111,10 @@ impl ScreenRun {
                     if let Some(address) = self.unsaid_address(view, &front.process, &field, &text)? {
                         grant = self.ask_address(view, address, &front, person).await?;
                     }
+                }
+                if CHANGING_KEYS.contains(&code) {
+                    let label = self.screen.focused().label;
+                    grant = self.settings_gate(view, &front, if label.trim().is_empty() { key } else { &label }, grant, person).await?;
                 }
                 // Nothing of somebody else's text is broken up or taken out either.
                 if matches!(code, "enter" | "delete" | "backspace" | "ctrl+a" | "ctrl+z") && self.others_text(view, &front.process, &self.screen.focused()) {
@@ -1064,12 +1138,10 @@ impl ScreenRun {
                 }
                 let planned = Planned::Key { key: code.into() };
                 let files = self.files_of(&planned);
-                // T80.7 p.3: Enter sends the form of a payment; a search and a document stay as they were.
+                // T80.7 p.3: Enter sends the form of a payment; a document stays as it was. T80.18: so does only the address
+                // bar itself, not a field of a page that is named like it or like a search.
                 let field = (code == "enter").then(|| self.screen.focused());
-                let form = field.filter(|f| {
-                    let label = f.name.to_lowercase();
-                    !(DOCUMENTS.contains(&front.process.as_str()) || f.editable && SEARCHES.iter().chain(ADDRESS_BARS).any(|w| label.contains(w)))
-                });
+                let form = field.filter(|f| !(DOCUMENTS.contains(&front.process.as_str()) || self.real_address_bar(&front.process, f)));
                 let paying = match form {
                     Some(f) => {
                         let seen = self.shown_now().await;

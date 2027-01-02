@@ -60,6 +60,65 @@ pub fn focused() -> Focused {
     rx.recv_timeout(std::time::Duration::from_millis(500)).ok().flatten().unwrap_or(Focused { password: true, ..Focused::default() })
 }
 
+/// T80.18: where an element is looked for: at the focus (by the id `focused` gave) or at a point of the screen.
+pub enum Spot<'a> {
+    Focus(&'a str),
+    Point(i32, i32),
+}
+
+/// T80.18: whether the element there is inside a page, that is inside a Document: a browser names its own fields and the
+/// fields of a page alike, but only a page has a Document around them. `None`: it cannot be told.
+#[cfg(windows)]
+pub fn in_page(spot: Spot) -> Option<bool> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
+    const DOCUMENT: i32 = 50030;
+    let (id, point) = match spot {
+        Spot::Focus(id) => (id.to_string(), None),
+        Spot::Point(x, y) => (String::new(), Some(POINT { x, y })),
+    };
+    let read = move || {
+        // SAFETY: COM on a thread of its own; every object is dropped before `CoUninitialize`.
+        unsafe {
+            let initialised = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+            let out = (|| -> Option<bool> {
+                let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+                let mut at = match point {
+                    Some(point) => automation.ElementFromPoint(point).ok()?,
+                    None => automation.GetFocusedElement().ok()?,
+                };
+                // The focus has moved on: nothing is known of the field that was meant.
+                if point.is_none() && super::target::runtime_id(&at).iter().map(|n| format!("{n}.")).collect::<String>() != id {
+                    return None;
+                }
+                let walker = automation.ControlViewWalker().ok()?;
+                let root = automation.GetRootElement().ok()?;
+                // A page nests deeply below its Document.
+                for _ in 0..200 {
+                    if at.CurrentControlType().ok()?.0 == DOCUMENT {
+                        return Some(true);
+                    }
+                    if automation.CompareElements(&at, &root).ok()?.as_bool() {
+                        return Some(false);
+                    }
+                    at = walker.GetParentElement(&at).ok()?;
+                }
+                None
+            })();
+            if initialised {
+                CoUninitialize();
+            }
+            out
+        }
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read());
+    });
+    rx.recv_timeout(std::time::Duration::from_millis(1000)).ok().flatten()
+}
+
 /// The text of a field: its value, else the text of its document (the first part).
 #[cfg(windows)]
 unsafe fn value_of(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Option<String> {
@@ -212,6 +271,9 @@ pub fn picture() -> Option<(String, Rect)> {
 #[cfg(not(windows))]
 mod other {
     use super::{Focused, Rect};
+    pub fn in_page(_: super::Spot) -> Option<bool> {
+        None
+    }
     pub fn title() -> String {
         String::new()
     }
@@ -235,4 +297,16 @@ mod other {
     }
 }
 #[cfg(not(windows))]
-pub use other::{esc_down, focused, open_folder, picture, press, show_latest, title};
+pub use other::{esc_down, focused, in_page, open_folder, picture, press, show_latest, title};
+
+#[cfg(all(test, windows))]
+mod tests {
+    /// T80.18: which field has the focus and whether it is told to be in a page, for a look at a real browser:
+    /// `cargo test -p aisana-core --lib t8018_live -- --ignored --nocapture`, with the browser in front.
+    #[test]
+    #[ignore = "tells of the focused field of the desktop: run by hand"]
+    fn t8018_live_where_the_focus_is() {
+        let f = super::focused();
+        println!("label={:?} role={} class={:?} editable={} in_page={:?}", f.label, f.role, f.class, f.editable, super::in_page(super::Spot::Focus(&f.id)));
+    }
+}

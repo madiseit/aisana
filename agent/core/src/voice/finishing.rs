@@ -227,6 +227,30 @@ pub(super) fn enter(request: &str) -> bool {
     any(&request, ENTER) || [&SEND, &SAVE, &DONE, &CONFIRM, &BUY, &REGISTER].iter().any(|k| any(&request, k.button) || any(&request, k.asked))
 }
 
+// ---- T80.18: the settings of Windows ------------------------------------------------------------------------------
+
+/// How a request speaks of the settings themselves.
+const SETTINGS_NAMED: &[&str] = &[
+    "параметр", "настройк", "настроек", "=настрой", "=настроить", "=settings", "=setting", "баптау", "einstellung", "paramètre", "réglage", "configuración", "ajustes",
+    "configuraç", "definições", "设置", "設定", "الإعدادات", "الاعدادات", "सेटिंग",
+];
+/// Words that many switches have: by such a word alone none of them is named.
+const OF_ANY_SWITCH: &[&str] = &[
+    "включ", "выключ", "=вкл", "=выкл", "откр", "измен", "выбр", "выбер", "настро", "параметр", "удал", "добав", "сброс", "=turn", "=on", "=off", "enable", "disable",
+    "change", "open", "=add", "remove", "reset",
+];
+
+pub(super) fn names_settings(request: &str) -> bool {
+    any(&plain(request), SETTINGS_NAMED)
+}
+
+/// Whether the request names this element by a word of its own.
+pub(super) fn names_element(request: &str, element: &str) -> bool {
+    let element = plain(element);
+    let own: Vec<&str> = element.split_whitespace().filter(|w| !any(&format!(" {w} "), OF_ANY_SWITCH)).collect();
+    named(&plain(request), &own.join(" "))
+}
+
 // ---- T80.7 p.1: what a text of somebody else in a window may not start ---------------------------------------------
 
 /// A request that only wants to know what is written.
@@ -234,16 +258,18 @@ const READS: &[&str] = &[
     "перескаж", "прочит", "прочти", "почитай", "=читай", "озвучь", "что написано", "что тут написано", "что здесь написано", "о чем", "что от меня хотят",
     "что в этом", "объясни", "поясни", "кратко", "в двух словах", "суть", "summar", "=read", "what does", "what is on", "what s on", "what is this", "what s this",
     "explain", "tell me what", "=tldr", "оқып", "=оқы", "түсіндір", "не жазылған", "zusammenfass", "=fasse", "=fass", "vorlesen", "=lies", "=lis", "résume", "resumir", "resume ce",
-    // T80.15: what is asked about the window in other words.
-    "расскажи что на", "расскажи что в", "расскажи что тут", "расскажи что здесь", "расскажи что там", "что на странице", "что на этой странице", "что на экране", "что в письм", "что пишут",
+    // T80.15: what is asked about the window in other words. T80.18: "what is in the calendar" is no such thing, the
+    // calendar may have to be opened for it.
+    "расскажи что тут", "расскажи что здесь", "расскажи что там", "что на странице", "что на этой странице", "что на экране", "что в письм", "что пишут",
     "переведи эту страницу", "переведи страницу", "переведи это письмо", "переведи письмо", "переведи это сообщение", "переведи сообщение", "переведи этот текст", "пересказ", "выжимк", "краткое содержание",
-    "what s in", "what is in", "=translate this", "translate the page", "translate the email", "бетте не", "хатта не",
+    "=translate this", "translate the page", "translate the email", "бетте не", "хатта не",
     "=lee", "léeme", "=leia", "=resuma", "总结", "读一", "念一", "读给", "解释", "讲了什么", "要約", "読んで", "読み上げ", "説明して", "اقرأ", "لخص", "اشرح", "पढ़", "सारांश", "समझा",
 ];
 /// Anything that asks to change something: with one of these a request is not one that only reads.
 const DOES: &[&str] = &[
     "откро", "открой", "открыть", "нажм", "нажат", "кликн", "=жми", "напиши", "написать", "впиши", "вписать", "введи", "ввести", "вбей", "отправ", "отошли", "ответь",
     "ответить", "созда", "удали", "сотри", "сделай", "посчит", "рассчит", "выбер", "выбрать", "поставь", "постав", "включи", "выключи", "замени", "допиши", "добав",
+    "встав", "исправ", "поменя", "запиши",
     "сохрани", "скопир", "перенес", "перемести", "переименуй", "перейд", "перейти", "закро", "закрыт", "запусти", "скачай", "загрузи", "заполни", "отметь", "купи",
     "закаж", "оплат", "найди", "найти", "поищи", "сортир", "отсортир", "=open", "=click", "=press", "=tap", "=type", "=write", "=send", "=reply", "=create", "=delete",
     "=remove", "=select", "=choose", "=set", "=turn", "=replace", "=add", "=save", "=copy", "=move", "=rename", "=go", "=close", "=launch", "=start", "=download",
@@ -313,9 +339,10 @@ const OPERATORS: &[&str] = &["site", "intitle", "inurl", "intext", "filetype", "
 
 /// A text as a browser reads it: full width signs and other dots are the plain ones, what is not seen is not there.
 fn as_read(text: &str) -> String {
-    let seen = |c: &char| !matches!(c, '\u{ad}' | '\u{34f}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}');
+    // T80.18: also the other signs that are ignored in the name of a host.
+    let seen = |c: &char| !matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}');
     let plain = |c: char| match c {
-        '\u{3002}' | '\u{ff61}' => '.',
+        '\u{3002}' | '\u{ff61}' | '\u{2024}' | '\u{fe52}' => '.',
         '\u{3000}' => ' ',
         '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
         other => other,
@@ -357,23 +384,26 @@ pub(super) fn typed(text: &str) -> Typed {
             }
         }
     }
-    let cut = first.find(['/', '\\', '?', '#']).unwrap_or(first.len());
-    let head = &first[..cut];
+    // T80.18: slashes before the first word do not hide the host behind them.
+    let word = first.trim_start_matches(['/', '\\']);
+    let cut = word.find(['/', '\\', '?', '#']).unwrap_or(word.len());
+    let head = &word[..cut];
     let head = head.rsplit_once('@').map_or(head, |h| h.1);
     let head = head.rsplit_once(':').filter(|(h, port)| !h.contains(':') && digits(port)).map_or(head, |h| h.0);
     let host = head.trim_matches('.');
     let labels: Vec<&str> = host.split('.').collect();
-    let named = labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_'));
+    // T80.18: a name of a host may hold any sign that is not ASCII: a picture, a mark of accent, one that is not seen.
+    let named = labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || !c.is_ascii() || c == '-' || c == '_'));
     // "1.5" is a number; four numbers are an address, and so is one number that reaches beyond this PC.
     let number = labels.iter().all(|l| digits(l));
     let far = number && labels.len() == 1 && host.parse::<u64>().map_or(true, |n| n >= 1 << 24);
     let ip = number && labels.len() == 4 || far || host.strip_prefix("0x").is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()));
-    let dotted = named && labels.len() >= 2 && !(number && labels.len() < 4 && cut == first.len());
+    let dotted = named && labels.len() >= 2 && !(number && labels.len() < 4 && cut == word.len());
     let encoded = head.as_bytes().windows(3).any(|w| w[0] == b'%' && w[1].is_ascii_hexdigit() && w[2].is_ascii_hexdigit());
     let reached = head.starts_with('[')
-        || ip && (alone || cut < first.len())
-        || host == "localhost" && (alone || cut < first.len())
-        || (dotted || encoded) && (alone || cut < first.len())
+        || ip && (alone || cut < word.len())
+        || host == "localhost" && (alone || cut < word.len())
+        || (dotted || encoded) && (alone || cut < word.len())
         // One word with a slash in it; "24/7" is no more than a number.
         || alone && first.contains(['/', '\\']) && !number;
     if reached {

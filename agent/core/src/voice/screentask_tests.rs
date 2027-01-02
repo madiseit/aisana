@@ -57,6 +57,8 @@ pub(crate) struct World {
     untold: Mutex<bool>,
     /// T80.15: elements that Windows marks as password fields now (besides those named "*").
     hides: Mutex<Vec<&'static str>>,
+    /// T80.18: whether the focused field is inside a page; `None`: it cannot be told.
+    page: Mutex<Option<bool>>,
     /// T80.15: the exe of the browser of this PC; empty when none is set.
     default_browser: Mutex<String>,
     title: Mutex<String>,
@@ -167,6 +169,12 @@ impl Screen for World {
     }
     fn own_window_at(&self, _: i32, _: i32) -> Option<Rect> {
         *self.own_window.lock().unwrap()
+    }
+    fn in_page(&self, _: &str) -> Option<bool> {
+        *self.page.lock().unwrap()
+    }
+    fn page_at(&self, _: i32, _: i32) -> Option<bool> {
+        *self.page.lock().unwrap()
     }
     fn default_browser(&self) -> Option<String> {
         Some(self.default_browser.lock().unwrap().clone()).filter(|b| !b.is_empty())
@@ -1058,6 +1066,9 @@ mod t807d;
 
 #[path = "screentask_t8015_tests.rs"]
 mod t8015;
+
+#[path = "screentask_t8018_tests.rs"]
+mod t8018;
 
 /// A File Explorer window on a folder of the disk with these folders and files.
 fn folder_window(folders: &[&str], files: &[&str]) -> (ScreenRun, Arc<World>, tempfile::TempDir, tempfile::TempDir) {
