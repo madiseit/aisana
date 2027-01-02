@@ -323,6 +323,24 @@ async fn t8015_a_program_nobody_named_is_asked_about_in_the_first_plan_too() {
     assert_eq!(opening("открой анидеск", "AnyDesk", "").await, 0);
 }
 
+/// T80.19: what is "there" in a calendar, in the news, in the mail or written about a city may have to be opened; what
+/// is there on the page or in the letter is only read.
+#[tokio::test]
+async fn t8019_what_is_there_may_need_more_than_reading() {
+    for request in ["расскажи, что там в календаре", "расскажи, что там в новостях", "расскажи, что там на почте", "посмотри, что пишут про Алматы"] {
+        let mut task = Task::new(request, "chrome.exe", &["Далее"]);
+        let snapshot = task.look().await;
+        let out = task.call(Call::Click { snapshot, id: 1 }).await;
+        assert!(!matches!(out, Err(Fail(_, ref why)) if why.contains("only asks to read")), "{request}: {out:?}");
+    }
+    for request in ["расскажи, что там на странице", "что там на этой странице", "что там на экране", "что там в письме", "что пишут в этом чате", "что пишут в письме", "что тут пишут", "что здесь пишут"] {
+        let mut task = Task::new(request, "chrome.exe", &["Далее"]);
+        let snapshot = task.look().await;
+        let out = task.call(Call::Click { snapshot, id: 1 }).await;
+        assert!(matches!(out, Err(Fail("not_asked", ref why)) if why.contains("only asks to read")), "{request}: {out:?}");
+    }
+}
+
 #[tokio::test]
 async fn t8015_a_request_about_what_the_window_says_only_reads() {
     for request in [

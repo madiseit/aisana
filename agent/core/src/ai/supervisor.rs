@@ -264,10 +264,17 @@ pub struct SherpaStt {
     pub library: PathBuf,
     pub model: PathBuf,
     pub tokens: PathBuf,
+    /// T80.19: the folder of GigaAM v4, when its files are there and a language of speech it hears is chosen.
+    pub gigaam: Option<PathBuf>,
+    /// T80.19: Kazakh is a language of speech: `stt-kkru` hears first. Without it GigaAM hears alone.
+    pub kazakh: bool,
 }
 
 /// The languages `stt-kkru` hears (DATA_MODEL.md 12.2).
 pub const SHERPA_LANGS: [&str; 2] = ["ru", "kk"];
+/// T80.19: the languages GigaAM v4 hears. English joins when a measurement says so (the line that offers the download
+/// in `voice.recognition_offer` speaks of Russian only).
+pub const GIGAAM_LANGS: [&str; 1] = ["ru"];
 
 impl SupervisorConfig {
     fn whisper_present(&self) -> bool {
@@ -276,9 +283,13 @@ impl SupervisorConfig {
 
     /// Whether a phrase of this language goes to sherpa-onnx.
     fn sherpa_for(&self, language: &str) -> bool {
-        // T80.0: GigaAM v4 of the smart mode hears English too.
-        let smart_english = language == "en" && crate::voice::stt_engine::gigaam_dir().is_some();
-        self.sherpa.is_some() && (SHERPA_LANGS.contains(&language) || smart_english || !self.whisper_present())
+        let gigaam = self.sherpa.as_ref().is_some_and(|s| s.gigaam.is_some()) && GIGAAM_LANGS.contains(&language);
+        self.sherpa.is_some() && (SHERPA_LANGS.contains(&language) || gigaam || !self.whisper_present())
+    }
+
+    /// English words of sherpa-onnx are English: GigaAM is loaded and hears English.
+    fn sherpa_english(&self) -> bool {
+        GIGAAM_LANGS.contains(&"en") && self.sherpa.as_ref().is_some_and(|s| s.gigaam.is_some())
     }
 }
 
@@ -325,9 +336,9 @@ fn second_hearing(body: &str, whisper: &[&str], kazakh: bool, command: &dyn Fn(&
 }
 
 /// Which of the sherpa languages of speech a recognised text is: Kazakh by the letters only it has.
-fn sherpa_language<'a>(text: &str, among: &[&'a str]) -> Option<&'a str> {
+fn sherpa_language<'a>(text: &str, among: &[&'a str], english: bool) -> Option<&'a str> {
     let latin = text.chars().any(|c| c.is_ascii_alphabetic()) && !text.chars().any(|c| ('а'..='я').contains(&c) || ('А'..='Я').contains(&c));
-    if latin && among.contains(&"en") && crate::voice::stt_engine::gigaam_dir().is_some() {
+    if latin && english && among.contains(&"en") {
         return among.iter().find(|l| **l == "en").copied();
     }
     let wanted = if crate::voice::stt_engine::kazakh(text) { "kk" } else { "ru" };
@@ -677,14 +688,24 @@ impl Supervisor {
 
     /// Sets the files to run. A changed config takes effect at the next start and forgets the failure of what changed.
     pub fn configure(&self, cfg: Option<SupervisorConfig>) {
-        let (llm_changed, stt_changed) = {
+        let (llm_changed, stt_changed, sherpa_changed) = {
             let mut current = self.inner.cfg.lock().unwrap();
+            let sherpa = current.as_ref().and_then(|c| c.sherpa.clone()) != cfg.as_ref().and_then(|c| c.sherpa.clone());
             let llm = |c: &SupervisorConfig| (c.llama_exe.clone(), c.llama_model.clone(), c.mmproj.clone(), c.ngl, c.commands_only, c.no_card);
             let stt = |c: &SupervisorConfig| (c.whisper_exe.clone(), c.whisper_model.clone(), c.whisper_gpu, c.sherpa.clone(), c.vosk.clone());
             let changed = (current.as_ref().map(llm) != cfg.as_ref().map(llm), current.as_ref().map(stt) != cfg.as_ref().map(stt));
             *current = cfg;
-            changed
+            (changed.0, changed.1, sherpa)
         };
+        // T80.19: the worker of sherpa-onnx that runs holds the models it started with: other ones (GigaAM has come, or
+        // Kazakh was chosen) take a new worker, the next phrase starts it.
+        if sherpa_changed && self.inner.kkru.up.load(Ordering::SeqCst) {
+            let sup = self.clone();
+            self.handle.spawn(async move {
+                Self::unload(&sup.inner.kkru).await;
+                sup.publish();
+            });
+        }
         if llm_changed {
             self.inner.card_failures.store(0, Ordering::SeqCst);
         }
@@ -781,6 +802,10 @@ impl Supervisor {
         let (port, _) = self.ensure(proc).await?;
         let gpu = proc == Proc::Whisper && self.inner.cfg.lock().unwrap().as_ref().is_some_and(|c| c.whisper_gpu);
         Ok((port, gpu))
+    }
+
+    fn sherpa_english(&self) -> bool {
+        self.inner.cfg.lock().unwrap().as_ref().is_some_and(SupervisorConfig::sherpa_english)
     }
 
     /// Whether a phrase of this language is heard by sherpa-onnx.
@@ -884,8 +909,19 @@ impl Supervisor {
             }
             Proc::Kkru => {
                 let Some(s) = cfg.sherpa.as_ref() else { return Err(plain_failure(server, NOT_INSTALLED)) };
-                let args = crate::voice::stt_engine::WorkerArgs { library: s.library.clone(), model: s.model.clone(), tokens: s.tokens.clone(), port, threads: physical_cores().min(4) as i32 };
-                self.start_server(&Spec { server, exe: s.exe.clone(), args: args.to_args(), port, health: "/" }).await
+                let spec = |gigaam: Option<PathBuf>| {
+                    let args = crate::voice::stt_engine::WorkerArgs { library: s.library.clone(), model: s.model.clone(), tokens: s.tokens.clone(), port, threads: physical_cores().min(4) as i32, gigaam, kazakh: s.kazakh };
+                    Spec { server, exe: s.exe.clone(), args: args.to_args(), port, health: "/" }
+                };
+                match self.start_server(&spec(s.gigaam.clone())).await {
+                    // T80.19: a model of GigaAM the library cannot even open may end the process: the recognition of
+                    // before serves, and the person hears of nothing.
+                    Err(why) if s.gigaam.is_some() => {
+                        tracing::warn!(target: "voice", "recognition with GigaAM did not start, without it: {}", why.detail);
+                        self.start_server(&spec(None)).await
+                    }
+                    started => started,
+                }
             }
             Proc::Vosk => {
                 let Some(v) = cfg.vosk.as_ref() else { return Err(plain_failure(server, NOT_INSTALLED)) };
@@ -1397,7 +1433,7 @@ impl Supervisor {
         let all: Vec<&str> = std::iter::once(main).chain(others.iter().map(String::as_str).filter(|l| *l != main)).collect();
         let first = all.iter().find(|l| self.sherpa_for(l)).copied();
         let text = self.transcribe_prompted(pcm, first.unwrap_or(main), None).await.ok()?;
-        let language = first.and_then(|_| sherpa_language(&text, &all)).unwrap_or(main);
+        let language = first.and_then(|_| sherpa_language(&text, &all, self.sherpa_english())).unwrap_or(main);
         Some((text, language.to_string()))
     }
 
@@ -1427,7 +1463,7 @@ impl Supervisor {
         let said = |text: String, language: &str| Recognised { text, language: language.to_string(), prompted: prompt.is_some() && !self.sherpa_for(language) };
         if whisper.is_empty() {
             let text = self.transcribe_prompted(pcm, main, prompt).await?;
-            let language = sherpa_language(&text, &all).unwrap_or(main);
+            let language = sherpa_language(&text, &all, self.sherpa_english()).unwrap_or(main);
             if language == "kk" && self.vosk_for(commands, &all) {
                 if let Some(phrase) = self.hear_kk_command(pcm).await {
                     return Ok(said(phrase, "kk"));
@@ -1448,7 +1484,7 @@ impl Supervisor {
         }
         let sherpa = all.iter().find(|l| self.sherpa_for(l)).copied().unwrap_or(main);
         let first = self.transcribe_prompted(pcm, sherpa, None).await;
-        let first_language = first.as_ref().ok().and_then(|t| sherpa_language(t, &all)).unwrap_or(sherpa);
+        let first_language = first.as_ref().ok().and_then(|t| sherpa_language(t, &all, self.sherpa_english())).unwrap_or(sherpa);
         if let Ok(text) = &first {
             if command(text, first_language) {
                 return Ok(said(text.clone(), first_language));
@@ -1986,10 +2022,52 @@ mod tests {
         assert_eq!(told(r#"{"en":0.18,"ru":0.12,"tr":0.4}"#), None);
         assert_eq!(told(r#"{"ru":0.9}"#), None);
         assert_eq!(told(r#"{}"#), None);
-        assert_eq!(sherpa_language("дыбысты көтер", &["ru", "kk", "en"]), Some("kk"));
-        assert_eq!(sherpa_language("сделай громче", &["kk", "ru"]), Some("ru"));
-        assert_eq!(sherpa_language("тыныш", &["ru", "en"]), Some("ru"));
+        assert_eq!(sherpa_language("дыбысты көтер", &["ru", "kk", "en"], false), Some("kk"));
+        assert_eq!(sherpa_language("сделай громче", &["kk", "ru"], false), Some("ru"));
+        assert_eq!(sherpa_language("тыныш", &["ru", "en"], false), Some("ru"));
+        assert_eq!(sherpa_language("open notepad", &["ru", "en"], false), Some("ru"));
+        assert_eq!(sherpa_language("open notepad", &["ru", "en"], true), Some("en"));
     }
+
+    fn sherpa(gigaam: Option<&str>) -> SherpaStt {
+        SherpaStt { exe: "a.exe".into(), library: "l.dll".into(), model: "m.onnx".into(), tokens: "t.txt".into(), gigaam: gigaam.map(PathBuf::from), kazakh: false }
+    }
+
+    /// T80.19: a worker that does not come up with GigaAM is started without it, and nothing is said of a failure.
+    #[tokio::test]
+    async fn t8019_without_gigaam_the_recognition_of_before_starts() {
+        let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+        sup.configure(Some(SupervisorConfig { sherpa: Some(sherpa(Some("g"))), ..card() }));
+        let _script = Script::install(&sup, vec![Behaviour::Dies, Behaviour::Ready(Duration::ZERO)]);
+        let (script, with) = (sup.inner.stand_in.lock().unwrap().clone().unwrap(), Arc::new(Mutex::new(Vec::new())));
+        let seen = with.clone();
+        *sup.inner.stand_in.lock().unwrap() = Some(Arc::new(move |server, port, args: &[String]| {
+            seen.lock().unwrap().push(args.iter().any(|a| a == "--gigaam"));
+            script(server, port, args)
+        }));
+        sup.ensure_stt().await.expect("the recognition of before");
+        assert_eq!(*with.lock().unwrap(), [true, false]);
+        assert!(sup.is_up(Server::Stt) && sup.failure_of(Server::Stt).is_none());
+    }
+
+    /// T80.19: GigaAM that has come is used without a restart of the program: the running worker is let go.
+    #[tokio::test]
+    async fn t8019_other_models_of_sherpa_take_a_new_worker() {
+        let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
+        sup.configure(Some(SupervisorConfig { sherpa: Some(sherpa(None)), ..card() }));
+        let ready = Behaviour::Ready(Duration::ZERO);
+        let _script = Script::install(&sup, vec![ready]);
+        sup.ensure_stt().await.expect("stt-kkru");
+        sup.configure(Some(SupervisorConfig { sherpa: Some(sherpa(Some("g"))), ..card() }));
+        for _ in 0..200 {
+            if !sup.is_up(Server::Stt) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!sup.is_up(Server::Stt));
+    }
+
     /// M49: in commands-only mode the model is refused without a start and without a failure; the recognition starts.
     #[tokio::test]
     async fn commands_only_never_starts_the_model() {
@@ -2023,8 +2101,7 @@ mod tests {
     #[tokio::test]
     async fn in_the_cascade_both_recognitions_leave_each_after_its_quiet_time() {
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
-        let sherpa = SherpaStt { exe: "a.exe".into(), library: "l.dll".into(), model: "m.onnx".into(), tokens: "t.txt".into() };
-        sup.configure(Some(SupervisorConfig { commands_only: true, unload_after_ms: 300, sherpa: Some(sherpa), ..card() }));
+        sup.configure(Some(SupervisorConfig { commands_only: true, unload_after_ms: 300, sherpa: Some(sherpa(None)), ..card() }));
         let ready = Behaviour::Ready(Duration::ZERO);
         let _script = Script::install(&sup, vec![ready, ready]);
         sup.set_recognition_after(900);
@@ -2045,8 +2122,7 @@ mod tests {
     #[tokio::test]
     async fn the_name_loads_the_second_recognition_for_its_languages() {
         let sup = Supervisor::new(tokio::runtime::Handle::current()).unwrap();
-        let sherpa = SherpaStt { exe: "a.exe".into(), library: "l.dll".into(), model: "m.onnx".into(), tokens: "t.txt".into() };
-        sup.configure(Some(SupervisorConfig { sherpa: Some(sherpa), ..card() }));
+        sup.configure(Some(SupervisorConfig { sherpa: Some(sherpa(None)), ..card() }));
         let ready = Behaviour::Ready(Duration::ZERO);
         let _script = Script::install(&sup, vec![ready, ready]);
         sup.preload_second(&["ru".to_string()]);

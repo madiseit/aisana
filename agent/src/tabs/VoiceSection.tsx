@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { gbNumber, LANGUAGE_NAMES, sizeNumber, t, type IslandSettings, type Language, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@aisana/shared";
+import { gbNumber, gbText, LANGUAGE_NAMES, sizeNumber, t, type IslandSettings, type Language, type VoiceMode, type VoiceSetArgs, type VoiceStatus, type VoiceTrainStatus, type WakeStatus } from "@aisana/shared";
 import type { SavedGuide, VoiceModelTier, WorkMode } from "@aisana/ui";
 import { call, listen, onVoiceStatus } from "../ipc";
 import Button from "../ui/Button";
@@ -749,13 +749,45 @@ export default function VoiceSection({
                 {smartControl}
               </Row>
 
-              {/* 3. Speech languages */}
-              <Row id="section-voice-langs-main" title={t("voice.speak_langs_row")} description={chosenLangs}>
+              {/* 3. Speech languages. T80.19: under them, quietly, the better recognition of Russian. */}
+              <Row
+                id="section-voice-langs-main"
+                title={t("voice.speak_langs_row")}
+                description={
+                  status.recognitionUpgradeProgress ? (
+                    <>
+                      {chosenLangs}
+                      <br />
+                      {downloadingText(status.recognitionUpgradeProgress, gbNumber(status.recognitionUpgradeBytes ?? 0))}
+                      {eta && ` · ${eta}`}
+                    </>
+                  ) : status.recognitionUpgradeBytes ? (
+                    <>
+                      {chosenLangs}
+                      <br />
+                      {t("voice.recognition_offer")}
+                    </>
+                  ) : (
+                    chosenLangs
+                  )
+                }
+              >
                 <div className="voice-inline-controls">
                   {status.speechUpdateBytes != null && (
                     <Button variant="primary" disabled={busy} onClick={() => void run("voice_enable")}>
                       {t("voice.smart_download_btn", { size: `${gbNumber(status.speechUpdateBytes)}` })}
                     </Button>
+                  )}
+                  {status.recognitionUpgradeProgress ? (
+                    <Button disabled={busy} onClick={() => void run("voice_cancel")}>
+                      {t("m37.pause_download")}
+                    </Button>
+                  ) : (
+                    status.recognitionUpgradeBytes != null && (
+                      <Button disabled={busy} onClick={() => void run("voice_enable")}>
+                        {t("voice.smart_download_btn", { size: gbText(status.recognitionUpgradeBytes) })}
+                      </Button>
+                    )
                   )}
                   <button type="button" className="voice-text-btn" disabled={busy} onClick={() => setLangsOpen(true)}>
                     {t("common.change")}

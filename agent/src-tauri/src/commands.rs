@@ -451,6 +451,10 @@ pub fn save_layout(app: AppHandle, layout: LayoutFile) -> Result<SaveResult, Str
     // The tray menu follows `display.language`.
     if matches!(result, SaveResult::Saved) {
         crate::tray::refresh_language(&app);
+        // T80.19: so does the language of speech while none is chosen.
+        if let Ok(service) = voice(&app) {
+            service.follow_language();
+        }
     }
     Ok(result)
 }

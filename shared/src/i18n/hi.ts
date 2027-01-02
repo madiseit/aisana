@@ -2242,6 +2242,7 @@ export const hi: Dictionary = {
   "voice.smart_desc_commands": "केवल कमांड समझती है",
   "voice.smart_downloaded": "डाउनलोड हो गया",
   "voice.smart_download_btn": "डाउनलोड · {size}",
+  "voice.recognition_offer": "रूसी बोली को और सटीक पहचाना जा सकता है",
   "voice.smart_first": "पहले स्मार्ट जवाब डाउनलोड करो",
   "voice.download_plain": "डाउनलोड",
   "voice.hotkey_taken": "यह शॉर्टकट कोई दूसरा प्रोग्राम इस्तेमाल कर रहा है। दूसरा चुनो।",

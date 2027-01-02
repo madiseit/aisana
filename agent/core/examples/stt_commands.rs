@@ -17,6 +17,8 @@
 //! T56: `--langs ru,kk,en --sherpa <sherpa-onnx-c-api.dll> --kkru <folder>` goes the way of a speaker of those
 //! languages (`Supervisor::transcribe_among`: the model of each language, the language by the first second) and
 //! counts the phrases whose language was told wrong. Without `--whisper` only sherpa-onnx is there.
+//!
+//! T80.19: `--gigaam <folder>` adds GigaAM v4, which hears Russian; `--no-kazakh` lets it hear alone.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -150,7 +152,7 @@ async fn main() {
     let model = get("--model").map(PathBuf::from).unwrap_or_default();
     let sherpa = get("--sherpa").map(|library| {
         let folder = PathBuf::from(get("--kkru").expect("--kkru <folder>"));
-        SherpaStt { exe: std::env::current_exe().expect("this program"), library: library.into(), model: folder.join("model.int8.onnx"), tokens: folder.join("tokens.txt") }
+        SherpaStt { exe: std::env::current_exe().expect("this program"), library: library.into(), model: folder.join("model.int8.onnx"), tokens: folder.join("tokens.txt"), gigaam: get("--gigaam").map(PathBuf::from), kazakh: !args.iter().any(|a| a == "--no-kazakh") }
     });
     let sup = Supervisor::new(tokio::runtime::Handle::current()).expect("supervisor");
     sup.configure(Some(SupervisorConfig {

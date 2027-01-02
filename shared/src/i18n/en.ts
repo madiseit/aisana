@@ -2253,6 +2253,7 @@ export const en = {
   "voice.smart_desc_commands": "Understands commands only",
   "voice.smart_downloaded": "Downloaded",
   "voice.smart_download_btn": "Download · {size}",
+  "voice.recognition_offer": "Russian speech can be recognized more accurately",
   "voice.smart_first": "Download the smart answers first",
   "voice.download_plain": "Download",
   "voice.hotkey_taken": "Another program uses this shortcut. Choose another one.",

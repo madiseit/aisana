@@ -2242,6 +2242,7 @@ export const zh: Dictionary = {
   "voice.smart_desc_commands": "仅理解指令",
   "voice.smart_downloaded": "已下载",
   "voice.smart_download_btn": "下载 · {size}",
+  "voice.recognition_offer": "俄语语音可以识别得更准确",
   "voice.smart_first": "请先下载智能回答",
   "voice.download_plain": "下载",
   "voice.hotkey_taken": "这个快捷键被别的程序占用了，换一个吧。",

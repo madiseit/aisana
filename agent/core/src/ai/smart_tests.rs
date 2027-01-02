@@ -55,6 +55,14 @@ async fn web() -> Web {
     bodies.insert(LLM.to_string(), (0..4_000u32).map(|i| (i % 251) as u8).collect());
     bodies.insert("Qwen3.5-2B-Q4_K_M.gguf".to_string(), vec![7u8; 100]);
     bodies.insert(STT.to_string(), vec![3u8; 300]);
+    // T80.19: the recognition of Russian: the one of before (the runtime of the wake word, its model and symbols) and
+    // GigaAM.
+    bodies.insert("wake.zip".to_string(), zip("sherpa-onnx-c-api.dll"));
+    bodies.insert("model.int8.onnx".to_string(), vec![5u8; 120]);
+    bodies.insert("vocab.txt".to_string(), vec![6u8; 20]);
+    for (name, size) in GIGAAM.into_iter().zip([200, 40, 30, 10]) {
+        bodies.insert(name.to_string(), vec![8u8; size]);
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let web = Web { base: format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port()), bodies: Arc::new(bodies), ..Default::default() };
     let served = web.clone();
@@ -101,8 +109,11 @@ async fn web() -> Web {
 }
 
 fn files(web: &Web) -> Vec<ManifestEntry> {
-    [("llama-runtime", "runtime", "llama.zip"), ("whisper-runtime", "runtime", "whisper.zip"), ("llm-standard", "llm", LLM), ("llm-light", "llm", "Qwen3.5-2B-Q4_K_M.gguf"), ("stt", "stt", STT)]
-        .iter()
+    entries(web, &[("llama-runtime", "runtime", "llama.zip"), ("whisper-runtime", "runtime", "whisper.zip"), ("llm-standard", "llm", LLM), ("llm-light", "llm", "Qwen3.5-2B-Q4_K_M.gguf"), ("stt", "stt", STT)])
+}
+
+fn entries(web: &Web, list: &[(&str, &str, &str)]) -> Vec<ManifestEntry> {
+    list.iter()
         .map(|(id, kind, file)| {
             let data = &web.bodies[*file];
             let sha256 = Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect();
@@ -127,19 +138,23 @@ fn weak() -> HardwareInfo {
 }
 
 fn service(dir: &Path, web: &Web, hardware: HardwareInfo) -> VoiceService {
+    service_listing(dir, hardware, files(web), Arc::new(|| "de".into()))
+}
+
+fn service_listing(dir: &Path, hardware: HardwareInfo, manifest: Vec<ManifestEntry>, language: Arc<dyn Fn() -> String + Send + Sync>) -> VoiceService {
     VoiceService::new(
         tokio::runtime::Handle::current(),
         VoiceDeps {
             root: dir.join("ai"),
             settings_path: dir.join("voice.json"),
-            manifest: files(web),
+            manifest,
             hardware: Arc::new(Pc(hardware)),
             mics: Arc::new(Vec::new),
             downloader: Downloader::with_hosts(&["127.0.0.1"]),
             layers: Arc::new(NoLayerMemory),
             emit: Arc::new(|_| {}),
             screen_help: Arc::new(|| false),
-            language: Arc::new(|| "de".into()),
+            language,
         },
     )
     .unwrap()
@@ -153,16 +168,23 @@ fn put(svc: &VoiceService, ids: &[&str]) {
         let program = match *id {
             "llama-runtime" => Some("llama-server.exe"),
             "whisper-runtime" => Some("whisper-server.exe"),
+            "wake-runtime" => Some("sherpa-onnx-c-api.dll"),
             _ => None,
         };
         match program {
             Some(program) => {
                 std::fs::create_dir_all(&target).unwrap();
                 std::fs::write(target.join(program), b"x").unwrap();
+                if *id == "wake-runtime" {
+                    std::fs::write(target.join(crate::voice::wake::RUNTIME_DONE), b"").unwrap();
+                }
             }
             None => {
                 std::fs::create_dir_all(target.parent().unwrap()).unwrap();
                 std::fs::write(&target, vec![0u8; e.size as usize]).unwrap();
+                if *id == "stt-kkru" {
+                    crate::voice::stt_engine::complete_model(&target, e.size).unwrap();
+                }
             }
         }
     }
@@ -307,7 +329,7 @@ async fn t7817_a_paused_download_waits_for_its_button() {
     svc.configure_supervisor();
     web.set(LLM, Way::Full);
     // What the download of one more language does: `run_download` to its end.
-    svc.clone().run_download(Arc::new(AtomicBool::new(false))).await;
+    svc.clone().run_download(Arc::new(AtomicBool::new(false)), true).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(svc.inner.state.lock().unwrap().smart.is_none() && !svc.status().smart.ready, "still paused");
     assert_eq!(web.files_asked().len(), asked);
@@ -440,4 +462,145 @@ async fn t7814_a_user_of_the_smart_answers_sees_no_change() {
     let s = svc.set(VoiceSetArgs { mode: Some(VoiceMode::Ai), ..Default::default() }).unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!((s.mode, web.files_asked()), (VoiceMode::Ai, Vec::new()));
+}
+
+// ---- T80.19: GigaAM v4 hears Russian -------------------------------------------------------------------------------
+
+const GIGAAM: [&str; 4] = ["encoder.int8.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"];
+/// The recognition of Russian of the versions before, and GigaAM.
+const BEFORE: [&str; 3] = ["wake-runtime", "stt-kkru", "stt-kkru-tokens"];
+const BETTER: [&str; 4] = ["stt-gigaam-encoder", "stt-gigaam-decoder", "stt-gigaam-joiner", "stt-gigaam-tokens"];
+
+fn russian(web: &Web) -> Vec<ManifestEntry> {
+    let mut list = files(web);
+    list.extend(entries(web, &[("wake-runtime", "runtime", "wake.zip"), ("stt-kkru", "stt-sherpa", "model.int8.onnx"), ("stt-kkru-tokens", "stt-sherpa", "vocab.txt")]));
+    list.extend(entries(web, &[(BETTER[0], "stt-sherpa", GIGAAM[0]), (BETTER[1], "stt-sherpa", GIGAAM[1]), (BETTER[2], "stt-sherpa", GIGAAM[2]), (BETTER[3], "stt-sherpa", GIGAAM[3])]));
+    list
+}
+
+fn speaker_of_russian(dir: &Path, web: &Web) -> VoiceService {
+    std::fs::write(dir.join("voice.json"), r#"{"mode":"commands","speechLangs":["ru"]}"#).unwrap();
+    service_listing(dir, weak(), russian(web), Arc::new(|| "ru".into()))
+}
+
+fn bytes_of(web: &Web, names: &[&str]) -> u64 {
+    names.iter().map(|n| web.bodies[*n].len() as u64).sum()
+}
+
+fn sherpa_of(svc: &VoiceService) -> SherpaStt {
+    svc.supervisor_config().expect("voice works").sherpa.expect("sherpa-onnx hears")
+}
+
+#[test]
+fn t8019_the_list_names_gigaam_file_by_file() {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap().join("shared").join("ai").join("manifest.json")).unwrap();
+    let list = super::super::download::parse_manifest(&text).unwrap();
+    let mut total = 0;
+    for (id, name) in BETTER.into_iter().zip(GIGAAM) {
+        let e = list.iter().find(|e| e.id == id).expect("listed");
+        assert!(e.kind == "stt-sherpa" && e.license == "MIT" && e.sha256.len() == 64 && e.url.ends_with(name), "{id}");
+        assert!(e.url.contains("punct-giga-am-v4-ru-en-2026-11-28/resolve/963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1/"), "a fixed revision: {id}");
+        assert_eq!(target_of(Path::new("r"), e), Path::new("r").join("models").join("gigaam-v4").join(name));
+        total += e.size;
+    }
+    assert_eq!(total, 247_400_177);
+}
+
+#[tokio::test]
+async fn t8019_a_new_person_gets_gigaam_with_the_voice() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    let svc = speaker_of_russian(dir.path(), &web);
+    let all = ["wake.zip", "model.int8.onnx", "vocab.txt", GIGAAM[0], GIGAAM[1], GIGAAM[2], GIGAAM[3]];
+    let s = svc.status();
+    assert!((s.download_gb - bytes_of(&web, &all) as f64 / 1e9).abs() < 1e-12, "the button counts GigaAM: {}", s.download_gb);
+    assert_eq!(s.recognition_upgrade_bytes, None);
+    svc.enable();
+    until("voice is there", || svc.status().state == VoiceState::Ready).await;
+    assert_eq!(web.files_asked(), all);
+    let sherpa = sherpa_of(&svc);
+    assert!(sherpa.gigaam.is_some_and(|d| d.ends_with("gigaam-v4")) && !sherpa.kazakh, "GigaAM hears alone");
+}
+
+#[tokio::test]
+async fn t8019_voice_that_is_there_is_offered_gigaam_and_never_gets_it_by_itself() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    let svc = speaker_of_russian(dir.path(), &web);
+    put(&svc, &BEFORE);
+    commands_work(&svc);
+    let coming = bytes_of(&web, &GIGAAM);
+    let s = svc.status();
+    assert_eq!((s.recognition_upgrade_bytes, s.speech_update_bytes, s.recognition_upgrade_progress), (Some(coming), None, None));
+    assert!(sherpa_of(&svc).gigaam.is_none());
+    // A second language brings its own recognition by itself, and not GigaAM.
+    svc.set(VoiceSetArgs { speech_langs: Some(vec!["ru".into(), "en".into()]), ..Default::default() }).unwrap();
+    until("English is there", || web.files_asked() == ["whisper.zip", STT] && svc.status().state == VoiceState::Ready && svc.status().recognition_upgrade_bytes == Some(coming)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(web.files_asked(), ["whisper.zip", STT]);
+
+    // The button: voice stays on while it comes, and it can be paused and taken up again.
+    web.set(GIGAAM[0], Way::Slow);
+    assert_eq!(svc.enable().state, VoiceState::Ready);
+    until("GigaAM is coming", || svc.status().recognition_upgrade_progress.is_some_and(|p| p.done > 0)).await;
+    let s = svc.status();
+    assert_eq!((s.state, s.recognition_upgrade_progress.map(|p| p.langs)), (VoiceState::Ready, Some(vec!["ru".to_string()])));
+    assert_eq!(svc.cancel().state, VoiceState::Ready);
+    until("paused", || svc.status().recognition_upgrade_progress.is_none()).await;
+    assert!(svc.status().recognition_upgrade_bytes.is_some_and(|left| left > 0 && left <= coming));
+    web.set(GIGAAM[0], Way::Full);
+    svc.enable();
+    until("GigaAM is there", || svc.status().recognition_upgrade_bytes.is_none() && svc.status().recognition_upgrade_progress.is_none()).await;
+    let s = svc.status();
+    assert_eq!((s.state, s.error, s.speech_update_bytes), (VoiceState::Ready, None, None));
+    assert!(sherpa_of(&svc).gigaam.is_some());
+}
+
+#[tokio::test]
+async fn t8019_a_lost_file_of_gigaam_leaves_the_recognition_of_before() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    let svc = speaker_of_russian(dir.path(), &web);
+    put(&svc, &BEFORE);
+    put(&svc, &BETTER);
+    assert!(sherpa_of(&svc).gigaam.is_some());
+    std::fs::remove_file(target_of(&svc.inner.root, svc.entry(BETTER[1]).unwrap())).unwrap();
+    svc.configure_supervisor();
+    assert!(sherpa_of(&svc).gigaam.is_none());
+    let s = svc.status();
+    assert_eq!((s.state, s.error, s.recognition_upgrade_bytes), (VoiceState::Ready, None, Some(bytes_of(&web, &[GIGAAM[1]]))));
+}
+
+#[tokio::test]
+async fn t8019_gigaam_goes_with_russian_and_kazakh_has_stt_kkru_in_front() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    let svc = speaker_of_russian(dir.path(), &web);
+    put(&svc, &BEFORE);
+    put(&svc, &BETTER);
+    let speak = |langs: &[&str]| svc.set(VoiceSetArgs { speech_langs: Some(langs.iter().map(|l| l.to_string()).collect()), ..Default::default() }).unwrap();
+    let deletes = |lang: &str| svc.speech_files_of(lang).iter().map(|e| e.id.clone()).collect::<Vec<_>>();
+    assert_eq!(deletes("ru"), [&BEFORE[1..], &BETTER[..]].concat());
+    speak(&["ru", "kk"]);
+    assert!(sherpa_of(&svc).kazakh && sherpa_of(&svc).gigaam.is_some());
+    assert_eq!(deletes("ru"), BETTER);
+    assert!(deletes("kk").is_empty(), "stt-kkru hears for Russian too");
+    let s = svc.delete_speech("ru").await.unwrap();
+    assert!(sherpa_of(&svc).gigaam.is_none() && svc.there("stt-kkru").is_some());
+    assert_eq!(s.recognition_upgrade_bytes, Some(bytes_of(&web, &GIGAAM)), "offered again");
+    speak(&["kk"]);
+    assert!(sherpa_of(&svc).gigaam.is_none() && sherpa_of(&svc).kazakh);
+    assert_eq!(svc.status().recognition_upgrade_bytes, None);
+}
+
+#[tokio::test]
+async fn t8019_the_recognition_follows_the_language_of_the_interface() {
+    let (dir, web) = (tempfile::tempdir().unwrap(), web().await);
+    choose(dir.path(), "commands");
+    let shown = Arc::new(Mutex::new("ru".to_string()));
+    let read = shown.clone();
+    let svc = service_listing(dir.path(), weak(), russian(&web), Arc::new(move || read.lock().unwrap().clone()));
+    put(&svc, &BEFORE);
+    put(&svc, &BETTER);
+    assert!(!sherpa_of(&svc).kazakh);
+    *shown.lock().unwrap() = "kk".into();
+    svc.follow_language();
+    assert_eq!(svc.inner.state.lock().unwrap().heard_as, ["kk"]);
+    assert!(sherpa_of(&svc).kazakh);
 }

@@ -2249,6 +2249,7 @@ export const kk: Dictionary = {
   "voice.smart_desc_commands": "Тек пәрмендерді түсінеді",
   "voice.smart_downloaded": "Жүктелген",
   "voice.smart_download_btn": "Жүктеу · {size}",
+  "voice.recognition_offer": "Орысша сөзді дәлірек тануға болады",
   "voice.smart_first": "Алдымен ақылды жауаптарды жүктеп ал",
   "voice.download_plain": "Жүктеу",
   "voice.hotkey_taken": "Бұл тіркесім басқа бағдарламада бос емес. Басқасын таңда.",

@@ -2242,6 +2242,7 @@ export const ja: Dictionary = {
   "voice.smart_desc_commands": "コマンドのみ理解します",
   "voice.smart_downloaded": "ダウンロード済み",
   "voice.smart_download_btn": "ダウンロード · {size}",
+  "voice.recognition_offer": "ロシア語の音声認識をより正確にできます",
   "voice.smart_first": "先にスマート応答をダウンロードしてね",
   "voice.download_plain": "ダウンロード",
   "voice.hotkey_taken": "このショートカットは別のアプリが使ってるよ。ほかのを選んでね。",

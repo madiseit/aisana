@@ -254,6 +254,8 @@ export interface VoiceStatus {
   speechLangs?: string[];          // M51, D-60: the main language of speech, then at most one more; empty: the interface language
   speechNotice?: boolean;          // D-60: show "voice.speech_langs_notice" until voice_set({ speechNoticeSeen: true })
   speechUpdateBytes?: number;      // M56: still to download for these languages while voice control works with earlier files
+  recognitionUpgradeBytes?: number; // T80.19: only the better recognition of Russian is missing: offered, never fetched by itself
+  recognitionUpgradeProgress?: VoiceStatus["progress"]; // T80.19: that download runs; `state` stays as it is
   speechFiles?: Record<string, number>; // T58.1: chosen languages whose recognition is on the disk → bytes "Delete" frees (0: shared with another chosen one)
   kkCommandsBytes?: number;        // T64.5: the download of "Commands: more accurate" for Kazakh (Vosk), from the manifest
   keepPhrases?: boolean;           // M51: the phrase journal of this PC (off by default)

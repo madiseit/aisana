@@ -4,12 +4,15 @@
 //!   cargo run --release -p aisana-core --example voice_install -- --model standard|light --settings <dir>
 //!
 //! Used once at a release to run `voice_eval` against the real models.
+//!
+//! T80.19: `--root <dir>` puts the files in a folder of its own (a check of a clean download leaves the installed
+//! models alone), `--speech ru,kk` chooses the languages of speech and `--commands` leaves the AI out.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use aisana_core::ai::download::{parse_manifest, Downloader};
-use aisana_core::ai::service::{default_root, DetectProbe, ModelChoice, VoiceDeps, VoiceService, VoiceSetArgs, VoiceState};
+use aisana_core::ai::service::{default_root, DetectProbe, ModelChoice, VoiceDeps, VoiceMode, VoiceService, VoiceSetArgs, VoiceState};
 
 #[tokio::main]
 async fn main() {
@@ -25,7 +28,7 @@ async fn main() {
     let service = VoiceService::new(
         tokio::runtime::Handle::current(),
         VoiceDeps {
-            root: default_root(),
+            root: get("--root").map(Into::into).unwrap_or_else(default_root),
             settings_path: settings.join("voice.json"),
             manifest,
             hardware: Arc::new(DetectProbe),
@@ -38,7 +41,10 @@ async fn main() {
         },
     )
     .expect("service");
-    service.set(VoiceSetArgs { model: Some(model), ..Default::default() }).expect("model");
+    let mode = args.iter().any(|a| a == "--commands").then_some(VoiceMode::Commands);
+    let speech_langs = get("--speech").map(|l| l.split(',').map(String::from).collect());
+    let chosen = service.set(VoiceSetArgs { model: Some(model), mode, speech_langs, ..Default::default() }).expect("the choice");
+    println!("the button: {:.3} GB, offered apart: {:?}", chosen.download_gb, chosen.recognition_upgrade_bytes);
     let mut status = service.enable();
     let mut shown = 0u64;
     while matches!(status.state, VoiceState::Downloading) {

@@ -49,13 +49,6 @@ pub fn complete_model(path: &Path, published: u64) -> std::io::Result<()> {
     std::io::Write::write_all(&mut file, &suffix)
 }
 
-/// T80.6, a sample: the folder of GigaAM v4 (MIT) named by `AISANA_GIGAAM`, which hears Russian and English. Kazakh
-/// stays on `stt-kkru`: that one hears first, and only what has no Kazakh letter is heard again.
-pub fn gigaam_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("AISANA_GIGAAM").map(PathBuf::from)?;
-    dir.join("encoder.int8.onnx").is_file().then_some(dir)
-}
-
 /// By the letters only Kazakh has.
 pub fn kazakh(text: &str) -> bool {
     text.to_lowercase().chars().any(|c| "әіңғүұқөһ".contains(c))
@@ -68,15 +61,27 @@ pub struct WorkerArgs {
     pub tokens: PathBuf,
     pub port: u16,
     pub threads: i32,
+    /// T80.19: the folder of GigaAM v4 (MIT), which hears Russian.
+    pub gigaam: Option<PathBuf>,
+    /// T80.19: Kazakh is a language of speech: `stt-kkru` hears first, and only what has no Kazakh letter is heard
+    /// again by GigaAM.
+    pub kazakh: bool,
 }
 
 impl WorkerArgs {
     pub fn to_args(&self) -> Vec<String> {
         let path = |p: &Path| p.to_string_lossy().into_owned();
-        vec![
+        let mut args = vec![
             FLAG.into(), "--library".into(), path(&self.library), "--model".into(), path(&self.model),
             "--tokens".into(), path(&self.tokens), "--port".into(), self.port.to_string(), "--threads".into(), self.threads.to_string(),
-        ]
+        ];
+        if let Some(dir) = &self.gigaam {
+            args.extend(["--gigaam".into(), path(dir)]);
+        }
+        if self.kazakh {
+            args.push("--kazakh".into());
+        }
+        args
     }
 
     pub fn parse(args: &[String]) -> Option<WorkerArgs> {
@@ -90,6 +95,8 @@ impl WorkerArgs {
             tokens: value("--tokens")?.into(),
             port: value("--port")?.parse().ok()?,
             threads: value("--threads")?.parse().ok()?,
+            gigaam: value("--gigaam").map(Into::into),
+            kazakh: args.iter().any(|a| a == "--kazakh"),
         })
     }
 }
@@ -427,22 +434,28 @@ mod engine {
                 return 3;
             }
         };
-        let recognizer = match Recognizer::open(&args.library, &Kind::NemoCtc { model: &args.model }, &args.tokens, args.threads) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("error: {e}");
-                return 2;
-            }
-        };
-        // T80.0: the smart mode's recognition of Russian and English, beside the model in use now.
-        let gigaam = super::gigaam_dir().and_then(|dir| {
+        // T80.19: GigaAM hears Russian. One that does not open leaves `stt-kkru` to hear alone, as before.
+        let gigaam = args.gigaam.as_ref().and_then(|dir| {
             let (encoder, decoder, joiner) = (dir.join("encoder.int8.onnx"), dir.join("decoder.onnx"), dir.join("joiner.onnx"));
             let kind = Kind::Parakeet { encoder: &encoder, decoder: &decoder, joiner: &joiner, hotwords: None };
             Recognizer::open(&args.library, &kind, &dir.join("tokens.txt"), args.threads).map_err(|e| eprintln!("error: GigaAM: {e}")).ok()
         });
-        let hear = |samples: &[f32], rate: i32| match &gigaam {
-            Some(gigaam) => Some(recognizer.hear(samples, rate)).filter(|t| super::kazakh(t)).unwrap_or_else(|| gigaam.hear(samples, rate)),
-            None => recognizer.hear(samples, rate),
+        // `stt-kkru` is loaded only for Kazakh, or to hear in place of GigaAM.
+        let kkru = if args.kazakh || gigaam.is_none() {
+            match Recognizer::open(&args.library, &Kind::NemoCtc { model: &args.model }, &args.tokens, args.threads) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 2;
+                }
+            }
+        } else {
+            None
+        };
+        let hear = |samples: &[f32], rate: i32| match (&kkru, &gigaam) {
+            (Some(kkru), Some(gigaam)) => Some(kkru.hear(samples, rate)).filter(|t| super::kazakh(t)).unwrap_or_else(|| gigaam.hear(samples, rate)),
+            (Some(one), None) | (None, Some(one)) => one.hear(samples, rate),
+            (None, None) => String::new(),
         };
         println!("recognition model loaded");
         for stream in listener.incoming().flatten() {
@@ -501,7 +514,9 @@ mod tests {
 
     #[test]
     fn the_arguments_come_back_as_they_were_sent() {
-        let a = WorkerArgs { library: "C:\\a b\\x.dll".into(), model: "C:\\m.onnx".into(), tokens: "C:\\t.txt".into(), port: 1234, threads: 4 };
-        assert_eq!(WorkerArgs::parse(&a.to_args()), Some(a));
+        let a = WorkerArgs { library: "C:\\a b\\x.dll".into(), model: "C:\\m.onnx".into(), tokens: "C:\\t.txt".into(), port: 1234, threads: 4, gigaam: None, kazakh: false };
+        assert_eq!(WorkerArgs::parse(&a.to_args()), Some(a.clone()));
+        let with = WorkerArgs { gigaam: Some("C:\\a b\\gigaam-v4".into()), kazakh: true, ..a };
+        assert_eq!(WorkerArgs::parse(&with.to_args()), Some(with));
     }
 }

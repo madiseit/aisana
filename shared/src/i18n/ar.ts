@@ -2302,6 +2302,7 @@ export const ar: Dictionary = {
   "voice.smart_desc_commands": "تفهم الأوامر فقط",
   "voice.smart_downloaded": "تم التنزيل",
   "voice.smart_download_btn": "تنزيل · {size}",
+  "voice.recognition_offer": "يمكن التعرّف على الكلام الروسي بدقة أعلى",
   "voice.smart_first": "نزّل الإجابات الذكية أولاً",
   "voice.download_plain": "تنزيل",
   "voice.hotkey_taken": "برنامج آخر يستخدم هذا الاختصار. اختر غيره.",

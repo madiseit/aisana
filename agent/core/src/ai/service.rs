@@ -13,7 +13,7 @@ use super::download::{extract_archive, Downloader, ManifestEntry};
 use super::failure::{Failure, Reason, Server};
 use super::gpu;
 use super::hardware::{detect_hardware, HardwareInfo};
-use super::supervisor::{SherpaStt, SupState, Supervisor, SupervisorConfig, VoskStt, SHERPA_LANGS};
+use super::supervisor::{SherpaStt, SupState, Supervisor, SupervisorConfig, VoskStt, GIGAAM_LANGS, SHERPA_LANGS};
 use crate::model::GpuLayers;
 
 /// With less memory than this the 4B model is a poor fit: the settings offer the light 2B one (T28.1).
@@ -121,6 +121,13 @@ pub struct VoiceStatus {
     pub accurate_stt_ok: bool,
     /// M56: bytes still to download for the languages of speech while voice control works with earlier files.
     pub speech_update_bytes: Option<u64>,
+    /// T80.19: voice control works, and only the better recognition of Russian (GigaAM) is not here: its bytes to
+    /// come. It is offered, never fetched by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recognition_upgrade_bytes: Option<u64>,
+    /// T80.19: that download runs. Voice control goes on meanwhile, so `state` knows nothing of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recognition_upgrade_progress: Option<Progress>,
     /// M54: "Lighter" in "Voice -> Mode": `stt-base` instead of `stt-small` in `commands`.
     pub lighter_stt: bool,
     /// M49 (DATA_MODEL.md 12.2 "Weak PC"): no 4 GB video card and less than 16 GB of RAM.
@@ -460,12 +467,19 @@ fn is_smart(e: &ManifestEntry) -> bool {
     e.id == "llama-runtime" || e.kind == "llm"
 }
 
-/// The download of the smart answers, or the one of voice control.
-fn slot(st: &mut State, smart: bool) -> &mut Option<Download> {
-    if smart {
-        &mut st.smart
-    } else {
-        &mut st.download
+/// The downloads: of voice control, of the smart answers, and (T80.19) of GigaAM beside a voice control that works.
+#[derive(Clone, Copy)]
+enum Job {
+    Voice,
+    Smart,
+    Upgrade,
+}
+
+fn slot(st: &mut State, job: Job) -> &mut Option<Download> {
+    match job {
+        Job::Voice => &mut st.download,
+        Job::Smart => &mut st.smart,
+        Job::Upgrade => &mut st.upgrade,
     }
 }
 
@@ -487,6 +501,25 @@ fn vosk_model_dir(unpacked: &Path) -> Option<PathBuf> {
 /// model and its symbols.
 const SHERPA_RUNTIME: &str = "wake-runtime";
 const SHERPA_FILES: [(&str, &str); 2] = [("stt-kkru", "model.int8.onnx"), ("stt-kkru-tokens", "tokens.txt")];
+/// T80.19: GigaAM v4, which hears the languages of `GIGAAM_LANGS`: encoder, decoder, joiner and symbols. The worker
+/// of `stt-kkru` runs it, and `stt-kkru` stays on the disk to hear in its place should one of these be lost.
+const GIGAAM_FILES: [(&str, &str); 4] =
+    [("stt-gigaam-encoder", "encoder.int8.onnx"), ("stt-gigaam-decoder", "decoder.onnx"), ("stt-gigaam-joiner", "joiner.onnx"), ("stt-gigaam-tokens", "tokens.txt")];
+
+fn is_gigaam(e: &ManifestEntry) -> bool {
+    GIGAAM_FILES.iter().any(|f| f.0 == e.id)
+}
+
+/// Whether the recognition model of this file hears `lang`.
+fn hears(e: &ManifestEntry, lang: &str) -> bool {
+    if is_gigaam(e) {
+        GIGAAM_LANGS.contains(&lang)
+    } else if e.kind == "stt-sherpa" {
+        SHERPA_LANGS.contains(&lang)
+    } else {
+        e.kind == "stt" && !SHERPA_LANGS.contains(&lang)
+    }
+}
 
 /// Where a finished entry lives: a runtime folder or a model file.
 fn target_of(root: &Path, e: &ManifestEntry) -> PathBuf {
@@ -494,6 +527,8 @@ fn target_of(root: &Path, e: &ManifestEntry) -> PathBuf {
     if let Some((_, name)) = SHERPA_FILES.iter().find(|f| f.0 == e.id) {
         // Upstream names them `model.int8.onnx` and `vocab.txt`: they get a folder of their own.
         root.join("models").join("stt-kkru").join(name)
+    } else if let Some((_, name)) = GIGAAM_FILES.iter().find(|f| f.0 == e.id) {
+        root.join("models").join("gigaam-v4").join(name)
     } else if e.id == SHERPA_RUNTIME {
         // Where the wake word keeps it (`wake::Files`).
         root.join("wake").join(format!("runtime-{}", short()))
@@ -602,6 +637,11 @@ struct State {
     smart: Option<Download>,
     /// Why the download of the smart answers stopped; shown as `error` while voice control goes on.
     smart_error: Option<String>,
+    /// T80.19: the download of GigaAM beside a voice control that works, and why it stopped.
+    upgrade: Option<Download>,
+    upgrade_error: Option<String>,
+    /// The languages of speech the supervisor was pointed at (`follow_language`).
+    heard_as: Vec<String>,
     last_error: Option<String>,
     /// The hotkey could not be registered (taken by another program): shown in the status, voice control still works.
     hotkey_error: Option<String>,
@@ -609,7 +649,7 @@ struct State {
 
 /// T80.8: every trouble of the voice in one line: a taken shortcut is said under the shortcut also while something else
 /// is wrong.
-fn errors_of(troubles: [Option<String>; 3]) -> Option<String> {
+fn errors_of(troubles: [Option<String>; 4]) -> Option<String> {
     let said = troubles.into_iter().flatten().collect::<Vec<_>>().join("; ");
     (!said.is_empty()).then_some(said)
 }
@@ -721,7 +761,7 @@ impl VoiceService {
                 screen_help: deps.screen_help,
                 language: deps.language,
                 removing: AtomicBool::new(false),
-                state: Mutex::new(State { settings, download: None, smart: None, smart_error: None, last_error: None, hotkey_error: None }),
+                state: Mutex::new(State { settings, download: None, smart: None, smart_error: None, upgrade: None, upgrade_error: None, heard_as: Vec::new(), last_error: None, hotkey_error: None }),
                 vision_percent: AtomicU8::new(IDLE),
             }),
             handle,
@@ -836,8 +876,28 @@ impl VoiceService {
 
     /// T56.3 (DATA_MODEL.md 12.2): the files of the recognition of ru and kk, when a language of speech needs them.
     fn sherpa_entries(&self) -> Option<[&ManifestEntry; 3]> {
-        self.speech_langs().iter().any(|l| SHERPA_LANGS.contains(&l.as_str())).then_some(())?;
+        self.speech_langs().iter().any(|l| SHERPA_LANGS.contains(&l.as_str()) || GIGAAM_LANGS.contains(&l.as_str())).then_some(())?;
         Some([self.entry(SHERPA_RUNTIME)?, self.entry(SHERPA_FILES[0].0)?, self.entry(SHERPA_FILES[1].0)?])
+    }
+
+    /// T80.19: the files of GigaAM v4, when a language of speech is one it hears.
+    fn gigaam_entries(&self) -> Option<[&ManifestEntry; 4]> {
+        self.speech_langs().iter().any(|l| GIGAAM_LANGS.contains(&l.as_str())).then_some(())?;
+        self.sherpa_entries()?;
+        let [encoder, decoder, joiner, tokens] = GIGAAM_FILES.map(|f| self.entry(f.0));
+        Some([encoder?, decoder?, joiner?, tokens?])
+    }
+
+    /// T80.19: voice control works on the recognition of before and nothing but GigaAM is missing: it is offered, and
+    /// its download leaves voice control on.
+    fn upgrade_only(&self) -> bool {
+        self.gigaam_entries().is_some_and(|g| !g.iter().all(|e| is_present(&self.inner.root, e)))
+            && self.speech_any()
+            && !self.lacks_more_than_gigaam()
+    }
+
+    fn lacks_more_than_gigaam(&self) -> bool {
+        !self.listed() || self.needed().iter().any(|e| !is_gigaam(e) && !is_present(&self.inner.root, e))
     }
 
     /// T64.5: the library and the model of Vosk, when Kazakh is a language of speech and the manifest lists them.
@@ -871,13 +931,14 @@ impl VoiceService {
             files.retain(|e| !e.id.starts_with("whisper-runtime"));
         }
         files.extend(self.sherpa_entries().into_iter().flatten());
+        files.extend(self.gigaam_entries().into_iter().flatten());
         files.extend(self.vosk_entries().into_iter().flatten());
         files
     }
 
     /// Whether the list of the manifest names everything `files` asks for.
     fn listed(&self) -> bool {
-        let expected = 2 + if self.whisper_id().is_some() { 2 } else { 0 } + if self.sherpa_entries().is_some() { 3 } else { 0 } + if self.vosk_entries().is_some() { 2 } else { 0 };
+        let expected = 2 + if self.whisper_id().is_some() { 2 } else { 0 } + if self.sherpa_entries().is_some() { 3 } else { 0 } + if self.gigaam_entries().is_some() { 4 } else { 0 } + if self.vosk_entries().is_some() { 2 } else { 0 };
         self.files().len() == expected
     }
     /// T54.1: the mode `commands`: the model is neither downloaded nor started (a downloaded one stays on the disk).
@@ -1012,6 +1073,8 @@ impl VoiceService {
 
     /// Points the supervisor at the installed files (or at nothing).
     fn configure_supervisor(&self) {
+        let langs = self.speech_langs();
+        self.inner.state.lock().unwrap().heard_as = langs;
         let cfg = self.supervisor_config();
         self.inner.supervisor.configure(cfg);
         self.inner.supervisor.set_recognition_after(self.settings().unload_after_ms());
@@ -1037,12 +1100,16 @@ impl VoiceService {
             Some((runtime, model)) => (find_file(&target_of(root, runtime), "whisper-server.exe")?, target_of(root, model)),
             None => Default::default(),
         };
+        let gigaam = self.gigaam_entries().filter(|g| g.iter().all(|e| is_present(root, e))).and_then(|g| target_of(root, g[0]).parent().map(Path::to_path_buf));
+        let kazakh = self.speech_langs().iter().any(|l| l == "kk");
         let sherpa = match sherpa {
             Some([runtime, model, tokens]) => Some(SherpaStt {
                 exe: std::env::current_exe().ok()?,
                 library: find_file(&target_of(root, runtime), "sherpa-onnx-c-api.dll")?,
                 model: target_of(root, model),
                 tokens: target_of(root, tokens),
+                gigaam,
+                kazakh,
             }),
             None => None,
         };
@@ -1135,6 +1202,12 @@ impl VoiceService {
         // A damaged model is fetched as the button fetches it: the commands work meanwhile.
         if had_smart && !self.smart_ready() && self.chosen_mode() == VoiceMode::Ai {
             self.start_smart();
+        }
+        // T80.19: a damaged model fetched again is not the moment to bring GigaAM as well.
+        if self.upgrade_only() {
+            self.configure_supervisor();
+            self.emit();
+            return Ok(self.status());
         }
         Ok(self.enable())
     }
@@ -1292,8 +1365,10 @@ impl VoiceService {
         let installed = self.installed();
         let sup = self.inner.supervisor.state();
         let total: u64 = self.needed().iter().map(|e| e.size).sum();
+        let upgrade_only = installed && self.upgrade_only();
+        let upgrade_left = upgrade_only.then(|| self.gigaam_entries().into_iter().flatten().map(|e| left_of(&self.inner.root, e)).sum::<u64>());
         // T56: voice control works with earlier files while the recognition of the chosen languages is not there.
-        let update = (installed && !self.complete()).then(|| self.needed().iter().map(|e| left_of(&self.inner.root, e)).sum::<u64>()).filter(|left| *left > 0);
+        let update = (installed && !upgrade_only && !self.complete()).then(|| self.needed().iter().map(|e| left_of(&self.inner.root, e)).sum::<u64>()).filter(|left| *left > 0);
         let remaining = if installed { total } else { self.needed().iter().map(|e| left_of(&self.inner.root, e)).sum() };
         let (weak_pc, commands_only) = (hw.weak(), self.commands_only());
         let light_stt = self.light_stt();
@@ -1338,6 +1413,9 @@ impl VoiceService {
             accurate_stt,
             accurate_stt_ok,
             speech_update_bytes: update,
+            // Not while a download of voice control runs: it brings these files itself.
+            recognition_upgrade_bytes: upgrade_left.filter(|_| st.download.is_none()),
+            recognition_upgrade_progress: st.upgrade.as_ref().filter(|d| !d.cancel.load(Ordering::Relaxed)).map(|d| d.progress.clone()),
             lighter_stt: st.settings.lighter_stt,
             weak_pc,
             smart_answers: !commands_only,
@@ -1368,7 +1446,7 @@ impl VoiceService {
             mic: st.settings.mic.clone(),
             mics: (self.inner.mics)(),
             smart: SmartStatus { ready: smart_ready, left_bytes: smart_left, paused: !smart_ready && smart_progress.is_none() && (st.settings.smart_paused || smart_begun), progress: smart_progress },
-            error: errors_of([error, st.smart_error.clone(), st.hotkey_error.clone()]),
+            error: errors_of([error, st.smart_error.clone(), st.upgrade_error.clone(), st.hotkey_error.clone()]),
         }
     }
 
@@ -1401,8 +1479,11 @@ impl VoiceService {
 
     /// `Turn on voice control` / `Retry`: downloads what is missing, then the servers can start on the first request.
     pub fn enable(&self) -> VoiceStatus {
+        // T80.19: only GigaAM is missing: it comes beside a voice control that works.
+        let upgrade = self.upgrade_only();
+        let stopped = matches!(self.inner.supervisor.state(), SupState::Stopped(_));
         // Installed and the servers gave up: this is the manual Retry.
-        if self.complete() {
+        if self.complete() || (upgrade && stopped) {
             self.inner.state.lock().unwrap().last_error = None;
             let sup = self.inner.supervisor.clone();
             self.handle.spawn(async move { sup.retry().await });
@@ -1411,6 +1492,19 @@ impl VoiceService {
             self.emit();
             return self.status();
         }
+        if upgrade {
+            // A first download that broke off at GigaAM left its error: voice control works on what is there.
+            self.inner.state.lock().unwrap().last_error = None;
+            self.configure_supervisor();
+            self.start_upgrade();
+            self.emit();
+            return self.status();
+        }
+        self.start_download(true)
+    }
+
+    /// `with_gigaam`: not for a download that starts by itself where voice control works already (T80.19).
+    fn start_download(&self, with_gigaam: bool) -> VoiceStatus {
         {
             let mut st = self.inner.state.lock().unwrap();
             if st.download.is_some() {
@@ -1418,11 +1512,13 @@ impl VoiceService {
                 return self.status();
             }
             st.last_error = None;
+            // One that runs beside brings its files itself: two must not write one file.
+            let with_gigaam = with_gigaam && !st.upgrade.as_ref().is_some_and(|d| !d.cancel.load(Ordering::Relaxed));
             let cancel = Arc::new(AtomicBool::new(false));
             st.download = Some(Download { cancel: cancel.clone(), progress: Progress { done: 0, total: 0, langs: Vec::new() }, join: None });
             drop(st);
             let me = self.clone();
-            let join = self.handle.spawn(async move { me.run_download(cancel).await });
+            let join = self.handle.spawn(async move { me.run_download(cancel, with_gigaam).await });
             if let Some(d) = self.inner.state.lock().unwrap().download.as_mut() {
                 d.join = Some(join);
             }
@@ -1431,14 +1527,69 @@ impl VoiceService {
         self.status()
     }
 
-    async fn run_download(&self, cancel: Arc<AtomicBool>) {
+    fn start_upgrade(&self) {
+        let mut st = self.inner.state.lock().unwrap();
+        if st.download.is_some() {
+            return;
+        }
+        // One that was paused may still be writing its file: the new one waits for it.
+        let previous = match st.upgrade.as_mut() {
+            Some(d) if !d.cancel.load(Ordering::Relaxed) => return,
+            Some(d) => d.join.take(),
+            None => None,
+        };
+        st.upgrade_error = None;
+        let cancel = Arc::new(AtomicBool::new(false));
+        st.upgrade = Some(Download { cancel: cancel.clone(), progress: Progress { done: 0, total: 0, langs: Vec::new() }, join: None });
+        let me = self.clone();
+        let join = self.handle.spawn(async move { me.run_upgrade(cancel, previous).await });
+        if let Some(d) = st.upgrade.as_mut() {
+            d.join = Some(join);
+        }
+    }
+
+    /// T80.19: GigaAM alone. When it is there the recognition takes it up at once, without a restart of the program.
+    async fn run_upgrade(&self, cancel: Arc<AtomicBool>, previous: Option<tokio::task::JoinHandle<()>>) {
+        if let Some(previous) = previous {
+            let _ = previous.await;
+        }
+        let files: Vec<ManifestEntry> = self.gigaam_entries().into_iter().flatten().cloned().collect();
+        let result = self.download_all(&files, &cancel, Job::Upgrade).await;
+        let stopped = cancel.load(Ordering::Relaxed);
+        {
+            let mut st = self.inner.state.lock().unwrap();
+            if st.upgrade.as_ref().is_some_and(|d| Arc::ptr_eq(&d.cancel, &cancel)) {
+                st.upgrade = None;
+            }
+            if let (Err(message), false) = (&result, stopped) {
+                st.upgrade_error = Some(message.clone());
+            }
+        }
+        if result.is_ok() && !self.inner.removing.load(Ordering::Relaxed) {
+            self.configure_supervisor();
+        }
+        self.emit();
+    }
+
+    /// T80.19: the languages of speech follow the language of the interface while none is chosen: the recognition is
+    /// pointed anew when they change (Kazakh needs `stt-kkru` in front of GigaAM).
+    pub fn follow_language(&self) {
+        let langs = self.speech_langs();
+        let changed = self.inner.state.lock().unwrap().heard_as != langs;
+        if changed {
+            self.configure_supervisor();
+            self.emit();
+        }
+    }
+
+    async fn run_download(&self, cancel: Arc<AtomicBool>, with_gigaam: bool) {
         let files: Vec<ManifestEntry> = self.files().into_iter().cloned().collect();
         // T78.14: the recognition first, so that the commands work while the model is still coming.
-        let speech: Vec<ManifestEntry> = self.needed().into_iter().filter(|e| !is_smart(e)).cloned().collect();
+        let speech: Vec<ManifestEntry> = self.needed().into_iter().filter(|e| !is_smart(e) && (with_gigaam || !is_gigaam(e))).cloned().collect();
         let result = if !self.listed() {
             Err("The voice package list is incomplete".to_string())
         } else {
-            self.download_all(&speech, &cancel, false).await
+            self.download_all(&speech, &cancel, Job::Voice).await
         };
         {
             let mut st = self.inner.state.lock().unwrap();
@@ -1496,7 +1647,7 @@ impl VoiceService {
             let _ = previous.await;
         }
         let files: Vec<ManifestEntry> = self.smart_files().into_iter().cloned().collect();
-        let result = self.download_all(&files, &cancel, true).await;
+        let result = self.download_all(&files, &cancel, Job::Smart).await;
         let stopped = cancel.load(Ordering::Relaxed);
         {
             let mut st = self.inner.state.lock().unwrap();
@@ -1534,6 +1685,9 @@ impl VoiceService {
 
     /// The languages of speech whose recognition `missing` is, when it is nothing but recognition of speech.
     fn langs_of(&self, missing: &[&ManifestEntry]) -> Vec<String> {
+        if !missing.is_empty() && missing.iter().all(|e| is_gigaam(e)) {
+            return self.speech_langs().into_iter().filter(|l| GIGAAM_LANGS.contains(&l.as_str())).collect();
+        }
         let sherpa_file = |e: &ManifestEntry| e.id == SHERPA_RUNTIME || e.kind == "stt-sherpa" || e.kind == "vosk";
         let whisper_file = |e: &ManifestEntry| e.kind == "stt" || e.id.starts_with("whisper-runtime");
         if missing.is_empty() || !missing.iter().all(|e| sherpa_file(e) || whisper_file(e)) {
@@ -1545,17 +1699,17 @@ impl VoiceService {
     }
 
     /// The share of the file that is downloading; only the state changes here, the download is never held up.
-    fn downloaded(&self, done: u64, smart: bool) {
-        if let Some(d) = slot(&mut self.inner.state.lock().unwrap(), smart).as_mut() {
+    fn downloaded(&self, done: u64, job: Job) {
+        if let Some(d) = slot(&mut self.inner.state.lock().unwrap(), job).as_mut() {
             d.progress.done = done;
         }
     }
 
-    /// `smart`: whose progress this is.
-    async fn download_all(&self, files: &[ManifestEntry], cancel: &Arc<AtomicBool>, smart: bool) -> Result<(), String> {
+    /// `job`: whose progress this is.
+    async fn download_all(&self, files: &[ManifestEntry], cancel: &Arc<AtomicBool>, job: Job) -> Result<(), String> {
         let missing: Vec<&ManifestEntry> = files.iter().filter(|e| !is_present(&self.inner.root, e)).collect();
         let progress = Progress { done: 0, total: missing.iter().map(|e| e.size).sum(), langs: self.langs_of(&missing) };
-        if let Some(d) = slot(&mut self.inner.state.lock().unwrap(), smart).as_mut() {
+        if let Some(d) = slot(&mut self.inner.state.lock().unwrap(), job).as_mut() {
             d.progress = progress;
         }
         // The status (the microphones, the files, the window) is read beside the download, not by it: it used to be
@@ -1572,20 +1726,20 @@ impl VoiceService {
                 }
             }
         });
-        let result = self.download_files(&missing, cancel, smart).await;
+        let result = self.download_files(&missing, cancel, job).await;
         // Waited for, so that an older picture never arrives after the last one.
         drop(stop);
         let _ = teller.await;
         result
     }
 
-    async fn download_files(&self, missing: &[&ManifestEntry], cancel: &Arc<AtomicBool>, smart: bool) -> Result<(), String> {
+    async fn download_files(&self, missing: &[&ManifestEntry], cancel: &Arc<AtomicBool>, job: Job) -> Result<(), String> {
         let mut finished = 0u64;
         for &e in missing {
             let dest = download_file(&self.inner.root, e);
             let me = self.clone();
             let base = finished;
-            let mut on_progress = move |done: u64| me.downloaded(base + done, smart);
+            let mut on_progress = move |done: u64| me.downloaded(base + done, job);
             self.inner.downloader.fetch(e, &dest, cancel, &mut on_progress).await.map_err(|err| err.to_string())?;
             if is_archive(e) {
                 let (archive, target) = (dest.clone(), target_of(&self.inner.root, e));
@@ -1619,24 +1773,20 @@ impl VoiceService {
         }
     }
 
-    /// T58.1: the recognition of `lang` is on the disk (any model file of its engine, whole or not).
+    /// T58.1: the recognition of `lang` is on the disk (any model file that hears it, whole or not).
     fn speech_downloaded(&self, lang: &str) -> bool {
-        let sherpa = SHERPA_LANGS.contains(&lang);
-        self.inner.manifest.iter().any(|e| (if sherpa { e.kind == "stt-sherpa" } else { e.kind == "stt" }) && target_of(&self.inner.root, e).is_file())
+        self.inner.manifest.iter().any(|e| hears(e, lang) && target_of(&self.inner.root, e).is_file())
     }
 
-    /// T58.1: the model files deleting the recognition of `lang` removes: those of its engine (sherpa-onnx for ru and
-    /// kk, whisper for the rest) when no other chosen language uses that engine. The runtimes stay: the one of
+    /// T58.1: the model files deleting the recognition of `lang` removes: those that hear it and no other chosen
+    /// language (T80.19: GigaAM goes with Russian, `stt-kkru` stays for Kazakh). The runtimes stay: the one of
     /// sherpa-onnx is the wake word's too, and both are small.
     pub fn speech_files_of(&self, lang: &str) -> Vec<&ManifestEntry> {
-        let sherpa = SHERPA_LANGS.contains(&lang);
-        if self.speech_langs().iter().any(|l| l != lang && SHERPA_LANGS.contains(&l.as_str()) == sherpa) {
-            return Vec::new();
-        }
+        let others: Vec<String> = self.speech_langs().into_iter().filter(|l| l != lang).collect();
         self.inner
             .manifest
             .iter()
-            .filter(|e| if sherpa { e.kind == "stt-sherpa" } else { e.kind == "stt" })
+            .filter(|e| hears(e, lang) && !others.iter().any(|l| hears(e, l)))
             .filter(|e| target_of(&self.inner.root, e).is_file())
             .collect()
     }
@@ -1677,6 +1827,16 @@ impl VoiceService {
         }
         if self.inner.supervisor.speech_starting() {
             return Err("The recognition is loading".into());
+        }
+        // T80.19: GigaAM that is coming would be back right after its language was deleted.
+        if GIGAAM_LANGS.contains(&lang) {
+            let join = self.inner.state.lock().unwrap().upgrade.as_mut().and_then(|d| {
+                d.cancel.store(true, Ordering::Relaxed);
+                d.join.take()
+            });
+            if let Some(join) = join {
+                let _ = join.await;
+            }
         }
         let files: Vec<PathBuf> = self.speech_files_of(lang).into_iter().map(|e| target_of(&self.inner.root, e)).collect();
         // T64.5: the model of Vosk is Kazakh's alone; its library is small and stays, as the other runtimes do.
@@ -1722,8 +1882,11 @@ impl VoiceService {
 
     /// `Cancel`: stops the download; the partial files stay for a later resume.
     pub fn cancel(&self) -> VoiceStatus {
-        if let Some(d) = self.inner.state.lock().unwrap().download.as_ref() {
-            d.cancel.store(true, Ordering::Relaxed);
+        {
+            let st = self.inner.state.lock().unwrap();
+            for d in [&st.download, &st.upgrade].into_iter().flatten() {
+                d.cancel.store(true, Ordering::Relaxed);
+            }
         }
         self.status()
     }
@@ -1783,8 +1946,9 @@ impl VoiceService {
             let mut st = self.inner.state.lock().unwrap();
             st.last_error = None;
             st.smart_error = None;
+            st.upgrade_error = None;
             let st = &mut *st;
-            [&mut st.download, &mut st.smart].map(|d| {
+            [&mut st.download, &mut st.smart, &mut st.upgrade].map(|d| {
                 d.as_mut().and_then(|d| {
                     d.cancel.store(true, Ordering::Relaxed);
                     d.join.take()
@@ -1825,6 +1989,7 @@ impl VoiceService {
         let light_before = self.light_stt();
         let only_before = self.commands_only();
         let speech_before = (self.whisper_id(), self.sherpa_entries().is_some());
+        let langs_before = self.speech_langs();
         let had_voice = self.installed();
         // T54.2: in `commands` "More accurate" is the usual model (turbo) on the processor, possible on any PC.
         if args.accurate_stt == Some(true) && !self.accurate_ok() && !self.speech_commands() && args.mode != Some(VoiceMode::Commands) {
@@ -1957,10 +2122,11 @@ impl VoiceService {
             self.handle.spawn(async move {
                 sup.stop().await; // unload the old model before the next start
                 me.configure_supervisor();
-                // Already installed with another model: fetch the new one (and drop the old one afterwards).
+                // Already installed with another model: fetch the new one (and drop the old one afterwards). T80.19:
+                // GigaAM never comes by itself, its button does that.
                 let healthy = me.inner.state.lock().unwrap().last_error.is_none() && had_voice;
-                if healthy && !to_smart && !me.complete() {
-                    me.enable();
+                if healthy && !to_smart && me.lacks_more_than_gigaam() {
+                    me.start_download(false);
                 } else {
                     // Another model for one who has the smart answers: by their own way, the commands work meanwhile.
                     if healthy && had_smart && me.chosen_mode() == VoiceMode::Ai && !me.smart_ready() {
@@ -1969,6 +2135,15 @@ impl VoiceService {
                     me.emit();
                 }
             });
+        } else if self.speech_langs() != langs_before {
+            // T80.19: Kazakh added to Russian, or taken away, changes which recognition hears first.
+            self.configure_supervisor();
+        }
+        // A language GigaAM hears was taken away while it was coming.
+        if self.gigaam_entries().is_none() {
+            if let Some(d) = self.inner.state.lock().unwrap().upgrade.as_ref() {
+                d.cancel.store(true, Ordering::Relaxed);
+            }
         }
         self.emit();
         Ok(self.status())
@@ -2685,8 +2860,8 @@ mod smart_tests;
 mod t808_error_tests {
     #[test]
     fn t808_a_taken_shortcut_is_not_hidden_by_another_trouble() {
-        let said = super::errors_of([None, Some("not_downloaded".into()), Some("The hotkey Ctrl+Alt+Space is used by another program".into())]);
+        let said = super::errors_of([None, Some("not_downloaded".into()), None, Some("The hotkey Ctrl+Alt+Space is used by another program".into())]);
         assert_eq!(said.as_deref(), Some("not_downloaded; The hotkey Ctrl+Alt+Space is used by another program"));
-        assert_eq!(super::errors_of([None, None, None]), None);
+        assert_eq!(super::errors_of([None, None, None, None]), None);
     }
 }

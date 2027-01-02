@@ -2285,6 +2285,7 @@ export const ru: Record<Base | ExtraPlural, string> = {
   "voice.smart_desc_commands": "Понимает только команды",
   "voice.smart_downloaded": "Скачано",
   "voice.smart_download_btn": "Скачать · {size}",
+  "voice.recognition_offer": "Русскую речь можно распознавать точнее",
   "voice.smart_first": "Сначала скачай умные ответы",
   "voice.download_plain": "Скачать",
   "voice.hotkey_taken": "Сочетание занято другой программой. Выбери другое.",

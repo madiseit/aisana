@@ -28,7 +28,8 @@ export function etaText(seconds: number | null): string {
 export function useDownloadEta(status: VoiceStatus | null | undefined): string {
   const samples = useRef<Sample[]>([]);
   const [text, setText] = useState("");
-  const progress = status?.state === "downloading" ? status.progress : undefined;
+  // T80.19: the better recognition comes while `state` stays as it is.
+  const progress = status?.state === "downloading" ? status.progress : status?.recognitionUpgradeProgress;
   const done = progress?.done;
   const total = progress?.total;
 

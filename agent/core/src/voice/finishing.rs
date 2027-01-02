@@ -259,8 +259,11 @@ const READS: &[&str] = &[
     "что в этом", "объясни", "поясни", "кратко", "в двух словах", "суть", "summar", "=read", "what does", "what is on", "what s on", "what is this", "what s this",
     "explain", "tell me what", "=tldr", "оқып", "=оқы", "түсіндір", "не жазылған", "zusammenfass", "=fasse", "=fass", "vorlesen", "=lies", "=lis", "résume", "resumir", "resume ce",
     // T80.15: what is asked about the window in other words. T80.18: "what is in the calendar" is no such thing, the
-    // calendar may have to be opened for it.
-    "расскажи что тут", "расскажи что здесь", "расскажи что там", "что на странице", "что на этой странице", "что на экране", "что в письм", "что пишут",
+    // calendar may have to be opened for it. T80.19: neither is "what is there in the news" or "what do they write
+    // about Almaty", so "there" and "they write" count only with the page, the screen or the letter.
+    "расскажи что тут", "расскажи что здесь", "что на странице", "что на этой странице", "что на экране", "что в письм",
+    "что там на странице", "что там на этой странице", "что там на экране", "что там в письм",
+    "что пишут в этом", "что пишут в письм", "что тут пишут", "что здесь пишут",
     "переведи эту страницу", "переведи страницу", "переведи это письмо", "переведи письмо", "переведи это сообщение", "переведи сообщение", "переведи этот текст", "пересказ", "выжимк", "краткое содержание",
     "=translate this", "translate the page", "translate the email", "бетте не", "хатта не",
     "=lee", "léeme", "=leia", "=resuma", "总结", "读一", "念一", "读给", "解释", "讲了什么", "要約", "読んで", "読み上げ", "説明して", "اقرأ", "لخص", "اشرح", "पढ़", "सारांश", "समझा",

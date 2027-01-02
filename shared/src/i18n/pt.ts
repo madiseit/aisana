@@ -2242,6 +2242,7 @@ export const pt: Dictionary = {
   "voice.smart_desc_commands": "Entende apenas comandos",
   "voice.smart_downloaded": "Baixado",
   "voice.smart_download_btn": "Baixar · {size}",
+  "voice.recognition_offer": "A fala em russo pode ser reconhecida com mais precisão",
   "voice.smart_first": "Baixe primeiro as respostas inteligentes",
   "voice.download_plain": "Baixar",
   "voice.hotkey_taken": "Outro programa usa este atalho. Escolha outro.",
