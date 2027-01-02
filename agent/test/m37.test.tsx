@@ -20,7 +20,6 @@ const voice: VoiceStatus = {
   phoneButton: true,
   smart: { ready: false, leftBytes: 0 }, mics: [],
 };
-const downloading: VoiceStatus = { ...voice, state: "downloading", progress: { done: 1.0e9, total: 4.1e9 } };
 const wizard = (step: number, status: VoiceStatus) => renderToString(createElement(FirstRun, { onClose: () => {}, startStep: step, initialVoiceStatus: status }));
 
 describe("T37.1 the first ten minutes of a newcomer", () => {
@@ -35,26 +34,13 @@ describe("T37.1 the first ten minutes of a newcomer", () => {
     expect(etaText(90)).toBe("About 2 min left");
   });
 
-  test("the pairing step says where the phone app comes from", () => {
+  test("T80.17: the single-screen wizard shows the download size and keeps Other options collapsed", () => {
     setLanguage("ru");
-    // T71.4d (item 5): the line about the app moved into the empty list of phones, as a link.
-    expect(wizard(1, voice)).toContain("Приложение для телефона — на странице загрузки");
-  });
-
-  test("a running download says that the guide can go on, and can be paused", () => {
-    setLanguage("ru");
-    const step = wizard(2, downloading);
-    expect(step).toContain("скачивание идёт в фоне");
-    expect(step).toContain("Пауза");
-    expect(step).toContain("Скачанное сохраняется");
-  });
-
-  test("the last step does not claim that all is set while voice is off or still downloading", () => {
-    setLanguage("ru");
-    expect(wizard(3, voice)).toContain("Голос выключен");
-    expect(wizard(3, downloading)).toContain("Голос ещё скачивается: 1,0 из 4,1 ГБ");
-    expect(wizard(3, { ...voice, state: "ready" })).toContain("Нажми Ctrl");
-    for (const status of [voice, downloading]) expect(wizard(3, status)).not.toContain("Всё настроено");
+    const html = wizard(0, voice);
+    expect(html).toContain("Скачать голос · 4,1 ГБ");
+    expect(html).toContain("Позже");
+    expect(html).toContain("Другие варианты");
+    expect(html).not.toContain("wizard-steps-bar");
   });
 
   test("the size of the download is shown rounded", () => {

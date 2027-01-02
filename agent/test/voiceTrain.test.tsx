@@ -1,7 +1,6 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { setLanguage, type VoiceStatus } from "@aisana/shared";
-import FirstRun from "../src/tabs/FirstRun";
 import VoiceSection from "../src/tabs/VoiceSection";
 import VoiceTrainModal from "../src/tabs/VoiceTrainModal";
 
@@ -83,7 +82,7 @@ describe("T47.2b Voice Training UI", () => {
     expect(html).toContain("voice_train_start is not available");
   });
 
-  test("VoiceSection and FirstRun expose voice training when ready", () => {
+  test("VoiceSection exposes voice training when ready", () => {
     setLanguage("ru");
     const secHtml = renderToString(
       <VoiceSection
@@ -94,15 +93,5 @@ describe("T47.2b Voice Training UI", () => {
     expect(secHtml).toContain("Научи Aisana своему голосу");
     expect(secHtml).toContain("Сохранено записей на ПК: 3");
     expect(secHtml).toContain("Повторить");
-
-    const wizHtml = renderToString(
-      <FirstRun
-        onClose={() => {}}
-        startStep={2}
-        initialVoiceStatus={readyVoice}
-      />,
-    );
-    expect(wizHtml).toContain("Научи Aisana своему голосу");
-    expect(wizHtml).toContain("Необязательно · ≈ 3 минуты");
   });
 });

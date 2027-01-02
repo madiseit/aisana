@@ -34,7 +34,7 @@ const SettingsHubTab = lazy(() => import("./tabs/SettingsHubTab"));
 export type TabId = "talk" | "assistant" | "deck" | "tasks" | "settings";
 export type RouteTarget =
   | { tab: "talk"; modal?: "commands" | "screen_help" }
-  | { tab: "assistant" }
+  | { tab: "assistant"; scrollTo?: "smart" }
   | { tab: "deck"; sub?: "buttons" | "actions" | "look" | "phone" }
   | { tab: "tasks"; filter?: "all" | "reminders" | "lists" | "notes" }
   | { tab: "settings"; sub?: "voice" | "links" | "general" | "about" };
@@ -44,13 +44,13 @@ export type RouteTarget =
  * so no link breaks (T71.3 / D-61).
  */
 export function resolveTarget(target: string): RouteTarget | null {
-  const name = target.split(":")[0] ?? "";
+  const [name = "", sub = ""] = target.split(":");
   switch (name) {
     case "talk":
     case "home":
       return { tab: "talk" };
     case "assistant":
-      return { tab: "assistant" };
+      return sub === "smart" ? { tab: "assistant", scrollTo: "smart" } : { tab: "assistant" };
     case "commands":
     case "voice-commands":
       return { tab: "talk", modal: "commands" };
@@ -123,7 +123,7 @@ function TabBody({
     case "talk":
       return <TalkTab onNavigate={onNavigate} theme={windowTheme} initialModal={route.modal ?? null} smartCards={smartCards} />;
     case "assistant":
-      return <AssistantPage theme={windowTheme} smart={smart} />;
+      return <AssistantPage theme={windowTheme} smart={smart} scrollTo={route.scrollTo} />;
     case "deck":
       return <DeckHubTab initialSub={route.sub ?? "buttons"} />;
     case "tasks":
@@ -351,8 +351,9 @@ export default function App() {
         <FirstRun
           key={wizardStep}
           startStep={wizardStep}
-          onClose={() => {
+          onClose={(target) => {
             setFirstRun(false);
+            if (target === "talk") setRoute({ tab: "talk" });
             refreshAccent();
           }}
         />

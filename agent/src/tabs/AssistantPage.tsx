@@ -77,7 +77,15 @@ function displayNameFor(exe: string, namedMap: Map<string, string>): string {
  * T71.5 (D-62): Fifth top-level section "Assistant" — examples, multi-step task cards,
  * "Don't click on my behalf", collapsible "Don't touch", "Explain screen", and shared capsule composer.
  */
-export default function AssistantPage({ theme, smart }: { theme: "light" | "dark"; smart?: SmartSettingsData }) {
+export default function AssistantPage({
+  theme,
+  smart,
+  scrollTo,
+}: {
+  theme: "light" | "dark";
+  smart?: SmartSettingsData;
+  scrollTo?: "smart";
+}) {
   const [cards, setCards] = useState<TaskCard[]>([]);
   const [info, setInfo] = useState<AssistInfo | null>(null);
   const [running, setRunning] = useState<NamedApp[]>([]);
@@ -87,7 +95,17 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
   const [error, setError] = useState<string | null>(null);
   const [screenHelpOpen, setScreenHelpOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
+  const smartRef = useRef<HTMLDivElement>(null);
   const scrolled = useScrolled(barRef, 48);
+
+  useEffect(() => {
+    if (scrollTo !== "smart") return;
+    const timer = window.setTimeout(() => {
+      smartRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      smartRef.current?.querySelector<HTMLElement>("[role='switch']")?.focus();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [scrollTo]);
 
   useEffect(() => {
     let live = true;
@@ -346,7 +364,9 @@ export default function AssistantPage({ theme, smart }: { theme: "light" | "dark
           )}
 
           <SectionHeader title={t("assistant.how_to_work")} />
-          {!smart && <SmartModeSetting />}
+          <div id="smart-mode-section" ref={smartRef}>
+            {!smart && <SmartModeSetting />}
+          </div>
           <Group>
             <Row title={t("talk.dont_press")}>
               <Switch
