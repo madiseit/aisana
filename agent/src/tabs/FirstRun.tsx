@@ -188,7 +188,7 @@ export default function FirstRun({
             </button>
           </div>
 
-          <p className="muted wizard-offline-note">{t("voice.local_offline")}</p>
+          <p className="muted wizard-offline-note">{t("wizard.voice_local")}</p>
         </div>
 
         {voice && (

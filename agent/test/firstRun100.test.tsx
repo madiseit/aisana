@@ -114,7 +114,7 @@ describe("T80.17 first-run single screen, download bar, no-model phrases & smart
         onDismissReady: () => {},
       }),
     );
-    expect(shownReady).toContain("Готово");
+    expect(shownReady).toContain("Голос готов");
   });
 
   test("item 3: all 3 no-model phrases match shared/voice/*.json intents with needs_model() == false across all 11 languages", () => {
